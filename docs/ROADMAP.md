@@ -88,7 +88,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 22. ✅ Single-file HTML (images embedded, works offline in any browser)
 23. ✅ PDF
-24. ✅ Word (.docx)
+24. ✅ DOCX document
 25. ⬜ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
 26. ⬜ Copy one step (image + text)
 27. ⬜ Title page: title, author, date, logo, summary
