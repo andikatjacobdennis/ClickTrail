@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Steps Recorder Help</title>
+<style>
+body { font-family: "Segoe UI", Tahoma, sans-serif; font-size: 10pt; margin: 24px; max-width: 760px; color: #000; }
+h1 { font-size: 16pt; color: #1F497D; } h2 { font-size: 12pt; color: #1F497D; margin-top: 20px; }
+code { font-family: Consolas, monospace; } li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<h1>Steps Recorder Help</h1>
+<p>Steps Recorder records the steps you take on this computer, with a screenshot and a short description of each
+click and keyboard shortcut, so you can show someone else exactly what happened.</p>
+
+<h2>Record steps</h2>
+<ol>
+<li>Select <b>Start Record</b> (Alt+A).</li>
+<li>Perform the steps in other applications. Each click, double-click, right-click, scroll and keyboard shortcut becomes a step.</li>
+<li>Select <b>Pause Record</b> (Alt+U) to stop collecting steps temporarily, and <b>Resume Record</b> (Alt+S) to continue.</li>
+<li>Select <b>Add Comment</b> (Alt+C) to highlight an area of the screen and type a comment.</li>
+<li>Select <b>Stop Record</b> (Alt+O) to review the recorded steps.</li>
+</ol>
+
+<h2>Save</h2>
+<p>In the review window, select <b>Save</b> and choose a file type:</p>
+<ul>
+<li><b>ZIP File</b>: a ZIP archive containing an MHTML (.mht) document with every step and screenshot.</li>
+<li><b>Markdown with screenshots folder</b>: creates a folder named after the file you choose, containing
+<code>name.md</code> and a <code>screenshots</code> folder. The links are relative, so the folder can be moved or copied as a whole.</li>
+<li><b>Markdown in ZIP File</b>: the same Markdown folder, packaged in a ZIP archive.</li>
+</ul>
+<p>Existing files are only replaced after you confirm. An existing folder is never replaced.</p>
+
+<h2>Settings</h2>
+<ul>
+<li><b>Output Location</b>: the file name and folder offered by default when you save.</li>
+<li><b>Enable screen capture</b>: choose <b>No</b> to record descriptions without screenshots.</li>
+<li><b>Number of recent screen captures to store</b>: only the most recent screenshots are kept (25 by default). Older steps keep their descriptions and say that their screenshot was not kept.</li>
+</ul>
+<p>Settings apply until you close Steps Recorder.</p>
+
+<h2>Click highlights</h2>
+<p>While recording, clicks show a short yellow ripple (one ring for a click, two for a double-click, an "R" or "M"
+badge for right and middle clicks, an arrow for drags) and saved screenshots get a matching marker. In
+<b>Settings</b>, under <b>Click highlights</b>, you can turn live effects, the pointer halo and screenshot markers on
+or off separately, change size, colour, opacity and animation length, try them in the preview, and use
+<b>Restore Defaults</b>. Live effects never appear in screenshots, and are also hidden from other screen recording
+and screen sharing tools.</p>
+
+<h2>Removing steps and hiding information</h2>
+<p>In the review, select <b>Remove</b> next to a step to delete it and its screenshot; the remaining steps are
+renumbered. Select <b>Redact...</b> to open the screenshot, drag over anything you want to hide, and select
+<b>Apply Redaction</b>. Hidden areas are replaced with solid black and cannot be recovered. Use <b>Undo</b> (Ctrl+Z)
+to remove the last area before applying, or <b>Cancel</b>. Save again afterwards so the saved file contains your
+changes.</p>
+
+<h2>Recovering a recording</h2>
+<p>If Steps Recorder closes unexpectedly, it offers the unsaved recording the next time it starts: open it to review
+and save, delete it, or keep it for later.</p>
+
+<h2>Privacy</h2>
+<ul>
+<li>Recordings stay on this computer. Nothing is uploaded, and recording never starts automatically.</li>
+<li>Text you type is not recorded. Only keyboard shortcuts and navigation keys (such as Ctrl+S, Enter or Tab) are recorded.</li>
+<li>Screenshots show everything that was visible on the screen, which can include private information. Review a recording before sharing it.</li>
+<li>Windows running as administrator, User Account Control prompts and the lock screen cannot be recorded or captured from a normal Steps Recorder window. Such steps are missing or are shown without a screenshot, with an explanation.</li>
+</ul>
+
+<p>This application is an independent reimplementation and is not made, endorsed or supported by Microsoft.</p>
+</body>
+</html>

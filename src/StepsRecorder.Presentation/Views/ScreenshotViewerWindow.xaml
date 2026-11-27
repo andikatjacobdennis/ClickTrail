@@ -1,0 +1,86 @@
+<Window x:Class="StepsRecorder.Presentation.Views.ScreenshotViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Title}"
+        Width="1000" Height="720" MinWidth="400" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="{StaticResource UiFontFamily}" FontSize="{StaticResource UiFontSize}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource ReviewBackgroundBrush}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="Left" Command="{Binding PreviousCommand}" />
+        <KeyBinding Key="Right" Command="{Binding NextCommand}" />
+        <KeyBinding Key="PageUp" Command="{Binding PreviousCommand}" />
+        <KeyBinding Key="PageDown" Command="{Binding NextCommand}" />
+        <KeyBinding Modifiers="Control" Key="Z" Command="{Binding UndoRedactionCommand}" />
+    </Window.InputBindings>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Style="{StaticResource ToolbarStyle}">
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Previous" Command="{Binding PreviousCommand}" ToolTip="Previous step (Left arrow)" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Next" Command="{Binding NextCommand}" ToolTip="Next step (Right arrow)" />
+                <Separator Margin="6,4" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Redact..." Command="{Binding StartRedactionCommand}"
+                        ToolTip="Hide parts of this screenshot before sharing" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Apply Redaction" Command="{Binding ApplyRedactionCommand}"
+                        Visibility="{Binding IsRedacting, Converter={StaticResource BoolToVisibility}}" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Undo" Command="{Binding UndoRedactionCommand}"
+                        Visibility="{Binding IsRedacting, Converter={StaticResource BoolToVisibility}}" ToolTip="Remove the last area (Ctrl+Z)" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Cancel" Command="{Binding CancelRedactionCommand}"
+                        Visibility="{Binding IsRedacting, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </Border>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding RedactionHint}" TextWrapping="Wrap" Padding="8,4,8,4"
+                   Visibility="{Binding IsRedacting, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Current.Header}" TextWrapping="Wrap" FontWeight="Bold"
+                   Padding="8,4,8,4" Background="{StaticResource ReviewStepTitleBackgroundBrush}" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Current.Comment}" TextWrapping="Wrap" Padding="8,4,8,4">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Current.HasComment}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <Grid Margin="8">
+            <!-- The canvas is exactly the displayed image's size, so drawn rectangles map directly to image pixels. -->
+            <Grid x:Name="ImageHost" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Image x:Name="ScreenshotImage" Source="{Binding Image}" Stretch="Uniform" StretchDirection="DownOnly"
+                       RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Screenshot" />
+                <Canvas x:Name="RedactionCanvas" Background="Transparent" ClipToBounds="True"
+                        MouseLeftButtonDown="Redaction_MouseDown" MouseMove="Redaction_MouseMove" MouseLeftButtonUp="Redaction_MouseUp"
+                        AutomationProperties.Name="Redaction area">
+                    <Canvas.Style>
+                        <Style TargetType="Canvas">
+                            <Setter Property="IsHitTestVisible" Value="False" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsRedacting}" Value="True">
+                                    <Setter Property="IsHitTestVisible" Value="True" />
+                                    <Setter Property="Cursor" Value="Cross" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Canvas.Style>
+                </Canvas>
+            </Grid>
+            <TextBlock Text="{Binding Current.MissingScreenshotText}" TextWrapping="Wrap" FontStyle="Italic"
+                       Foreground="{StaticResource ReviewMutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Current.HasScreenshot}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+    </DockPanel>
+</Window>

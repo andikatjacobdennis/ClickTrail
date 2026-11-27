@@ -1,0 +1,89 @@
+<Window x:Class="StepsRecorder.Presentation.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="clr-namespace:StepsRecorder.Presentation.Controls"
+        xmlns:vm="clr-namespace:StepsRecorder.Presentation.ViewModels"
+        xmlns:views="clr-namespace:StepsRecorder.Presentation.Views"
+        Title="{Binding Title}"
+        Icon="pack://application:,,,/StepsRecorder.Presentation;component/Assets/StepsRecorder.ico"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource ToolbarBackgroundBrush}"
+        FontFamily="{StaticResource UiFontFamily}"
+        FontSize="{StaticResource UiFontSize}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        AutomationProperties.Name="Steps Recorder">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <ctl:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
+    </Window.Resources>
+
+    <!-- Access keys as in the reference (assumption: Alt+A/U/S/O/C). -->
+    <Window.InputBindings>
+        <KeyBinding Modifiers="Alt" Key="A" Command="{Binding StartCommand}" />
+        <KeyBinding Modifiers="Alt" Key="U" Command="{Binding PauseCommand}" />
+        <KeyBinding Modifiers="Alt" Key="S" Command="{Binding ResumeCommand}" />
+        <KeyBinding Modifiers="Alt" Key="O" Command="{Binding StopCommand}" />
+        <KeyBinding Modifiers="Alt" Key="C" Command="{Binding AddCommentCommand}" />
+    </Window.InputBindings>
+
+    <DockPanel>
+        <Border x:Name="Toolbar" DockPanel.Dock="Top" Style="{StaticResource ToolbarStyle}"
+                KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+            <DockPanel LastChildFill="False">
+                <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
+                        Margin="{StaticResource HelpButtonMargin}"
+                        ctl:ToolbarAssist.Icon="{StaticResource IconHelp}"
+                        ctl:ToolbarAssist.ShowDropDownArrow="True"
+                        ctl:ToolbarAssist.LabelMargin="0"
+                        ToolTip="Help"
+                        AutomationProperties.Name="Help"
+                        Click="HelpButton_Click"
+                        ContextMenuService.IsEnabled="False">
+                    <Button.ContextMenu>
+                        <ContextMenu x:Name="HelpMenu" Opened="HelpMenu_Opened" Closed="HelpMenu_Closed">
+                            <MenuItem Header="Steps Recorder _Help" Command="{Binding HelpCommand}" />
+                            <MenuItem Header="_About Steps Recorder" Command="{Binding AboutCommand}" />
+                            <Separator />
+                            <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+
+                <!-- Recording toolbar -->
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource InverseBoolToVisibility}}">
+                    <Button x:Name="PrimaryButton" Command="{Binding PrimaryCommand}" Content="{Binding PrimaryText}"
+                            ToolTip="{Binding PrimaryToolTip}" AutomationProperties.Name="{Binding PrimaryText}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                                <Setter Property="ctl:ToolbarAssist.Icon" Value="{StaticResource IconRecord}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding PrimaryAction}" Value="{x:Static vm:PrimaryAction.Pause}">
+                                        <Setter Property="ctl:ToolbarAssist.Icon" Value="{StaticResource IconPause}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding StopCommand}" Content="Stop Record"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconStop}" ToolTip="Stop Record (Alt+O)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding AddCommentCommand}" Content="Add Comment"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconComment}" ToolTip="Add Comment (Alt+C)" />
+                </StackPanel>
+
+                <!-- Review toolbar -->
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewRecordingCommand}" Content="New Recording"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconRecord}" ToolTip="New Recording" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="Save"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <views:ReviewView x:Name="Review" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}" />
+    </DockPanel>
+</Window>

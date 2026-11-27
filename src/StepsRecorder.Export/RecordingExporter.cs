@@ -1,0 +1,304 @@
+using System.IO.Compression;
+using System.Text;
+using StepsRecorder.Core.Model;
+using StepsRecorder.Core.Storage;
+
+namespace StepsRecorder.Export;
+
+public enum ExportFormat
+{
+    /// <summary>The reference format: a ZIP archive containing an MHTML (.mht) document.</summary>
+    MhtmlZip,
+    /// <summary>A folder "name/" containing "name.md" and "screenshots/step-NNNN.png".</summary>
+    Markdown,
+    /// <summary>The Markdown folder packaged in a ZIP archive with the same relative paths.</summary>
+    MarkdownZip,
+}
+
+/// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
+/// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
+public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false);
+
+/// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
+public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot);
+
+public enum ExportError { DestinationExists, FolderUnavailable, AccessDenied, DiskFull, InvalidName, WriteFailed }
+
+public sealed class ExportException : Exception
+{
+    public ExportException(ExportError error, string message, Exception? inner = null) : base(message, inner) => Error = error;
+    public ExportError Error { get; }
+}
+
+public interface IExportService
+{
+    /// <summary>
+    /// Exports to a staging location next to the destination and commits only after the output is complete and
+    /// verified. On cancellation or failure the staging data is removed and nothing is left at the destination.
+    /// Session assets are never modified.
+    /// </summary>
+    Task<ExportResult> ExportAsync(ExportRequest request, IProgress<int>? progress = null, CancellationToken cancellationToken = default);
+}
+
+public sealed class RecordingExporter : IExportService
+{
+    private readonly IRecordingStore _store;
+
+    public RecordingExporter(IRecordingStore store) => _store = store;
+
+    /// <summary>Test hook: called after staging is complete and before commit.</summary>
+    internal Action<string>? BeforeCommit { get; set; }
+
+    public Task<ExportResult> ExportAsync(ExportRequest request, IProgress<int>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Export(request, progress, cancellationToken), CancellationToken.None);
+
+    /// <summary>Where a Markdown export for the chosen path will be written (folder and .md file).</summary>
+    public static (string Folder, string MarkdownFile, string Name) MarkdownTarget(string chosenPath)
+    {
+        var full = Path.GetFullPath(chosenPath);
+        var dir = Path.GetDirectoryName(full) ?? throw new ExportException(ExportError.InvalidName, "The destination is not valid.");
+        var name = ExportNaming.SafeName(Path.GetFileNameWithoutExtension(full));
+        var folder = Path.Combine(dir, name);
+        return (folder, Path.Combine(folder, name + ".md"), name);
+    }
+
+    private ExportResult Export(ExportRequest request, IProgress<int>? progress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string full;
+        try
+        {
+            full = Path.GetFullPath(request.DestinationPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new ExportException(ExportError.InvalidName, "The file name is not valid.", ex);
+        }
+        var dir = Path.GetDirectoryName(full);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            throw new ExportException(ExportError.FolderUnavailable, "The destination folder does not exist or is not available.");
+
+        try
+        {
+            return request.Format switch
+            {
+                ExportFormat.Markdown => ExportMarkdownFolder(request.Session, full, progress, ct),
+                ExportFormat.MarkdownZip => ExportZip(request.Session, full, request.OverwriteConfirmed, markdown: true, progress, ct),
+                _ => ExportZip(request.Session, full, request.OverwriteConfirmed, markdown: false, progress, ct),
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not ExportException)
+        {
+            throw Translate(ex);
+        }
+    }
+
+    internal static ExportException Translate(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException => new(ExportError.AccessDenied, "You do not have permission to save in this location.", ex),
+        IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => new(ExportError.DiskFull, "There is not enough space on the disk.", ex),
+        DirectoryNotFoundException or DriveNotFoundException => new(ExportError.FolderUnavailable, "The destination folder is not available.", ex),
+        _ => new(ExportError.WriteFailed, "The recording could not be saved: " + ex.Message, ex),
+    };
+
+    // ------------------------------------------------------------------ source screenshots
+
+    /// <summary>Collects the screenshots that really exist in the session store, with explanations for any that vanished.</summary>
+    private (Dictionary<int, string> Files, Dictionary<int, string> MissingNotes) CollectScreenshots(RecordingSession session)
+    {
+        var files = new Dictionary<int, string>();
+        var missing = new Dictionary<int, string>();
+        foreach (var s in session.Steps)
+        {
+            if (!s.HasScreenshot) continue;
+            var path = _store.ResolveScreenshot(session.Id, s.ScreenshotFile);
+            if (path is not null && new FileInfo(path).Length > 0)
+                files[s.Number] = path;
+            else
+                missing[s.Number] = "The screenshot file was missing from the recorder's session store when the recording was saved.";
+        }
+        return (files, missing);
+    }
+
+    // ------------------------------------------------------------------ Markdown folder
+
+    private ExportResult ExportMarkdownFolder(RecordingSession session, string chosenPath, IProgress<int>? progress, CancellationToken ct)
+    {
+        var (folder, mdFile, name) = MarkdownTarget(chosenPath);
+        var parent = Path.GetDirectoryName(folder)!;
+        if (Directory.Exists(folder) || File.Exists(folder))
+            throw new ExportException(ExportError.DestinationExists,
+                $"A file or folder named \"{name}\" already exists in this location. Choose a different name.");
+
+        var staging = Path.Combine(parent, $".{name}.partial-{Guid.NewGuid():N}");
+        try
+        {
+            var stagedDir = Directory.CreateDirectory(staging);
+            stagedDir.Attributes |= FileAttributes.Hidden;
+            var (written, notes) = StageMarkdown(session, staging, name, progress, ct);
+
+            ct.ThrowIfCancellationRequested();
+            Verify(staging, name, written);
+            BeforeCommit?.Invoke(staging);
+            ct.ThrowIfCancellationRequested();
+
+            if (Directory.Exists(folder) || File.Exists(folder))
+                throw new ExportException(ExportError.DestinationExists,
+                    $"A file or folder named \"{name}\" was created in this location while saving. Choose a different name.");
+            Directory.Move(staging, folder);
+            new DirectoryInfo(folder).Attributes &= ~FileAttributes.Hidden;
+            return new ExportResult(mdFile, written.Count, session.Steps.Count - written.Count);
+        }
+        catch
+        {
+            TryDeleteDirectory(staging);
+            throw;
+        }
+    }
+
+    /// <summary>Writes "name.md" and "screenshots/" into <paramref name="root"/>. Returns the step numbers written.</summary>
+    private (Dictionary<int, long> Written, Dictionary<int, string> Notes) StageMarkdown(RecordingSession session, string root, string name,
+        IProgress<int>? progress, CancellationToken ct)
+    {
+        var (sources, notes) = CollectScreenshots(session);
+        var written = new Dictionary<int, long>();
+        if (sources.Count > 0) Directory.CreateDirectory(Path.Combine(root, ExportNaming.ScreenshotFolder));
+        int done = 0;
+        foreach (var (number, source) in sources.OrderBy(p => p.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = ExportNaming.EnsureInside(root, Path.Combine(root, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number)));
+            File.Copy(source, target, overwrite: false);
+            written[number] = new FileInfo(source).Length;
+            progress?.Report(++done);
+        }
+        var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes);
+        var mdPath = ExportNaming.EnsureInside(root, Path.Combine(root, name + ".md"));
+        WriteAllTextDurable(mdPath, markdown);
+        return (written, notes);
+    }
+
+    private static void Verify(string root, string name, IReadOnlyDictionary<int, long> written)
+    {
+        var md = Path.Combine(root, name + ".md");
+        if (!File.Exists(md) || new FileInfo(md).Length == 0)
+            throw new ExportException(ExportError.WriteFailed, "The Markdown file could not be verified after writing.");
+        foreach (var (number, length) in written)
+        {
+            var img = Path.Combine(root, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number));
+            var info = new FileInfo(img);
+            if (!info.Exists || info.Length != length)
+                throw new ExportException(ExportError.WriteFailed, $"The screenshot for step {number} could not be verified after writing.");
+        }
+    }
+
+    // ------------------------------------------------------------------ ZIP (Markdown or MHTML)
+
+    private ExportResult ExportZip(RecordingSession session, string zipPath, bool overwriteConfirmed, bool markdown,
+        IProgress<int>? progress, CancellationToken ct)
+    {
+        if (!zipPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) zipPath += ".zip";
+        if (Directory.Exists(zipPath))
+            throw new ExportException(ExportError.DestinationExists, "A folder with this name already exists. Choose a different name.");
+        if (File.Exists(zipPath) && !overwriteConfirmed)
+            throw new ExportException(ExportError.DestinationExists, "A file with this name already exists. Choose a different name.");
+
+        var dir = Path.GetDirectoryName(zipPath)!;
+        var name = ExportNaming.SafeName(Path.GetFileNameWithoutExtension(zipPath));
+        var temp = Path.Combine(dir, $".{name}.partial-{Guid.NewGuid():N}.zip");
+        string? mdStaging = null;
+        try
+        {
+            int screenshots, without;
+            var entryTime = session.StartedAt;
+            if (entryTime.Year < 1980) entryTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+            if (markdown)
+            {
+                mdStaging = Path.Combine(Path.GetTempPath(), "StepsRecorderExport", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(mdStaging);
+                var (written, _) = StageMarkdown(session, mdStaging, name, progress, ct);
+                Verify(mdStaging, name, written);
+                screenshots = written.Count;
+                without = session.Steps.Count - written.Count;
+                using var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    AddFile(zip, name + "/" + name + ".md", Path.Combine(mdStaging, name + ".md"), entryTime);
+                    foreach (var number in written.Keys.OrderBy(n => n))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        AddFile(zip, name + "/" + ExportNaming.ScreenshotRelativePath(number),
+                            Path.Combine(mdStaging, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number)), entryTime);
+                    }
+                }
+                fs.Flush(flushToDisk: true);
+            }
+            else
+            {
+                var (sources, _) = CollectScreenshots(session);
+                screenshots = sources.Count;
+                without = session.Steps.Count - sources.Count;
+                using var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    var entry = zip.CreateEntry(name + ".mht", CompressionLevel.Optimal);
+                    entry.LastWriteTime = entryTime;
+                    using var es = entry.Open();
+                    MhtmlDocumentWriter.Write(es, session, sources, ct, progress);
+                }
+                fs.Flush(flushToDisk: true);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            using (var check = ZipFile.OpenRead(temp))
+            {
+                if (check.Entries.Count == 0) throw new ExportException(ExportError.WriteFailed, "The archive could not be verified after writing.");
+            }
+            BeforeCommit?.Invoke(temp);
+            ct.ThrowIfCancellationRequested();
+            if (File.Exists(zipPath) && !overwriteConfirmed)
+                throw new ExportException(ExportError.DestinationExists, "A file with this name was created while saving. Choose a different name.");
+            File.Move(temp, zipPath, overwrite: overwriteConfirmed);
+            return new ExportResult(zipPath, screenshots, without);
+        }
+        catch
+        {
+            TryDeleteFile(temp);
+            throw;
+        }
+        finally
+        {
+            if (mdStaging is not null) TryDeleteDirectory(mdStaging);
+        }
+    }
+
+    private static void AddFile(ZipArchive zip, string entryName, string source, DateTimeOffset time)
+    {
+        var entry = zip.CreateEntry(entryName, entryName.EndsWith(".png", StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+        entry.LastWriteTime = time;
+        using var es = entry.Open();
+        using var src = File.OpenRead(source);
+        src.CopyTo(es);
+    }
+
+    private static void WriteAllTextDurable(string path, string text)
+    {
+        using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
+        fs.Write(bytes);
+        fs.Flush(flushToDisk: true);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

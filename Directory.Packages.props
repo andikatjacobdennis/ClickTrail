@@ -1,0 +1,13 @@
+<Project>
+  <!-- All third-party versions are pinned here. See docs/DEPENDENCIES.md for licence notes. -->
+  <ItemGroup>
+    <!-- Prism 8.1.97 is the last MIT-licensed Prism release. Prism 9.x is dual licensed (community/commercial). -->
+    <PackageVersion Include="Prism.Wpf" Version="8.1.97" />
+    <PackageVersion Include="Prism.DryIoc" Version="8.1.97" />
+    <!-- Tests -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="MimeKit" Version="4.18.2" />
+  </ItemGroup>
+</Project>

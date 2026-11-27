@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>StepsRecorder.App</RootNamespace>
+    <AssemblyName>StepsRecorder</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\StepsRecorder.Presentation\Assets\StepsRecorder.ico</ApplicationIcon>
+    <AssemblyTitle>Steps Recorder (independent reimplementation)</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Prism.DryIoc" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\StepsRecorder.Presentation\StepsRecorder.Presentation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Help\StepsRecorderHelp.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

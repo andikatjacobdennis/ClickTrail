@@ -1,0 +1,48 @@
+namespace StepsRecorder.Core.Model;
+
+/// <summary>
+/// One recorded step. Captured application text (window titles, element names) is untrusted
+/// and is sanitised by <see cref="Text.UntrustedText"/> before it is stored.
+/// </summary>
+public sealed class RecordedStep
+{
+    public int Number { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+    public TimeSpan Elapsed { get; set; }
+    public ActionKind Action { get; set; }
+    /// <summary>Friendly sentence, e.g. "User left-clicked “Save” in Notepad".</summary>
+    public string Description { get; set; } = "";
+    /// <summary>Key chord such as "Ctrl+S" for keyboard steps; never typed text.</summary>
+    public string? KeyChord { get; set; }
+    /// <summary>Number of grouped repetitions (key repeats, wheel notches). 1 for a single action.</summary>
+    public int RepeatCount { get; set; } = 1;
+    /// <summary>For mouse-wheel steps: true when scrolling down (towards the user).</summary>
+    public bool ScrolledDown { get; set; }
+    public string? ApplicationName { get; set; }
+    public string? ProcessName { get; set; }
+    public int? ProcessId { get; set; }
+    public string? WindowTitle { get; set; }
+    public string? TargetName { get; set; }
+    public string? TargetControlType { get; set; }
+    public PixelRect? TargetBounds { get; set; }
+    public PixelPoint? Pointer { get; set; }
+    /// <summary>For drags: where the button was released (physical virtual-desktop pixels).</summary>
+    public PixelPoint? DragEndPoint { get; set; }
+    /// <summary>For drags: accessible name of the element under the release point (same privacy policy as targets).</summary>
+    public string? DropTargetName { get; set; }
+    /// <summary>Screenshot file name relative to the session folder (e.g. "img/0001.png").</summary>
+    public string? ScreenshotFile { get; set; }
+    /// <summary>Virtual-desktop area covered by the screenshot, in physical pixels.</summary>
+    public PixelRect? ScreenshotBounds { get; set; }
+    public ScreenshotStatus ScreenshotStatus { get; set; }
+    /// <summary>Human-readable explanation when no screenshot is available.</summary>
+    public string? ScreenshotNote { get; set; }
+    /// <summary>Number of areas permanently blacked out in the screenshot after recording.</summary>
+    public int RedactedAreas { get; set; }
+    public string? Comment { get; set; }
+    public PixelRect? CommentRegion { get; set; }
+    /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
+    public string? InspectionNote { get; set; }
+
+    public bool HasScreenshot => ScreenshotStatus == ScreenshotStatus.Captured && ScreenshotFile is not null;
+}

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>StepsRecorder.Windows</RootNamespace>
+    <!-- WPF is referenced for System.Windows.Automation (UIA client) and WIC-based PNG encoding. -->
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\StepsRecorder.Core\StepsRecorder.Core.csproj" />
+    <InternalsVisibleTo Include="StepsRecorder.IntegrationTests" />
+  </ItemGroup>
+</Project>

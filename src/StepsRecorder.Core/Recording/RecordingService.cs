@@ -1,0 +1,714 @@
+using System.Threading.Channels;
+using StepsRecorder.Core.Imaging;
+using StepsRecorder.Core.Input;
+using StepsRecorder.Core.Model;
+using StepsRecorder.Core.Settings;
+using StepsRecorder.Core.Storage;
+using StepsRecorder.Core.Text;
+
+namespace StepsRecorder.Core.Recording;
+
+public sealed record CommentInput(string Text, PixelRect? Region, CapturedFrame? Frame, string? CaptureFailure, long Timestamp);
+
+public interface IRecordingService
+{
+    RecordingSession? Session { get; }
+    bool IsObserving { get; }
+    /// <summary>Raised on a worker thread after a step has been committed to the session store.</summary>
+    event EventHandler<RecordedStep>? StepRecorded;
+    /// <summary>Raised on a worker thread for a recoverable problem (one step or one write failed); recording continues.</summary>
+    event EventHandler<Exception>? PipelineFaulted;
+    /// <summary>Raised on a worker thread when input observation itself stopped working. Recording cannot continue;
+    /// the caller should stop the recording and offer the captured steps for review.</summary>
+    event EventHandler<Exception>? ObservationFailed;
+    /// <summary>Raised on the observer thread for each click that starts or completes an action, after its screenshot
+    /// was taken. Never raised for input on recorder windows or while paused.</summary>
+    event EventHandler<LiveClick>? ClickObserved;
+    Task StartAsync();
+    Task PauseAsync();
+    Task ResumeAsync();
+    Task<RecordingSession> StopAsync();
+    Task AddCommentAsync(CommentInput comment);
+    /// <summary>Opens a previously stored, finished session (crash recovery) for review and saving.</summary>
+    void OpenForReview(RecordingSession session);
+    /// <summary>Ends the finished session. Deletes its stored data when <paramref name="deleteData"/> is true.</summary>
+    void CloseSession(bool deleteData);
+    Task ShutdownAsync();
+}
+
+/// <summary>
+/// Recording pipeline:
+/// <code>
+/// hook thread ──► raw channel ──► observer (grouping, capture, UIA start) ──► draft channel ──► committer (UIA await,
+///  (TryWrite, O(1))                (one per run, ordered)                        (ordered)      annotate, PNG, journal)
+/// </code>
+/// Screenshots are taken by the observer as soon as the event that starts an action is dequeued, so each
+/// image represents the screen at the moment of the action (normally before the target reacts). At most
+/// <see cref="MaxFramesInFlight"/> uncompressed frames exist at once; beyond that a step is recorded with a
+/// <see cref="ScreenshotStatus.Dropped"/> screenshot instead of blocking input processing.
+/// </summary>
+public sealed class RecordingService : IRecordingService
+{
+    private readonly IInputObservationService _input;
+    private readonly IWindowInfoService _windows;
+    private readonly IUiElementInspectionService _inspector;
+    private readonly IScreenCaptureService _capture;
+    private readonly IImageEncoder _encoder;
+    private readonly IRecordingStore _store;
+    private readonly ISettingsService _settings;
+    private readonly IClock _clock;
+    private readonly IClickAnnotationRenderer? _annotations;
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _sessionLock = new();
+    private Channel<StepDraft>? _drafts;
+    private Task? _committer;
+    private IInputObservationRun? _run;
+    private Task? _observer;
+    private IDisposable? _ownership;
+    private long _startTimestamp;
+    private int _framesInFlight;
+    private int _nextNumber;
+
+    public RecordingService(
+        IInputObservationService input,
+        IWindowInfoService windows,
+        IUiElementInspectionService inspector,
+        IScreenCaptureService capture,
+        IImageEncoder encoder,
+        IRecordingStore store,
+        ISettingsService settings,
+        IClock clock,
+        IClickAnnotationRenderer? annotations = null)
+    {
+        _input = input;
+        _windows = windows;
+        _inspector = inspector;
+        _capture = capture;
+        _encoder = encoder;
+        _store = store;
+        _settings = settings;
+        _clock = clock;
+        _annotations = annotations;
+    }
+
+    public int MaxFramesInFlight { get; init; } = 4;
+    public TimeSpan InspectionTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    public RecordingSession? Session { get; private set; }
+    public bool IsObserving => _run is not null;
+    internal int FramesInFlight => Volatile.Read(ref _framesInFlight);
+
+    public event EventHandler<RecordedStep>? StepRecorded;
+    public event EventHandler<Exception>? PipelineFaulted;
+    public event EventHandler<Exception>? ObservationFailed;
+    public event EventHandler<LiveClick>? ClickObserved;
+
+    // ------------------------------------------------------------------ lifecycle
+
+    public async Task StartAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Session is not null) throw new InvalidOperationException("A recording session is already open.");
+            var session = new RecordingSession
+            {
+                StartedAt = _clock.Now,
+                OperatingSystem = Environment.OSVersion.VersionString,
+            };
+            _startTimestamp = _clock.Timestamp;
+            _store.Create(session);
+            _ownership = _store.AcquireLock(session.Id);
+            _nextNumber = 0;
+            _drafts = Channel.CreateBounded<StepDraft>(new BoundedChannelOptions(256)
+            {
+                SingleReader = true,
+                FullMode = BoundedChannelFullMode.Wait,
+            });
+            Session = session;
+            var reader = _drafts.Reader;
+            _committer = Task.Run(() => CommitLoopAsync(session, reader));
+            try
+            {
+                StartRunCore();
+            }
+            catch
+            {
+                _drafts.Writer.TryComplete();
+                await _committer.ConfigureAwait(false);
+                Session = null;
+                _drafts = null;
+                _committer = null;
+                ReleaseOwnership();
+                TryDelete(session.Id);
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task PauseAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Session is null) throw new InvalidOperationException("No recording is active.");
+            await StopRunCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task ResumeAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Session is null || _drafts is null) throw new InvalidOperationException("No recording is active.");
+            if (_run is null) StartRunCore();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<RecordingSession> StopAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var session = Session ?? throw new InvalidOperationException("No recording is active.");
+            await StopRunCoreAsync().ConfigureAwait(false);
+            if (_drafts is not null)
+            {
+                _drafts.Writer.TryComplete();
+                if (_committer is not null) await _committer.ConfigureAwait(false);
+                _drafts = null;
+                _committer = null;
+                session.EndedAt ??= _clock.Now;
+                SaveSnapshot(session);
+            }
+            return session;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task AddCommentAsync(CommentInput comment)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var writer = _drafts?.Writer;
+            if (Session is null || writer is null)
+            {
+                comment.Frame?.Dispose();
+                throw new InvalidOperationException("No recording is active.");
+            }
+            var ctx = new ActionContext
+            {
+                Frame = comment.Frame,
+                CaptureFailure = comment.CaptureFailure,
+                CaptureDisabled = comment.Frame is null && comment.CaptureFailure is null,
+            };
+            await writer.WriteAsync(new StepDraft(ActionKind.Comment, comment.Timestamp, null, ctx, comment)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void OpenForReview(RecordingSession session)
+    {
+        if (Session is not null) throw new InvalidOperationException("A recording session is already open.");
+        _ownership = _store.AcquireLock(session.Id);
+        session.EndedAt ??= session.Steps.Count > 0 ? session.Steps[^1].Timestamp : session.StartedAt;
+        Session = session;
+    }
+
+    public void CloseSession(bool deleteData)
+    {
+        if (_run is not null || _drafts is not null)
+            throw new InvalidOperationException("Stop the recording before closing the session.");
+        var session = Session;
+        Session = null;
+        ReleaseOwnership();
+        if (session is not null && deleteData) TryDelete(session.Id);
+    }
+
+    public async Task ShutdownAsync()
+    {
+        if (Session is not null && (_run is not null || _drafts is not null))
+        {
+            try { await StopAsync().ConfigureAwait(false); }
+            catch (Exception ex) { PipelineFaulted?.Invoke(this, ex); }
+        }
+        ReleaseOwnership();
+    }
+
+    private void ReleaseOwnership()
+    {
+        _ownership?.Dispose();
+        _ownership = null;
+    }
+
+    private void StartRunCore()
+    {
+        var writer = _drafts!.Writer;
+        var options = _windows.GetGroupingOptions(Math.Max(1, _clock.Frequency / 1000));
+        var run = _input.Start();
+        _run = run;
+        var grouper = new InputGrouper(options);
+        _observer = Task.Run(() => ObserveLoopAsync(run, grouper, writer));
+    }
+
+    private async Task StopRunCoreAsync()
+    {
+        var run = _run;
+        if (run is null) return;
+        run.Stop();
+        if (_observer is not null) await _observer.ConfigureAwait(false);
+        if (Session is { } s)
+        {
+            lock (_sessionLock) s.DroppedInputEvents += run.DroppedEvents;
+        }
+        run.Dispose();
+        _run = null;
+        _observer = null;
+        // A paused recording is a natural checkpoint: compact the journal into a snapshot.
+        if (Session is { } session && _drafts is not null)
+        {
+            await WaitForCommitsAsync().ConfigureAwait(false);
+            SaveSnapshot(session);
+        }
+    }
+
+    /// <summary>Waits until the committer has drained drafts written so far (bounded wait).</summary>
+    private async Task WaitForCommitsAsync()
+    {
+        var reader = _drafts?.Reader;
+        if (reader is null) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (reader.Count > 0 && sw.Elapsed < TimeSpan.FromSeconds(5))
+            await Task.Delay(10).ConfigureAwait(false);
+    }
+
+    private void TryDelete(Guid id)
+    {
+        try { _store.Delete(id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* left for manual cleanup */ }
+    }
+
+    private void RaiseClick(LiveClick click)
+    {
+        try { ClickObserved?.Invoke(this, click); }
+        catch { /* a visual effect must never break recording */ }
+    }
+
+    // ------------------------------------------------------------------ observer
+
+    private async Task ObserveLoopAsync(IInputObservationRun run, InputGrouper grouper, ChannelWriter<StepDraft> writer)
+    {
+        var contexts = new Dictionary<long, ActionContext>();
+        var reader = run.Events;
+        double ticksPerMs = _clock.Frequency / 1000.0;
+        long lastId = 0;
+
+        async Task EmitAsync(IReadOnlyList<GroupedAction> actions)
+        {
+            foreach (var a in actions)
+            {
+                contexts.Remove(a.OriginEventId, out var ctx);
+                if (a.Kind == ActionKind.Drag && a.EndPoint is { } end && a.Point is { } start)
+                {
+                    if (ctx is not null && !ctx.Excluded) ctx.DropInspection = SafeInspect(end);
+                    RaiseClick(new LiveClick(LiveClickKind.DragEnd, end, start));
+                }
+                await writer.WriteAsync(new StepDraft(a.Kind, a.Timestamp, a, ctx, null)).ConfigureAwait(false);
+            }
+        }
+
+        try
+        {
+            while (true)
+            {
+                long? deadline = grouper.NextDeadline;
+                bool more;
+                if (deadline is null)
+                {
+                    more = await reader.WaitToReadAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    long remaining = deadline.Value - _clock.Timestamp;
+                    if (remaining <= 0)
+                    {
+                        await EmitAsync(grouper.FlushDue(_clock.Timestamp)).ConfigureAwait(false);
+                        continue;
+                    }
+                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(Math.Ceiling(remaining / ticksPerMs)));
+                    try
+                    {
+                        more = await reader.WaitToReadAsync(cts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        continue; // deadline reached; handled at the top of the loop
+                    }
+                }
+                if (!more) break;
+
+                while (reader.TryRead(out var e))
+                {
+                    // Event ids are consecutive per run, including events the hook had to drop. A gap means input
+                    // was lost (for example a Ctrl release): resynchronise key and button state from the real keyboard.
+                    if (e.Id != lastId + 1)
+                        await EmitAsync(grouper.Resync(SafeHeldModifiers())).ConfigureAwait(false);
+                    lastId = e.Id;
+
+                    await EmitAsync(grouper.FlushDue(e.Timestamp)).ConfigureAwait(false);
+                    var target = ResolveTarget(e);
+                    bool excluded = target?.IsRecorderOwned == true;
+                    var result = grouper.Process(e, excluded);
+                    if (result.Disposition == InputDisposition.StartsAction)
+                        contexts[e.Id] = BeginAction(e, target);
+
+                    // Live click feedback is raised only after the screenshot for the action was taken.
+                    if (e.Kind == RawInputKind.MouseDown)
+                    {
+                        if (result.Disposition == InputDisposition.StartsAction)
+                        {
+                            RaiseClick(new LiveClick(e.Button switch
+                            {
+                                MouseButton.Right => LiveClickKind.Right,
+                                MouseButton.Middle => LiveClickKind.Middle,
+                                _ => LiveClickKind.Left,
+                            }, e.Point));
+                        }
+                        else if (result.Disposition == InputDisposition.ContinuesAction
+                                 && result.Emitted.Any(a => a.Kind == ActionKind.DoubleClick))
+                        {
+                            RaiseClick(new LiveClick(LiveClickKind.Double, e.Point));
+                        }
+                    }
+                    await EmitAsync(result.Emitted).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // Observation can no longer continue. Pending steps are still flushed below.
+            ObservationFailed?.Invoke(this, ex);
+        }
+        finally
+        {
+            try { await EmitAsync(grouper.FlushAll()).ConfigureAwait(false); }
+            catch (Exception ex) { PipelineFaulted?.Invoke(this, ex); }
+            foreach (var c in contexts.Values) c.Dispose();
+        }
+    }
+
+    private IReadOnlyCollection<int> SafeHeldModifiers()
+    {
+        try { return _windows.GetHeldModifierKeys(); }
+        catch { return Array.Empty<int>(); }
+    }
+
+    private Task<UiElementInfo> SafeInspect(PixelPoint point)
+    {
+        try { return _inspector.InspectAtAsync(point); }
+        catch (Exception ex) { return Task.FromResult(UiElementInfo.Unavailable("the element could not be inspected (" + ex.GetType().Name + ")")); }
+    }
+
+    private WindowTarget? ResolveTarget(in RawInputEvent e)
+    {
+        try
+        {
+            return e.Kind switch
+            {
+                RawInputKind.MouseDown or RawInputKind.MouseWheel => _windows.TargetAt(e.Point),
+                RawInputKind.KeyDown or RawInputKind.KeyUp => _windows.ForegroundTarget(),
+                _ => null,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private ActionContext BeginAction(in RawInputEvent e, WindowTarget? target)
+    {
+        var ctx = new ActionContext { Target = target };
+        bool isMouse = e.Kind is RawInputKind.MouseDown or RawInputKind.MouseWheel or RawInputKind.MouseUp;
+        PixelPoint capturePoint = isMouse
+            ? e.Point
+            : target?.Bounds is { IsEmpty: false } b ? new PixelPoint(b.X + b.Width / 2, b.Y + b.Height / 2) : default;
+
+        // 1. Screenshot first: closest to the moment of the action.
+        if (!_settings.Current.EnableScreenCapture)
+        {
+            ctx.CaptureDisabled = true;
+        }
+        else if (Interlocked.Increment(ref _framesInFlight) > MaxFramesInFlight)
+        {
+            Interlocked.Decrement(ref _framesInFlight);
+            ctx.CaptureDropped = true;
+        }
+        else
+        {
+            CaptureResult r;
+            try { r = _capture.CaptureMonitorAt(capturePoint); }
+            catch (Exception ex) { r = CaptureResult.Failed("unexpected capture error (" + ex.GetType().Name + ")"); }
+            if (r.Frame is not null)
+            {
+                r.Frame.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
+                ctx.Frame = r.Frame;
+            }
+            else
+            {
+                Interlocked.Decrement(ref _framesInFlight);
+                ctx.CaptureFailure = r.FailureReason ?? "unknown capture error";
+            }
+        }
+
+        // 2. UI Automation runs on its own worker; the committer awaits it with a timeout.
+        if (e.Kind == RawInputKind.MouseDown && !ctx.Excluded)
+            ctx.Inspection = SafeInspect(e.Point);
+
+        // 3. Window and process description (bounded by timeouts inside the service).
+        if (target is not null)
+        {
+            try { ctx.Window = _windows.Describe(target); }
+            catch { ctx.Window = null; }
+        }
+        return ctx;
+    }
+
+    // ------------------------------------------------------------------ committer
+
+    private async Task CommitLoopAsync(RecordingSession session, ChannelReader<StepDraft> reader)
+    {
+        await foreach (var draft in reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            try
+            {
+                var step = await CommitAsync(session, draft).ConfigureAwait(false);
+                StepRecorded?.Invoke(this, step);
+            }
+            catch (Exception ex)
+            {
+                PipelineFaulted?.Invoke(this, ex);
+            }
+            finally
+            {
+                draft.Dispose();
+            }
+        }
+    }
+
+    private async Task<UiElementInfo> AwaitInspection(Task<UiElementInfo> inspection)
+    {
+        var completed = await Task.WhenAny(inspection, Task.Delay(InspectionTimeout)).ConfigureAwait(false);
+        return completed == inspection && inspection.IsCompletedSuccessfully
+            ? inspection.Result
+            : UiElementInfo.Unavailable("UI Automation did not respond in time");
+    }
+
+    private async Task<RecordedStep> CommitAsync(RecordingSession session, StepDraft d)
+    {
+        var ctx = d.Context;
+        var elapsed = TimeSpan.FromSeconds(Math.Max(0, d.Timestamp - _startTimestamp) / (double)_clock.Frequency);
+        var step = new RecordedStep
+        {
+            Number = ++_nextNumber,
+            Action = d.Kind,
+            Elapsed = elapsed,
+            Timestamp = session.StartedAt + elapsed,
+            WindowTitle = UntrustedText.SingleLine(ctx?.Window?.WindowTitle),
+            ProcessName = UntrustedText.SingleLine(ctx?.Window?.ProcessName, 100),
+            ApplicationName = UntrustedText.SingleLine(ctx?.Window?.ApplicationName, 100),
+            ProcessId = ctx?.Target?.ProcessId,
+        };
+        if (d.Action is { } a)
+        {
+            step.Pointer = a.Point;
+            step.KeyChord = a.KeyChord;
+            step.RepeatCount = a.RepeatCount;
+            step.ScrolledDown = a.WheelDown;
+            if (a.Kind == ActionKind.Drag) step.DragEndPoint = a.EndPoint;
+        }
+        if (d.Comment is { } c)
+        {
+            step.Comment = UntrustedText.Multiline(c.Text);
+            step.CommentRegion = c.Region is { IsEmpty: false } ? c.Region : null;
+        }
+
+        if (ctx?.Inspection is { } inspection)
+        {
+            var info = await AwaitInspection(inspection).ConfigureAwait(false);
+            step.TargetName = UntrustedText.SingleLine(info.Name, 100);
+            step.TargetControlType = UntrustedText.SingleLine(info.ControlType, 40);
+            step.TargetBounds = info.Bounds;
+            step.InspectionNote = info.Note;
+        }
+        if (ctx?.DropInspection is { } drop)
+        {
+            var info = await AwaitInspection(drop).ConfigureAwait(false);
+            step.DropTargetName = UntrustedText.SingleLine(info.Name, 100);
+        }
+        step.Description = StepText.Describe(step);
+
+        // Screenshot.
+        if (ctx?.Frame is { } frame)
+        {
+            try
+            {
+                PixelRect? highlight = d.Kind switch
+                {
+                    ActionKind.Comment => step.CommentRegion?.Intersect(frame.Bounds),
+                    ActionKind.KeyPress => null,
+                    _ => FrameAnnotator.ChooseHighlight(frame.Bounds, step.Pointer, step.TargetBounds),
+                };
+                if (highlight is { IsEmpty: false } h) FrameAnnotator.DrawRectangle(frame, h);
+                AnnotateClick(step, frame);
+                string? relative = null;
+                try
+                {
+                    using (var stream = _store.CreateScreenshot(session.Id, step.Number, out relative))
+                        _encoder.EncodePng(frame, stream);
+                    step.ScreenshotFile = relative;
+                    step.ScreenshotBounds = frame.Bounds;
+                    step.ScreenshotStatus = ScreenshotStatus.Captured;
+                }
+                catch (Exception ex)
+                {
+                    step.ScreenshotStatus = ScreenshotStatus.Failed;
+                    step.ScreenshotNote = DescribeIoFailure(ex);
+                    if (relative is not null)
+                    {
+                        try { _store.DeleteScreenshot(session.Id, relative); } catch { /* best effort */ }
+                    }
+                }
+            }
+            finally
+            {
+                frame.Dispose();
+                ctx.Frame = null;
+            }
+        }
+        else if (ctx?.CaptureDropped == true)
+        {
+            step.ScreenshotStatus = ScreenshotStatus.Dropped;
+        }
+        else if (ctx?.CaptureFailure is { } failure)
+        {
+            step.ScreenshotStatus = ScreenshotStatus.Failed;
+            step.ScreenshotNote = failure;
+        }
+        else
+        {
+            step.ScreenshotStatus = ScreenshotStatus.Disabled;
+        }
+
+        IReadOnlyList<string> released;
+        List<RecordedStep> expiredSteps;
+        lock (_sessionLock)
+        {
+            if (step.ScreenshotStatus is ScreenshotStatus.Failed or ScreenshotStatus.Dropped) session.FailedCaptures++;
+            session.Steps.Add(step);
+            var before = session.Steps.Where(s => s.HasScreenshot).ToList();
+            released = ScreenshotRetention.Apply(session.Steps, _settings.Current.RecentScreenCaptureCount);
+            expiredSteps = before.Where(s => s.ScreenshotStatus == ScreenshotStatus.Expired).ToList();
+        }
+        try
+        {
+            _store.AppendStep(session.Id, step);
+            foreach (var s in expiredSteps) _store.AppendExpired(session.Id, s.Number);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            PipelineFaulted?.Invoke(this, ex);
+        }
+        foreach (var file in released)
+        {
+            try { _store.DeleteScreenshot(session.Id, file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* stays on disk until the session is closed */ }
+        }
+        return step;
+    }
+
+    /// <summary>Draws the static click marker (and drag arrow) when screenshot annotations are on.</summary>
+    private void AnnotateClick(RecordedStep step, CapturedFrame frame)
+    {
+        if (_annotations is null) return;
+        var plan = ClickAnnotationPlanner.Plan(step.Action, step.Pointer, step.DragEndPoint, frame.Bounds, frame.Scale,
+            _settings.Current.Clicks);
+        if (plan is null) return;
+        try
+        {
+            _annotations.Render(frame, plan);
+        }
+        catch (Exception ex)
+        {
+            step.InspectionNote = (step.InspectionNote is null ? "" : step.InspectionNote + "; ")
+                                  + "the click marker could not be drawn (" + ex.GetType().Name + ")";
+        }
+    }
+
+    private void SaveSnapshot(RecordingSession session)
+    {
+        try
+        {
+            lock (_sessionLock) _store.Save(session);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            PipelineFaulted?.Invoke(this, ex);
+        }
+    }
+
+    internal static string DescribeIoFailure(Exception ex) => ex switch
+    {
+        IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => "the disk is full",
+        UnauthorizedAccessException => "access to the session folder was denied",
+        IOException => "the screenshot file could not be written",
+        _ => "the screenshot could not be encoded (" + ex.GetType().Name + ")",
+    };
+
+    // ------------------------------------------------------------------ drafts
+
+    private sealed class ActionContext : IDisposable
+    {
+        public WindowTarget? Target;
+        public WindowContext? Window;
+        public CapturedFrame? Frame;
+        public string? CaptureFailure;
+        public bool CaptureDisabled;
+        public bool CaptureDropped;
+        public Task<UiElementInfo>? Inspection;
+        public Task<UiElementInfo>? DropInspection;
+        public bool Excluded => Target?.IsRecorderOwned == true;
+
+        public void Dispose()
+        {
+            Frame?.Dispose();
+            Frame = null;
+        }
+    }
+
+    private sealed record StepDraft(ActionKind Kind, long Timestamp, GroupedAction? Action, ActionContext? Context, CommentInput? Comment) : IDisposable
+    {
+        public void Dispose() => Context?.Dispose();
+    }
+}

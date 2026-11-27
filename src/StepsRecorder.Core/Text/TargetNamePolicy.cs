@@ -1,0 +1,41 @@
+namespace StepsRecorder.Core.Text;
+
+/// <summary>How a UI element's accessible name may relate to text the user typed.</summary>
+public enum TargetKind
+{
+    /// <summary>Buttons, menu items, list items and similar: the name is a caption.</summary>
+    Other,
+    /// <summary>Text boxes and documents: some applications expose the typed content as the name.</summary>
+    Editable,
+    /// <summary>Password fields.</summary>
+    Password,
+}
+
+/// <summary>
+/// Decides which name may be recorded for an action target. For editable and password controls the element's
+/// own name is never used, because some applications expose typed text (even short text) as the name. Only the
+/// name of a separate label element (UI Automation LabeledBy) is accepted for them.
+/// </summary>
+public static class TargetNamePolicy
+{
+    public const string EditableNote = "the name of this text field was not recorded because it may contain typed text";
+    public const string PasswordNote = "password field: only its label is recorded";
+    public const string NoNameNote = "the element has no accessible name";
+
+    public static (string? Name, string? Note) Choose(string? elementName, TargetKind kind, string? labelName)
+    {
+        var label = Clean(labelName);
+        switch (kind)
+        {
+            case TargetKind.Password:
+                return (label, PasswordNote);
+            case TargetKind.Editable:
+                return label is null ? (null, EditableNote) : (label, null);
+            default:
+                var name = Clean(elementName);
+                return name is null ? (null, NoNameNote) : (name, null);
+        }
+    }
+
+    private static string? Clean(string? s) => UntrustedText.SingleLine(s, 100);
+}
