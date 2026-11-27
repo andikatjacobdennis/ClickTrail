@@ -82,10 +82,19 @@ return 0;
 /// <summary>Windows OCR over the captured image to find sensitive text the page helper cannot see (iframes).</summary>
 static class Ocr
 {
-    // Emails, tenant domains and the account holder's name fragments, checked on the raw OCR text.
+    // Emails and tenant domains, plus private terms (names, handles) kept OUTSIDE the repository, one per line, in
+    // %LOCALAPPDATA%\PaneShot\redact-terms.txt or the PANESHOT_REDACT environment variable (separated by ';').
     static readonly System.Text.RegularExpressions.Regex Named = new(
-        @"[\w.+-]+@[\w-]+\.\w+|onmicrosoft",
+        @"[\w.+-]+@[\w-]+\.\w+|onmicrosoft" + string.Concat(PrivateTerms().Select(t => "|" + System.Text.RegularExpressions.Regex.Escape(t))),
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    static IEnumerable<string> PrivateTerms()
+    {
+        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PaneShot", "redact-terms.txt");
+        var fromFile = File.Exists(file) ? File.ReadAllLines(file) : Array.Empty<string>();
+        var fromEnv = (Environment.GetEnvironmentVariable("PANESHOT_REDACT") ?? "").Split(';');
+        return fromFile.Concat(fromEnv).Select(t => t.Trim()).Where(t => t.Length >= 3 && !t.StartsWith('#'));
+    }
 
     // GUIDs (subscription and tenant IDs), checked after undoing common OCR confusions (S->5, O->0, I/l->1).
     static readonly System.Text.RegularExpressions.Regex GuidLike = new(
