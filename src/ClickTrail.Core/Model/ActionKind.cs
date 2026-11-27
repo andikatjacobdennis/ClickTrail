@@ -10,6 +10,8 @@ public enum ActionKind
     MouseWheel,
     KeyPress,
     Comment,
+    /// <summary>A text-only step added in the review (tip, warning, heading). Never has a screenshot.</summary>
+    Note,
 }
 
 public enum ScreenshotStatus
@@ -24,4 +26,6 @@ public enum ScreenshotStatus
     Failed,
     /// <summary>The screenshot was skipped because the capture pipeline was overloaded.</summary>
     Dropped,
+    /// <summary>The step never has a screenshot (a note added in the review).</summary>
+    NotApplicable,
 }

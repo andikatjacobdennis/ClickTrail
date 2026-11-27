@@ -60,6 +60,9 @@ public sealed class SessionEditorTests : IDisposable
     {
         var removedFile = _store.ResolveScreenshot(_session.Id, _session.Steps[1].ScreenshotFile)!;
         Assert.True(_editor.RemoveStep(_session, 2));
+        // Kept on disk so the removal can be undone; never exported (no step refers to it) and purged on save.
+        Assert.True(File.Exists(removedFile));
+        Assert.Equal(1, _editor.PurgeRemovedScreenshots(_session));
         Assert.False(File.Exists(removedFile));
         Assert.Equal(new[] { 1, 2 }, _session.Steps.Select(s => s.Number));
         Assert.Equal(new[] { "step 1", "step 3" }, _session.Steps.Select(s => s.Description));

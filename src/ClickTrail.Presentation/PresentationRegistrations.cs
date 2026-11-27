@@ -32,6 +32,7 @@ public static class PresentationRegistrations
         r.RegisterSingleton<IImageEncoder, WicPngEncoder>();
         r.RegisterSingleton<ClickTrail.Core.Editing.IImageDecoder, WicPngEncoder>();
         r.RegisterSingleton<ClickTrail.Core.Editing.ISessionEditor, ClickTrail.Core.Editing.SessionEditor>();
+        r.RegisterSingleton<ClickTrail.Core.Editing.IReviewEditor, ClickTrail.Core.Editing.ReviewEditor>();
         r.RegisterSingleton<ClickTrail.Core.Imaging.IClickAnnotationRenderer, WpfClickAnnotationRenderer>();
 
         // Export
@@ -40,6 +41,7 @@ public static class PresentationRegistrations
         // Presentation
         r.RegisterSingleton<IMessageService, MessageBoxService>();
         r.RegisterSingleton<IThemeService, ThemeService>();
+        r.RegisterSingleton<IStepEditUi, StepEditUi>();
         r.RegisterSingleton<IFileDialogService, Win32FileDialogService>();
         r.RegisterSingleton<IShellService, ShellService>();
         r.RegisterSingleton<ICommentUi, CommentUi>();

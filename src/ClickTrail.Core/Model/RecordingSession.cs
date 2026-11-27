@@ -15,6 +15,14 @@ public sealed class RecordingSession
     public int FailedCaptures { get; set; }
     public bool IsSaved { get; set; }
     public string? OperatingSystem { get; set; }
+    /// <summary>Document title chosen in the review; exports fall back to "Recorded Steps".</summary>
+    public string? Title { get; set; }
+    public string? Author { get; set; }
+    /// <summary>Short introduction shown under the title in exports.</summary>
+    public string? Summary { get; set; }
+
+    public const string DefaultTitle = "Recorded Steps";
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? DefaultTitle : Title.Trim();
 
     public TimeSpan Duration => (EndedAt ?? StartedAt) - StartedAt;
 }

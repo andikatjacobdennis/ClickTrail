@@ -70,14 +70,16 @@ public static class MhtmlDocumentWriter
         static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
-        sb.Append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Recorded Steps</title>\n");
+        sb.Append($"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{H(session.DisplayTitle)}</title>\n");
         sb.Append("<style>body{font-family:'Segoe UI',Tahoma,sans-serif;font-size:10pt;margin:16px;color:#000}")
           .Append("h1{font-size:14pt;color:#1F497D}h2{font-size:12pt;color:#1F497D;margin-top:24px}")
           .Append(".step{margin:12px 0 20px 0}.title{font-weight:bold;background:#E8EEF7;padding:4px 6px}")
           .Append(".comment{border-left:3px solid #4F81BD;padding:4px 8px;margin:6px 0;white-space:pre-wrap}")
           .Append("img{max-width:100%;border:1px solid #A0A0A0;margin-top:6px}.missing{font-style:italic;color:#555}")
           .Append("table{border-collapse:collapse}td{padding:2px 8px 2px 0;vertical-align:top}</style></head><body>\n");
-        sb.Append("<h1>Recorded Steps</h1>\n");
+        sb.Append($"<h1>{H(session.DisplayTitle)}</h1>\n");
+        if (session.Summary is { Length: > 0 }) sb.Append($"<p style=\"white-space:pre-wrap\">{H(session.Summary)}</p>\n");
+        if (session.Author is { Length: > 0 }) sb.Append($"<p>Author: {H(session.Author)}</p>\n");
         sb.Append("<p>This document contains the steps recorded on this computer, with screenshots where available. ")
           .Append("Screenshots may show other information that was visible on the screen; review them before sharing.</p>\n");
         sb.Append("<p><a href=\"#steps\">Review the recorded steps</a><br><a href=\"#details\">Review the additional details</a></p>\n");
@@ -85,6 +87,12 @@ public static class MhtmlDocumentWriter
 
         foreach (var s in session.Steps.OrderBy(s => s.Number))
         {
+            if (s.IsNote)
+            {
+                sb.Append($"<div class=\"step\" id=\"step{s.Number}\"><div class=\"title\">Step {s.Number}: Note</div>\n")
+                  .Append($"<div class=\"comment\">{H(s.Description)}</div></div>\n");
+                continue;
+            }
             var time = s.Timestamp.ToString("yyyy-MM-dd HH:mm:ss zzz", inv);
             sb.Append($"<div class=\"step\" id=\"step{s.Number}\"><div class=\"title\">Step {s.Number}: ({H(time)}) {H(s.Description)}</div>\n");
             if (s.Comment is { Length: > 0 }) sb.Append($"<div class=\"comment\">{H(s.Comment)}</div>\n");

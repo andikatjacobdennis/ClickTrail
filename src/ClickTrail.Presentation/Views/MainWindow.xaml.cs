@@ -23,6 +23,7 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         viewModel.ScreenshotRequested += (_, request) => ShowScreenshot(request.Step, request.Redact);
+        viewModel.StepFocusRequested += (_, number) => Review.ScrollToStep(number);
         viewModel.ReviewRebuilt += (_, _) =>
         {
             // Step numbers changed: close viewers that show the old list.
@@ -71,6 +72,28 @@ public partial class MainWindow : Window
         var area = SystemParameters.WorkArea;
         if (Left + Width > area.Right) Left = Math.Max(area.Left, area.Right - Width);
         if (Top + Height > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+    }
+
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (_vm.IsReviewMode && e.Key == System.Windows.Input.Key.F
+            && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    private void SearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape && SearchBox.Text.Length > 0)
+        {
+            SearchBox.Clear();
+            e.Handled = true;
+        }
     }
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)

@@ -24,13 +24,26 @@
 
         <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">
             <StackPanel Margin="0,0,0,6">
-                <TextBlock Text="Recorded Steps" FontSize="{DynamicResource ReviewHeadingFontSize}"
+                <TextBlock Text="{Binding Title}" FontSize="{DynamicResource ReviewHeadingFontSize}" TextWrapping="Wrap"
                            Foreground="{DynamicResource ReviewHeadingBrush}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Author, StringFormat='By {0}'}" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                           Visibility="{Binding HasAuthor, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="{Binding Introduction}" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding HasIntroduction, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Margin="0,6,0,0">
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditDetailsCommand, ElementName=Root}"
+                               ToolTip="Title, author and introduction used in the review and in every export">Edit title and details...</Hyperlink>
+                    <Run Text="   " />
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.AddNoteCommand, ElementName=Root}"
+                               ToolTip="Add a text-only note before the first step">Add a note at the start...</Hyperlink>
+                </TextBlock>
                 <TextBlock TextWrapping="Wrap" Margin="0,8,0,0">
                     These are the steps recorded on this computer. Screenshots show everything that was visible on the
                     screen when each step was recorded, so review them before you share this recording.
                 </TextBlock>
                 <TextBlock Text="{Binding Summary}" Margin="0,6,0,0" />
+                <TextBlock Text="{Binding FilterText}" Margin="0,4,0,0" FontWeight="SemiBold"
+                           Visibility="{Binding IsFiltered, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Text="{Binding Notes}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Margin="0,10,0,0">
@@ -54,6 +67,18 @@
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Next_Click">Next</Hyperlink>
                         <Run Text="   " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditStepCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Change the description or the note of this step">Edit...</Hyperlink>
+                        <Run Text=" " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.MoveUpCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Move this step up">Up</Hyperlink>
+                        <Run Text=" " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.MoveDownCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Move this step down">Down</Hyperlink>
+                        <Run Text=" " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.AddNoteCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Add a text-only note (tip, warning, explanation) after this step">Add note...</Hyperlink>
+                        <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RedactCommand, ElementName=Root}"
                                    CommandParameter="{Binding}" ToolTip="Hide parts of this screenshot before sharing">Redact...</Hyperlink>
                         <Run Text=" " />
@@ -79,18 +104,8 @@
                     </Border>
                 </Button>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
-                           Text="{Binding MissingScreenshotText}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasScreenshot}" Value="False">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                           Text="{Binding MissingScreenshotText}"
+                           Visibility="{Binding ShowMissingScreenshot, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </DataTemplate>
 

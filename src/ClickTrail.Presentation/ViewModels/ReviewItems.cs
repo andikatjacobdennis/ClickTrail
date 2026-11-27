@@ -11,12 +11,21 @@ namespace ClickTrail.Presentation.ViewModels;
 /// <summary>The introduction at the top of the review document.</summary>
 public sealed class ReviewHeaderViewModel
 {
-    public ReviewHeaderViewModel(RecordingSession session)
+    /// <param name="shownCount">Number of steps that match the search, or null when the review is not filtered.</param>
+    public ReviewHeaderViewModel(RecordingSession session, int? shownCount = null)
     {
         StepCount = session.Steps.Count;
+        Title = session.DisplayTitle;
+        Author = session.Author;
+        Introduction = session.Summary;
         Summary = StepCount == 0
             ? "No steps were recorded."
             : StepCount == 1 ? "1 step was recorded." : $"{StepCount} steps were recorded.";
+        if (shownCount is { } shown)
+        {
+            IsFiltered = true;
+            FilterText = shown == 0 ? "No steps match the search." : shown == 1 ? "1 step matches the search." : $"{shown} steps match the search.";
+        }
         int failed = session.FailedCaptures, dropped = session.DroppedInputEvents;
         var notes = new List<string>();
         if (failed > 0) notes.Add(failed == 1 ? "1 screenshot could not be captured." : $"{failed} screenshots could not be captured.");
@@ -25,6 +34,13 @@ public sealed class ReviewHeaderViewModel
     }
 
     public int StepCount { get; }
+    public string Title { get; }
+    public string? Author { get; }
+    public bool HasAuthor => !string.IsNullOrEmpty(Author);
+    public string? Introduction { get; }
+    public bool HasIntroduction => !string.IsNullOrEmpty(Introduction);
+    public bool IsFiltered { get; }
+    public string? FilterText { get; }
     public string Summary { get; }
     public string Notes { get; }
     public bool HasNotes => Notes.Length > 0;
@@ -47,12 +63,17 @@ public sealed class StepViewModel : BindableBase
     public int Number => Step.Number;
     public string AnchorName => "step" + Step.Number;
 
-    /// <summary>"Step 3: (15/01/2026 10:30:04) User left-clicked “Save” in Notepad".</summary>
-    public string Header =>
-        $"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}";
+    /// <summary>"Step 3: (15/01/2026 10:30:04) User left-clicked “Save” in Notepad"; notes read "Step 4: Note".</summary>
+    public string Header => Step.IsNote
+        ? $"Step {Step.Number}: Note"
+        : $"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}";
 
-    public string? Comment => string.IsNullOrEmpty(Step.Comment) ? null : Step.Comment;
+    public bool IsNote => Step.IsNote;
+    /// <summary>The text shown in the note box: a note step's text, or a recorded step's comment.</summary>
+    public string? Comment => Step.IsNote ? Step.Description : string.IsNullOrEmpty(Step.Comment) ? null : Step.Comment;
     public bool HasComment => Comment is not null;
+    /// <summary>"No screenshot" explanation; never shown for notes, which have no screenshot by design.</summary>
+    public bool ShowMissingScreenshot => !Step.IsNote && !HasScreenshot;
     public bool HasScreenshot => Step.HasScreenshot && ScreenshotPath is not null;
     public string? ScreenshotPath => Step.HasScreenshot ? _resolvePath() : null;
     public string MissingScreenshotText => "No screenshot is available for this step. " + StepText.ScreenshotUnavailableReason(Step);

@@ -25,6 +25,7 @@ public static class StepText
             ActionKind.MouseWheel => $"User scrolled {(s.ScrolledDown ? "down" : "up")}{Times(s.RepeatCount)}{inApp}",
             ActionKind.KeyPress => $"User pressed {s.KeyChord}{Times(s.RepeatCount)}{inApp}",
             ActionKind.Comment => "User comment",
+            ActionKind.Note => "Note",
             _ => "User action" + inApp,
         };
     }
@@ -43,6 +44,8 @@ public static class StepText
 
     public static string Heading(RecordedStep s)
     {
+        if ((s.DescriptionEdited || s.IsNote) && !string.IsNullOrWhiteSpace(s.Description))
+            return FirstLine(s.Description).TrimEnd('.');
         string? app = Context(s);
         string target = s.TargetName is not null ? "“" + s.TargetName + "”" : app is not null ? "in " + app : "";
         string With(string verb) => target.Length == 0 ? verb : verb + " " + target;
@@ -56,8 +59,16 @@ public static class StepText
             ActionKind.MouseWheel => "Scroll " + (s.ScrolledDown ? "down" : "up") + (app is null ? "" : " in " + app),
             ActionKind.KeyPress => "Press " + s.KeyChord,
             ActionKind.Comment => "Add comment",
+            ActionKind.Note => "Note",
             _ => "Action",
         };
+    }
+
+    private static string FirstLine(string text)
+    {
+        var t = text.Trim();
+        int nl = t.IndexOfAny(new[] { '\r', '\n' });
+        return nl < 0 ? t : t[..nl].TrimEnd();
     }
 
     private static string Times(int count) => count > 1 ? $" {count} times" : "";
@@ -68,6 +79,7 @@ public static class StepText
         ScreenshotStatus.Expired => "This screenshot was not kept because only the most recent screenshots are stored (see Settings).",
         ScreenshotStatus.Dropped => "The screenshot was skipped because the recorder was busy processing earlier steps.",
         ScreenshotStatus.Failed => "The screen could not be captured" + (s.ScreenshotNote is null ? "." : ": " + s.ScreenshotNote.TrimEnd('.') + "."),
+        ScreenshotStatus.NotApplicable => "",
         _ => "No screenshot is available for this step.",
     };
 }

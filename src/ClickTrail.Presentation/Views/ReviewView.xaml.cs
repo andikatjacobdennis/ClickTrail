@@ -19,6 +19,9 @@ public partial class ReviewView : UserControl
 
     public void ScrollToTop() => FindScroller()?.ScrollToTop();
 
+    /// <summary>Brings a step into view after an edit (moving, inserting, editing).</summary>
+    public void ScrollToStep(int number) => ScrollToItem(Vm?.ReviewSteps.FirstOrDefault(s => s.Number == number));
+
     private ScrollViewer? FindScroller() =>
         Document.Template.FindName("PART_Scroller", Document) as ScrollViewer;
 

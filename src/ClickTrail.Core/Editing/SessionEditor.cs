@@ -14,8 +14,14 @@ public interface IImageDecoder
 /// <summary>Edits a finished recording before it is shared. All edits are permanent in the session store.</summary>
 public interface ISessionEditor
 {
-    /// <summary>Removes a step and its screenshot, then renumbers the remaining steps 1..n.</summary>
+    /// <summary>
+    /// Removes a step and renumbers the remaining steps 1..n. Its screenshot file stays in the session store until
+    /// <see cref="PurgeRemovedScreenshots"/> (so the removal can be undone); it is never exported.
+    /// </summary>
     bool RemoveStep(RecordingSession session, int stepNumber);
+
+    /// <summary>Deletes screenshot files of removed steps that no step refers to any more. Returns the number deleted.</summary>
+    int PurgeRemovedScreenshots(RecordingSession session) => 0;
 
     /// <summary>
     /// Permanently covers areas of a step's screenshot with solid black. Rectangles are in image pixels.
@@ -29,6 +35,8 @@ public sealed class SessionEditor : ISessionEditor
     private readonly IRecordingStore _store;
     private readonly IImageEncoder _encoder;
     private readonly IImageDecoder _decoder;
+
+    private readonly Dictionary<Guid, HashSet<string>> _removedFiles = new();
 
     public SessionEditor(IRecordingStore store, IImageEncoder encoder, IImageDecoder decoder)
     {
@@ -44,8 +52,8 @@ public sealed class SessionEditor : ISessionEditor
         session.Steps.Remove(step);
         if (step.ScreenshotFile is { } file)
         {
-            try { _store.DeleteScreenshot(session.Id, file); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with the session later */ }
+            if (!_removedFiles.TryGetValue(session.Id, out var set)) _removedFiles[session.Id] = set = new(StringComparer.OrdinalIgnoreCase);
+            set.Add(file);
         }
         if (step.ScreenshotStatus is ScreenshotStatus.Failed or ScreenshotStatus.Dropped && session.FailedCaptures > 0)
             session.FailedCaptures--;
@@ -55,6 +63,20 @@ public sealed class SessionEditor : ISessionEditor
         session.IsSaved = false;
         _store.Save(session);
         return true;
+    }
+
+    public int PurgeRemovedScreenshots(RecordingSession session)
+    {
+        if (!_removedFiles.TryGetValue(session.Id, out var set)) return 0;
+        var referenced = session.Steps.Select(s => s.ScreenshotFile).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int deleted = 0;
+        foreach (var file in set.Where(f => !referenced.Contains(f)).ToList())
+        {
+            try { _store.DeleteScreenshot(session.Id, file); deleted++; set.Remove(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with the session later */ }
+        }
+        set.RemoveWhere(referenced.Contains);
+        return deleted;
     }
 
     public bool Redact(RecordingSession session, int stepNumber, IReadOnlyList<PixelRect> imageRects)

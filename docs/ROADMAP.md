@@ -1,8 +1,36 @@
 # Roadmap — from Steps Recorder to a professional guide + video tool
 
-**Goal:** the best free, local Windows tool for step-by-step guides **and** coding / software video tutorials.
+**Goal:** the best free, local Windows tool for **software documentation** — step-by-step guides **and** coding /
+software video tutorials — for **any** application: web apps, modern desktop apps and legacy software.
 One recording produces a written guide (Markdown, HTML, PDF, Word), a video (MP4/WebM/GIF) and video chapters —
 with no account, no cloud, no watermark and no export paywall.
+
+### Design principles: extremely intuitive, highly configurable
+
+* **Works with zero setup.** Press Record, do the task, press Stop: the defaults produce a good guide.
+* **One-click presets** instead of option hunting: *SOP guide*, *Bug report*, *Coding video*, *Training video*,
+  *Privacy-first* — each a saved profile users can copy and adjust.
+* **Progressive disclosure.** Common options first, advanced ones behind "More options"; a tabbed, **searchable**
+  Settings window; every option has a plain-language description.
+* **Everything is undoable** in the review; destructive actions say exactly what will happen.
+* **Keyboard first:** every command has a shortcut, shown in tooltips and in a Ctrl+K command palette.
+* **Discoverable:** first-run tour (skippable), empty states that explain the next step, contextual tips.
+* **Accessible:** screen-reader names, full keyboard use, high contrast, 200 % text scaling.
+
+See also [COMPETITORS.md](COMPETITORS.md) — 98 tools (33 open source) compared.
+
+### Works with web, desktop and legacy software
+
+Step names come from the richest source each application offers, falling back automatically:
+
+| Application kind | Source of step names | Status |
+|---|---|---|
+| Web apps in Edge / Chrome / Firefox | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | names ✅, URL ⬜ (#101) |
+| Modern desktop (WPF, WinForms, UWP/WinUI, Office, Electron) | UI Automation | ✅ |
+| Classic Win32 / MFC / VB6 / Delphi / PowerBuilder | UI Automation → MSAA (IAccessible) → window class + control text | ⬜ (#102) |
+| Java Swing / AWT (Oracle Forms, many ERP clients) | Java Access Bridge | ⬜ (#103) |
+| SAP GUI for Windows | UI Automation / SAP GUI accessibility | ⬜ (#104) |
+| Citrix, RDP, VDI, mainframe 3270/5250 terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (Windows OCR), labelled "read from screen" | ⬜ (#105) |
 
 Status: ✅ done · 🔨 in progress · ⬜ planned. Features are built in tested batches; each batch ends with the
 unit tests green and the app checked on screen.
@@ -30,22 +58,22 @@ automatic redaction, CLI + enterprise policy, and video + guide from one recordi
 5. ✅ Classic Windows 10 look kept as an option
 6. ✅ Dark title bars on every window
 
-## Batch 2 — Review editing
+## Batch 2 — Review editing 🔨
 
-7. ⬜ Edit a step's description inline
-8. ⬜ Add / edit / delete a step's note (comment)
-9. ⬜ Reorder steps (move up / down, drag)
-10. ⬜ Insert a manual text-only step (tip, warning, heading)
+7. ✅ Edit a step's description (Edit... form; edited text also becomes the export heading)
+8. ✅ Add / edit / delete a step's note (comment)
+9. ✅ Reorder steps (move up / down) — drag and drop ⬜
+10. ✅ Insert a manual text-only step (tip, warning, heading)
 11. ⬜ Merge two steps · split a step
-12. ⬜ Undo / redo for every edit
-13. ⬜ Search and filter steps
-14. ⬜ Rename the recording (title, author, description)
+12. ✅ Undo / redo for every edit
+13. ✅ Search and filter steps
+14. ✅ Rename the recording (title, author, description)
 15. ⬜ Crop a screenshot
 16. ⬜ Annotate: arrow, rectangle, ellipse, text callout, numbered badge
 17. ⬜ Blur / pixelate as well as black-box redaction (blur clearly labelled as weaker)
 18. ⬜ Replace or re-take a screenshot
 19. ⬜ Zoomed close-up image of the clicked element (crop around the target)
-20. ⬜ Keyboard shortcuts in the review (Del, Ctrl+Z/Y, Ctrl+F, Alt+Up/Down)
+20. ✅ Keyboard shortcuts in the review (Ctrl+Z, Ctrl+Y, Ctrl+F, Ctrl+S, Esc clears search)
 21. ⬜ Step thumbnails sidebar for fast navigation
 
 ## Batch 3 — Export & sharing (all free)
@@ -146,3 +174,38 @@ automatic redaction, CLI + enterprise policy, and video + guide from one recordi
 98. ⬜ Step library: reuse common steps across guides
 99. ⬜ Compare two recordings (what changed in a process)
 100. ⬜ Guide statistics: duration, steps per app, time per step
+
+## Batch 9 — Any application: web, desktop, legacy
+
+101. ⬜ Web: page URL and title on each step (opt-in; query strings stripped by default)
+102. ⬜ Legacy Win32: MSAA (IAccessible) and window-class / control-text fallback when UI Automation has no name
+103. ⬜ Java Swing / AWT via the Java Access Bridge
+104. ⬜ SAP GUI: element names and transaction codes
+105. ⬜ Remote and inaccessible apps (Citrix, RDP, terminal emulators): OCR of the text under the pointer, marked "read from screen"
+106. ⬜ Terminal-screen text capture for 3270/5250 emulators as a fenced block (opt-in)
+107. ⬜ Per-application naming profiles (e.g. treat a VB6 grid's cells as "row N, column X")
+
+## Batch 10 — Built for AI tools (Claude, ChatGPT, DeepSeek, Copilot …)
+
+ClickTrail records *structured* facts — app, window, element name and type, keys, time, screenshot — which is exactly
+what an AI assistant needs to write documentation, test cases or bug reports. Everything stays local unless the user
+connects an AI tool themselves.
+
+108. ⬜ AI-ready JSON export with a published JSON Schema (`clicktrail.steps.v1`): steps, element info, image paths
+109. ⬜ MCP server (`ClickTrail.exe mcp`, stdio): tools `list_recordings`, `get_recording`, `get_step_screenshot`,
+        `start_recording`, `pause`, `stop`, `add_note`, `export` — usable from Claude Desktop/Code, ChatGPT and any
+        MCP-capable client (DeepSeek and other models through such clients)
+110. ⬜ Redaction enforced before anything reaches an AI tool (unreviewed suggestions block MCP access to screenshots)
+111. ⬜ "Copy for AI" button: Markdown + JSON in one prompt-ready block, with screenshots optional
+112. ⬜ Prompt packs: write an SOP, write test cases, write a bug report, write release notes, translate
+113. ⬜ Export steps as automation drafts (Playwright for web, Power Automate Desktop / UI Automation scripts for desktop) for an AI to refine
+114. ⬜ `llms.txt`-style index for a folder of guides so assistants can find the right one
+
+## Batch 11 — Intuitive and configurable
+
+115. ⬜ Presets / profiles: SOP guide, Bug report, Coding video, Training video, Privacy-first (copy, edit, import/export)
+116. ⬜ Tabbed, searchable Settings window with plain-language descriptions
+117. ⬜ Ctrl+K command palette listing every command and its shortcut
+118. ⬜ Customisable keyboard shortcuts
+119. ⬜ First-run tour and helpful empty states
+120. ⬜ Contextual tips (e.g. "Redact suggestions found — review before saving")

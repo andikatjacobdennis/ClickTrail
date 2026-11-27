@@ -12,6 +12,8 @@ public sealed class RecordedStep
     public ActionKind Action { get; set; }
     /// <summary>Friendly sentence, e.g. "User left-clicked “Save” in Notepad".</summary>
     public string Description { get; set; } = "";
+    /// <summary>True when the description was written or changed in the review; it then also becomes the heading.</summary>
+    public bool DescriptionEdited { get; set; }
     /// <summary>Key chord such as "Ctrl+S" for keyboard steps; never typed text.</summary>
     public string? KeyChord { get; set; }
     /// <summary>Number of grouped repetitions (key repeats, wheel notches). 1 for a single action.</summary>
@@ -45,4 +47,8 @@ public sealed class RecordedStep
     public string? InspectionNote { get; set; }
 
     public bool HasScreenshot => ScreenshotStatus == ScreenshotStatus.Captured && ScreenshotFile is not null;
+    public bool IsNote => Action == ActionKind.Note;
+
+    /// <summary>Shallow copy (all members are immutable values or strings), used for undo snapshots.</summary>
+    public RecordedStep Clone() => (RecordedStep)MemberwiseClone();
 }

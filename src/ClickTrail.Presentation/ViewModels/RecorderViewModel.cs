@@ -9,6 +9,7 @@ using ClickTrail.Core.Recording;
 using ClickTrail.Core.Settings;
 using ClickTrail.Core.State;
 using ClickTrail.Core.Storage;
+using ClickTrail.Core.Text;
 using ClickTrail.Export;
 using ClickTrail.Presentation.Services;
 
@@ -38,6 +39,10 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IClock _clock;
     private readonly ILiveClickOverlay _overlay;
     private readonly ISessionEditor _editor;
+    private readonly IReviewEditor _review;
+    private readonly IStepEditUi _editUi;
+    private string _searchText = "";
+    private Guid _reviewSessionId;
     private readonly SynchronizationContext? _ui;
     private readonly RecorderStateMachine _machine = new();
 
@@ -62,8 +67,12 @@ public sealed class RecorderViewModel : BindableBase
         IShellService shell,
         IClock clock,
         ILiveClickOverlay overlay,
-        ISessionEditor editor)
+        ISessionEditor editor,
+        IStepEditUi? editUi = null,
+        IReviewEditor? review = null)
     {
+        _review = review ?? new ReviewEditor(store);
+        _editUi = editUi ?? NullStepEditUi.Instance;
         _overlay = overlay;
         _editor = editor;
         _recording = recording;
@@ -116,6 +125,16 @@ public sealed class RecorderViewModel : BindableBase
         // Posted, not run inline: a Hyperlink's UI Automation Invoke is synchronous, so showing the modal confirmation
         // inside it would block screen readers and other automation clients until the dialog closes.
         RemoveStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => RemoveStep(s)); }, p => CanEdit && p is StepViewModel);
+
+        EditStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => EditStep(s)); }, p => CanEdit && p is StepViewModel);
+        MoveUpCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) MoveStep(s, -1); },
+            p => CanEdit && p is StepViewModel { Number: > 1 });
+        MoveDownCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) MoveStep(s, +1); },
+            p => CanEdit && p is StepViewModel s && s.Number < (_recording.Session?.Steps.Count ?? 0));
+        AddNoteCommand = new DelegateCommand<object>(p => Post(() => AddNote(p as StepViewModel)), _ => CanEdit);
+        EditDetailsCommand = new DelegateCommand(() => Post(() => EditDetails()), () => CanEdit);
+        UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
+        RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
     }
 
     // ------------------------------------------------------------------ bindable state
@@ -203,6 +222,30 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand<object> ShowScreenshotCommand { get; }
     public DelegateCommand<object> RedactCommand { get; }
     public DelegateCommand<object> RemoveStepCommand { get; }
+    public DelegateCommand<object> EditStepCommand { get; }
+    public DelegateCommand<object> MoveUpCommand { get; }
+    public DelegateCommand<object> MoveDownCommand { get; }
+    public DelegateCommand<object> AddNoteCommand { get; }
+    public DelegateCommand EditDetailsCommand { get; }
+    public DelegateCommand UndoCommand { get; }
+    public DelegateCommand RedoCommand { get; }
+
+    public bool CanUndo => CanEdit && _recording.Session is { } s && _review.CanUndo(s);
+    public bool CanRedo => CanEdit && _recording.Session is { } s && _review.CanRedo(s);
+
+    /// <summary>Filters the review to steps whose text, note, application or window contains this text.</summary>
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (!SetProperty(ref _searchText, value ?? "")) return;
+            if (State == RecorderState.Review && _recording.Session is { } s) BuildReview(s);
+        }
+    }
+
+    /// <summary>Raised after an edit with the step number the view should bring into view.</summary>
+    public event EventHandler<int>? StepFocusRequested;
 
     /// <summary>Review edits are allowed only while the review is shown and nothing else is running.</summary>
     public bool CanEdit => !_busy && State == RecorderState.Review && _recording.Session is not null;
@@ -247,6 +290,15 @@ public sealed class RecorderViewModel : BindableBase
         SettingsCommand.RaiseCanExecuteChanged();
         RedactCommand?.RaiseCanExecuteChanged();
         RemoveStepCommand?.RaiseCanExecuteChanged();
+        EditStepCommand?.RaiseCanExecuteChanged();
+        MoveUpCommand?.RaiseCanExecuteChanged();
+        MoveDownCommand?.RaiseCanExecuteChanged();
+        AddNoteCommand?.RaiseCanExecuteChanged();
+        EditDetailsCommand?.RaiseCanExecuteChanged();
+        UndoCommand?.RaiseCanExecuteChanged();
+        RedoCommand?.RaiseCanExecuteChanged();
+        RaisePropertyChanged(nameof(CanUndo));
+        RaisePropertyChanged(nameof(CanRedo));
     }
 
     private void SetBusy(bool busy)
@@ -486,13 +538,29 @@ public sealed class RecorderViewModel : BindableBase
 
     private void BuildReview(RecordingSession session)
     {
+        if (session.Id != _reviewSessionId)
+        {
+            // A different recording: start without a filter.
+            _reviewSessionId = session.Id;
+            _searchText = "";
+            RaisePropertyChanged(nameof(SearchText));
+        }
         ReviewItems.Clear();
-        ReviewItems.Add(new ReviewHeaderViewModel(session));
         var steps = session.Steps
             .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
             .ToList();
-        foreach (var s in steps) ReviewItems.Add(s);
+        var query = _searchText.Trim();
+        var shown = query.Length == 0 ? steps : steps.Where(s => Matches(s.Step, query)).ToList();
+        ReviewItems.Add(new ReviewHeaderViewModel(session, query.Length == 0 ? null : shown.Count));
+        foreach (var s in shown) ReviewItems.Add(s);
         ReviewItems.Add(new ReviewDetailsViewModel(session, steps));
+    }
+
+    internal static bool Matches(RecordedStep s, string query)
+    {
+        bool In(string? text) => text is not null && text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        return In(s.Description) || In(s.Comment) || In(s.ApplicationName) || In(s.WindowTitle) || In(s.TargetName) || In(s.KeyChord)
+               || In(StepText.Heading(s));
     }
 
     public IReadOnlyList<StepViewModel> ReviewSteps => ReviewItems.OfType<StepViewModel>().ToList();
@@ -505,10 +573,12 @@ public sealed class RecorderViewModel : BindableBase
         var session = _recording.Session;
         if (!CanEdit || session is null) return false;
         var question = $"Remove step {step.Number}?\n\n{step.Step.Description}\n\n" +
-                       "The step and its screenshot are deleted from this recording, and the remaining steps are renumbered. This cannot be undone.";
+                       "The step and its screenshot are removed from this recording and the remaining steps are renumbered. " +
+                       "You can undo this (Ctrl+Z) until you close the review.";
         if (!_messages.AskYesNo(question)) return false;
         try
         {
+            _review.Checkpoint(session);
             if (!_editor.RemoveStep(session, step.Number)) return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -516,9 +586,89 @@ public sealed class RecorderViewModel : BindableBase
             _messages.ShowError("The step could not be removed.\n\n" + ex.Message);
             return false;
         }
+        AfterEdit(session, Math.Min(step.Number, session.Steps.Count));
+        return true;
+    }
+
+    // ------------------------------------------------------------------ text and structure edits (undoable)
+
+    private void AfterEdit(RecordingSession session, int? focusStep)
+    {
         BuildReview(session);
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         ReviewRebuilt?.Invoke(this, EventArgs.Empty);
+        RaiseCommands();
+        if (focusStep is > 0 and var n) StepFocusRequested?.Invoke(this, n);
+    }
+
+    /// <summary>Edits a step's description and note (or a note's text) in a small form.</summary>
+    public bool EditStep(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        bool changed;
+        if (step.Step.IsNote)
+        {
+            var text = _editUi.EditNote(step.Number, step.Step.Description);
+            changed = text is not null && _review.EditStep(session, step.Number, text, null);
+        }
+        else
+        {
+            var edit = _editUi.EditStep(step.Number, step.Step.Description, step.Step.Comment);
+            changed = edit is not null && _review.EditStep(session, step.Number, edit.Description, edit.Note);
+        }
+        if (changed) AfterEdit(session, step.Number);
+        return changed;
+    }
+
+    /// <summary>Moves a step up (-1) or down (+1).</summary>
+    public bool MoveStep(StepViewModel step, int delta)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        int target = step.Number + delta;
+        if (!_review.MoveStep(session, step.Number, target)) return false;
+        AfterEdit(session, Math.Clamp(target, 1, session.Steps.Count));
+        return true;
+    }
+
+    /// <summary>Adds a text-only note after a step (or at the start when <paramref name="after"/> is null).</summary>
+    public bool AddNote(StepViewModel? after)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        var text = _editUi.AskNote(after is null ? "Add a note at the start" : $"Add a note after step {after.Number}");
+        if (text is null) return false;
+        int position = (after?.Number ?? 0) + 1;
+        if (_review.InsertNote(session, position, text) is null) return false;
+        AfterEdit(session, position);
+        return true;
+    }
+
+    /// <summary>Edits the document title, author and introduction used by the review and every export.</summary>
+    public bool EditDetails()
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        var result = _editUi.EditDetails(new RecordingDetails(session.Title, session.Author, session.Summary));
+        if (result is null || !_review.EditDetails(session, result.Title, result.Author, result.Summary)) return false;
+        AfterEdit(session, null);
+        return true;
+    }
+
+    public bool Undo()
+    {
+        var session = _recording.Session;
+        if (!CanUndo || session is null || !_review.Undo(session)) return false;
+        AfterEdit(session, null);
+        return true;
+    }
+
+    public bool Redo()
+    {
+        var session = _recording.Session;
+        if (!CanRedo || session is null || !_review.Redo(session)) return false;
+        AfterEdit(session, null);
         return true;
     }
 
@@ -542,6 +692,9 @@ public sealed class RecorderViewModel : BindableBase
             _messages.ShowError("The screenshot could not be redacted.\n\n" + ex.Message);
             return Task.FromResult(false);
         }
+        // Pixels are gone for good; older snapshots would no longer match the image, so history starts again.
+        _review.ClearHistory(session);
+        RaiseCommands();
         step.ReloadScreenshot();
         // Refresh the "Additional Details" section, which lists redacted areas.
         int details = ReviewItems.Count - 1;
@@ -593,6 +746,7 @@ public sealed class RecorderViewModel : BindableBase
             });
             await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed), progress, ct);
             session.IsSaved = true;
+            _editor.PurgeRemovedScreenshots(session);
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));
             return true;

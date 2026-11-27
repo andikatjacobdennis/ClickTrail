@@ -22,12 +22,19 @@ public static class MarkdownDocumentWriter
         var sb = new StringBuilder();
         void Line(string s = "") => sb.Append(s).Append('\n');
 
-        Line("# Recorded Steps");
+        Line("# " + MarkdownText.Inline(session.DisplayTitle));
         Line();
+        if (session.Summary is { Length: > 0 } summary)
+        {
+            foreach (var l in MarkdownText.Lines(summary)) Line(l);
+            Line();
+        }
+        if (session.Author is { Length: > 0 } author)
+            Line("- Author: " + MarkdownText.Inline(author));
         Line("- Started: " + session.StartedAt.ToString("yyyy-MM-dd'T'HH:mm:sszzz", inv));
         Line("- Duration: " + FormatDuration(session.Duration));
         Line("- Steps: " + session.Steps.Count.ToString(inv));
-        int withoutImage = session.Steps.Count(s => !availableScreenshots.Contains(s.Number));
+        int withoutImage = session.Steps.Count(s => !s.IsNote && !availableScreenshots.Contains(s.Number));
         if (withoutImage > 0)
             Line("- Steps without a screenshot: " + withoutImage.ToString(inv));
         if (session.DroppedInputEvents > 0)
@@ -38,6 +45,17 @@ public static class MarkdownDocumentWriter
             Line();
             Line($"## Step {step.Number.ToString(inv)} — {MarkdownText.Inline(StepText.Heading(step))}");
             Line();
+
+            if (step.IsNote)
+            {
+                var noteLines = MarkdownText.Lines(step.Description);
+                for (int i = 0; i < noteLines.Count; i++)
+                {
+                    var l = noteLines[i];
+                    Line(i == 0 ? "> **Note:** " + l : l.Length == 0 ? ">" : "> " + l);
+                }
+                continue;
+            }
 
             var fields = new List<string>
             {

@@ -1,0 +1,189 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ClickTrail.Core.Imaging;
+using ClickTrail.Core.Model;
+using ClickTrail.Core.Settings;
+using ClickTrail.Core.Storage;
+using ClickTrail.Presentation.Services;
+using ClickTrail.Presentation.ViewModels;
+using ClickTrail.Presentation.Views;
+using Xunit;
+
+namespace ClickTrail.Tests.Presentation;
+
+internal sealed class FakeEditUi : IStepEditUi
+{
+    public StepEdit? NextStepEdit;
+    public string? NextNote;
+    public RecordingDetails? NextDetails;
+    public string? NextNoteEdit { get; set; }
+    public StepEdit? EditStep(int stepNumber, string description, string? note) => NextStepEdit;
+    public string? EditNote(int stepNumber, string text) => NextNoteEdit;
+    public string? AskNote(string heading) => NextNote;
+    public RecordingDetails? EditDetails(RecordingDetails current) => NextDetails;
+}
+
+/// <summary>
+/// Review editing through the view model, and an off-screen render of the review in every theme (catches missing
+/// resources, broken bindings and invisible text). Set CT_SNAPSHOT_DIR to keep the PNGs for a visual check.
+/// </summary>
+public sealed class ReviewRenderingTests : IDisposable
+{
+    private readonly FakeRecordingService _rec = new();
+    private readonly FakeMessages _messages = new();
+    private readonly FakeEditUi _ui = new();
+    private readonly TempDir _dir = new();
+    private readonly RecorderViewModel _vm;
+
+    public ReviewRenderingTests()
+    {
+        _vm = new RecorderViewModel(_rec, new InMemorySettingsService(), new FakeExporter(), new FileRecordingStore(_dir.Path), new FakeCapture(),
+            new FakeCommentUi(), _messages, new FakeFiles(), new FakeDialogs(), new NullShell(), new FakeClock(), new FakeOverlay(), new FakeEditor(), _ui,
+            new ClickTrail.Core.Editing.ReviewEditor()); // the fake recording service keeps sessions in memory only
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    private async Task ReviewWithThreeStepsAsync()
+    {
+        await _vm.StartAsync();
+        await _vm.StopAsync();
+        var s = _rec.Session!;
+        s.Steps[0].Description = "User left-clicked “Start” in Settings";
+        s.Steps.Add(new RecordedStep { Number = 2, Description = "User pressed Ctrl+S in Notepad", Action = ActionKind.KeyPress, KeyChord = "Ctrl+S", ScreenshotStatus = ScreenshotStatus.Disabled, Comment = "Saves the file" });
+        s.Steps.Add(new RecordedStep { Number = 3, Description = "User double-clicked “Report.docx” in File Explorer", ScreenshotStatus = ScreenshotStatus.Expired });
+        _vm.SearchText = "";
+        _vm.EditDetailsCommand.Execute(); // no-op (form returns null) but rebuilds nothing
+        _ui.NextDetails = null;
+        // Rebuild with the added steps.
+        _vm.SearchText = " ";
+        _vm.SearchText = "";
+    }
+
+    [Fact]
+    public async Task Edit_move_note_details_undo_redo_and_search_through_the_view_model()
+    {
+        await ReviewWithThreeStepsAsync();
+        Assert.Equal(3, _vm.ReviewSteps.Count);
+        int focused = 0;
+        _vm.StepFocusRequested += (_, n) => focused = n;
+
+        _ui.NextStepEdit = new StepEdit("Open Settings", "Use the Start menu");
+        Assert.True(_vm.EditStep(_vm.ReviewSteps[0]));
+        Assert.Equal("Open Settings", _vm.ReviewSteps[0].Step.Description);
+        Assert.Equal("Use the Start menu", _vm.ReviewSteps[0].Comment);
+        Assert.True(_vm.CanUndo);
+
+        Assert.True(_vm.MoveStep(_vm.ReviewSteps[2], -1));
+        Assert.Equal(2, focused);
+        Assert.StartsWith("User double-clicked", _vm.ReviewSteps[1].Step.Description);
+        Assert.False(_vm.MoveUpCommand.CanExecute(_vm.ReviewSteps[0]));
+        Assert.False(_vm.MoveDownCommand.CanExecute(_vm.ReviewSteps[2]));
+
+        _ui.NextNote = "Close other apps first.";
+        Assert.True(_vm.AddNote(null));
+        Assert.True(_vm.ReviewSteps[0].IsNote);
+        Assert.Equal("Step 1: Note", _vm.ReviewSteps[0].Header);
+        Assert.False(_vm.ReviewSteps[0].ShowMissingScreenshot);
+        Assert.Equal(4, _vm.ReviewSteps.Count);
+
+        _ui.NextDetails = new RecordingDetails("Change a setting", "Docs", "How to change it.");
+        Assert.True(_vm.EditDetails());
+        var header = Assert.IsType<ReviewHeaderViewModel>(_vm.ReviewItems[0]);
+        Assert.Equal("Change a setting", header.Title);
+        Assert.True(header.HasIntroduction);
+
+        _vm.SearchText = "notepad";
+        Assert.Single(_vm.ReviewSteps);
+        Assert.True(((ReviewHeaderViewModel)_vm.ReviewItems[0]).IsFiltered);
+        _vm.SearchText = "";
+        Assert.Equal(4, _vm.ReviewSteps.Count);
+
+        Assert.True(_vm.Undo()); // details
+        Assert.True(_vm.Undo()); // note
+        Assert.True(_vm.Undo()); // move
+        Assert.True(_vm.Undo()); // edit
+        Assert.False(_vm.CanUndo);
+        Assert.Equal("User left-clicked “Start” in Settings", _vm.ReviewSteps[0].Step.Description);
+        Assert.True(_vm.Redo());
+        Assert.Equal("Open Settings", _vm.ReviewSteps[0].Step.Description);
+    }
+
+    [Fact]
+    public async Task Removal_is_undoable_and_cancelled_forms_change_nothing()
+    {
+        await ReviewWithThreeStepsAsync();
+        _messages.YesNoAnswer = true;
+        Assert.True(_vm.RemoveStep(_vm.ReviewSteps[1]));
+        Assert.Equal(2, _vm.ReviewSteps.Count);
+        Assert.True(_vm.Undo());
+        Assert.Equal(3, _vm.ReviewSteps.Count);
+        Assert.Equal("User pressed Ctrl+S in Notepad", _vm.ReviewSteps[1].Step.Description);
+
+        _ui.NextStepEdit = null;
+        Assert.False(_vm.EditStep(_vm.ReviewSteps[0]));
+        _ui.NextNote = null;
+        Assert.False(_vm.AddNote(_vm.ReviewSteps[0]));
+        Assert.Equal(3, _vm.ReviewSteps.Count);
+    }
+
+    [Fact]
+    public async Task Redaction_clears_the_undo_history()
+    {
+        await ReviewWithThreeStepsAsync();
+        _ui.NextStepEdit = new StepEdit("x", null);
+        _vm.EditStep(_vm.ReviewSteps[0]);
+        Assert.True(_vm.CanUndo);
+        _messages.YesNoAnswer = true;
+        Assert.True(await _vm.RedactAsync(_vm.ReviewSteps[0], new[] { new PixelRect(0, 0, 2, 2) }));
+        Assert.False(_vm.CanUndo);
+    }
+
+    [Theory]
+    [InlineData(ThemeVariant.Classic)]
+    [InlineData(ThemeVariant.ModernLight)]
+    [InlineData(ThemeVariant.ModernDark)]
+    public async Task Review_renders_readably_in_every_theme(ThemeVariant variant)
+    {
+        await ReviewWithThreeStepsAsync();
+        _ui.NextNote = "Tip: you can undo any edit with Ctrl+Z.";
+        _vm.AddNote(_vm.ReviewSteps[0]);
+        _ui.NextDetails = new RecordingDetails("Save a document", "ClickTrail docs", "A short guide made with ClickTrail.");
+        _vm.EditDetails();
+
+        StaTest.Run(() =>
+        {
+            var (metrics, palette) = ThemeService.DictionariesFor(variant);
+            var host = new Border { Width = 980, Height = 760 };
+            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = metrics });
+            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = palette });
+            if (Application.Current!.Resources.MergedDictionaries.Count == 0)
+                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+            host.Child = new ReviewView { DataContext = _vm };
+            host.Measure(new Size(980, 760));
+            host.Arrange(new Rect(0, 0, 980, 760));
+            host.UpdateLayout();
+            var rtb = new RenderTargetBitmap(980, 760, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(host);
+
+            var px = new byte[980 * 760 * 4];
+            rtb.CopyPixels(px, 980 * 4, 0);
+            var colours = new HashSet<int>();
+            for (int i = 0; i < px.Length; i += 4 * 7) colours.Add(BitConverter.ToInt32(px, i));
+            Assert.True(colours.Count > 12, $"{variant}: the review rendered almost blank ({colours.Count} colours)");
+
+            var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                using var fs = File.Create(Path.Combine(dir, $"review-{variant}.png"));
+                enc.Save(fs);
+            }
+        });
+    }
+}

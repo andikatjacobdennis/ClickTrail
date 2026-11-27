@@ -28,6 +28,11 @@
         <KeyBinding Modifiers="Alt" Key="S" Command="{Binding ResumeCommand}" />
         <KeyBinding Modifiers="Alt" Key="O" Command="{Binding StopCommand}" />
         <KeyBinding Modifiers="Alt" Key="C" Command="{Binding AddCommentCommand}" />
+        <!-- Review: text boxes handle their own Ctrl+Z/Ctrl+Y first, so these only act on the recording. -->
+        <KeyBinding Modifiers="Control" Key="Z" Command="{Binding UndoCommand}" />
+        <KeyBinding Modifiers="Control" Key="Y" Command="{Binding RedoCommand}" />
+        <KeyBinding Modifiers="Control+Shift" Key="Z" Command="{Binding RedoCommand}" />
+        <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
     </Window.InputBindings>
 
     <DockPanel>
@@ -79,10 +84,25 @@
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewRecordingCommand}" Content="New Recording"
                             ctl:ToolbarAssist.Icon="{StaticResource IconRecord}" ToolTip="New Recording" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="Save"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save" />
+                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save (Ctrl+S)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="Undo"
+                            ToolTip="Undo the last edit (Ctrl+Z)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" Content="Redo"
+                            ToolTip="Redo (Ctrl+Y)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EditDetailsCommand}" Content="Title and details"
+                            ToolTip="Title, author and introduction of the guide" />
                 </StackPanel>
             </DockPanel>
         </Border>
+
+        <!-- Review search bar (Ctrl+F). -->
+        <DockPanel DockPanel.Dock="Top" Margin="8,0,8,6" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}">
+            <Label DockPanel.Dock="Left" Content="_Find:" Target="{Binding ElementName=SearchBox}" VerticalAlignment="Center" Padding="0,0,8,0" />
+            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=250}" MaxWidth="420"
+                     HorizontalAlignment="Left" MinWidth="260" VerticalContentAlignment="Center"
+                     ToolTip="Show only steps that contain this text (Ctrl+F). Esc clears it."
+                     AutomationProperties.Name="Find steps" KeyDown="SearchBox_KeyDown" />
+        </DockPanel>
 
         <views:ReviewView x:Name="Review" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}" />
     </DockPanel>
