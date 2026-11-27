@@ -1,6 +1,6 @@
-# Generates src/StepsRecorder.Presentation/Assets/StepsRecorder.ico (original artwork for this project).
+# Generates src/ClickTrail.Presentation/Assets/ClickTrail.ico (original artwork for this project).
 # Design: a light window frame with three "step" lines and a red record dot. Run with PowerShell 7 on Windows.
-param([string]$Output = (Join-Path $PSScriptRoot '..\src\StepsRecorder.Presentation\Assets\StepsRecorder.ico'))
+param([string]$Output = (Join-Path $PSScriptRoot '..\src\ClickTrail.Presentation\Assets\ClickTrail.ico'))
 
 Add-Type -AssemblyName System.Drawing
 $sizes = 16, 24, 32, 48, 256

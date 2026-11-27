@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Repeatable end-to-end harness: drives the real Steps Recorder against a helper "Example Editor" window,
+  Repeatable end-to-end harness: drives the real ClickTrail against a helper "Example Editor" window,
   captures UI-state screenshots, and saves the recording as Markdown, Markdown ZIP and MHT ZIP.
 
 .DESCRIPTION
@@ -11,10 +11,10 @@
   * Toolbar buttons are pressed through UI Automation (Invoke), which does not generate input.
 
 .EXAMPLE
-  pwsh -File tools/Run-EndToEndDemo.ps1 -App src/StepsRecorder.App/bin/Release/net10.0-windows/StepsRecorder.exe
+  pwsh -File tools/Run-EndToEndDemo.ps1 -App src/ClickTrail.App/bin/Release/net10.0-windows/ClickTrail.exe
 #>
 param(
-    [string]$App = (Join-Path $PSScriptRoot '..\src\StepsRecorder.App\bin\Debug\net10.0-windows\StepsRecorder.exe'),
+    [string]$App = (Join-Path $PSScriptRoot '..\src\ClickTrail.App\bin\Debug\net10.0-windows\ClickTrail.exe'),
     [string]$OutputDir = (Join-Path $PSScriptRoot '..\docs\sample'),
     [string]$ShotsDir = (Join-Path $PSScriptRoot '..\docs\screenshots\implementation')
 )
@@ -146,7 +146,7 @@ try {
 
     # ------------------------------------------------------------ recorder
     $appProc = Start-Process $App -PassThru
-    $main = Find-Window 'Steps Recorder' $appProc.Id 20000
+    $main = Find-Window 'ClickTrail' $appProc.Id 20000
     Start-Sleep -Milliseconds 800
     Snap-Window $main '01-toolbar-idle'
 
@@ -156,7 +156,7 @@ try {
     $menu = $AE::RootElement.FindFirst($TS::Children, (AndC (Cond ($AE::ProcessIdProperty) $appProc.Id) (Cond ($AE::ControlTypeProperty) ([System.Windows.Automation.ControlType]::Menu))))
     if ($menu) { Snap-Window $menu '02-help-menu' }
     Invoke-Element (Find-Named $AE::RootElement 'Settings...')
-    $settings = Find-Window 'Steps Recorder Settings' $appProc.Id
+    $settings = Find-Window 'ClickTrail Settings' $appProc.Id
     Start-Sleep -Milliseconds 500
     Snap-Window $settings '03-settings-dialog'
     # Set Output Location so the Save dialog opens in the sample folder (never in a personal folder).
@@ -273,12 +273,12 @@ try {
 finally {
     if ($appProc -and -not $appProc.HasExited) {
         # The recording was saved, so closing must not prompt; it must exit without logging an error.
-        $logPath = Join-Path $env:LOCALAPPDATA 'StepsRecorderMd\Logs\errors.log'
+        $logPath = Join-Path $env:LOCALAPPDATA 'ClickTrail\Logs\errors.log'
         $logBefore = if (Test-Path $logPath) { (Get-Content $logPath).Count } else { 0 }
         $appProc.CloseMainWindow() | Out-Null
-        if (-not $appProc.WaitForExit(8000)) { $appProc.Kill(); Write-Warning 'Steps Recorder did not exit after closing its window' }
+        if (-not $appProc.WaitForExit(8000)) { $appProc.Kill(); Write-Warning 'ClickTrail did not exit after closing its window' }
         $logAfter = if (Test-Path $logPath) { (Get-Content $logPath).Count } else { 0 }
-        if ($logAfter -ne $logBefore) { Write-Warning 'Steps Recorder logged an error while closing' } else { 'App closed cleanly' }
+        if ($logAfter -ne $logBefore) { Write-Warning 'ClickTrail logged an error while closing' } else { 'App closed cleanly' }
     }
     if ($editorProc -and -not $editorProc.HasExited) { $editorProc.Kill() }
 }

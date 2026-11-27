@@ -4,13 +4,13 @@
 
 | Project | Target | Responsibility |
 |---|---|---|
-| `StepsRecorder.Core` | net10.0 | Models (`RecordingSession`, `RecordedStep`), state machine, input grouping, step text, settings and validation, screenshot retention, session store, and the recording pipeline (`RecordingService`). No Windows APIs, so it is fully unit-testable. |
-| `StepsRecorder.Windows` | net10.0-windows | Low-level hooks, window/process metadata, UI Automation inspection, GDI capture, display/DPI information, WIC PNG encoding. |
-| `StepsRecorder.Export` | net10.0 | Markdown document writer and escaping, safe naming, staged export to folder/ZIP, MHTML writer. |
-| `StepsRecorder.Presentation` | net10.0-windows (WPF) | Views, view models, theme resource dictionaries (all measured values in `Themes/Metrics.xaml`), dialogs, comment overlay, DI registrations. |
-| `StepsRecorder.App` | net10.0-windows (WinExe) | Prism bootstrapper, manifest (PerMonitorV2, asInvoker), help page, error log. |
-| `tests/StepsRecorder.Tests` | xUnit | Unit tests for Core, Export and Presentation (view models, theme rendering, view loading). |
-| `tests/StepsRecorder.IntegrationTests` | xUnit | Real hooks, capture, UI Automation against a separate process, end-to-end pipeline. |
+| `ClickTrail.Core` | net10.0 | Models (`RecordingSession`, `RecordedStep`), state machine, input grouping, step text, settings and validation, screenshot retention, session store, and the recording pipeline (`RecordingService`). No Windows APIs, so it is fully unit-testable. |
+| `ClickTrail.Windows` | net10.0-windows | Low-level hooks, window/process metadata, UI Automation inspection, GDI capture, display/DPI information, WIC PNG encoding. |
+| `ClickTrail.Export` | net10.0 | Markdown document writer and escaping, safe naming, staged export to folder/ZIP, MHTML writer. |
+| `ClickTrail.Presentation` | net10.0-windows (WPF) | Views, view models, theme resource dictionaries (all measured values in `Themes/Metrics.xaml`), dialogs, comment overlay, DI registrations. |
+| `ClickTrail.App` | net10.0-windows (WinExe) | Prism bootstrapper, manifest (PerMonitorV2, asInvoker), help page, error log. |
+| `tests/ClickTrail.Tests` | xUnit | Unit tests for Core, Export and Presentation (view models, theme rendering, view loading). |
+| `tests/ClickTrail.IntegrationTests` | xUnit | Real hooks, capture, UI Automation against a separate process, end-to-end pipeline. |
 
 Prism is used for `DelegateCommand`, `BindableBase`, DryIoc dependency injection and `IDialogService`
 (Settings, About). Regions and modules are intentionally not used: the app is one window.

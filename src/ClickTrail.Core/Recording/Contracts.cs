@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using ClickTrail.Core.Imaging;
+using ClickTrail.Core.Input;
+using ClickTrail.Core.Model;
+
+namespace ClickTrail.Core.Recording;
+
+public interface IClock
+{
+    DateTimeOffset Now { get; }
+    /// <summary>Monotonic high-resolution timestamp (Stopwatch ticks).</summary>
+    long Timestamp { get; }
+    long Frequency { get; }
+}
+
+public sealed class SystemClock : IClock
+{
+    public DateTimeOffset Now => DateTimeOffset.Now;
+    public long Timestamp => Stopwatch.GetTimestamp();
+    public long Frequency => Stopwatch.Frequency;
+}
+
+/// <summary>Global input observation (low-level hooks). Each <see cref="Start"/> begins a new run.</summary>
+public interface IInputObservationService
+{
+    /// <summary>Installs observation. Throws <see cref="InvalidOperationException"/> when hooks cannot be installed.</summary>
+    IInputObservationRun Start();
+}
+
+public interface IInputObservationRun : IDisposable
+{
+    /// <summary>Events in arrival order. Completed when the run stops.</summary>
+    ChannelReader<RawInputEvent> Events { get; }
+    /// <summary>Events discarded because the queue was full (reported, never silently ignored).</summary>
+    int DroppedEvents { get; }
+    /// <summary>Removes the hooks and completes <see cref="Events"/>. Idempotent.</summary>
+    void Stop();
+}
+
+/// <summary>A cheap identification of the top-level window under the pointer or in the foreground.</summary>
+public sealed record WindowTarget(long Handle, int ProcessId, bool IsRecorderOwned, PixelRect? Bounds);
+
+/// <summary>Descriptive information about a window; text is untrusted.</summary>
+public sealed record WindowContext(string? WindowTitle, string? ProcessName, string? ApplicationName);
+
+public interface IWindowInfoService
+{
+    WindowTarget? TargetAt(PixelPoint point);
+    WindowTarget? ForegroundTarget();
+    /// <summary>May query other processes (with timeouts). Never throws.</summary>
+    WindowContext Describe(WindowTarget target);
+    GroupingOptions GetGroupingOptions(long ticksPerMillisecond);
+    /// <summary>Modifier keys (left/right Ctrl, Alt, Shift, Win virtual-key codes) physically held right now.</summary>
+    IReadOnlyCollection<int> GetHeldModifierKeys();
+}
+
+/// <summary>UI Automation details for an action target. <see cref="Note"/> explains fallbacks.</summary>
+public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null)
+{
+    public static UiElementInfo Unavailable(string note) => new(null, null, null, note);
+}
+
+public interface IUiElementInspectionService
+{
+    /// <summary>Inspects the element at a physical screen point. Never throws; returns a fallback with a note.</summary>
+    Task<UiElementInfo> InspectAtAsync(PixelPoint point, CancellationToken cancellationToken = default);
+}
+
+public sealed record CaptureResult(CapturedFrame? Frame, string? FailureReason)
+{
+    public static CaptureResult Failed(string reason) => new(null, reason);
+}
+
+public interface IScreenCaptureService
+{
+    /// <summary>Captures the monitor containing <paramref name="point"/> (nearest monitor when outside all monitors).</summary>
+    CaptureResult CaptureMonitorAt(PixelPoint point);
+    /// <summary>Captures every monitor separately (for the comment overlay). Each result has its own bounds.</summary>
+    IReadOnlyList<CaptureResult> CaptureAllMonitors();
+    IReadOnlyList<PixelRect> GetMonitorBounds();
+}
+
+public interface IImageEncoder
+{
+    /// <summary>Encodes the frame as PNG.</summary>
+    void EncodePng(CapturedFrame frame, Stream destination);
+}

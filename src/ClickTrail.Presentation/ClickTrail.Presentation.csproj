@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>ClickTrail.Presentation</RootNamespace>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Prism.Wpf" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ClickTrail.Core\ClickTrail.Core.csproj" />
+    <ProjectReference Include="..\ClickTrail.Export\ClickTrail.Export.csproj" />
+    <ProjectReference Include="..\ClickTrail.Windows\ClickTrail.Windows.csproj" />
+    <InternalsVisibleTo Include="ClickTrail.Tests" />
+    <InternalsVisibleTo Include="ClickTrail.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\ClickTrail.ico" />
+  </ItemGroup>
+</Project>

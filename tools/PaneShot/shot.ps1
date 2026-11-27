@@ -1,4 +1,4 @@
-# Captures the Claude browser pane with PaneShot (Steps Recorder pipeline + OCR redaction).
+# Captures the Claude browser pane with PaneShot (ClickTrail pipeline + OCR redaction).
 # Coordinates are given in the 800x500 screenshot frame of the browser tool and scaled to the 1280x800 page.
 #   shot.ps1 -Out <png> [-Click 'x,y'] [-Target 'x,y,w,h'] [-Kind left|double|right|middle|none] [-Redact 'x,y,w,h',...]
 param(

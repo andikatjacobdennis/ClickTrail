@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using StepsRecorder.Core.Editing;
-using StepsRecorder.Core.Imaging;
-using StepsRecorder.Core.Model;
-using StepsRecorder.Core.Settings;
-using StepsRecorder.Windows;
+using ClickTrail.Core.Editing;
+using ClickTrail.Core.Imaging;
+using ClickTrail.Core.Model;
+using ClickTrail.Core.Settings;
+using ClickTrail.Windows;
 
-// PaneShot: capture the Claude desktop app's browser pane through the Steps Recorder pipeline.
+// PaneShot: capture the Claude desktop app's browser pane through the ClickTrail pipeline.
 //
 //   PaneShot --out step.png --viewport 1280,800 [--click x,y] [--kind left|double|right|middle|none]
 //            [--target x,y,w,h] [--redact x,y,w,h]...
@@ -53,7 +53,7 @@ Redaction.Apply(frame, new[] { Map(opts.Viewport.W - 230, 0, 230, 44) });
 var ocrHits = await Ocr.SensitiveAreasAsync(frame);
 Redaction.Apply(frame, ocrHits);
 
-// 2. Target rectangle (green), then the click marker (yellow), exactly as Steps Recorder draws them.
+// 2. Target rectangle (green), then the click marker (yellow), exactly as ClickTrail draws them.
 if (opts.Target is { } t) FrameAnnotator.DrawRectangle(frame, Map(t.X, t.Y, t.W, t.H).Intersect(new PixelRect(0, 0, frame.Width, frame.Height)));
 if (opts.Click is { } c && opts.Kind != "none")
 {

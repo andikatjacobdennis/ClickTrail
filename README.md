@@ -1,12 +1,20 @@
-# Steps Recorder (independent reimplementation) with Markdown export
+# ClickTrail
 
-A Windows desktop application that reproduces the classic Windows 10 **Steps Recorder** workflow — compact
-recorder toolbar, Start/Pause/Resume/Stop, Add Comment with screen highlighting, review window with
-screenshots, Settings, and Save as ZIP (MHTML) — plus one addition: **saving the recording as portable
-Markdown with a `screenshots/` folder** (optionally zipped).
+**Turn what you do on screen into step-by-step guides — free, local and private.**
 
-> Not made, endorsed or supported by Microsoft. It does not launch or embed `psr.exe`; all recording,
-> capture and export code is in this repository. The icon and all artwork are original.
+ClickTrail records your clicks and shortcuts in any Windows app, takes a screenshot of each step with the
+clicked control highlighted, writes a description from UI Automation ("Click 'Save' button in Notepad") and
+lets you review, redact and export the result as Markdown or a ZIP. It has a modern Windows 11 look with
+light and dark themes; the compact classic toolbar is still available as an option.
+Where it is heading — PDF/Word/HTML export, automatic redaction, video and coding tutorials — is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
+> ClickTrail is an independent alternative to Microsoft's deprecated Steps Recorder (`psr.exe`). It is not made,
+> endorsed or supported by Microsoft, and it does not launch or embed `psr.exe`; all recording, capture and
+> export code is in this repository. The icon and all artwork are original.
+>
+> "ClickTrail" was chosen after a web search found no existing product of that name; run a formal trademark search
+> (for example USPTO / EUIPO) before publishing it commercially.
 
 ![Recorder toolbar](docs/screenshots/implementation/01-toolbar-idle.png)
 
@@ -15,18 +23,18 @@ Markdown with a `screenshots/` folder** (optionally zipped).
 Requirements: Windows 10 1809+ or Windows 11 (x64), [.NET SDK 10.0](https://dotnet.microsoft.com/) (10.0.100 or later feature band; `global.json` rolls forward).
 
 ```bash
-dotnet build StepsRecorder.sln -c Release
+dotnet build ClickTrail.sln -c Release
 ```
 
 ```bash
-dotnet run --project src/StepsRecorder.App -c Release
+dotnet run --project src/ClickTrail.App -c Release
 ```
 
-The executable is `src/StepsRecorder.App/bin/Release/net10.0-windows/StepsRecorder.exe`. No administrator
+The executable is `src/ClickTrail.App/bin/Release/net10.0-windows/ClickTrail.exe`. No administrator
 rights are needed. A self-contained build can be produced with:
 
 ```bash
-dotnet publish src/StepsRecorder.App -c Release -r win-x64 --self-contained true -o artifacts/publish
+dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
 
 ## Using it
@@ -85,20 +93,20 @@ If Steps Recorder closes unexpectedly, the next start offers to recover the unsa
 * **Screenshots show whatever is on the screen**, including text you typed into other applications and
   other private information. Review a recording before sharing it, or set *Enable screen capture* to *No*.
 * Everything stays on this computer. There is no telemetry, network access, background recording or
-  automatic start. Working data lives in `%LOCALAPPDATA%\StepsRecorderMd\Sessions` and is deleted after a
+  automatic start. Working data lives in `%LOCALAPPDATA%\ClickTrail\Sessions` and is deleted after a
   verified save when you leave the review, or when you discard a recording. The error log
-  (`%LOCALAPPDATA%\StepsRecorderMd\Logs`) contains only exception types and codes.
+  (`%LOCALAPPDATA%\ClickTrail\Logs`) contains only exception types and codes.
 * Windows security boundaries are respected: windows running as administrator, UAC prompts and the lock
   screen cannot be observed or captured; such steps are missing or shown without a screenshot, with the reason.
 
 ## Tests
 
 ```bash
-dotnet test tests/StepsRecorder.Tests
+dotnet test tests/ClickTrail.Tests
 ```
 
 ```bash
-dotnet test tests/StepsRecorder.IntegrationTests
+dotnet test tests/ClickTrail.IntegrationTests
 ```
 
 Last run (Windows 11 Pro 10.0.26200, 1 monitor, 1920×1080 at 100%): **254/254 unit** and **17/17 Windows

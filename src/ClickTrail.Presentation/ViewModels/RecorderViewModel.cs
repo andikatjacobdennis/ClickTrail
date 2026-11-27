@@ -1,0 +1,776 @@
+using System.Collections.ObjectModel;
+using Prism.Commands;
+using Prism.Mvvm;
+using Prism.Services.Dialogs;
+using ClickTrail.Core.Editing;
+using ClickTrail.Core.Imaging;
+using ClickTrail.Core.Model;
+using ClickTrail.Core.Recording;
+using ClickTrail.Core.Settings;
+using ClickTrail.Core.State;
+using ClickTrail.Core.Storage;
+using ClickTrail.Export;
+using ClickTrail.Presentation.Services;
+
+namespace ClickTrail.Presentation.ViewModels;
+
+public enum PrimaryAction { Start, Pause, Resume }
+
+/// <summary>
+/// The recorder shell: toolbar commands, review document and the save flow. All state changes go through
+/// <see cref="RecorderStateMachine"/>; commands are disabled while an asynchronous operation is in progress so
+/// rapid repeated clicks cannot start duplicate operations.
+/// </summary>
+public sealed class RecorderViewModel : BindableBase
+{
+    public const string AppTitle = "ClickTrail";
+
+    private readonly IRecordingService _recording;
+    private readonly ISettingsService _settings;
+    private readonly IExportService _exporter;
+    private readonly IRecordingStore _store;
+    private readonly IScreenCaptureService _capture;
+    private readonly ICommentUi _commentUi;
+    private readonly IMessageService _messages;
+    private readonly IFileDialogService _files;
+    private readonly IDialogService _dialogs;
+    private readonly IShellService _shell;
+    private readonly IClock _clock;
+    private readonly ILiveClickOverlay _overlay;
+    private readonly ISessionEditor _editor;
+    private readonly SynchronizationContext? _ui;
+    private readonly RecorderStateMachine _machine = new();
+
+    private bool _busy;
+    private int _recordedStepCount;
+    private bool _pipelineErrorShown;
+    private bool _observationFailureHandled;
+    private string? _saveProgress;
+    private CancellationTokenSource? _exportCts;
+    private Task<bool>? _exportTask;
+
+    public RecorderViewModel(
+        IRecordingService recording,
+        ISettingsService settings,
+        IExportService exporter,
+        IRecordingStore store,
+        IScreenCaptureService capture,
+        ICommentUi commentUi,
+        IMessageService messages,
+        IFileDialogService files,
+        IDialogService dialogs,
+        IShellService shell,
+        IClock clock,
+        ILiveClickOverlay overlay,
+        ISessionEditor editor)
+    {
+        _overlay = overlay;
+        _editor = editor;
+        _recording = recording;
+        _settings = settings;
+        _exporter = exporter;
+        _store = store;
+        _capture = capture;
+        _commentUi = commentUi;
+        _messages = messages;
+        _files = files;
+        _dialogs = dialogs;
+        _shell = shell;
+        _clock = clock;
+        _ui = SynchronizationContext.Current;
+
+        _machine.StateChanged += (_, _) =>
+        {
+            UpdateOverlay();
+            RaiseStateProperties();
+        };
+        _recording.StepRecorded += (_, _) => Post(() => RecordedStepCount++);
+        _recording.PipelineFaulted += (_, ex) => Post(() => OnPipelineFault(ex));
+        _recording.ObservationFailed += (_, ex) => Post(() => _ = OnObservationFailedAsync(ex));
+        _recording.ClickObserved += (_, click) => Post(() =>
+        {
+            // Dropped when the state changed in the meantime (paused, stopped, commenting).
+            if (State == RecorderState.Recording && _settings.Current.Clicks.ShowLiveIndicators) _overlay.Show(click);
+        });
+
+        PrimaryCommand = new DelegateCommand(() => _ = RunPrimaryAsync(), () => CanPrimary);
+        StartCommand = new DelegateCommand(() => _ = StartAsync(), () => CanFire(RecorderTrigger.Start));
+        PauseCommand = new DelegateCommand(() => _ = PauseAsync(), () => CanFire(RecorderTrigger.Pause));
+        ResumeCommand = new DelegateCommand(() => _ = ResumeAsync(), () => CanFire(RecorderTrigger.Resume));
+        StopCommand = new DelegateCommand(() => _ = StopAsync(), () => CanFire(RecorderTrigger.Stop));
+        AddCommentCommand = new DelegateCommand(() => _ = AddCommentAsync(), () => CanFire(RecorderTrigger.BeginComment));
+        NewRecordingCommand = new DelegateCommand(() => _ = NewRecordingAsync(), () => !_busy && State == RecorderState.Review);
+        SaveCommand = new DelegateCommand(() => _ = SaveAsync(), () => CanFire(RecorderTrigger.BeginExport));
+        SettingsCommand = new DelegateCommand(ShowSettings, () => !_busy && State is RecorderState.Idle or RecorderState.Review);
+        HelpCommand = new DelegateCommand(() => _shell.OpenHelp());
+        AboutCommand = new DelegateCommand(() => _dialogs.ShowDialog(DialogNames.About, new DialogParameters(), _ => { }));
+        // Typed as object: the review list recycles item containers, so during a container swap the bound
+        // CommandParameter can briefly be another review item (header/details). A DelegateCommand<StepViewModel>
+        // would throw InvalidCastException in CanExecute at that moment.
+        ShowScreenshotCommand = new DelegateCommand<object>(
+            p => { if (p is StepViewModel s && s.HasScreenshot) ScreenshotRequested?.Invoke(this, new ScreenshotRequest(s, Redact: false)); },
+            p => p is StepViewModel { HasScreenshot: true });
+        RedactCommand = new DelegateCommand<object>(
+            p => { if (p is StepViewModel s && CanEdit && s.HasScreenshot) ScreenshotRequested?.Invoke(this, new ScreenshotRequest(s, Redact: true)); },
+            p => CanEdit && p is StepViewModel { HasScreenshot: true });
+        // Posted, not run inline: a Hyperlink's UI Automation Invoke is synchronous, so showing the modal confirmation
+        // inside it would block screen readers and other automation clients until the dialog closes.
+        RemoveStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => RemoveStep(s)); }, p => CanEdit && p is StepViewModel);
+    }
+
+    // ------------------------------------------------------------------ bindable state
+
+    public RecorderState State => _machine.State;
+    public RecorderStateMachine Machine => _machine;
+    public bool IsBusy => _busy;
+
+    public string Title => State switch
+    {
+        RecorderState.Recording => AppTitle + " - Recording Now",
+        RecorderState.Paused => AppTitle + " - Recording Paused",
+        RecorderState.Commenting => _machine.StateBeforeComment == RecorderState.Paused
+            ? AppTitle + " - Recording Paused"
+            : AppTitle + " - Recording Now",
+        RecorderState.Finalizing => AppTitle + " - Preparing Recording",
+        RecorderState.Exporting => AppTitle + " - Saving" + (_saveProgress is null ? "" : " (" + _saveProgress + ")"),
+        _ => AppTitle,
+    };
+
+    /// <summary>Live indicators are shown only while actively recording; any other state hides them immediately.</summary>
+    private void UpdateOverlay()
+    {
+        try
+        {
+            if (State == RecorderState.Recording) _overlay.Activate(_settings.Current.Clicks);
+            else _overlay.Deactivate();
+        }
+        catch (Exception ex)
+        {
+            // Visual feedback is optional; recording must continue without it.
+            System.Diagnostics.Debug.WriteLine("Click overlay unavailable: " + ex.Message);
+        }
+    }
+
+    public bool IsReviewMode => State is RecorderState.Review or RecorderState.Exporting;
+
+    public PrimaryAction PrimaryAction => State switch
+    {
+        RecorderState.Recording => PrimaryAction.Pause,
+        RecorderState.Paused => PrimaryAction.Resume,
+        RecorderState.Commenting when _machine.StateBeforeComment == RecorderState.Paused => PrimaryAction.Resume,
+        RecorderState.Commenting => PrimaryAction.Pause,
+        _ => PrimaryAction.Start,
+    };
+
+    public string PrimaryText => PrimaryAction switch
+    {
+        PrimaryAction.Pause => "Pause Record",
+        PrimaryAction.Resume => "Resume Record",
+        _ => "Start Record",
+    };
+
+    public string PrimaryToolTip => PrimaryAction switch
+    {
+        PrimaryAction.Pause => "Pause Record (Alt+U)",
+        PrimaryAction.Resume => "Resume Record (Alt+S)",
+        _ => "Start Record (Alt+A)",
+    };
+
+    public int RecordedStepCount
+    {
+        get => _recordedStepCount;
+        private set => SetProperty(ref _recordedStepCount, value);
+    }
+
+    public ObservableCollection<object> ReviewItems { get; } = new();
+
+    public bool HasUnsavedRecording => _recording.Session is { IsSaved: false }
+                                       && State is not RecorderState.Idle;
+
+    // ------------------------------------------------------------------ commands
+
+    public DelegateCommand PrimaryCommand { get; }
+    public DelegateCommand StartCommand { get; }
+    public DelegateCommand PauseCommand { get; }
+    public DelegateCommand ResumeCommand { get; }
+    public DelegateCommand StopCommand { get; }
+    public DelegateCommand AddCommentCommand { get; }
+    public DelegateCommand NewRecordingCommand { get; }
+    public DelegateCommand SaveCommand { get; }
+    public DelegateCommand SettingsCommand { get; }
+    public DelegateCommand HelpCommand { get; }
+    public DelegateCommand AboutCommand { get; }
+    public DelegateCommand<object> ShowScreenshotCommand { get; }
+    public DelegateCommand<object> RedactCommand { get; }
+    public DelegateCommand<object> RemoveStepCommand { get; }
+
+    /// <summary>Review edits are allowed only while the review is shown and nothing else is running.</summary>
+    public bool CanEdit => !_busy && State == RecorderState.Review && _recording.Session is not null;
+
+    /// <summary>Raised when the review list was rebuilt (step removed); open viewers hold stale steps and should close.</summary>
+    public event EventHandler? ReviewRebuilt;
+
+    /// <summary>Raised when the user asks to enlarge a screenshot; the view opens the viewer window.</summary>
+    public event EventHandler<ScreenshotRequest>? ScreenshotRequested;
+
+    private bool CanFire(RecorderTrigger trigger) => !_busy && _machine.CanFire(trigger);
+
+    private bool CanPrimary => PrimaryAction switch
+    {
+        PrimaryAction.Pause => CanFire(RecorderTrigger.Pause),
+        PrimaryAction.Resume => CanFire(RecorderTrigger.Resume),
+        _ => CanFire(RecorderTrigger.Start),
+    };
+
+    private void RaiseStateProperties()
+    {
+        RaisePropertyChanged(nameof(State));
+        RaisePropertyChanged(nameof(Title));
+        RaisePropertyChanged(nameof(IsReviewMode));
+        RaisePropertyChanged(nameof(PrimaryAction));
+        RaisePropertyChanged(nameof(PrimaryText));
+        RaisePropertyChanged(nameof(PrimaryToolTip));
+        RaisePropertyChanged(nameof(HasUnsavedRecording));
+        RaiseCommands();
+    }
+
+    private void RaiseCommands()
+    {
+        PrimaryCommand.RaiseCanExecuteChanged();
+        StartCommand.RaiseCanExecuteChanged();
+        PauseCommand.RaiseCanExecuteChanged();
+        ResumeCommand.RaiseCanExecuteChanged();
+        StopCommand.RaiseCanExecuteChanged();
+        AddCommentCommand.RaiseCanExecuteChanged();
+        NewRecordingCommand.RaiseCanExecuteChanged();
+        SaveCommand.RaiseCanExecuteChanged();
+        SettingsCommand.RaiseCanExecuteChanged();
+        RedactCommand?.RaiseCanExecuteChanged();
+        RemoveStepCommand?.RaiseCanExecuteChanged();
+    }
+
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        RaisePropertyChanged(nameof(IsBusy));
+        RaiseCommands();
+    }
+
+    private void Post(Action action)
+    {
+        if (_ui is null) action();
+        else _ui.Post(_ => action(), null);
+    }
+
+    // ------------------------------------------------------------------ recording
+
+    public Task RunPrimaryAsync() => PrimaryAction switch
+    {
+        PrimaryAction.Pause => PauseAsync(),
+        PrimaryAction.Resume => ResumeAsync(),
+        _ => StartAsync(),
+    };
+
+    public async Task StartAsync()
+    {
+        if (!CanFire(RecorderTrigger.Start)) return;
+        SetBusy(true);
+        try
+        {
+            RecordedStepCount = 0;
+            _pipelineErrorShown = false;
+            _observationFailureHandled = false;
+            _machine.Fire(RecorderTrigger.Start);
+            await _recording.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            _machine.TryFire(RecorderTrigger.Fail);
+            _messages.ShowError("ClickTrail could not start recording.\n\n" + ex.Message);
+            _machine.TryFire(RecorderTrigger.RecoverToIdle);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    public async Task PauseAsync()
+    {
+        if (!CanFire(RecorderTrigger.Pause)) return;
+        SetBusy(true);
+        try
+        {
+            _machine.Fire(RecorderTrigger.Pause);
+            await _recording.PauseAsync();
+        }
+        catch (Exception ex)
+        {
+            await HandleRecordingFaultAsync(ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    public async Task ResumeAsync()
+    {
+        if (!CanFire(RecorderTrigger.Resume)) return;
+        SetBusy(true);
+        try
+        {
+            _machine.Fire(RecorderTrigger.Resume);
+            await _recording.ResumeAsync();
+        }
+        catch (Exception ex)
+        {
+            await HandleRecordingFaultAsync(ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        if (!CanFire(RecorderTrigger.Stop)) return;
+        SetBusy(true);
+        try
+        {
+            await StopCoreAsync();
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task StopCoreAsync()
+    {
+        _machine.Fire(RecorderTrigger.Stop);
+        try
+        {
+            var session = await _recording.StopAsync();
+            BuildReview(session);
+            _machine.Fire(RecorderTrigger.Finalized);
+        }
+        catch (Exception ex)
+        {
+            await HandleRecordingFaultAsync(ex);
+        }
+    }
+
+    /// <summary>
+    /// Input observation stopped working (the hook pipeline failed). Recording cannot continue, so stop safely and
+    /// offer the steps captured so far, instead of pretending that recording goes on.
+    /// </summary>
+    private async Task OnObservationFailedAsync(Exception ex)
+    {
+        if (_observationFailureHandled) return;
+        if (State is not (RecorderState.Recording or RecorderState.Paused or RecorderState.Commenting)) return;
+        _observationFailureHandled = true;
+        while (_busy && State is RecorderState.Commenting) await Task.Delay(50); // let the comment box finish first
+        SetBusy(true);
+        try
+        {
+            await HandleRecordingFaultAsync(ex,
+                "Recording stopped because ClickTrail could no longer observe input. The steps recorded so far are shown for review.");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task HandleRecordingFaultAsync(Exception ex,
+        string message = "A problem occurred while recording. The steps recorded so far have been kept.")
+    {
+        _machine.TryFire(RecorderTrigger.Fail);
+        _messages.ShowError(message + "\n\n" + ex.Message);
+        RecordingSession? session = null;
+        try
+        {
+            session = _recording.Session is null ? null : await _recording.StopAsync();
+        }
+        catch
+        {
+            session = _recording.Session;
+        }
+        if (session is { Steps.Count: > 0 })
+        {
+            BuildReview(session);
+            _machine.TryFire(RecorderTrigger.RecoverToReview);
+        }
+        else
+        {
+            TryCloseSession(deleteData: true);
+            _machine.TryFire(RecorderTrigger.RecoverToIdle);
+        }
+    }
+
+    private void OnPipelineFault(Exception ex)
+    {
+        if (_pipelineErrorShown || State is RecorderState.Idle) return;
+        _pipelineErrorShown = true;
+        _messages.ShowError("Some recording data could not be processed. Recording continues, but some steps or screenshots may be incomplete.\n\n" + ex.Message);
+    }
+
+    // ------------------------------------------------------------------ comments
+
+    public async Task AddCommentAsync()
+    {
+        if (!CanFire(RecorderTrigger.BeginComment)) return;
+        SetBusy(true);
+        var before = State;
+        IReadOnlyList<CaptureResult> captures = Array.Empty<CaptureResult>();
+        CapturedFrame? chosen = null;
+        try
+        {
+            _machine.Fire(RecorderTrigger.BeginComment);
+            if (before == RecorderState.Recording) await _recording.PauseAsync();
+            long timestamp = _clock.Timestamp;
+            if (_settings.Current.EnableScreenCapture) captures = _capture.CaptureAllMonitors();
+
+            var outcome = await _commentUi.RunAsync();
+            if (outcome is not null)
+            {
+                string? failure;
+                (chosen, failure) = PickCommentFrame(captures, outcome);
+                await _recording.AddCommentAsync(new CommentInput(outcome.Text, outcome.Region, chosen, failure, timestamp));
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_pipelineErrorShown)
+            {
+                _pipelineErrorShown = true;
+                _messages.ShowError("The comment could not be added.\n\n" + ex.Message);
+            }
+        }
+        finally
+        {
+            foreach (var c in captures)
+            {
+                if (!ReferenceEquals(c.Frame, chosen)) c.Frame?.Dispose();
+            }
+        }
+
+        try
+        {
+            _machine.Fire(RecorderTrigger.EndComment);
+            if (State == RecorderState.Recording) await _recording.ResumeAsync();
+        }
+        catch (Exception ex)
+        {
+            await HandleRecordingFaultAsync(ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    internal static (CapturedFrame? Frame, string? Failure) PickCommentFrame(IReadOnlyList<CaptureResult> captures, CommentOutcome outcome)
+    {
+        if (captures.Count == 0) return (null, null);
+        var point = outcome.Region is { IsEmpty: false } r ? new PixelPoint(r.X + r.Width / 2, r.Y + r.Height / 2) : outcome.Anchor;
+        var match = captures.FirstOrDefault(c => c.Frame is { } f && f.Bounds.Contains(point))
+                    ?? captures.FirstOrDefault(c => c.Frame is not null)
+                    ?? captures[0];
+        return (match.Frame, match.Frame is null ? match.FailureReason ?? "the screen could not be captured" : null);
+    }
+
+    // ------------------------------------------------------------------ review and save
+
+    private void BuildReview(RecordingSession session)
+    {
+        ReviewItems.Clear();
+        ReviewItems.Add(new ReviewHeaderViewModel(session));
+        var steps = session.Steps
+            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
+            .ToList();
+        foreach (var s in steps) ReviewItems.Add(s);
+        ReviewItems.Add(new ReviewDetailsViewModel(session, steps));
+    }
+
+    public IReadOnlyList<StepViewModel> ReviewSteps => ReviewItems.OfType<StepViewModel>().ToList();
+
+    // ------------------------------------------------------------------ review edits
+
+    /// <summary>Removes a step after confirmation; remaining steps are renumbered.</summary>
+    public bool RemoveStep(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        var question = $"Remove step {step.Number}?\n\n{step.Step.Description}\n\n" +
+                       "The step and its screenshot are deleted from this recording, and the remaining steps are renumbered. This cannot be undone.";
+        if (!_messages.AskYesNo(question)) return false;
+        try
+        {
+            if (!_editor.RemoveStep(session, step.Number)) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The step could not be removed.\n\n" + ex.Message);
+            return false;
+        }
+        BuildReview(session);
+        RaisePropertyChanged(nameof(HasUnsavedRecording));
+        ReviewRebuilt?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Permanently blacks out areas of a step's screenshot (image pixels) after confirmation. Used by the viewer.
+    /// </summary>
+    public Task<bool> RedactAsync(StepViewModel step, IReadOnlyList<PixelRect> imageRects)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null || imageRects.Count == 0) return Task.FromResult(false);
+        var question = $"Permanently hide {imageRects.Count} {(imageRects.Count == 1 ? "area" : "areas")} of the screenshot for step {step.Number}?\n\n" +
+                       "The covered pixels are replaced with black in this recording and in everything you save from it. This cannot be undone.";
+        if (!_messages.AskYesNo(question)) return Task.FromResult(false);
+        try
+        {
+            if (!_editor.Redact(session, step.Number, imageRects)) return Task.FromResult(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+                                       or System.Runtime.InteropServices.COMException or FileFormatException)
+        {
+            _messages.ShowError("The screenshot could not be redacted.\n\n" + ex.Message);
+            return Task.FromResult(false);
+        }
+        step.ReloadScreenshot();
+        // Refresh the "Additional Details" section, which lists redacted areas.
+        int details = ReviewItems.Count - 1;
+        if (details >= 0 && ReviewItems[details] is ReviewDetailsViewModel)
+            ReviewItems[details] = new ReviewDetailsViewModel(session, ReviewSteps);
+        RaisePropertyChanged(nameof(HasUnsavedRecording));
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Runs the Save flow. Returns true when the recording was saved and verified.</summary>
+    public async Task<bool> SaveAsync()
+    {
+        if (!CanFire(RecorderTrigger.BeginExport)) return false;
+        var session = _recording.Session;
+        if (session is null) return false;
+
+        var choice = _files.ShowSaveDialog(ExportNaming.DefaultRecordingName(session.StartedAt), _settings.Current.OutputLocation);
+        if (choice is null) return false;
+
+        SetBusy(true);
+        _machine.Fire(RecorderTrigger.BeginExport);
+        _exportCts = new CancellationTokenSource();
+        _exportTask = ExportCoreAsync(session, choice, _exportCts.Token);
+        try
+        {
+            return await _exportTask;
+        }
+        finally
+        {
+            _exportCts.Dispose();
+            _exportCts = null;
+            _exportTask = null;
+            _saveProgress = null;
+            _machine.TryFire(RecorderTrigger.EndExport);
+            SetBusy(false);
+        }
+    }
+
+    private async Task<bool> ExportCoreAsync(RecordingSession session, SaveChoice choice, CancellationToken ct)
+    {
+        try
+        {
+            int total = session.Steps.Count(s => s.HasScreenshot);
+            var progress = new Progress<int>(done =>
+            {
+                // Shown in the title bar ("ClickTrail - Saving (3 of 10 screenshots)"); no extra UI is added.
+                _saveProgress = total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots";
+                RaisePropertyChanged(nameof(Title));
+            });
+            await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed), progress, ct);
+            session.IsSaved = true;
+            try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            RaisePropertyChanged(nameof(HasUnsavedRecording));
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (ExportException ex)
+        {
+            _messages.ShowError(ex.Message);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _messages.ShowError("The recording could not be saved.\n\n" + ex.Message);
+            return false;
+        }
+    }
+
+    public async Task NewRecordingAsync()
+    {
+        if (_busy || State != RecorderState.Review) return;
+        if (!await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before starting a new recording?")) return;
+        TryCloseSession(deleteData: true);
+        ReviewItems.Clear();
+        _machine.Fire(RecorderTrigger.Reset);
+        await StartAsync();
+    }
+
+    /// <summary>
+    /// Offers recordings left behind by an unexpected exit (crash, power loss, killed process). Called once at startup.
+    /// Sessions owned by another running instance are skipped (lock file). Saved sessions and sessions without steps
+    /// contain nothing to recover and are removed. For the newest unsaved one the user chooses:
+    /// Yes = open it for review, No = delete it, Cancel = keep it and decide next time.
+    /// </summary>
+    /// <returns>True when a recovered recording was opened.</returns>
+    public async Task<bool> OfferRecoveryAsync()
+    {
+        if (State != RecorderState.Idle || _busy) return false;
+        var candidates = new List<RecordingSession>();
+        foreach (var id in _store.ListSessions())
+        {
+            if (_store.IsLocked(id)) continue;
+            RecordingSession? s;
+            try { s = _store.Load(id); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                continue; // unreadable: left untouched for manual inspection
+            }
+            if (s is null) continue;
+            if (s.IsSaved || s.Steps.Count == 0)
+            {
+                TryDelete(id);
+                continue;
+            }
+            candidates.Add(s);
+        }
+
+        foreach (var s in candidates.OrderByDescending(c => c.StartedAt))
+        {
+            string when = s.StartedAt.ToString("f", System.Globalization.CultureInfo.CurrentCulture);
+            var answer = _messages.AskYesNoCancel(
+                $"A recording started on {when} ({s.Steps.Count} {(s.Steps.Count == 1 ? "step" : "steps")}) was not saved because ClickTrail closed unexpectedly.\n\n" +
+                "Yes: open it so you can review and save it.\nNo: delete it, including its screenshots.\nCancel: keep it and ask again next time.");
+            if (answer == PromptResult.Cancel) return false;
+            if (answer == PromptResult.No)
+            {
+                TryDelete(s.Id);
+                continue;
+            }
+            try
+            {
+                _recording.OpenForReview(s);
+            }
+            catch (IOException)
+            {
+                continue; // another instance took it in the meantime
+            }
+            BuildReview(s);
+            _machine.Fire(RecorderTrigger.OpenRecovered);
+            await Task.CompletedTask;
+            return true;
+        }
+        return false;
+    }
+
+    private void TryDelete(Guid id)
+    {
+        try { _store.Delete(id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>For a finished session: true when it is saved, the user saved it now, or chose not to save.</summary>
+    private async Task<bool> ConfirmDiscardOrSaveAsync(string question)
+    {
+        if (_recording.Session is null or { IsSaved: true }) return true;
+        switch (_messages.AskYesNoCancel(question))
+        {
+            case PromptResult.Yes:
+                return await SaveAsync();
+            case PromptResult.No:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void TryCloseSession(bool deleteData)
+    {
+        try { _recording.CloseSession(deleteData); }
+        catch (InvalidOperationException) { /* still active; nothing to close */ }
+    }
+
+    /// <summary>Called when the window is asked to close. Returns true when closing may proceed.</summary>
+    public async Task<bool> RequestCloseAsync()
+    {
+        if (_busy && State is not RecorderState.Exporting) return false;
+        switch (State)
+        {
+            case RecorderState.Idle:
+                return true;
+            case RecorderState.Commenting:
+            case RecorderState.Finalizing:
+            case RecorderState.Faulted:
+                return false;
+            case RecorderState.Exporting:
+                if (!_messages.AskYesNo("The recording is being saved. Do you want to cancel saving and close ClickTrail?")) return false;
+                _exportCts?.Cancel();
+                if (_exportTask is { } t)
+                {
+                    try { await t; } catch { /* reported by the save flow */ }
+                }
+                while (State == RecorderState.Exporting) await Task.Yield();
+                return await RequestCloseAsync();
+            case RecorderState.Recording:
+            case RecorderState.Paused:
+            {
+                var answer = _messages.AskYesNoCancel("Steps are still being recorded. Do you want to save the recorded steps before closing ClickTrail?");
+                if (answer == PromptResult.Cancel) return false;
+                SetBusy(true);
+                try { await StopCoreAsync(); }
+                finally { SetBusy(false); }
+                if (State != RecorderState.Review) return State == RecorderState.Idle;
+                if (answer == PromptResult.No)
+                {
+                    TryCloseSession(deleteData: true);
+                    return true;
+                }
+                if (await SaveAsync())
+                {
+                    TryCloseSession(deleteData: true);
+                    return true;
+                }
+                return false;
+            }
+            case RecorderState.Review:
+                if (!await ConfirmDiscardOrSaveAsync("Do you want to save the recorded steps before closing ClickTrail?")) return false;
+                TryCloseSession(deleteData: true);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private void ShowSettings()
+    {
+        _dialogs.ShowDialog(DialogNames.Settings, new DialogParameters(), _ => { });
+    }
+}
+
+/// <summary>Request to open the screenshot viewer, optionally straight into redaction mode.</summary>
+public sealed record ScreenshotRequest(StepViewModel Step, bool Redact);
+
+public static class DialogNames
+{
+    public const string Settings = "Settings";
+    public const string About = "About";
+}
