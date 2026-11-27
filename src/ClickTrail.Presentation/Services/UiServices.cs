@@ -58,11 +58,15 @@ public interface IFileDialogService
 
 public sealed class Win32FileDialogService : IFileDialogService
 {
-    /// <summary>
-    /// The reference Save dialog offers "ZIP File". Markdown export is added as additional file types,
-    /// which is the only functional addition to the reference.
-    /// </summary>
-    public const string SaveFilter = "ZIP File (*.zip)|*.zip|Markdown with screenshots folder (*.md)|*.md|Markdown in ZIP File (*.zip)|*.zip";
+    /// <summary>Save types, in dialog order (FilterIndex is 1-based).</summary>
+    public const string SaveFilter =
+        "ZIP File with web archive (*.zip)|*.zip|" +
+        "Markdown with screenshots folder (*.md)|*.md|" +
+        "Markdown in ZIP File (*.zip)|*.zip|" +
+        "DOCX document (*.docx)|*.docx|" +
+        "PDF document (*.pdf)|*.pdf|" +
+        "Web page, single file (*.html)|*.html|" +
+        "Web page with screenshots folder in ZIP File (*.zip)|*.zip";
 
     public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath)
     {
@@ -80,7 +84,7 @@ public sealed class Win32FileDialogService : IFileDialogService
         {
             dialog.InitialDirectory = Path.GetDirectoryName(initialPath);
             dialog.FileName = Path.GetFileNameWithoutExtension(initialPath);
-            dialog.FilterIndex = initialPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+            dialog.FilterIndex = FilterIndexFor(initialPath);
         }
         var owner = Application.Current?.MainWindow;
         if (dialog.ShowDialog(owner) != true) return null;
@@ -95,9 +99,30 @@ public sealed class Win32FileDialogService : IFileDialogService
     /// <summary>The typed extension wins over the selected filter, so "Notes.md" is always Markdown.</summary>
     internal static ExportFormat FormatFor(string path, int filterIndex)
     {
-        if (path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return ExportFormat.Markdown;
-        return filterIndex == 3 ? ExportFormat.MarkdownZip : ExportFormat.MhtmlZip;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        return ext switch
+        {
+            ".md" => ExportFormat.Markdown,
+            ".docx" => ExportFormat.Docx,
+            ".pdf" => ExportFormat.Pdf,
+            ".html" or ".htm" => ExportFormat.Html,
+            _ => filterIndex switch
+            {
+                3 => ExportFormat.MarkdownZip,
+                7 => ExportFormat.HtmlZip,
+                _ => ExportFormat.MhtmlZip,
+            },
+        };
     }
+
+    internal static int FilterIndexFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".md" => 2,
+        ".docx" => 4,
+        ".pdf" => 5,
+        ".html" or ".htm" => 6,
+        _ => 1,
+    };
 
     public string? BrowseOutputLocation(string? current)
     {

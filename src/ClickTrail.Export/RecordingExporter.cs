@@ -13,6 +13,14 @@ public enum ExportFormat
     Markdown,
     /// <summary>The Markdown folder packaged in a ZIP archive with the same relative paths.</summary>
     MarkdownZip,
+    /// <summary>A DOCX word-processing document with the screenshots embedded.</summary>
+    Docx,
+    /// <summary>A PDF document (A4) with the screenshots embedded.</summary>
+    Pdf,
+    /// <summary>One self-contained web page (screenshots embedded), viewable offline in any browser.</summary>
+    Html,
+    /// <summary>A ZIP archive with "name/name.html" and "name/screenshots/step-NNNN.png" (relative links).</summary>
+    HtmlZip,
 }
 
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
@@ -84,6 +92,15 @@ public sealed class RecordingExporter : IExportService
             {
                 ExportFormat.Markdown => ExportMarkdownFolder(request.Session, full, progress, ct),
                 ExportFormat.MarkdownZip => ExportZip(request.Session, full, request.OverwriteConfirmed, markdown: true, progress, ct),
+                ExportFormat.Docx => ExportSingleFile(request.Session, full, ".docx", request.OverwriteConfirmed,
+                    (stream, sources, notes) => DocxDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress), ct),
+                ExportFormat.Pdf => ExportSingleFile(request.Session, full, ".pdf", request.OverwriteConfirmed,
+                    (stream, sources, notes) => PdfDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress), ct),
+                ExportFormat.Html => ExportSingleFile(request.Session, full, ".html", request.OverwriteConfirmed,
+                    (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
+                ExportFormat.HtmlZip => ExportSingleFile(request.Session, full, ".zip", request.OverwriteConfirmed,
+                    (stream, sources, notes) => WriteHtmlZip(stream, request.Session, ExportNaming.SafeName(Path.GetFileNameWithoutExtension(full)),
+                        sources, notes, ct, progress), ct),
                 _ => ExportZip(request.Session, full, request.OverwriteConfirmed, markdown: false, progress, ct),
             };
         }
@@ -270,6 +287,89 @@ public sealed class RecordingExporter : IExportService
         finally
         {
             if (mdStaging is not null) TryDeleteDirectory(mdStaging);
+        }
+    }
+
+    // ------------------------------------------------------------------ single-file formats (DOCX, PDF, HTML, HTML ZIP)
+
+    /// <summary>
+    /// Writes one output file through a hidden temporary file next to the destination, verifies it, and commits it with
+    /// a single rename — the same guarantees as the other formats: nothing half-written is ever left at the destination.
+    /// </summary>
+    private ExportResult ExportSingleFile(RecordingSession session, string path, string extension, bool overwriteConfirmed,
+        Action<Stream, IReadOnlyDictionary<int, string>, IReadOnlyDictionary<int, string>> write, CancellationToken ct)
+    {
+        if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) path += extension;
+        if (Directory.Exists(path))
+            throw new ExportException(ExportError.DestinationExists, "A folder with this name already exists. Choose a different name.");
+        if (File.Exists(path) && !overwriteConfirmed)
+            throw new ExportException(ExportError.DestinationExists, "A file with this name already exists. Choose a different name.");
+
+        var dir = Path.GetDirectoryName(path)!;
+        var name = ExportNaming.SafeName(Path.GetFileNameWithoutExtension(path));
+        var temp = Path.Combine(dir, $".{name}.partial-{Guid.NewGuid():N}{extension}");
+        var (sources, notes) = CollectScreenshots(session);
+        try
+        {
+            using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                write(fs, sources, notes);
+                fs.Flush(flushToDisk: true);
+            }
+            ct.ThrowIfCancellationRequested();
+            var info = new FileInfo(temp);
+            if (!info.Exists || info.Length == 0)
+                throw new ExportException(ExportError.WriteFailed, "The file could not be verified after writing.");
+            if (extension is ".docx" or ".zip")
+            {
+                using var check = ZipFile.OpenRead(temp);
+                if (check.Entries.Count == 0) throw new ExportException(ExportError.WriteFailed, "The file could not be verified after writing.");
+            }
+            BeforeCommit?.Invoke(temp);
+            ct.ThrowIfCancellationRequested();
+            if (File.Exists(path) && !overwriteConfirmed)
+                throw new ExportException(ExportError.DestinationExists, "A file with this name was created while saving. Choose a different name.");
+            ClickTrail.Core.Storage.ResilientIO.Run(() => File.Move(temp, path, overwrite: overwriteConfirmed));
+            return new ExportResult(path, sources.Count, session.Steps.Count - sources.Count);
+        }
+        catch
+        {
+            TryDeleteFile(temp);
+            throw;
+        }
+    }
+
+    private static void WriteSelfContainedHtml(Stream stream, RecordingSession session, IReadOnlyDictionary<int, string> sources,
+        IReadOnlyDictionary<int, string> notes, CancellationToken ct, IProgress<int>? progress)
+    {
+        var images = new Dictionary<int, string>();
+        int done = 0;
+        foreach (var (number, file) in sources)
+        {
+            ct.ThrowIfCancellationRequested();
+            images[number] = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(file));
+            progress?.Report(++done);
+        }
+        var bytes = new UTF8Encoding(false).GetBytes(HtmlDocumentWriter.Write(session, images, notes));
+        stream.Write(bytes);
+    }
+
+    private static void WriteHtmlZip(Stream stream, RecordingSession session, string name, IReadOnlyDictionary<int, string> sources,
+        IReadOnlyDictionary<int, string> notes, CancellationToken ct, IProgress<int>? progress)
+    {
+        var entryTime = session.StartedAt.Year < 1980 ? new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero) : session.StartedAt;
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        var images = sources.Keys.ToDictionary(n => n, ExportNaming.ScreenshotRelativePath);
+        var html = zip.CreateEntry(name + "/" + name + ".html", CompressionLevel.Optimal);
+        html.LastWriteTime = entryTime;
+        using (var es = html.Open())
+            es.Write(new UTF8Encoding(false).GetBytes(HtmlDocumentWriter.Write(session, images, notes)));
+        int done = 0;
+        foreach (var (number, file) in sources.OrderBy(p => p.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            AddFile(zip, name + "/" + ExportNaming.ScreenshotRelativePath(number), file, entryTime);
+            progress?.Report(++done);
         }
     }
 

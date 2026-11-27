@@ -15,6 +15,8 @@ internal static class StaTest
         {
             try
             {
+                // One WPF test body at a time: WPF keeps process-wide caches (fonts, resources) that are not safe to fill
+                // from several UI threads at once, which made view tests fail now and then when run in parallel.
                 lock (Gate)
                 {
                     if (Application.Current is null)
@@ -22,8 +24,8 @@ internal static class StaTest
                         // Registers the pack:// scheme and makes Application.Current available for resource lookups.
                         _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                     }
+                    action();
                 }
-                action();
             }
             catch (Exception ex)
             {

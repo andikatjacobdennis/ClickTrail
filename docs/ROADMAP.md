@@ -84,11 +84,11 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 20. ✅ Keyboard shortcuts in the review (Ctrl+Z, Ctrl+Y, Ctrl+F, Ctrl+S, Esc clears search)
 21. ⬜ Step thumbnails sidebar for fast navigation
 
-## Batch 3 — Export & sharing (all free)
+## Batch 3 — Export & sharing (all free) 🔨
 
-22. ⬜ Single-file HTML (images embedded, works offline in any browser)
-23. ⬜ PDF
-24. ⬜ Word (.docx)
+22. ✅ Single-file HTML (images embedded, works offline in any browser)
+23. ✅ PDF
+24. ✅ Word (.docx)
 25. ⬜ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
 26. ⬜ Copy one step (image + text)
 27. ⬜ Title page: title, author, date, logo, summary
@@ -217,3 +217,42 @@ connects an AI tool themselves.
 118. ⬜ Customisable keyboard shortcuts
 119. ⬜ First-run tour and helpful empty states
 120. ⬜ Contextual tips (e.g. "Redact suggestions found — review before saving")
+
+## Batch 12 — Screen-video editing (parity with the leading paid video editors)
+
+Gathered from the current feature set of the market-leading commercial screen recorder/editor; everything here runs
+locally and free. Items already listed in Batch 6 are not repeated.
+
+121. ⬜ Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards
+122. ⬜ Replace, enlarge or hide the cursor after recording
+123. ⬜ Smooth / straighten the cursor path between clicks
+124. ⬜ Cursor spotlight and magnifier lens
+125. ⬜ Optional click sound
+126. ⬜ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
+        elements, titles from step text (no live video needed)
+127. ⬜ Step titles as lower-thirds
+128. ⬜ Arrows, boxes, text and highlights on the video, timed to steps
+129. ⬜ Freeze or extend a frame while narration explains it
+130. ⬜ Transitions between steps (fade, slide, zoom)
+131. ⬜ Edit the video by editing its transcript (delete words to cut)
+132. ⬜ Remove filler words and long pauses
+133. ⬜ Noise removal for narration (on-device)
+134. ⬜ Loudness normalisation, levelling and music ducking
+135. ⬜ Narration generated from step text (on-device text-to-speech)
+136. ⬜ Animated word-by-word captions
+137. ⬜ Caption translation (on-device)
+138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
+139. ⬜ Record the sound of one application only
+140. ⬜ Layouts: screen focus, camera focus, side by side; padded background, rounded corners, shadow
+141. ⬜ Vertical 9:16 version that follows the cursor or the focused element
+142. ⬜ Webcam background blur or removal (on-device)
+143. ⬜ Interactive web player export: chapter list, searchable transcript, click to jump
+144. ⬜ Clickable hotspots in the web player
+145. ⬜ Quizzes and a training-package (SCORM) export
+146. ⬜ Brand themes: colours, font, logo, intro and outro, shareable as a file
+147. ⬜ Watermark or logo overlay
+148. ⬜ Batch export queue
+149. ⬜ Audio-only export
+150. ⬜ Replace one step's image while keeping its edits; open a screenshot in another image editor
+151. ⬜ Import existing videos to add captions, chapters and effects
+152. ⬜ PDF with an embedded Unicode font (all scripts, not only Western European)

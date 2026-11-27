@@ -4,9 +4,9 @@
 
 ClickTrail records your clicks and shortcuts in any Windows app, takes a screenshot of each step with the
 clicked control highlighted, writes a description from UI Automation ("Click 'Save' button in Example Editor") and
-lets you review, redact and export the result as Markdown or a ZIP. It has a modern Windows 11 look with
+lets you review, edit, redact and export the result. It has a modern Windows 11 look with
 light and dark themes; the compact classic toolbar is still available as an option.
-Where it is heading — PDF/DOCX/HTML export, automatic redaction, video and coding tutorials — is in
+It exports to Markdown, DOCX, PDF and HTML. Where it is heading — automatic redaction, video and coding tutorials — is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 > ClickTrail is an independent project. It does not launch or embed any other program; all recording, capture and
@@ -57,9 +57,18 @@ screenshot (click a screenshot to enlarge it; Left/Right move between steps). **
 
 | File type | Result |
 |---|---|
-| ZIP File (*.zip) | `name.zip` containing `name.mht`, a genuine MHTML (RFC 2557) document — the reference format |
-| Markdown with screenshots folder (*.md) | `name/name.md` + `name/screenshots/step-0001.png` … (the addition) |
+| ZIP File with web archive (*.zip) | `name.zip` containing `name.mht`, an MHTML (RFC 2557) web archive |
+| Markdown with screenshots folder (*.md) | `name/name.md` + `name/screenshots/step-0001.png` … |
 | Markdown in ZIP File (*.zip) | the same Markdown folder inside `name.zip`, relative paths preserved |
+| DOCX document (*.docx) | a word-processing document with every screenshot embedded and scaled to the page |
+| PDF document (*.pdf) | an A4 PDF with screenshots, page breaks that never split an image, and page numbers |
+| Web page, single file (*.html) | one self-contained page (screenshots embedded) that works offline in any browser, light or dark |
+| Web page with screenshots folder in ZIP File (*.zip) | `name/name.html` + `name/screenshots/…` with relative links |
+
+Every format puts each step's **additional details directly under its screenshot**, and every format is free and
+unlimited. All of them are written to a hidden temporary file first and only appear at the destination once
+complete, so a cancelled or failed save never leaves a half-written file. The PDF uses the standard PDF fonts, which
+cover Western European characters; other characters print as "?" (use DOCX or HTML for other scripts).
 
 The Markdown is UTF-8 (no BOM), deterministic, uses only relative forward-slash links, embeds no Base64 and
 needs no HTML. Steps without an image say why (screen capture off, older screenshot not kept, capture
