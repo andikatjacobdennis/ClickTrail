@@ -6,7 +6,10 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/Classic.xaml" />
+                <!-- Control styles, then the swappable metrics and palette (ThemeService replaces these two). -->
+                <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/ModernMetrics.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/ModernLight.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

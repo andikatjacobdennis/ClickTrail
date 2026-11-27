@@ -9,9 +9,9 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource ToolbarBackgroundBrush}"
-        FontFamily="{StaticResource UiFontFamily}"
-        FontSize="{StaticResource UiFontSize}"
+        Background="{DynamicResource ToolbarBackgroundBrush}"
+        FontFamily="{DynamicResource UiFontFamily}"
+        FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display"
@@ -35,7 +35,7 @@
                 KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
             <DockPanel LastChildFill="False">
                 <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
-                        Margin="{StaticResource HelpButtonMargin}"
+                        Margin="{DynamicResource HelpButtonMargin}"
                         ctl:ToolbarAssist.Icon="{StaticResource IconHelp}"
                         ctl:ToolbarAssist.ShowDropDownArrow="True"
                         ctl:ToolbarAssist.LabelMargin="0"

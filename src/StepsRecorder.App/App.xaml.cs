@@ -14,7 +14,25 @@ namespace StepsRecorder.App;
 /// </summary>
 public partial class App : PrismApplication
 {
-    protected override Window CreateShell() => Container.Resolve<MainWindow>();
+    protected override Window CreateShell()
+    {
+        // Apply the saved look before the first window exists, and again whenever the settings change.
+        var settings = Container.Resolve<Core.Settings.ISettingsService>();
+        var theme = Container.Resolve<Presentation.Services.IThemeService>();
+        theme.Apply(settings.Current);
+        settings.Changed += (_, s) => theme.Apply(s);
+        return Container.Resolve<MainWindow>();
+    }
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (Container.Resolve<Core.Settings.ISettingsService>() is Core.Settings.JsonFileSettingsService { LoadProblem: { } problem })
+        {
+            AppLog.Error("Settings could not be loaded", null);
+            Container.Resolve<Presentation.Services.IMessageService>().ShowInformation(problem);
+        }
+    }
 
     protected override void RegisterTypes(IContainerRegistry containerRegistry)
     {
@@ -46,6 +64,7 @@ public partial class App : PrismApplication
             (Container.Resolve<Core.Recording.IUiElementInspectionService>() as IDisposable)?.Dispose();
             Container.Resolve<Presentation.Services.ILiveClickOverlay>().Dispose();
             (Container.Resolve<Core.Imaging.IClickAnnotationRenderer>() as IDisposable)?.Dispose();
+            (Container.Resolve<Presentation.Services.IThemeService>() as IDisposable)?.Dispose();
         }
         catch (Exception ex)
         {

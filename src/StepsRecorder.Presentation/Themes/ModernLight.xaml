@@ -1,0 +1,26 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Modern light palette (Fluent neutral and accent tones). Same keys as Colors.xaml; ThemeService swaps them. -->
+    <SolidColorBrush x:Key="ToolbarBackgroundBrush" Color="#FFF3F3F3" />
+    <SolidColorBrush x:Key="ToolbarTextBrush" Color="#FF1A1A1A" />
+    <SolidColorBrush x:Key="ToolbarDisabledTextBrush" Color="#FF9E9E9E" />
+    <SolidColorBrush x:Key="ToolbarHotBackgroundBrush" Color="#FFE9E9E9" />
+    <SolidColorBrush x:Key="ToolbarHotBorderBrush" Color="#00000000" />
+    <SolidColorBrush x:Key="ToolbarPressedBackgroundBrush" Color="#FFDEDEDE" />
+    <SolidColorBrush x:Key="ToolbarPressedBorderBrush" Color="#00000000" />
+    <SolidColorBrush x:Key="ToolbarSeparatorBrush" Color="#FFE5E5E5" />
+    <SolidColorBrush x:Key="ReviewBackgroundBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="ReviewTextBrush" Color="#FF1A1A1A" />
+    <SolidColorBrush x:Key="ReviewHeadingBrush" Color="#FF003E92" />
+    <SolidColorBrush x:Key="ReviewStepTitleBackgroundBrush" Color="#FFF0F4FA" />
+    <SolidColorBrush x:Key="ReviewLinkBrush" Color="#FF005FB8" />
+    <SolidColorBrush x:Key="ReviewImageBorderBrush" Color="#FFD1D1D1" />
+    <SolidColorBrush x:Key="ReviewCommentBorderBrush" Color="#FF005FB8" />
+    <SolidColorBrush x:Key="ReviewMutedTextBrush" Color="#FF5C5C5C" />
+    <SolidColorBrush x:Key="ReviewDividerBrush" Color="#FFE5E5E5" />
+    <SolidColorBrush x:Key="DialogBackgroundBrush" Color="#FFF3F3F3" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#FFD1D1D1" />
+    <SolidColorBrush x:Key="FocusStrokeBrush" Color="#FF1A1A1A" />
+    <SolidColorBrush x:Key="OverlayFogBrush" Color="#A6FFFFFF" />
+    <SolidColorBrush x:Key="OverlaySelectionBrush" Color="#FF00C000" />
+</ResourceDictionary>

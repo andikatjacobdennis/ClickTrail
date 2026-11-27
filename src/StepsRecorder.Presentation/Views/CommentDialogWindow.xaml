@@ -2,26 +2,26 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Highlight Problem and Comment"
-        Width="{StaticResource CommentDialogWidth}"
+        Width="{DynamicResource CommentDialogWidth}"
         SizeToContent="Height"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Topmost="True"
         WindowStartupLocation="CenterOwner"
-        FontFamily="{StaticResource UiFontFamily}"
-        FontSize="{StaticResource UiFontSize}"
+        FontFamily="{DynamicResource UiFontFamily}"
+        FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display"
         FocusManager.FocusedElement="{Binding ElementName=CommentBox}">
-    <StackPanel Margin="{StaticResource DialogPadding}">
+    <StackPanel Margin="{DynamicResource DialogPadding}">
         <Label Target="{Binding ElementName=CommentBox}" Padding="0,0,0,4">
             <AccessText TextWrapping="Wrap" Text="Highlight an area of the screen (optional), then type your _comment:" />
         </Label>
-        <TextBox x:Name="CommentBox" Height="{StaticResource CommentBoxHeight}" AcceptsReturn="True" TextWrapping="Wrap"
+        <TextBox x:Name="CommentBox" Height="{DynamicResource CommentBoxHeight}" AcceptsReturn="True" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" MaxLength="4000" SpellCheck.IsEnabled="False" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Style="{StaticResource DialogButtonStyle}" Content="OK" Click="Ok_Click" />
-            <Button Style="{StaticResource DialogButtonStyle}" Content="Cancel" IsCancel="True" Margin="6,0,0,0" Click="Cancel_Click" />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" Click="Ok_Click" />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Margin="6,0,0,0" Click="Cancel_Click" />
         </StackPanel>
     </StackPanel>
 </Window>

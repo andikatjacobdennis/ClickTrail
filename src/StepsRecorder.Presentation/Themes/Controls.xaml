@@ -2,8 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:StepsRecorder.Presentation.Controls">
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/Metrics.xaml" />
-        <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/Colors.xaml" />
+        <!-- Brushes and metrics come from the active palette/metrics dictionaries (ThemeService), so every
+             reference below is a DynamicResource and the look can change while the app is running. -->
         <ResourceDictionary Source="pack://application:,,,/StepsRecorder.Presentation;component/Themes/Icons.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
@@ -12,7 +12,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Rectangle Margin="2" SnapsToDevicePixels="True" Stroke="{x:Static SystemColors.ControlTextBrush}"
+                    <Rectangle Margin="2" SnapsToDevicePixels="True" Stroke="{DynamicResource FocusStrokeBrush}"
                                StrokeThickness="1" StrokeDashArray="1 2" />
                 </ControlTemplate>
             </Setter.Value>
@@ -25,14 +25,16 @@
     -->
     <Style x:Key="ToolbarButtonStyle" TargetType="ButtonBase">
         <Setter Property="FocusVisualStyle" Value="{StaticResource ClassicFocusVisual}" />
-        <Setter Property="Foreground" Value="{StaticResource ToolbarTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource ToolbarTextBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Height" Value="{StaticResource ToolbarButtonHeight}" />
-        <Setter Property="MinWidth" Value="{StaticResource ToolbarButtonMinWidth}" />
-        <Setter Property="Padding" Value="{StaticResource ToolbarButtonPadding}" />
-        <Setter Property="Margin" Value="{StaticResource ToolbarButtonMargin}" />
+        <Setter Property="Height" Value="{DynamicResource ToolbarButtonHeight}" />
+        <Setter Property="MinWidth" Value="{DynamicResource ToolbarButtonMinWidth}" />
+        <Setter Property="Padding" Value="{DynamicResource ToolbarButtonPadding}" />
+        <Setter Property="Margin" Value="{DynamicResource ToolbarButtonMargin}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
@@ -40,15 +42,16 @@
                 <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"
+                            CornerRadius="{DynamicResource ToolbarButtonCornerRadius}"
                             SnapsToDevicePixels="True">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Image x:Name="Icon" Width="{StaticResource ToolbarIconSize}" Height="{StaticResource ToolbarIconSize}"
+                            <Image x:Name="Icon" Width="{DynamicResource ToolbarIconSize}" Height="{DynamicResource ToolbarIconSize}"
                                    Source="{TemplateBinding local:ToolbarAssist.Icon}"
                                    RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                             <ContentPresenter x:Name="Label" Margin="{TemplateBinding local:ToolbarAssist.LabelMargin}"
                                               VerticalAlignment="Center" RecognizesAccessKey="False" />
                             <Path x:Name="Arrow" Visibility="Collapsed" Data="{StaticResource DropDownArrowGeometry}"
-                                  Fill="{TemplateBinding Foreground}" Margin="{StaticResource DropDownArrowMargin}" VerticalAlignment="Center" />
+                                  Fill="{TemplateBinding Foreground}" Margin="{DynamicResource DropDownArrowMargin}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -60,23 +63,23 @@
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{StaticResource ToolbarHotBackgroundBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource ToolbarHotBorderBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ToolbarHotBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{StaticResource ToolbarHotBackgroundBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource ToolbarHotBorderBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ToolbarHotBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{StaticResource ToolbarPressedBackgroundBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource ToolbarPressedBorderBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ToolbarPressedBorderBrush}" />
                         </Trigger>
                         <Trigger Property="local:ToolbarAssist.IsMenuOpen" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{StaticResource ToolbarPressedBackgroundBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource ToolbarPressedBorderBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ToolbarPressedBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{StaticResource ToolbarDisabledTextBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ToolbarDisabledTextBrush}" />
                             <Setter TargetName="Icon" Property="Opacity" Value="0.35" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -86,18 +89,18 @@
     </Style>
 
     <Style x:Key="ToolbarStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource ToolbarBackgroundBrush}" />
-        <Setter Property="Padding" Value="{StaticResource ToolbarPadding}" />
+        <Setter Property="Background" Value="{DynamicResource ToolbarBackgroundBrush}" />
+        <Setter Property="Padding" Value="{DynamicResource ToolbarPadding}" />
     </Style>
 
     <Style x:Key="DialogButtonStyle" TargetType="Button">
-        <Setter Property="MinWidth" Value="{StaticResource DialogButtonWidth}" />
-        <Setter Property="MinHeight" Value="{StaticResource DialogButtonHeight}" />
+        <Setter Property="MinWidth" Value="{DynamicResource DialogButtonWidth}" />
+        <Setter Property="MinHeight" Value="{DynamicResource DialogButtonHeight}" />
         <Setter Property="Padding" Value="8,1" />
     </Style>
 
     <Style x:Key="ReviewLinkStyle" TargetType="Hyperlink">
-        <Setter Property="Foreground" Value="{StaticResource ReviewLinkBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource ReviewLinkBrush}" />
         <Setter Property="TextDecorations" Value="Underline" />
     </Style>
 </ResourceDictionary>

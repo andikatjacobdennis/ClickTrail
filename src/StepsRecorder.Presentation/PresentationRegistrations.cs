@@ -13,11 +13,14 @@ namespace StepsRecorder.Presentation;
 /// <summary>Dependency registrations for the whole application (called from the Prism application).</summary>
 public static class PresentationRegistrations
 {
-    public static void Register(IContainerRegistry r, string? sessionRoot = null)
+    /// <param name="sessionRoot">Folder for recordings (tests pass a temporary folder).</param>
+    /// <param name="settingsPath">Settings file; defaults to the user's file, or to one inside <paramref name="sessionRoot"/> when that is given.</param>
+    public static void Register(IContainerRegistry r, string? sessionRoot = null, string? settingsPath = null)
     {
         // Core
         r.RegisterSingleton<IClock, SystemClock>();
-        r.RegisterSingleton<ISettingsService, InMemorySettingsService>();
+        settingsPath ??= sessionRoot is null ? JsonFileSettingsService.DefaultPath : Path.Combine(sessionRoot, "settings.json");
+        r.RegisterInstance<ISettingsService>(new JsonFileSettingsService(settingsPath));
         r.RegisterInstance<IRecordingStore>(new FileRecordingStore(sessionRoot ?? FileRecordingStore.DefaultRoot));
         r.RegisterSingleton<IRecordingService, RecordingService>();
 
@@ -36,6 +39,7 @@ public static class PresentationRegistrations
 
         // Presentation
         r.RegisterSingleton<IMessageService, MessageBoxService>();
+        r.RegisterSingleton<IThemeService, ThemeService>();
         r.RegisterSingleton<IFileDialogService, Win32FileDialogService>();
         r.RegisterSingleton<IShellService, ShellService>();
         r.RegisterSingleton<ICommentUi, CommentUi>();

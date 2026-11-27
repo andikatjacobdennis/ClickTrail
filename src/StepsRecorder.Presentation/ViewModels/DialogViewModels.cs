@@ -44,6 +44,25 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool DisableScreenCapture { get => !_enableScreenCapture; set => EnableScreenCapture = !value; }
     public string RecentCaptureCount { get => _recentCaptureCount; set => SetProperty(ref _recentCaptureCount, value); }
 
+    // ------------------------------------------------------------ appearance
+
+    private UiStyle _style = UiStyle.Modern;
+    private ThemePreference _theme = ThemePreference.System;
+
+    public static IReadOnlyList<UiStyle> Styles { get; } = Enum.GetValues<UiStyle>();
+    public static IReadOnlyList<ThemePreference> Themes { get; } = Enum.GetValues<ThemePreference>();
+
+    public UiStyle SelectedStyle
+    {
+        get => _style;
+        set { if (SetProperty(ref _style, value)) RaisePropertyChanged(nameof(IsThemeSelectable)); }
+    }
+
+    public ThemePreference SelectedTheme { get => _theme; set => SetProperty(ref _theme, value); }
+
+    /// <summary>The classic look follows the Windows system colours, so light/dark applies to the modern style only.</summary>
+    public bool IsThemeSelectable => _style == UiStyle.Modern;
+
     public DelegateCommand OkCommand { get; }
     public DelegateCommand CancelCommand { get; }
     public DelegateCommand BrowseCommand { get; }
@@ -117,6 +136,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         OutputLocation = s.OutputLocation ?? "";
         EnableScreenCapture = s.EnableScreenCapture;
         RecentCaptureCount = s.RecentScreenCaptureCount.ToString(CultureInfo.CurrentCulture);
+        SelectedStyle = s.Style;
+        SelectedTheme = s.Theme;
         LoadClicks(s.Clicks);
     }
 
@@ -140,6 +161,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,
             Clicks = clicks,
+            Style = SelectedStyle,
+            Theme = SelectedTheme,
         });
     }
 

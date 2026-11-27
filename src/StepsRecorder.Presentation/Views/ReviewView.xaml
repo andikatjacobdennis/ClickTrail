@@ -3,8 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:StepsRecorder.Presentation.ViewModels"
              x:Name="Root"
-             Background="{StaticResource ReviewBackgroundBrush}"
-             Foreground="{StaticResource ReviewTextBrush}">
+             Background="{DynamicResource ReviewBackgroundBrush}"
+             Foreground="{DynamicResource ReviewTextBrush}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
@@ -24,14 +24,14 @@
 
         <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">
             <StackPanel Margin="0,0,0,6">
-                <TextBlock Text="Recorded Steps" FontSize="{StaticResource ReviewHeadingFontSize}"
-                           Foreground="{StaticResource ReviewHeadingBrush}" FontWeight="SemiBold" />
+                <TextBlock Text="Recorded Steps" FontSize="{DynamicResource ReviewHeadingFontSize}"
+                           Foreground="{DynamicResource ReviewHeadingBrush}" FontWeight="SemiBold" />
                 <TextBlock TextWrapping="Wrap" Margin="0,8,0,0">
                     These are the steps recorded on this computer. Screenshots show everything that was visible on the
                     screen when each step was recorded, so review them before you share this recording.
                 </TextBlock>
                 <TextBlock Text="{Binding Summary}" Margin="0,6,0,0" />
-                <TextBlock Text="{Binding Notes}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource ReviewMutedTextBrush}"
+                <TextBlock Text="{Binding Notes}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Margin="0,10,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToSteps_Click">Review the recorded steps</Hyperlink>
@@ -42,13 +42,13 @@
                 <TextBlock Margin="0,2,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToDetails_Click">Review the additional details</Hyperlink>
                 </TextBlock>
-                <Border Height="1" Background="{StaticResource ReviewDividerBrush}" Margin="0,12,0,0" />
+                <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,12,0,0" />
             </StackPanel>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type vm:StepViewModel}">
-            <StackPanel Margin="{StaticResource ReviewStepMargin}">
-                <DockPanel Background="{StaticResource ReviewStepTitleBackgroundBrush}">
+            <StackPanel Margin="{DynamicResource ReviewStepMargin}">
+                <DockPanel Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
                     <TextBlock DockPanel.Dock="Right" Margin="12,3,6,3" VerticalAlignment="Top">
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Previous_Click">Previous</Hyperlink>
                         <Run Text=" " />
@@ -63,22 +63,22 @@
                     <TextBlock Text="{Binding Header}" FontWeight="Bold" TextWrapping="Wrap" Padding="6,3,6,3" />
                 </DockPanel>
                 <Border Visibility="{Binding HasComment, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0"
-                        BorderThickness="3,0,0,0" BorderBrush="{StaticResource ReviewCommentBorderBrush}" Padding="8,3,8,3">
+                        BorderThickness="3,0,0,0" BorderBrush="{DynamicResource ReviewCommentBorderBrush}" Padding="8,3,8,3">
                     <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" />
                 </Border>
-                <TextBlock Margin="0,6,0,0" FontStyle="Italic" Foreground="{StaticResource ReviewMutedTextBrush}"
+                <TextBlock Margin="0,6,0,0" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Text="Parts of this screenshot were redacted."
                            Visibility="{Binding IsRedacted, Converter={StaticResource BoolToVisibility}}" />
                 <Button Style="{StaticResource ImageButtonStyle}" Margin="0,6,0,0" ToolTip="Click to enlarge"
                         AutomationProperties.Name="{Binding Number, StringFormat='Screenshot for step {0}'}"
                         Visibility="{Binding HasScreenshot, Converter={StaticResource BoolToVisibility}}"
                         Command="{Binding DataContext.ShowScreenshotCommand, ElementName=Root}" CommandParameter="{Binding}">
-                    <Border BorderBrush="{StaticResource ReviewImageBorderBrush}" BorderThickness="1" HorizontalAlignment="Left">
+                    <Border BorderBrush="{DynamicResource ReviewImageBorderBrush}" BorderThickness="1" HorizontalAlignment="Left">
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" StretchDirection="DownOnly"
-                               MaxWidth="{StaticResource ReviewScreenshotMaxWidth}" RenderOptions.BitmapScalingMode="HighQuality" />
+                               MaxWidth="{DynamicResource ReviewScreenshotMaxWidth}" RenderOptions.BitmapScalingMode="HighQuality" />
                     </Border>
                 </Button>
-                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontStyle="Italic" Foreground="{StaticResource ReviewMutedTextBrush}"
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Text="{Binding MissingScreenshotText}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -96,9 +96,9 @@
 
         <DataTemplate DataType="{x:Type vm:ReviewDetailsViewModel}">
             <StackPanel Margin="0,12,0,0">
-                <Border Height="1" Background="{StaticResource ReviewDividerBrush}" Margin="0,0,0,12" />
-                <TextBlock Text="Additional Details" FontSize="{StaticResource ReviewSectionFontSize}"
-                           Foreground="{StaticResource ReviewHeadingBrush}" FontWeight="SemiBold" />
+                <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,0,0,12" />
+                <TextBlock Text="Additional Details" FontSize="{DynamicResource ReviewSectionFontSize}"
+                           Foreground="{DynamicResource ReviewHeadingBrush}" FontWeight="SemiBold" />
                 <TextBlock TextWrapping="Wrap" Margin="0,6,0,6">
                     Technical details about each step. They can help others understand what happened; review them before sharing.
                 </TextBlock>
@@ -108,14 +108,14 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource ReviewDividerBrush}">
+    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}">
         <ItemsControl x:Name="Document" ItemsSource="{Binding ReviewItems}" Focusable="False"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                       KeyboardNavigation.TabNavigation="Continue">
             <ItemsControl.Template>
                 <ControlTemplate TargetType="ItemsControl">
-                    <ScrollViewer x:Name="PART_Scroller" Padding="{StaticResource ReviewDocumentPadding}" Focusable="True"
+                    <ScrollViewer x:Name="PART_Scroller" Padding="{DynamicResource ReviewDocumentPadding}" Focusable="True"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible"
                                   CanContentScroll="True" AutomationProperties.Name="Recorded steps">
                         <ItemsPresenter />

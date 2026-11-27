@@ -23,6 +23,7 @@
     <sys:Double x:Key="ToolbarIconTextGap">6</sys:Double>
     <Thickness x:Key="HelpButtonMargin">24,0,0,0</Thickness>
     <Thickness x:Key="DropDownArrowMargin">4,1,0,0</Thickness>
+    <CornerRadius x:Key="ToolbarButtonCornerRadius">0</CornerRadius>
 
     <!-- Review window -->
     <sys:Double x:Key="ReviewWindowWidth">860</sys:Double>

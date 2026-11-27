@@ -4,9 +4,9 @@
         Title="{Binding Title}"
         Width="1000" Height="720" MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        FontFamily="{StaticResource UiFontFamily}" FontSize="{StaticResource UiFontSize}"
+        FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
-        Background="{StaticResource ReviewBackgroundBrush}">
+        Background="{DynamicResource ReviewBackgroundBrush}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </Window.Resources>
@@ -36,7 +36,7 @@
         <TextBlock DockPanel.Dock="Top" Text="{Binding RedactionHint}" TextWrapping="Wrap" Padding="8,4,8,4"
                    Visibility="{Binding IsRedacting, Converter={StaticResource BoolToVisibility}}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding Current.Header}" TextWrapping="Wrap" FontWeight="Bold"
-                   Padding="8,4,8,4" Background="{StaticResource ReviewStepTitleBackgroundBrush}" />
+                   Padding="8,4,8,4" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding Current.Comment}" TextWrapping="Wrap" Padding="8,4,8,4">
             <TextBlock.Style>
                 <Style TargetType="TextBlock">
@@ -70,7 +70,7 @@
                 </Canvas>
             </Grid>
             <TextBlock Text="{Binding Current.MissingScreenshotText}" TextWrapping="Wrap" FontStyle="Italic"
-                       Foreground="{StaticResource ReviewMutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                       Foreground="{DynamicResource ReviewMutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Style.Triggers>

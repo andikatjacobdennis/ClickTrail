@@ -1,8 +1,26 @@
 namespace StepsRecorder.Core.Settings;
 
+/// <summary>Overall look of the windows.</summary>
+public enum UiStyle
+{
+    /// <summary>Windows 11 Fluent controls, follows <see cref="ThemePreference"/>.</summary>
+    Modern,
+    /// <summary>The classic Windows 10 Steps Recorder look (system colours, light only).</summary>
+    Classic,
+}
+
+/// <summary>Light or dark colours for the modern style.</summary>
+public enum ThemePreference
+{
+    /// <summary>Follow the Windows "app mode" setting, live.</summary>
+    System,
+    Light,
+    Dark,
+}
+
 /// <summary>
-/// The three options shown in the reference "Steps Recorder Settings" dialog. As in the reference,
-/// settings last for the current run of the application only (assumption recorded in docs/REFERENCE_SPEC.md).
+/// Application settings: the three options of the reference "Steps Recorder Settings" dialog plus the added
+/// click-highlight and appearance options. Persisted between runs by <see cref="JsonFileSettingsService"/>.
 /// </summary>
 public sealed record RecorderSettings
 {
@@ -15,6 +33,8 @@ public sealed record RecorderSettings
     public bool EnableScreenCapture { get; init; } = true;
     public int RecentScreenCaptureCount { get; init; } = DefaultRecentScreenCaptureCount;
     public ClickVisualizationSettings Clicks { get; init; } = ClickVisualizationSettings.Defaults;
+    public UiStyle Style { get; init; } = UiStyle.Modern;
+    public ThemePreference Theme { get; init; } = ThemePreference.System;
 }
 
 public interface ISettingsService
@@ -50,6 +70,8 @@ public static class SettingsValidator
     public static IReadOnlyList<string> Validate(RecorderSettings s)
     {
         var errors = new List<string>();
+        if (!Enum.IsDefined(s.Style)) errors.Add("The window style must be Modern or Classic.");
+        if (!Enum.IsDefined(s.Theme)) errors.Add("The theme must be System, Light or Dark.");
         errors.AddRange((s.Clicks ?? ClickVisualizationSettings.Defaults).Validate());
         if (s.RecentScreenCaptureCount is < RecorderSettings.MinRecentScreenCaptureCount or > RecorderSettings.MaxRecentScreenCaptureCount)
             errors.Add($"The number of recent screen captures to store must be between {RecorderSettings.MinRecentScreenCaptureCount} and {RecorderSettings.MaxRecentScreenCaptureCount}.");
