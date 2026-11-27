@@ -58,6 +58,16 @@ automatic redaction, CLI + enterprise policy, and video + guide from one recordi
 5. ✅ Classic Windows 10 look kept as an option
 6. ✅ Dark title bars on every window
 
+## Reliability ✅ (cross-cutting)
+
+R1. ✅ Hook watchdog: detects and reinstalls input hooks Windows removed silently under load; high-priority hook thread
+R2. ✅ Adaptive capture under memory pressure (fewer frames in flight, then screenshots paused, steps kept)
+R3. ✅ Screenshots pause on a nearly full disk; steps continue
+R4. ✅ Retried, atomic file writes (antivirus / indexer / sync locks)
+R5. ✅ Recording rebuilt from the step journal when its summary file is damaged
+R6. ✅ Error throttling and storm protection; unobserved task exceptions; emergency snapshot on fatal errors; rotating log
+R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; ReadyToRun publish
+
 ## Batch 2 — Review editing 🔨
 
 7. ✅ Edit a step's description (Edit... form; edited text also becomes the export heading)

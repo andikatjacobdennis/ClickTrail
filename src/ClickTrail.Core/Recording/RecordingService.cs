@@ -36,6 +36,14 @@ public interface IRecordingService
     Task ShutdownAsync();
 }
 
+/// <summary>Reports how recording is adapting to memory and disk pressure.</summary>
+public interface IResourceAwareRecording
+{
+    ResourceLevel ResourceLevel { get; }
+    /// <summary>Raised on the observer thread when the level changes while recording.</summary>
+    event EventHandler<ResourceLevel>? ResourceLevelChanged;
+}
+
 /// <summary>
 /// Recording pipeline:
 /// <code>
@@ -47,7 +55,7 @@ public interface IRecordingService
 /// <see cref="MaxFramesInFlight"/> uncompressed frames exist at once; beyond that a step is recorded with a
 /// <see cref="ScreenshotStatus.Dropped"/> screenshot instead of blocking input processing.
 /// </summary>
-public sealed class RecordingService : IRecordingService
+public sealed class RecordingService : IRecordingService, IResourceAwareRecording
 {
     private readonly IInputObservationService _input;
     private readonly IWindowInfoService _windows;
@@ -58,6 +66,8 @@ public sealed class RecordingService : IRecordingService
     private readonly ISettingsService _settings;
     private readonly IClock _clock;
     private readonly IClickAnnotationRenderer? _annotations;
+    private readonly IResourceMonitor? _resources;
+    private int _resourceLevel; // ResourceLevel, read and written atomically
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _sessionLock = new();
@@ -79,8 +89,10 @@ public sealed class RecordingService : IRecordingService
         IRecordingStore store,
         ISettingsService settings,
         IClock clock,
-        IClickAnnotationRenderer? annotations = null)
+        IClickAnnotationRenderer? annotations = null,
+        IResourceMonitor? resources = null)
     {
+        _resources = resources;
         _input = input;
         _windows = windows;
         _inspector = inspector;
@@ -103,6 +115,23 @@ public sealed class RecordingService : IRecordingService
     public event EventHandler<Exception>? PipelineFaulted;
     public event EventHandler<Exception>? ObservationFailed;
     public event EventHandler<LiveClick>? ClickObserved;
+    public event EventHandler<ResourceLevel>? ResourceLevelChanged;
+
+    public ResourceLevel ResourceLevel => (ResourceLevel)Volatile.Read(ref _resourceLevel);
+
+    /// <summary>Samples the resource monitor (cheap, cached) and raises <see cref="ResourceLevelChanged"/> on a change.</summary>
+    private ResourceLevel SampleResources()
+    {
+        if (_resources is null) return ResourceLevel.Normal;
+        ResourceLevel level;
+        try { level = ResourcePolicy.Evaluate(_resources.Current); }
+        catch (Exception) { level = ResourceLevel.Normal; } // a failed measurement must never stop recording
+        if ((int)level != Interlocked.Exchange(ref _resourceLevel, (int)level))
+        {
+            try { ResourceLevelChanged?.Invoke(this, level); } catch { /* a notification must never break recording */ }
+        }
+        return level;
+    }
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -455,12 +484,18 @@ public sealed class RecordingService : IRecordingService
             ? e.Point
             : target?.Bounds is { IsEmpty: false } b ? new PixelPoint(b.X + b.Width / 2, b.Y + b.Height / 2) : default;
 
-        // 1. Screenshot first: closest to the moment of the action.
+        // 1. Screenshot first: closest to the moment of the action. Under memory or disk pressure the step is still
+        //    recorded (it is tiny) and the screenshot — the large, optional part — is skipped or limited.
+        var level = SampleResources();
         if (!_settings.Current.EnableScreenCapture)
         {
             ctx.CaptureDisabled = true;
         }
-        else if (Interlocked.Increment(ref _framesInFlight) > MaxFramesInFlight)
+        else if (ResourcePolicy.PausedReason(level) is { } paused)
+        {
+            ctx.CaptureFailure = paused;
+        }
+        else if (Interlocked.Increment(ref _framesInFlight) > ResourcePolicy.MaxFramesInFlight(level, MaxFramesInFlight))
         {
             Interlocked.Decrement(ref _framesInFlight);
             ctx.CaptureDropped = true;
@@ -469,6 +504,7 @@ public sealed class RecordingService : IRecordingService
         {
             CaptureResult r;
             try { r = _capture.CaptureMonitorAt(capturePoint); }
+            catch (OutOfMemoryException) { r = CaptureResult.Failed("the computer ran out of memory for the screenshot"); }
             catch (Exception ex) { r = CaptureResult.Failed("unexpected capture error (" + ex.GetType().Name + ")"); }
             if (r.Frame is not null)
             {
@@ -681,6 +717,7 @@ public sealed class RecordingService : IRecordingService
     internal static string DescribeIoFailure(Exception ex) => ex switch
     {
         IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => "the disk is full",
+        OutOfMemoryException => "the computer ran out of memory while saving the screenshot",
         UnauthorizedAccessException => "access to the session folder was denied",
         IOException => "the screenshot file could not be written",
         _ => "the screenshot could not be encoded (" + ex.GetType().Name + ")",

@@ -16,11 +16,27 @@ namespace ClickTrail.Windows;
 /// </summary>
 public sealed class LowLevelInputObservationService : IInputObservationService
 {
+    /// <summary>
+    /// Detects hooks that Windows removed silently. Windows unhooks a low-level hook whose callback takes longer than
+    /// its LowLevelHooksTimeout (likely when the machine is overloaded or paging); input then simply stops arriving.
+    /// The hooks are considered lost when the session saw input (GetLastInputInfo, which counts every mouse move) more
+    /// than <paramref name="graceMs"/> ago that none of our callbacks saw. Tick values wrap around after 49.7 days,
+    /// so all comparisons use unsigned differences.
+    /// </summary>
+    internal static bool HooksLost(uint lastInputTick, uint lastCallbackTick, uint nowTick, uint graceMs = 1500)
+    {
+        int inputAfterCallback = unchecked((int)(lastInputTick - lastCallbackTick));
+        uint sinceInput = unchecked(nowTick - lastInputTick);
+        return inputAfterCallback > 250 && sinceInput >= graceMs && sinceInput < 60_000;
+    }
+
     public IInputObservationRun Start() => HookRun.Start();
 
     internal sealed class HookRun : IInputObservationRun
     {
         public const int QueueCapacity = 4096;
+        /// <summary>After this many failed reinstall attempts in a row the run reports a failure (recording stops safely).</summary>
+        public const int MaxReinstallFailures = 5;
 
         private readonly Channel<RawInputEvent> _channel = Channel.CreateBounded<RawInputEvent>(
             new BoundedChannelOptions(QueueCapacity) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
@@ -34,6 +50,10 @@ public sealed class LowLevelInputObservationService : IInputObservationService
         private int _dropped;
         private long _nextId;
         private int _stopped;
+        private uint _lastCallbackTick;
+        private int _reinstalls;
+        private int _reinstallFailures;
+        private uint _lastReinstallTick;
 
         private HookRun()
         {
@@ -44,11 +64,14 @@ public sealed class LowLevelInputObservationService : IInputObservationService
         public ChannelReader<RawInputEvent> Events => _channel.Reader;
         public int DroppedEvents => Volatile.Read(ref _dropped);
         internal bool HooksInstalled => _mouseHook != IntPtr.Zero && _keyboardHook != IntPtr.Zero;
+        /// <summary>How often the watchdog had to reinstall hooks that Windows removed.</summary>
+        public int HookReinstalls => Volatile.Read(ref _reinstalls);
 
         public static HookRun Start()
         {
             var run = new HookRun();
-            run._thread = new Thread(run.ThreadMain) { IsBackground = true, Name = "ClickTrail input hooks" };
+            // High priority: the callbacks must return within Windows' hook timeout even when the machine is busy.
+            run._thread = new Thread(run.ThreadMain) { IsBackground = true, Name = "ClickTrail input hooks", Priority = ThreadPriority.Highest };
             run._thread.Start();
             if (!run._ready.Wait(TimeSpan.FromSeconds(5)))
             {
@@ -74,23 +97,62 @@ public sealed class LowLevelInputObservationService : IInputObservationService
             if (_mouseHook == IntPtr.Zero) _installError = Marshal.GetLastWin32Error();
             _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, module, 0);
             if (_keyboardHook == IntPtr.Zero) _installError = Marshal.GetLastWin32Error();
+            _lastCallbackTick = (uint)Environment.TickCount;
             _ready.Set();
+            var timer = UIntPtr.Zero;
             try
             {
                 if (HooksInstalled)
                 {
+                    timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 1000, IntPtr.Zero); // watchdog, see HooksLost
                     while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
                     {
-                        _ = msg;
+                        if (msg.message == WM_TIMER) CheckHooks(module);
                     }
                 }
             }
+            catch (Exception ex)
+            {
+                // Never let the hook thread die silently: the observer sees the failure and recording stops safely.
+                _channel.Writer.TryComplete(ex);
+            }
             finally
             {
+                if (timer != UIntPtr.Zero) KillTimer(IntPtr.Zero, timer);
                 if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
                 if (_keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(_keyboardHook);
                 _mouseHook = _keyboardHook = IntPtr.Zero;
                 _channel.Writer.TryComplete();
+            }
+        }
+
+        /// <summary>Runs on the hook thread once a second: reinstalls hooks Windows removed silently.</summary>
+        private void CheckHooks(IntPtr module)
+        {
+            if (Volatile.Read(ref _stopped) != 0) return;
+            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref info)) return;
+            uint now = (uint)Environment.TickCount;
+            if (!HooksLost(info.dwTime, Volatile.Read(ref _lastCallbackTick), now)) return;
+            if (_lastReinstallTick != 0 && unchecked(now - _lastReinstallTick) < 5000) return; // at most every 5 s
+
+            _lastReinstallTick = now;
+            if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+            if (_keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(_keyboardHook);
+            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, module, 0);
+            _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, module, 0);
+            _lastCallbackTick = now;
+            if (HooksInstalled)
+            {
+                Interlocked.Increment(ref _reinstalls);
+                _reinstallFailures = 0;
+                // Input was missed: skip an event id so the observer resynchronises button and key state.
+                Interlocked.Increment(ref _nextId);
+            }
+            else if (++_reinstallFailures >= MaxReinstallFailures)
+            {
+                _channel.Writer.TryComplete(new InvalidOperationException(
+                    $"Windows removed the input hooks and they could not be reinstalled (Win32 error {Marshal.GetLastWin32Error()})."));
             }
         }
 
@@ -101,6 +163,7 @@ public sealed class LowLevelInputObservationService : IInputObservationService
 
         private IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            _lastCallbackTick = (uint)Environment.TickCount; // every call, including moves: proves the hook is alive
             if (nCode >= 0 && Volatile.Read(ref _stopped) == 0)
             {
                 int msg = (int)wParam;
@@ -118,10 +181,12 @@ public sealed class LowLevelInputObservationService : IInputObservationService
                 }
                 if (kind is { } k)
                 {
-                    var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    int delta = k == RawInputKind.MouseWheel ? (short)(info.mouseData >> 16) : 0;
+                    // MSLLHOOKSTRUCT: pt.x (0), pt.y (4), mouseData (8). Read directly: no marshalling, no allocation.
+                    int x = Marshal.ReadInt32(lParam, 0), y = Marshal.ReadInt32(lParam, 4);
+                    int mouseData = Marshal.ReadInt32(lParam, 8);
+                    int delta = k == RawInputKind.MouseWheel ? (short)(mouseData >> 16) : 0;
                     Write(new RawInputEvent(Interlocked.Increment(ref _nextId), k, Stopwatch.GetTimestamp(), button,
-                        new PixelPoint(info.pt.X, info.pt.Y), delta));
+                        new PixelPoint(x, y), delta));
                 }
             }
             return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
@@ -129,6 +194,7 @@ public sealed class LowLevelInputObservationService : IInputObservationService
 
         private IntPtr KeyboardProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            _lastCallbackTick = (uint)Environment.TickCount;
             if (nCode >= 0 && Volatile.Read(ref _stopped) == 0)
             {
                 int msg = (int)wParam;

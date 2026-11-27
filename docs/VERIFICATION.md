@@ -3,6 +3,17 @@
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401, **one monitor**
 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
+## Fault tolerance (2026-11-27)
+
+| Check | Result | Covers |
+|---|---|---|
+| `tests/ClickTrail.Tests` | **326 passed, 0 failed** (3 consecutive runs, `--blame-hang`) | Adds 25 fault-injection tests: transient file locks retried with back-off (including a **real exclusive lock** released after 120 ms), disk-full not retried, retry limit; **damaged summary rebuilt from the step journal**, fallback to a complete `.tmp` snapshot, unreadable empty session skipped; resource levels and frames-in-flight per level; **recording on a nearly full disk keeps the steps, pauses screenshots, explains why and resumes** when space returns; a throwing resource sensor never stops screenshots; the real system monitor; **lost-hook detection** (latency tolerance, too-recent, idle user, tick wrap-around); error throttling and storm detection; bounded LRU image cache (eviction order, rewritten files decoded again, missing files never decoded). |
+| `tests/ClickTrail.IntegrationTests` | **17 passed** normally and **17 passed with all 8 CPU cores at 100 %** (a busy-loop process per core) | Real hooks (now at high priority with the watchdog timer), capture, UI Automation, overlay and the end-to-end pipeline under full CPU saturation. |
+
+Not covered: a real silent hook removal by Windows (cannot be forced on demand; the detection rule is unit-tested
+and the reinstall path runs the same code as start-up), and the app under real memory exhaustion (the policy is
+unit-tested with injected readings; the system monitor's real readings are checked).
+
 ## ClickTrail 2.0 (2026-11-27)
 
 | Suite | Result | Covers |

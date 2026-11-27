@@ -87,16 +87,10 @@ public sealed class FileRecordingStore : IRecordingStore
         {
             var folder = SessionFolder(session.Id);
             var target = Path.Combine(folder, MetadataFile);
-            var temp = target + ".tmp";
-            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(fs, session, Json);
-                fs.Flush(flushToDisk: true);
-            }
-            File.Move(temp, target, overwrite: true);
+            // Atomic (temp + flush + rename) and retried when antivirus or an indexer holds the file for a moment.
+            ResilientIO.WriteAtomic(target, fs => JsonSerializer.Serialize(fs, session, Json));
             // The snapshot now contains every journalled step; a crash before this delete only causes a harmless replay.
-            var journal = Path.Combine(folder, JournalFile);
-            if (File.Exists(journal)) File.Delete(journal);
+            ResilientIO.TryDelete(Path.Combine(folder, JournalFile));
         }
     }
 
@@ -116,9 +110,12 @@ public sealed class FileRecordingStore : IRecordingStore
         var bytes = Encoding.UTF8.GetBytes(line);
         lock (_gate)
         {
-            using var fs = new FileStream(Path.Combine(SessionFolder(sessionId), JournalFile), FileMode.Append, FileAccess.Write, FileShare.Read);
-            fs.Write(bytes);
-            fs.Flush(flushToDisk: true);
+            ResilientIO.Run(() =>
+            {
+                using var fs = new FileStream(Path.Combine(SessionFolder(sessionId), JournalFile), FileMode.Append, FileAccess.Write, FileShare.Read);
+                fs.Write(bytes);
+                fs.Flush(flushToDisk: true);
+            });
         }
     }
 
@@ -126,16 +123,19 @@ public sealed class FileRecordingStore : IRecordingStore
     {
         var folder = SessionFolder(sessionId);
         var path = Path.Combine(folder, MetadataFile);
-        if (!File.Exists(path)) return null;
         RecordingSession? session;
         string[] journal;
         lock (_gate)
         {
-            using (var fs = File.OpenRead(path))
-                session = JsonSerializer.Deserialize<RecordingSession>(fs, Json);
+            // The snapshot, else a complete temporary snapshot left by a crash during a save; else, below, the journal.
+            session = ReadSnapshot(path) ?? ReadSnapshot(path + ".tmp");
             journal = ReadJournalLines(Path.Combine(folder, JournalFile));
         }
-        if (session is null) return null;
+        if (session is null)
+        {
+            session = SalvageFromJournal(sessionId, journal);
+            if (session is null) return null;
+        }
         if (session.SchemaVersion is < 1 or > RecordingSession.CurrentSchemaVersion)
             throw new InvalidDataException($"Unsupported session schema version {session.SchemaVersion}.");
         if (session.Id != sessionId)
@@ -173,6 +173,52 @@ public sealed class FileRecordingStore : IRecordingStore
             }
         }
         return session;
+    }
+
+    /// <summary>Reads a snapshot file; null when it is missing, empty or not valid JSON (a damaged file).</summary>
+    private static RecordingSession? ReadSnapshot(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            return ResilientIO.Run(() =>
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return fs.Length == 0 ? null : JsonSerializer.Deserialize<RecordingSession>(fs, Json);
+            });
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds a session from its step journal when no usable snapshot exists (for example the disk filled up while
+    /// the summary was being written). Returns null when the journal holds no steps.
+    /// </summary>
+    private static RecordingSession? SalvageFromJournal(Guid sessionId, string[] journal)
+    {
+        var steps = new List<RecordedStep>();
+        foreach (var line in journal)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                if (JsonSerializer.Deserialize<JournalEntry>(line, JournalJson)?.Step is { Number: > 0 } step) steps.Add(step);
+            }
+            catch (JsonException) { /* torn line */ }
+        }
+        if (steps.Count == 0) return null;
+        var started = steps.Min(s => s.Timestamp - s.Elapsed);
+        return new RecordingSession
+        {
+            Id = sessionId,
+            StartedAt = started,
+            EndedAt = steps.Max(s => s.Timestamp),
+            IsSaved = false,
+            RebuiltFromJournal = true,
+        };
     }
 
     /// <summary>Reads the journal while it may still be appended to (writers keep it open with shared read access).</summary>
@@ -248,31 +294,18 @@ public sealed class FileRecordingStore : IRecordingStore
     public void DeleteScreenshot(Guid sessionId, string relativeName)
     {
         var full = ResolveScreenshot(sessionId, relativeName);
-        if (full is not null) File.Delete(full);
+        if (full is not null) ResilientIO.Run(() => File.Delete(full));
     }
 
     public void ReplaceScreenshot(Guid sessionId, string relativeName, Action<Stream> write)
     {
         var full = ResolveScreenshot(sessionId, relativeName) ?? throw new FileNotFoundException("The screenshot file is missing.", relativeName);
-        var temp = full + ".tmp";
-        try
-        {
-            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                write(fs);
-                fs.Flush(flushToDisk: true);
-            }
-            File.Move(temp, full, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp)) File.Delete(temp);
-        }
+        ResilientIO.WriteAtomic(full, write);
     }
 
     public void Delete(Guid sessionId)
     {
         var folder = SessionFolder(sessionId);
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        ResilientIO.Run(() => { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); });
     }
 }

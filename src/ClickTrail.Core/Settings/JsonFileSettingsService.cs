@@ -74,10 +74,9 @@ public sealed class JsonFileSettingsService : ISettingsService
     internal static void Save(string path, RecorderSettings settings)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
         var doc = new SettingsDocument { Version = SchemaVersion, Settings = settings };
-        File.WriteAllText(tmp, JsonSerializer.Serialize(doc, Json));
-        File.Move(tmp, path, overwrite: true);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(doc, Json));
+        Storage.ResilientIO.WriteAtomic(path, fs => fs.Write(bytes));
     }
 
     internal static RecorderSettings Load(string path, out string? problem)

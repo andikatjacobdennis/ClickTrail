@@ -8,7 +8,17 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\ClickTrail.Presentation\Assets\ClickTrail.ico</ApplicationIcon>
     <AssemblyTitle>ClickTrail - step-by-step guides and tutorials from your clicks</AssemblyTitle>
+    <!-- Lean and responsive under memory pressure: workstation GC with background collections, and the GC
+         compacts more aggressively to keep the heap small (ConserveMemory, 0-9). -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+    <!-- Faster cold start for published builds (precompiled code). -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
   </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
   <ItemGroup>
     <Using Include="System.IO" />
   </ItemGroup>

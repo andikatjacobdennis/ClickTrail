@@ -121,6 +121,23 @@ pixels and therefore clears the history. All user text goes through `UntrustedTe
 description (`DescriptionEdited`) becomes the step's heading in exports. The review's search box filters the step list
 in the view model (`Matches`), never the session itself.
 
+## Fault tolerance and resource pressure
+
+Principle: **never lose a recorded step, never crash, degrade the optional parts first.** A step is a few hundred
+bytes; its screenshot is megabytes — so under pressure ClickTrail keeps steps and gives up screenshots.
+
+| Threat | Defence |
+|---|---|
+| Windows silently removes the low-level hooks (callback slower than `LowLevelHooksTimeout` on an overloaded or paging machine) | Hook thread runs at `Highest` priority; callbacks read three integers with `Marshal.ReadInt32` (no marshalling, no allocation) and record the tick of *every* call. A 1 s timer on the hook thread compares that with `GetLastInputInfo`; input that no callback saw for 1.5 s means the hooks are gone → reinstall (at most every 5 s), skip one event id so the observer resynchronises key and button state, and after 5 failed reinstalls complete the channel with an error so recording stops safely (`ObservationFailed`) instead of silently. |
+| Low memory | `SystemResourceMonitor` samples `GlobalMemoryStatusEx` (cached 500 ms). `ResourcePolicy`: < 800 MB available or ≥ 90 % load → only 1 uncompressed frame may wait for encoding (normally 4); < 200 MB → screenshots pause, steps continue, each step says why. `OutOfMemoryException` during capture or encoding becomes a step note, never a crash. |
+| Disk almost full | Free space on the data drive < 300 MB → screenshots pause (steps continue). Disk-full errors are recognised (`ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`) and reported per step. |
+| Antivirus, indexer, backup or sync client holding a file for a moment | `ResilientIO`: sharing/lock violations and transient access denials are retried with exponential back-off (15 ms … 500 ms, 6 attempts); permanent errors (disk full, bad path) fail at once. Used for session snapshots, the step journal, screenshot replacement, settings and the exporter's final rename. |
+| Crash or power loss while saving | Every snapshot is written atomically (temp file, flush to disk, rename). Each step is appended to `steps.jsonl` with a flush as it is recorded. |
+| Damaged or missing `session.json` | `Load` uses the snapshot, else a complete `session.json.tmp`, else **rebuilds the recording from the step journal** (`RebuiltFromJournal`, shown in the review). A session that cannot be read at all is skipped, never thrown. |
+| Exceptions | UI exceptions are handled and logged; the first is shown, repeats within 30 s are only logged, and 20 within 10 s (an error storm) stop a running recording so its steps go to the review (`ErrorThrottle`). Unobserved task exceptions are observed and logged. A fatal exception triggers a bounded (2 s) emergency snapshot so the next start can offer the recording. `OutOfMemoryException` compacts the heap before anything is shown. The error log rotates at 1 MB (two files at most). |
+| Memory growth in long reviews | Review images come from a shared LRU cache of 24 decoded images (`ThumbnailCache`), keyed by path and write time; nothing else keeps pixels alive. |
+| Runtime | Workstation GC with background collections, `System.GC.ConserveMemory = 5` (compacts more to keep the heap small), tiered PGO; published builds are ReadyToRun for a faster cold start. |
+
 ## Appearance and settings
 
 `JsonFileSettingsService` keeps `RecorderSettings` in `%LOCALAPPDATA%\ClickTrail\settings.json` (schema version 1,

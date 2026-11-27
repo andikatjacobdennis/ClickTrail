@@ -15,6 +15,8 @@ public sealed class RecordingSession
     public int FailedCaptures { get; set; }
     public bool IsSaved { get; set; }
     public string? OperatingSystem { get; set; }
+    /// <summary>True when the summary file was missing or damaged and the recording was rebuilt from its step log.</summary>
+    public bool RebuiltFromJournal { get; set; }
     /// <summary>Document title chosen in the review; exports fall back to "Recorded Steps".</summary>
     public string? Title { get; set; }
     public string? Author { get; set; }

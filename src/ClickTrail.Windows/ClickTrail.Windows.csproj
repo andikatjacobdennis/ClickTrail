@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ClickTrail.Core\ClickTrail.Core.csproj" />
     <InternalsVisibleTo Include="ClickTrail.IntegrationTests" />
+    <InternalsVisibleTo Include="ClickTrail.Tests" />
   </ItemGroup>
 </Project>

@@ -43,6 +43,7 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IStepEditUi _editUi;
     private string _searchText = "";
     private Guid _reviewSessionId;
+    private Guid _cachedImagesFor;
     private readonly SynchronizationContext? _ui;
     private readonly RecorderStateMachine _machine = new();
 
@@ -94,6 +95,15 @@ public sealed class RecorderViewModel : BindableBase
             RaiseStateProperties();
         };
         _recording.StepRecorded += (_, _) => Post(() => RecordedStepCount++);
+        if (_recording is IResourceAwareRecording resourceAware)
+        {
+            resourceAware.ResourceLevelChanged += (_, level) => Post(() =>
+            {
+                _resourceNotice = ResourcePolicy.Notice(level);
+                RaisePropertyChanged(nameof(ResourceNotice));
+                RaisePropertyChanged(nameof(Title));
+            });
+        }
         _recording.PipelineFaulted += (_, ex) => Post(() => OnPipelineFault(ex));
         _recording.ObservationFailed += (_, ex) => Post(() => _ = OnObservationFailedAsync(ex));
         _recording.ClickObserved += (_, click) => Post(() =>
@@ -143,9 +153,14 @@ public sealed class RecorderViewModel : BindableBase
     public RecorderStateMachine Machine => _machine;
     public bool IsBusy => _busy;
 
+    private string? _resourceNotice;
+
+    /// <summary>"screenshots paused: low memory" etc. while recording under resource pressure; shown in the title.</summary>
+    public string? ResourceNotice => _resourceNotice;
+
     public string Title => State switch
     {
-        RecorderState.Recording => AppTitle + " - Recording Now",
+        RecorderState.Recording => AppTitle + " - Recording Now" + (_resourceNotice is null ? "" : " (" + _resourceNotice + ")"),
         RecorderState.Paused => AppTitle + " - Recording Paused",
         RecorderState.Commenting => _machine.StateBeforeComment == RecorderState.Paused
             ? AppTitle + " - Recording Paused"
@@ -546,6 +561,11 @@ public sealed class RecorderViewModel : BindableBase
             RaisePropertyChanged(nameof(SearchText));
         }
         ReviewItems.Clear();
+        if (session.Id != _cachedImagesFor)
+        {
+            Services.ThumbnailCache.Shared.Clear(); // images of the previous recording are no longer needed
+            _cachedImagesFor = session.Id;
+        }
         var steps = session.Steps
             .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
             .ToList();

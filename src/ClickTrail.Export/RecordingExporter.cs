@@ -145,7 +145,7 @@ public sealed class RecordingExporter : IExportService
             if (Directory.Exists(folder) || File.Exists(folder))
                 throw new ExportException(ExportError.DestinationExists,
                     $"A file or folder named \"{name}\" was created in this location while saving. Choose a different name.");
-            Directory.Move(staging, folder);
+            ClickTrail.Core.Storage.ResilientIO.Run(() => Directory.Move(staging, folder));
             new DirectoryInfo(folder).Attributes &= ~FileAttributes.Hidden;
             return new ExportResult(mdFile, written.Count, session.Steps.Count - written.Count);
         }
@@ -168,7 +168,7 @@ public sealed class RecordingExporter : IExportService
         {
             ct.ThrowIfCancellationRequested();
             var target = ExportNaming.EnsureInside(root, Path.Combine(root, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number)));
-            File.Copy(source, target, overwrite: false);
+            ClickTrail.Core.Storage.ResilientIO.Run(() => File.Copy(source, target, overwrite: false));
             written[number] = new FileInfo(source).Length;
             progress?.Report(++done);
         }
@@ -259,7 +259,7 @@ public sealed class RecordingExporter : IExportService
             ct.ThrowIfCancellationRequested();
             if (File.Exists(zipPath) && !overwriteConfirmed)
                 throw new ExportException(ExportError.DestinationExists, "A file with this name was created while saving. Choose a different name.");
-            File.Move(temp, zipPath, overwrite: overwriteConfirmed);
+            ClickTrail.Core.Storage.ResilientIO.Run(() => File.Move(temp, zipPath, overwrite: overwriteConfirmed));
             return new ExportResult(zipPath, screenshots, without);
         }
         catch

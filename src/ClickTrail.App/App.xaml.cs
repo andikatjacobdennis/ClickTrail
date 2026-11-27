@@ -47,14 +47,76 @@ public partial class App : PrismApplication
             AppLog.Error("Legacy data folder could not be moved", null);
         DispatcherUnhandledException += (_, args) =>
         {
-            AppLog.Error("Unhandled UI exception", args.Exception);
-            MessageBox.Show("An unexpected error occurred. " + args.Exception.Message, "ClickTrail",
-                MessageBoxButton.OK, MessageBoxImage.Error);
-            args.Handled = true;
+            args.Handled = true; // keep running: the recording and its journal are intact
+            OnUnexpectedUiError(args.Exception);
+        };
+        // Faults in fire-and-forget tasks must not crash the process later on the finalizer thread.
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            AppLog.Error("Unobserved task exception", args.Exception?.GetBaseException());
+            args.SetObserved();
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-            AppLog.Error("Unhandled exception", args.ExceptionObject as Exception);
+        {
+            AppLog.Error(args.IsTerminating ? "Fatal exception" : "Unhandled exception", args.ExceptionObject as Exception);
+            if (args.IsTerminating) EmergencySave();
+        };
         base.OnStartup(e);
+    }
+
+    private readonly Presentation.Services.ErrorThrottle _errors = new();
+
+    /// <summary>
+    /// Logs every unexpected UI error, tells the user about the first one (not about each repeat), and when errors
+    /// keep coming, stops a running recording so its steps are kept for review instead of being lost.
+    /// </summary>
+    private void OnUnexpectedUiError(Exception ex)
+    {
+        AppLog.Error("Unhandled UI exception", ex);
+        if (ex is OutOfMemoryException)
+        {
+            // Give memory back before trying to show anything.
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        }
+        var reaction = _errors.Register(DateTime.UtcNow);
+        if (reaction == Presentation.Services.ErrorThrottle.Reaction.LogOnly) return;
+        string message = reaction == Presentation.Services.ErrorThrottle.Reaction.Storm
+            ? "ClickTrail keeps running into the same problem, so it is stopping the recording to keep the steps recorded so far."
+            : "An unexpected error occurred, but ClickTrail is still running and your steps are kept. " + ex.Message;
+        try
+        {
+            if (reaction == Presentation.Services.ErrorThrottle.Reaction.Storm && Container.Resolve<Presentation.ViewModels.RecorderViewModel>() is { } vm
+                && vm.State is Core.State.RecorderState.Recording or Core.State.RecorderState.Paused)
+            {
+                _ = vm.StopAsync();
+            }
+            MessageBox.Show(message, "ClickTrail", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception inner)
+        {
+            AppLog.Error("Error dialog could not be shown", inner);
+        }
+    }
+
+    /// <summary>
+    /// Last chance before the process ends after a fatal error: write the session summary so the next start can offer
+    /// the recording (the step journal is written as each step is recorded, so this only completes it). Bounded: a lock
+    /// held by the failing thread must not hang the exit.
+    /// </summary>
+    private void EmergencySave()
+    {
+        try
+        {
+            var recording = Container.Resolve<IRecordingService>();
+            var store = Container.Resolve<Core.Storage.IRecordingStore>();
+            if (recording.Session is { IsSaved: false } session)
+                Task.Run(() => store.Save(session)).Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Emergency save failed", ex);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -84,6 +146,7 @@ public partial class App : PrismApplication
 internal static class AppLog
 {
     private static readonly object Gate = new();
+    private const long MaxLogBytes = 1024 * 1024;
 
     public static void Error(string context, Exception? ex)
     {
@@ -92,7 +155,14 @@ internal static class AppLog
             var dir = Core.Storage.AppPaths.Logs;
             Directory.CreateDirectory(dir);
             var line = $"{DateTimeOffset.Now:O} {context}: {ex?.GetType().FullName} {ex?.HResult:X8}{Environment.NewLine}";
-            lock (Gate) File.AppendAllText(Path.Combine(dir, "errors.log"), line);
+            var path = Path.Combine(dir, "errors.log");
+            lock (Gate)
+            {
+                // Bounded: at most about 2 MB of logs, even if an error repeats for hours.
+                var info = new FileInfo(path);
+                if (info.Exists && info.Length > MaxLogBytes) File.Move(path, Path.Combine(dir, "errors.1.log"), overwrite: true);
+                File.AppendAllText(path, line);
+            }
         }
         catch
         {

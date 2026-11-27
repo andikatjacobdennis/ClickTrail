@@ -21,7 +21,9 @@ public static class PresentationRegistrations
         r.RegisterSingleton<IClock, SystemClock>();
         settingsPath ??= sessionRoot is null ? JsonFileSettingsService.DefaultPath : Path.Combine(sessionRoot, "settings.json");
         r.RegisterInstance<ISettingsService>(new JsonFileSettingsService(settingsPath));
-        r.RegisterInstance<IRecordingStore>(new FileRecordingStore(sessionRoot ?? FileRecordingStore.DefaultRoot));
+        var root = sessionRoot ?? FileRecordingStore.DefaultRoot;
+        r.RegisterInstance<IRecordingStore>(new FileRecordingStore(root));
+        r.RegisterInstance<IResourceMonitor>(new SystemResourceMonitor(root));
         r.RegisterSingleton<IRecordingService, RecordingService>();
 
         // Windows

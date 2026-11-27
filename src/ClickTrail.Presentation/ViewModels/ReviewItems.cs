@@ -30,6 +30,7 @@ public sealed class ReviewHeaderViewModel
         var notes = new List<string>();
         if (failed > 0) notes.Add(failed == 1 ? "1 screenshot could not be captured." : $"{failed} screenshots could not be captured.");
         if (dropped > 0) notes.Add($"{dropped} input events were not recorded because the recorder was overloaded.");
+        if (session.RebuiltFromJournal) notes.Add("This recording was rebuilt from its step log because its summary file was damaged; check the title and details.");
         Notes = string.Join(" ", notes);
     }
 
@@ -50,8 +51,6 @@ public sealed class ReviewHeaderViewModel
 public sealed class StepViewModel : BindableBase
 {
     private readonly Func<string?> _resolvePath;
-    private ImageSource? _thumbnail;
-    private bool _thumbnailLoaded;
 
     public StepViewModel(RecordedStep step, Func<string?> resolvePath)
     {
@@ -78,25 +77,15 @@ public sealed class StepViewModel : BindableBase
     public string? ScreenshotPath => Step.HasScreenshot ? _resolvePath() : null;
     public string MissingScreenshotText => "No screenshot is available for this step. " + StepText.ScreenshotUnavailableReason(Step);
 
-    /// <summary>Review-sized image, decoded lazily and bounded in width to limit memory.</summary>
-    public ImageSource? Thumbnail
-    {
-        get
-        {
-            if (!_thumbnailLoaded)
-            {
-                _thumbnailLoaded = true;
-                _thumbnail = LoadImage(ScreenshotPath, maxWidth: 1280);
-            }
-            return _thumbnail;
-        }
-    }
+    /// <summary>
+    /// Review-sized image, decoded lazily, bounded in width, and held in a shared LRU cache so memory stays flat for
+    /// long recordings (the step itself keeps no reference to the pixels).
+    /// </summary>
+    public ImageSource? Thumbnail => Services.ThumbnailCache.Shared.Get(ScreenshotPath, p => LoadImage(p, maxWidth: 1280));
 
     /// <summary>Reloads the review image after the screenshot file changed (redaction).</summary>
     public void ReloadScreenshot()
     {
-        _thumbnailLoaded = false;
-        _thumbnail = null;
         RaisePropertyChanged(nameof(Thumbnail));
         RaisePropertyChanged(nameof(HasScreenshot));
         RaisePropertyChanged(nameof(IsRedacted));

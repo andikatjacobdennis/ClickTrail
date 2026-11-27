@@ -104,6 +104,21 @@ recording as unsaved; they are unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
+## Reliability
+
+ClickTrail is built to keep your steps even when the computer is struggling:
+
+* **Low memory or a nearly full disk:** recording continues; screenshots pause (and the title bar says so) because
+  steps are tiny and screenshots are large. Each affected step says why it has no screenshot.
+* **Overloaded machine:** if Windows drops the input hooks (it does this silently when they respond too slowly),
+  a watchdog notices within seconds and reinstalls them.
+* **Crashes and power loss:** every step is written to disk as it is recorded; a damaged summary file is rebuilt
+  from the step log, and the next start offers the recording back.
+* **Files briefly locked** by antivirus, indexing or sync tools are retried instead of failing.
+* **Repeated errors** never flood you with dialogs; if they keep coming, recording stops and your steps are kept.
+
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#fault-tolerance-and-resource-pressure).
+
 ## What is recorded — privacy
 
 * Left/right/middle clicks, double-clicks (one step, not two), drags, scrolling (grouped), keyboard
@@ -131,7 +146,7 @@ dotnet test tests/ClickTrail.Tests
 dotnet test tests/ClickTrail.IntegrationTests
 ```
 
-Last run (2026-11-27, Windows 11 Pro 10.0.26300, 1 monitor, 1920×1080 at 100%): **301/301 unit** and
+Last run (2026-11-27, Windows 11 Pro 10.0.26300, 1 monitor, 1920×1080 at 100%): **326/326 unit** and
 **17/17 Windows integration** tests passed. The end-to-end harness `tools/Run-EndToEndDemo.ps1` (which drives the
 real mouse and keyboard) last completed before the rename to ClickTrail. Details and the
 checks that remain pending are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
