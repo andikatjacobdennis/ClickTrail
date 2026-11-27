@@ -29,12 +29,12 @@ classic Windows 10 interface has been verified.**
 ## Implemented specification (status per item)
 
 "Assumed" means implemented from knowledge of the classic application and Windows 10 conventions, not
-measured. All numeric values live in `src/StepsRecorder.Presentation/Themes/Metrics.xaml` and
+measured. All numeric values live in `src/ClickTrail.Presentation/Themes/Metrics.xaml` and
 `Colors.xaml`, so they can be corrected in one place.
 
 | Area | Implemented | Status |
 |---|---|---|
-| Window title | "Steps Recorder"; "Steps Recorder - Recording Now"; "Steps Recorder - Recording Paused" | Assumed (titles while finalizing/saving are additions: "- Preparing Recording", "- Saving") |
+| Window title | "ClickTrail"; "ClickTrail - Recording Now"; "ClickTrail - Recording Paused" (the reference used "Steps Recorder") | Assumed (titles while finalizing/saving are additions: "- Preparing Recording", "- Saving") |
 | Window chrome | Native caption (icon, minimise, close; maximise disabled in toolbar mode); not resizable as a toolbar; resizable review | Native rendering — follows the running OS (Windows 11 here, Windows 10 elsewhere) |
 | Toolbar order | Start/Pause/Resume Record · Stop Record · Add Comment · (gap) · Help **?** with drop-down arrow | Assumed |
 | Toolbar labels and access keys | Start Record (Alt+A), Pause Record (Alt+U), Resume Record (Alt+S), Stop Record (Alt+O), Add Comment (Alt+C); tooltips include the keys | Assumed |
@@ -42,8 +42,8 @@ measured. All numeric values live in `src/StepsRecorder.Presentation/Themes/Metr
 | Typography | Segoe UI 9 pt (12 px), GDI-like "Display" text formatting | Windows 10 system font; size assumed |
 | Button states | Transparent; hot `#E5F3FF`/`#CCE8FF`; pressed `#CCE8FF`/`#99D1FF`; disabled = GrayText + icon 35 % opacity; dotted focus rectangle | Windows 10 toolbar convention; not measured against psr |
 | Icons | Original vector icons (red dot, pause bars, blue stop square, speech bubble, blue help circle) | Original artwork; deliberately not copied |
-| Help drop-down | Steps Recorder Help · About Steps Recorder · — · Settings... | Item set and order assumed |
-| Settings dialog | "Steps Recorder Settings": Output Location + Browse..., Enable screen capture Yes/No, Number of recent screen captures to store (25), OK/Cancel | Fields from the reference; layout assumed |
+| Help drop-down | ClickTrail Help · About ClickTrail · — · Settings... | Item set and order assumed |
+| Settings dialog | "ClickTrail Settings": Output Location + Browse..., Enable screen capture Yes/No, Number of recent screen captures to store (25), OK/Cancel | Fields from the reference; layout assumed |
 | Settings lifetime | Current application run only | Matches the reference behaviour as remembered; assumed |
 | Comment | Full-screen white fog on every monitor, drag to highlight (green outline), "Highlight Problem and Comment" box with OK/Cancel | Title from the reference; visuals assumed |
 | Review | Same window grows to 860 × 640; toolbar becomes New Recording · Save · ?; document: "Recorded Steps", introduction, links (steps / slide show / additional details), "Step N: (time) description" bars with Previous/Next, screenshot, Additional Details | Structure modelled on the reference document; wording is original |
@@ -51,7 +51,7 @@ measured. All numeric values live in `src/StepsRecorder.Presentation/Themes/Metr
 | Save | Common Save dialog; "ZIP File (*.zip)" first; Markdown types added after it | ZIP/MHT from the reference; Markdown types are the intended addition |
 | New Recording | Prompts if unsaved, then starts recording immediately | Assumed |
 
-## Implementation captures (this build, Windows 11 chrome)
+## Implementation captures (classic style, captured before the rename to ClickTrail)
 
 | State | File |
 |---|---|

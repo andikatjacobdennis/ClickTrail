@@ -55,7 +55,7 @@ public static class MhtmlDocumentWriter
         w.Flush();
     }
 
-    private static string ContentId(int number) => $"step-{number:D4}.png@stepsrecorder.local";
+    private static string ContentId(int number) => $"step-{number:D4}.png@clicktrail.local";
 
     private static void WriteBase64(StreamWriter w, byte[] data)
     {

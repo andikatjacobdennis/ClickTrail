@@ -16,7 +16,10 @@ Where it is heading — PDF/Word/HTML export, automatic redaction, video and cod
 > "ClickTrail" was chosen after a web search found no existing product of that name; run a formal trademark search
 > (for example USPTO / EUIPO) before publishing it commercially.
 
-![Recorder toolbar](docs/screenshots/implementation/01-toolbar-idle.png)
+| Light | Dark |
+|---|---|
+| ![ClickTrail toolbar, light theme](docs/screenshots/clicktrail/toolbar-light.png) | ![ClickTrail toolbar, dark theme](docs/screenshots/clicktrail/toolbar-dark.png) |
+| ![Review, light theme](docs/screenshots/clicktrail/review-light.png) | ![Review, dark theme](docs/screenshots/clicktrail/review-dark.png) |
 
 ## Build and run
 
@@ -46,6 +49,9 @@ dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o
 | Highlight an area and comment | **Add Comment** | Alt+C |
 | Stop and review | **Stop Record** | Alt+O |
 | Help, About, Settings | **?** drop-down | — |
+| Undo / redo an edit in the review | **Undo** / **Redo** | Ctrl+Z / Ctrl+Y |
+| Find steps in the review | Find box | Ctrl+F (Esc clears) |
+| Save | **Save** | Ctrl+S |
 
 After **Stop Record** the window becomes the review: each step with its time, description, comment and
 screenshot (click a screenshot to enlarge it; Left/Right move between steps). **Save** offers:
@@ -72,15 +78,31 @@ and **Restore Defaults**. The live overlay never takes focus or intercepts click
 stopped or commenting, and is excluded from screen capture so it never appears in screenshots (this also hides it
 from other screen recorders and screen sharing).
 
-## Editing before sharing (added feature)
+## Appearance
 
-In the review, each step has **Redact...** and **Remove** links. **Remove** deletes the step and its screenshot
-(after confirmation) and renumbers the remaining steps. **Redact...** opens the screenshot: drag over areas to hide,
+**? → Settings... → Appearance**: *Modern* (Windows 11 Fluent controls) in *System* (follows the Windows light/dark
+setting while running), *Light* or *Dark*, or *Classic* (the compact Windows 10-style toolbar). All settings are saved
+in `%LOCALAPPDATA%\ClickTrail\settings.json`; an unreadable file is set aside as `settings.json.bad` and the defaults
+are used.
+
+## Editing before sharing
+
+* **Title and details...** sets the guide's title, author and introduction, used by the review and every export.
+* **Edit...** changes a step's description (which then also becomes its heading in exports) and its note.
+* **Up** / **Down** reorder steps; **Add note...** inserts a text-only step (a tip, warning or explanation).
+* **Find** (Ctrl+F) shows only the steps that contain a word.
+* Every edit, including **Remove**, can be undone with **Undo** (Ctrl+Z) and redone (Ctrl+Y) until you leave the
+  review. A removed step's screenshot stays in the local working folder until you save, so undo can bring it back;
+  it is never exported.
+
+Each step also has **Redact...** and **Remove** links. **Remove** removes the step (after confirmation) and
+renumbers the remaining steps. **Redact...** opens the screenshot: drag over areas to hide,
 then **Apply Redaction**; the covered pixels are permanently replaced with solid black in the recording and in
 everything saved from it (no blur, which can leak text). Redacted screenshots are labelled in the review, Markdown
-and MHTML. Edits mark the recording as unsaved; they are unavailable while recording or saving.
+and MHTML. Redaction cannot be undone (the pixels are gone), so it also clears the undo history. Edits mark the
+recording as unsaved; they are unavailable while recording or saving.
 
-If Steps Recorder closes unexpectedly, the next start offers to recover the unsaved recording.
+If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
 ## What is recorded — privacy
 
@@ -109,8 +131,9 @@ dotnet test tests/ClickTrail.Tests
 dotnet test tests/ClickTrail.IntegrationTests
 ```
 
-Last run (Windows 11 Pro 10.0.26200, 1 monitor, 1920×1080 at 100%): **254/254 unit** and **17/17 Windows
-integration** tests passed; the end-to-end harness `tools/Run-EndToEndDemo.ps1` completed. Details and the
+Last run (2026-11-27, Windows 11 Pro 10.0.26300, 1 monitor, 1920×1080 at 100%): **301/301 unit** and
+**17/17 Windows integration** tests passed. The end-to-end harness `tools/Run-EndToEndDemo.ps1` (which drives the
+real mouse and keyboard) last completed before the rename to ClickTrail. Details and the
 checks that remain pending are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Documentation
@@ -119,3 +142,5 @@ checks that remain pending are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 * [docs/REFERENCE_SPEC.md](docs/REFERENCE_SPEC.md) — visual reference baseline, measured vs. assumed values
 * [docs/VERIFICATION.md](docs/VERIFICATION.md) — test results, manual checklist, known limitations
 * [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — pinned packages and licences
+* [docs/ROADMAP.md](docs/ROADMAP.md) — the 120-feature plan and its status
+* [docs/COMPETITORS.md](docs/COMPETITORS.md) — 98 tools compared, and how ClickTrail differs

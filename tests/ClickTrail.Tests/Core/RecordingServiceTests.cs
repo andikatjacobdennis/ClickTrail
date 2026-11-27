@@ -229,10 +229,14 @@ public sealed class RecordingServiceTests : IDisposable
         var service = Create(maxFrames: 1);
         await service.StartAsync();
         _input.Current.RightClick(x: 1);
-        await Task.Delay(300); // first frame is now blocked in the encoder
+        // Wait for the real condition instead of a fixed delay: the first frame is blocked in the encoder ...
+        Assert.True(_encoder.Entered.Wait(TimeSpan.FromSeconds(10)), "the first frame never reached the encoder");
         _input.Current.RightClick(x: 2);
         _input.Current.RightClick(x: 3);
-        await Task.Delay(300);
+        // ... and the recorder has taken the next two clicks off the input queue.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (_input.Current.Pending > 0 && DateTime.UtcNow < deadline) await Task.Delay(10);
+        await Task.Delay(100); // let the last dequeued click finish its capture decision
         gate.Set();
         var session = await service.StopAsync();
         Assert.Equal(new[] { ScreenshotStatus.Captured, ScreenshotStatus.Dropped, ScreenshotStatus.Dropped },

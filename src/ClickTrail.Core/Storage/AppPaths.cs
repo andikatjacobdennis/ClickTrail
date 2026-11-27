@@ -17,8 +17,10 @@ public static class AppPaths
     public static string Settings => Path.Combine(Root, "settings.json");
 
     /// <summary>
-    /// Moves the pre-rename data folder to the new location when only the old one exists.
-    /// Returns what happened; never throws (a folder in use is simply left where it is and tried again next start).
+    /// Moves the pre-rename data folder to the new location. When the new folder already exists, everything from the
+    /// old folder that is not already there (sessions, settings, logs) is merged into it — nothing is overwritten —
+    /// and the old folder is removed once empty. Returns what happened; never throws (anything in use stays where it
+    /// is and is tried again at the next start).
     /// </summary>
     public static MigrationResult MigrateLegacyData(string? localAppData = null)
     {
@@ -26,23 +28,49 @@ public static class AppPaths
         var legacy = Path.Combine(baseDir, LegacyFolderName);
         var current = Path.Combine(baseDir, FolderName);
         if (!Directory.Exists(legacy)) return MigrationResult.NothingToMigrate;
-        if (Directory.Exists(current)) return MigrationResult.AlreadyMigrated;
         try
         {
-            Directory.Move(legacy, current);
-            return MigrationResult.Moved;
+            if (!Directory.Exists(current))
+            {
+                Directory.Move(legacy, current);
+                return MigrationResult.Moved;
+            }
+            // Same-named entries in both folders keep the new copy; the old one is left behind untouched.
+            if (Merge(legacy, current)) Directory.Delete(legacy, recursive: false);
+            return MigrationResult.Merged;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return MigrationResult.Failed;
         }
     }
+
+    /// <summary>Moves entries that do not exist at the destination; recurses into folders present in both. True when the source ends up empty.</summary>
+    private static bool Merge(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var dir in Directory.GetDirectories(source))
+        {
+            var target = Path.Combine(destination, Path.GetFileName(dir));
+            if (!Directory.Exists(target)) Directory.Move(dir, target);
+            else if (Merge(dir, target)) Directory.Delete(dir, recursive: false);
+        }
+        foreach (var file in Directory.GetFiles(source))
+        {
+            var target = Path.Combine(destination, Path.GetFileName(file));
+            if (!File.Exists(target)) File.Move(file, target);
+        }
+        return Directory.GetFileSystemEntries(source).Length == 0;
+    }
 }
 
 public enum MigrationResult
 {
     NothingToMigrate,
-    AlreadyMigrated,
+    /// <summary>The old folder was moved as a whole.</summary>
     Moved,
+    /// <summary>The new folder already existed; old entries not present there were moved into it.</summary>
+    Merged,
+    /// <summary>Moving failed (for example a file in use); what was not moved stays in the old folder.</summary>
     Failed,
 }

@@ -102,15 +102,36 @@ committer ──ClickAnnotationPlanner (Core, pure) ──► IClickAnnotationRe
 
 ## Review editing
 
-`SessionEditor` (Core) edits a finished session in the store: **RemoveStep** deletes the step and its screenshot
-file, renumbers the remaining steps 1..n (stored image names are kept; exports name images by the new number) and
-writes a snapshot. **Redact** decodes the stored PNG, fills the given image-pixel rectangles with opaque black
+`SessionEditor` (Core) edits a finished session in the store: **RemoveStep** removes the step, renumbers the
+remaining steps 1..n (stored image names are kept; exports name images by the new number) and writes a snapshot. The
+screenshot file stays in the session folder so the removal can be undone; `PurgeRemovedScreenshots` deletes files no
+step refers to after a verified save (the whole folder is deleted when the review closes anyway). **Redact** decodes the stored PNG, fills the given image-pixel rectangles with opaque black
 (`Redaction.Apply`; deliberately not blur or pixelation), and replaces the file atomically (temp file + move); the
 step records how many areas were redacted so the review and exports can say so. The viewer converts rectangles drawn
 over the displayed image to image pixels with `RedactionGeometry` (rounded outwards, clipped). Both operations ask
 for confirmation, mark the session unsaved, and are only enabled in the Review state. The Remove command is posted
 asynchronously so UI Automation clients that invoke the link (screen readers) are never blocked by the modal
 confirmation.
+
+`ReviewEditor` (Core) makes the text and structure edits — step description and note (one undo step), move, insert a
+text-only **note** step (`ActionKind.Note`, `ScreenshotStatus.NotApplicable`), title/author/introduction — and keeps
+a bounded **undo/redo** history per session as snapshots of the step list and document details (`RecordedStep.Clone`).
+The view model takes a `Checkpoint` before a `SessionEditor.RemoveStep`, so removal is undoable too; redaction changes
+pixels and therefore clears the history. All user text goes through `UntrustedText` like captured text. An edited
+description (`DescriptionEdited`) becomes the step's heading in exports. The review's search box filters the step list
+in the view model (`Matches`), never the session itself.
+
+## Appearance and settings
+
+`JsonFileSettingsService` keeps `RecorderSettings` in `%LOCALAPPDATA%\ClickTrail\settings.json` (schema version 1,
+camelCase, enums as names, atomic temp + move; an invalid file is renamed `.bad` and the defaults are used).
+`ThemeService` resolves *Modern/Classic* × *System/Light/Dark* to a `ThemeVariant`, sets `Application.ThemeMode`
+(the WPF Fluent theme; `None` for Classic), and swaps two merged dictionaries: the metrics (`Metrics.xaml` /
+`ModernMetrics.xaml`) and the palette (`Colors.xaml` / `ModernLight.xaml` / `ModernDark.xaml`). Every brush and
+metric is referenced with `DynamicResource`, so open windows restyle immediately. With *System* it follows
+`AppsUseLightTheme` through `SystemEvents.UserPreferenceChanged`, and it sets the dark title bar with
+`DWMWA_USE_IMMERSIVE_DARK_MODE` on every window. `AppPaths.MigrateLegacyData` moves or merges the pre-rename
+`%LOCALAPPDATA%\StepsRecorderMd` folder at start-up without overwriting anything.
 
 ## State machine
 

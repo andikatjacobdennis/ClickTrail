@@ -32,19 +32,22 @@ public sealed class WpfClickAnnotationRenderer : IClickAnnotationRenderer, IDisp
     {
         var area = plan.Bounds(frame.Width, frame.Height);
         if (area.IsEmpty) return;
-        ExceptionDispatchInfo? error = null;
-        using var done = new ManualResetEventSlim();
-        byte[]? overlay = null;
+        // A completion source (not a disposable wait handle) so a render that finishes after the timeout has nothing
+        // disposed to signal. The first render on a cold, busy machine includes WPF start-up, hence the generous limit.
+        var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         _work.Add(() =>
         {
-            try { overlay = RenderArea(plan, area); }
-            catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
-            finally { done.Set(); }
+            try { result.TrySetResult(RenderArea(plan, area)); }
+            catch (Exception ex) { result.TrySetException(ex); }
         });
-        if (!done.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Annotation rendering timed out.");
-        error?.Throw();
-        Blend(frame, area, overlay!);
+        bool finished;
+        try { finished = result.Task.Wait(RenderTimeout); }
+        catch (AggregateException) { finished = true; } // rethrown unwrapped by GetResult below
+        if (!finished) throw new TimeoutException("Annotation rendering timed out.");
+        Blend(frame, area, result.Task.GetAwaiter().GetResult());
     }
+
+    internal static readonly TimeSpan RenderTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>Renders the plan, translated so <paramref name="area"/> starts at (0,0). Returns premultiplied BGRA.</summary>
     internal static byte[] RenderArea(AnnotationPlan plan, PixelRect area)

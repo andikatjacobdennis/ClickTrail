@@ -155,35 +155,68 @@ public sealed class ReviewRenderingTests : IDisposable
 
         StaTest.Run(() =>
         {
-            var (metrics, palette) = ThemeService.DictionariesFor(variant);
-            var host = new Border { Width = 980, Height = 760 };
-            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
-            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = metrics });
-            host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = palette });
             if (Application.Current!.Resources.MergedDictionaries.Count == 0)
                 Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
-            host.Child = new ReviewView { DataContext = _vm };
-            host.Measure(new Size(980, 760));
-            host.Arrange(new Rect(0, 0, 980, 760));
-            host.UpdateLayout();
-            var rtb = new RenderTargetBitmap(980, 760, 96, 96, PixelFormats.Pbgra32);
-            rtb.Render(host);
-
-            var px = new byte[980 * 760 * 4];
-            rtb.CopyPixels(px, 980 * 4, 0);
-            var colours = new HashSet<int>();
-            for (int i = 0; i < px.Length; i += 4 * 7) colours.Add(BitConverter.ToInt32(px, i));
-            Assert.True(colours.Count > 12, $"{variant}: the review rendered almost blank ({colours.Count} colours)");
-
-            var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-                var enc = new PngBitmapEncoder();
-                enc.Frames.Add(BitmapFrame.Create(rtb));
-                using var fs = File.Create(Path.Combine(dir, $"review-{variant}.png"));
-                enc.Save(fs);
-            }
+            Snapshot(variant, "review", 980, 760, new ReviewView { DataContext = _vm });
         });
+    }
+
+    [Theory]
+    [InlineData(ThemeVariant.Classic)]
+    [InlineData(ThemeVariant.ModernLight)]
+    [InlineData(ThemeVariant.ModernDark)]
+    public void Settings_render_readably_in_every_theme(ThemeVariant variant) => StaTest.Run(() =>
+    {
+        if (Application.Current!.Resources.MergedDictionaries.Count == 0)
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+        var view = new SettingsView
+        {
+            DataContext = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), _messages),
+        };
+        Snapshot(variant, "settings", 620, 640, view);
+    });
+
+    /// <summary>
+    /// Renders an element with the same dictionaries the app merges for the variant — including the WPF Fluent theme
+    /// for the modern variants — and checks it is not blank. Saves a PNG when CT_SNAPSHOT_DIR is set.
+    /// </summary>
+    private static void Snapshot(ThemeVariant variant, string name, int width, int height, FrameworkElement content)
+    {
+        var (metrics, palette) = ThemeService.DictionariesFor(variant);
+        var host = new Border { Width = width, Height = height };
+        host.SetResourceReference(Border.BackgroundProperty, "DialogBackgroundBrush");
+        if (variant != ThemeVariant.Classic)
+        {
+            var fluent = variant == ThemeVariant.ModernDark ? "Fluent.Dark.xaml" : "Fluent.Light.xaml";
+            host.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/" + fluent),
+            });
+        }
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = metrics });
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = palette });
+        host.Child = content;
+        host.Measure(new Size(width, height));
+        host.Arrange(new Rect(0, 0, width, height));
+        host.UpdateLayout();
+        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(host);
+
+        var px = new byte[width * height * 4];
+        rtb.CopyPixels(px, width * 4, 0);
+        var colours = new HashSet<int>();
+        for (int i = 0; i < px.Length; i += 4 * 7) colours.Add(BitConverter.ToInt32(px, i));
+        Assert.True(colours.Count > 12, $"{variant} {name}: rendered almost blank ({colours.Count} colours)");
+
+        var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using var fs = File.Create(Path.Combine(dir, $"{name}-{variant}.png"));
+            enc.Save(fs);
+        }
     }
 }

@@ -12,6 +12,8 @@ internal sealed class FakeInputRun : IInputObservationRun
     private readonly Channel<RawInputEvent> _channel = Channel.CreateUnbounded<RawInputEvent>();
     private long _id;
     public ChannelReader<RawInputEvent> Events => _channel.Reader;
+    /// <summary>Events written but not yet read by the recorder.</summary>
+    public int Pending => _channel.Reader.Count;
     public int DroppedEvents { get; set; }
     public bool Stopped { get; private set; }
 
@@ -117,9 +119,12 @@ internal sealed class FakeEncoder : IImageEncoder
 {
     public ManualResetEventSlim? Gate { get; set; }
     public Exception? FailWith { get; set; }
+    /// <summary>Set when an encode starts (and is about to wait on <see cref="Gate"/>).</summary>
+    public ManualResetEventSlim Entered { get; } = new(false);
 
     public void EncodePng(CapturedFrame frame, Stream destination)
     {
+        Entered.Set();
         Gate?.Wait(TimeSpan.FromSeconds(10));
         if (FailWith is not null) throw FailWith;
         var header = System.Text.Encoding.ASCII.GetBytes($"FAKEPNG {frame.Width}x{frame.Height} ");

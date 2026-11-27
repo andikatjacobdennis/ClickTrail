@@ -1,4 +1,4 @@
-# Roadmap — from Steps Recorder to a professional guide + video tool
+# ClickTrail roadmap
 
 **Goal:** the best free, local Windows tool for **software documentation** — step-by-step guides **and** coding /
 software video tutorials — for **any** application: web apps, modern desktop apps and legacy software.
@@ -153,7 +153,7 @@ automatic redaction, CLI + enterprise policy, and video + guide from one recordi
 ## Batch 7 — Professional distribution & automation
 
 82. ⬜ Command line compatible with psr.exe (`/start /stop /output /sc /maxsc /gui 0`)
-83. ⬜ Headless export: `StepsRecorder export <project> --format pdf|md|docx|html|mp4`
+83. ⬜ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|mp4`
 84. ⬜ Installer (MSIX + per-user setup) and portable ZIP; winget manifest
 85. ⬜ Single-instance app with file associations (`.srproj`)
 86. ⬜ Enterprise policy (registry/ADMX): force redaction rules, allowed export formats, storage path

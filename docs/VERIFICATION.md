@@ -1,9 +1,30 @@
 # Verification
 
-Environment for all executed checks: Windows 11 Pro 10.0.26200 (x64), .NET SDK 10.0.401, **one monitor**
+Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401, **one monitor**
 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
-## Executed automatically
+## ClickTrail 2.0 (2026-11-27)
+
+| Suite | Result | Covers |
+|---|---|---|
+| `tests/ClickTrail.Tests` | **301 passed, 0 failed** (4 consecutive runs, with `--blame-hang`) | Everything below, plus: **settings file** (round trip, enum names, corrupt/out-of-range/unknown values fall back and are set aside, missing folder only drops the output location, atomic write); **theme** choice (Classic/Modern × System/Light/Dark), identical keys in every palette and metrics set, WCAG contrast of the dark palette; **data-folder migration** from `StepsRecorderMd` (move, merge without overwriting, nothing to do); **review editing** (edit text and note as one undo step, notes keep line breaks, move/clamp/renumber, insert note, details sanitised, undo/redo order, bounded history, checkpoint for Remove, removal undoable with screenshot purged on save, redaction clears history, cancelled forms change nothing, search filter); notes and title/author/introduction in Markdown; **off-screen renders of the review and Settings in Classic, Modern Light and Modern Dark** (with the WPF Fluent theme). |
+| `tests/ClickTrail.IntegrationTests` | **17 passed, 0 failed** | As below. |
+| Built app | **Checked** | Toolbar captured in Modern Light, Modern Dark and Classic (title "ClickTrail", dark title bar in dark mode); a real `%LOCALAPPDATA%\StepsRecorderMd` folder was merged into `%LOCALAPPDATA%\ClickTrail` at start-up. |
+| `tools/Run-EndToEndDemo.ps1` | **Not run since the rename** | It drives the real mouse and keyboard for about 30 s; run it when the machine is free. |
+
+Fixed while verifying 2.0:
+
+* The click-marker renderer disposed its wait handle when a render timed out while the render was still queued, so
+  a late render would signal a disposed object on the renderer thread; the first render on a cold, busy machine could
+  also exceed the 5 s limit and lose the marker. It now uses a completion source and a 15 s limit.
+* `Frames_in_flight_are_bounded_and_overflow_is_reported_as_dropped` relied on fixed 300 ms sleeps and failed under
+  parallel load; it now waits for the encoder to block and for the input queue to drain.
+* Once, a full unit-test run hung for over ten minutes with an idle test host; it did not recur in later runs with
+  `--blame-hang`, and the cause is unknown. Run the suite with `--blame-hang --blame-hang-timeout 90s` so a
+  recurrence names the test.
+* The migration left the old data folder in place whenever the new folder already existed; it now merges.
+
+## Version 1 (Steps Recorder reimplementation)
 
 | Suite | Result | Covers |
 |---|---|---|

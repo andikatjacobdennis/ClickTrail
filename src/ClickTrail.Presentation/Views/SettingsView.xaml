@@ -82,7 +82,7 @@
                 <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding MarkerSize, StringFormat={}{0:0} px}" MinWidth="44" Margin="8,10,0,0" VerticalAlignment="Center" />
 
                 <Label Grid.Row="4" Content="Co_lour:" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="100" HorizontalAlignment="Left" Margin="0,8,0,0"
+                <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="130" HorizontalAlignment="Left" Margin="0,8,0,0"
                           ItemsSource="{Binding ColorPresets}" Text="{Binding MarkerColor, UpdateSourceTrigger=PropertyChanged}"
                           AutomationProperties.Name="Marker colour (#RRGGBB)" />
                 <Border Grid.Row="4" Grid.Column="2" Width="18" Height="18" Margin="8,8,0,0" HorizontalAlignment="Left"
