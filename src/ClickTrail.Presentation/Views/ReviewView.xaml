@@ -42,6 +42,7 @@
                     screen when each step was recorded, so review them before you share this recording.
                 </TextBlock>
                 <TextBlock Text="{Binding Summary}" Margin="0,6,0,0" />
+                <TextBlock Text="{Binding Facts}" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}" />
                 <TextBlock Text="{Binding FilterText}" Margin="0,4,0,0" FontWeight="SemiBold"
                            Visibility="{Binding IsFiltered, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Text="{Binding Notes}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}"
@@ -51,9 +52,6 @@
                 </TextBlock>
                 <TextBlock Margin="0,2,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="SlideShow_Click">Review the recorded steps as a slide show</Hyperlink>
-                </TextBlock>
-                <TextBlock Margin="0,2,0,0">
-                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToDetails_Click">Review the additional details</Hyperlink>
                 </TextBlock>
                 <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,12,0,0" />
             </StackPanel>
@@ -106,21 +104,29 @@
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Text="{Binding MissingScreenshotText}"
                            Visibility="{Binding ShowMissingScreenshot, Converter={StaticResource BoolToVisibility}}" />
+                <!-- Additional details: directly under this step's screenshot. -->
+                <Expander Header="Additional details" IsExpanded="True" Margin="0,6,0,0" HorizontalAlignment="Left"
+                          Foreground="{DynamicResource ReviewMutedTextBrush}" AutomationProperties.Name="Additional details"
+                          Visibility="{Binding HasDetails, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding DetailItems}" Margin="4,4,0,0" Grid.IsSharedSizeScope="True" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,1,0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="DetailLabel" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label}" Foreground="{DynamicResource ReviewMutedTextBrush}" Margin="0,0,14,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource ReviewTextBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
             </StackPanel>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type vm:ReviewDetailsViewModel}">
-            <StackPanel Margin="0,12,0,0">
-                <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,0,0,12" />
-                <TextBlock Text="Additional Details" FontSize="{DynamicResource ReviewSectionFontSize}"
-                           Foreground="{DynamicResource ReviewHeadingBrush}" FontWeight="SemiBold" />
-                <TextBlock TextWrapping="Wrap" Margin="0,6,0,6">
-                    Technical details about each step. They can help others understand what happened; review them before sharing.
-                </TextBlock>
-                <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
-                         VerticalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Additional details" />
-            </StackPanel>
-        </DataTemplate>
     </UserControl.Resources>
 
     <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}">

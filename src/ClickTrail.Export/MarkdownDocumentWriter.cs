@@ -33,6 +33,8 @@ public static class MarkdownDocumentWriter
             Line("- Author: " + MarkdownText.Inline(author));
         Line("- Started: " + session.StartedAt.ToString("yyyy-MM-dd'T'HH:mm:sszzz", inv));
         Line("- Duration: " + FormatDuration(session.Duration));
+        if (!string.IsNullOrWhiteSpace(session.OperatingSystem))
+            Line("- Operating system: " + MarkdownText.Inline(session.OperatingSystem));
         Line("- Steps: " + session.Steps.Count.ToString(inv));
         int withoutImage = session.Steps.Count(s => !s.IsNote && !availableScreenshots.Contains(s.Number));
         if (withoutImage > 0)
@@ -57,27 +59,10 @@ public static class MarkdownDocumentWriter
                 continue;
             }
 
-            var fields = new List<string>
-            {
-                $"**Time:** {FormatTime(step.Timestamp, session.StartedAt)}",
-            };
-            if (step.ApplicationName is not null)
-                fields.Add($"**Application:** {MarkdownText.Inline(step.ApplicationName)}");
-            if (step.WindowTitle is not null && !string.Equals(step.WindowTitle, step.ApplicationName, StringComparison.Ordinal))
-                fields.Add($"**Window:** {MarkdownText.Inline(step.WindowTitle)}");
+            // Above the image: what to do (the action) and the note. Technical facts go under the image.
+            var fields = new List<string>();
             if (step.Action != ActionKind.Comment)
                 fields.Add($"**Action:** {MarkdownText.Inline(EnsurePeriod(step.Description))}");
-            if (step.TargetName is not null || step.TargetControlType is not null)
-            {
-                var target = step.TargetName is null ? "" : "“" + step.TargetName + "”";
-                if (step.TargetControlType is not null) target = (target + " (" + step.TargetControlType + ")").Trim();
-                fields.Add($"**Target:** {MarkdownText.Inline(target)}");
-            }
-            if (step.Action == ActionKind.Drag && step.Pointer is { } dragFrom && step.DragEndPoint is { } dragTo)
-            {
-                var drop = step.DropTargetName is null ? "" : " " + MarkdownText.Inline("(onto “" + step.DropTargetName + "”)");
-                fields.Add($"**Drag:** from {dragFrom.X}, {dragFrom.Y} to {dragTo.X}, {dragTo.Y}{drop}");
-            }
 
             var commentLines = step.Comment is null ? Array.Empty<string>() : MarkdownText.Lines(step.Comment);
             bool inlineComment = commentLines.Count == 1;
@@ -117,6 +102,16 @@ public static class MarkdownDocumentWriter
                     : StepText.ScreenshotUnavailableReason(step);
                 Line("*No screenshot is available for this step.* " + MarkdownText.Inline(reason));
             }
+
+            // Additional details, directly under the screenshot of the step they describe.
+            var details = StepDetails.For(step, session.StartedAt);
+            if (details.Count > 0)
+            {
+                Line();
+                Line("**Additional details**");
+                Line();
+                foreach (var (label, value) in details) Line($"- {label}: {MarkdownText.Inline(value)}");
+            }
         }
         return sb.ToString();
     }
@@ -128,12 +123,7 @@ public static class MarkdownDocumentWriter
     }
 
     /// <summary>Time of day in the session's offset; the date is added when it differs from the start date.</summary>
-    public static string FormatTime(DateTimeOffset t, DateTimeOffset start)
-    {
-        var local = t.ToOffset(start.Offset);
-        var inv = CultureInfo.InvariantCulture;
-        return local.Date == start.Date ? local.ToString("HH:mm:ss", inv) : local.ToString("yyyy-MM-dd HH:mm:ss", inv);
-    }
+    public static string FormatTime(DateTimeOffset t, DateTimeOffset start) => StepDetails.FormatTime(t, start);
 
     private static string EnsurePeriod(string s) => s.EndsWith('.') || s.EndsWith('…') ? s : s + ".";
 }

@@ -16,7 +16,7 @@ internal static class SampleSessions
             Id = Guid.Parse("11111111-2222-3333-4444-555555555555"),
             StartedAt = Start,
             EndedAt = Start.AddSeconds(102),
-            OperatingSystem = "Microsoft Windows NT 10.0.26200.0",
+            OperatingSystem = "Windows 10.0.26200",
         };
         s.Steps.Add(new RecordedStep
         {
@@ -46,44 +46,54 @@ public class MarkdownDocumentTests
     public void Produces_the_expected_document()
     {
         var md = MarkdownDocumentWriter.Write(SampleSessions.ThreeSteps(), new HashSet<int> { 1, 2 });
-        const string HB = "  "; // Markdown hard line break (two trailing spaces)
         var expected = string.Join("\n", new[]
         {
             "# Recorded Steps",
             "",
             "- Started: 2026-01-15T10:30:00+05:30",
             "- Duration: 00:01:42",
+            "- Operating system: Windows 10.0.26200",
             "- Steps: 3",
             "- Steps without a screenshot: 1",
             "",
             "## Step 1 — Click “File”",
             "",
-            "**Time:** 10:30:04" + HB,
-            "**Application:** Example Editor" + HB,
-            "**Action:** User left-clicked “File” in Example Editor." + HB,
-            "**Target:** “File” (menu item)",
+            "**Action:** User left-clicked “File” in Example Editor.",
             "",
             "[![Screenshot for step 1](screenshots/step-0001.png)](screenshots/step-0001.png)",
             "",
             "[Open screenshot](screenshots/step-0001.png)",
             "",
+            "**Additional details**",
+            "",
+            "- Time: 10:30:04",
+            "- Application: Example Editor",
+            "- UI element: “File” (menu item)",
+            "",
             "## Step 2 — Add comment",
             "",
-            "**Time:** 10:30:12" + HB,
             "**Comment:** The expected option is missing.",
             "",
             "[![Screenshot for step 2](screenshots/step-0002.png)](screenshots/step-0002.png)",
             "",
             "[Open screenshot](screenshots/step-0002.png)",
             "",
+            "**Additional details**",
+            "",
+            "- Time: 10:30:12",
+            "",
             "## Step 3 — Press Ctrl+S",
             "",
-            "**Time:** 10:30:20" + HB,
-            "**Application:** Example Editor" + HB,
-            "**Window:** Untitled - Example Editor" + HB,
             "**Action:** User pressed Ctrl+S in Example Editor.",
             "",
             "*No screenshot is available for this step.* This screenshot was not kept because only the most recent screenshots are stored (see Settings).",
+            "",
+            "**Additional details**",
+            "",
+            "- Time: 10:30:20",
+            "- Application: Example Editor",
+            "- Window: Untitled - Example Editor",
+            "- Keys: Ctrl+S",
             "",
         });
         Assert.Equal(expected, md);
@@ -137,7 +147,7 @@ public class MarkdownDocumentTests
         s.StartedAt = new DateTimeOffset(2026, 1, 15, 23, 59, 50, TimeSpan.FromHours(5.5));
         s.Steps[0].Timestamp = s.StartedAt.AddSeconds(20);
         var md = MarkdownDocumentWriter.Write(s, new HashSet<int>());
-        Assert.Contains("**Time:** 2026-01-16 00:00:10", md);
+        Assert.Contains("- Time: 2026-01-16 00:00:10", md);
         Assert.Contains("- Started: 2026-01-15T23:59:50+05:30", md);
     }
 }

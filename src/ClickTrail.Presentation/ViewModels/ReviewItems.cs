@@ -16,6 +16,7 @@ public sealed class ReviewHeaderViewModel
     {
         StepCount = session.Steps.Count;
         Title = session.DisplayTitle;
+        Facts = string.Join("  ·  ", StepDetails.ForRecording(session).Select(f => f.Label + ": " + f.Value));
         Author = session.Author;
         Introduction = session.Summary;
         Summary = StepCount == 0
@@ -36,6 +37,8 @@ public sealed class ReviewHeaderViewModel
 
     public int StepCount { get; }
     public string Title { get; }
+    /// <summary>"Started: … · Duration: … · Operating system: …" (formerly at the end of the review).</summary>
+    public string Facts { get; }
     public string? Author { get; }
     public bool HasAuthor => !string.IsNullOrEmpty(Author);
     public string? Introduction { get; }
@@ -52,10 +55,14 @@ public sealed class StepViewModel : BindableBase
 {
     private readonly Func<string?> _resolvePath;
 
-    public StepViewModel(RecordedStep step, Func<string?> resolvePath)
+    private readonly DateTimeOffset _sessionStart;
+
+    /// <param name="sessionStart">Start of the recording (times on other days then include the date).</param>
+    public StepViewModel(RecordedStep step, Func<string?> resolvePath, DateTimeOffset? sessionStart = null)
     {
         Step = step;
         _resolvePath = resolvePath;
+        _sessionStart = sessionStart ?? step.Timestamp - step.Elapsed;
     }
 
     public RecordedStep Step { get; }
@@ -90,39 +97,19 @@ public sealed class StepViewModel : BindableBase
         RaisePropertyChanged(nameof(HasScreenshot));
         RaisePropertyChanged(nameof(IsRedacted));
         RaisePropertyChanged(nameof(Details));
+        RaisePropertyChanged(nameof(DetailItems));
     }
 
     public bool IsRedacted => Step.RedactedAreas > 0;
 
-    public string Details
-    {
-        get
-        {
-            var sb = new StringBuilder();
-            sb.Append($"Step {Step.Number}: {Step.Description}\n");
-            void Add(string label, string? value)
-            {
-                if (!string.IsNullOrEmpty(value)) sb.Append("    ").Append(label).Append(": ").Append(value).Append('\n');
-            }
-            Add("Time", Step.Timestamp.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
-            Add("Elapsed", Step.Elapsed.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture));
-            Add("Application", Step.ApplicationName);
-            Add("Process", Step.ProcessName is null ? null : Step.ProcessName + (Step.ProcessId is { } pid ? $" (PID {pid})" : ""));
-            Add("Window", Step.WindowTitle);
-            Add("UI element", Step.TargetName is null && Step.TargetControlType is null
-                ? null
-                : $"{Step.TargetName ?? "(no name)"}{(Step.TargetControlType is null ? "" : " (" + Step.TargetControlType + ")")}");
-            Add("Element bounds", Step.TargetBounds?.ToString());
-            Add("Pointer", Step.Pointer?.ToString());
-            Add("Drag end", Step.DragEndPoint is { } de ? de + (Step.DropTargetName is null ? "" : " (" + Step.DropTargetName + ")") : null);
-            Add("Keys", Step.KeyChord);
-            Add("Comment region", Step.CommentRegion?.ToString());
-            Add("Redacted areas", Step.RedactedAreas > 0 ? Step.RedactedAreas.ToString(CultureInfo.InvariantCulture) : null);
-            Add("Note", Step.InspectionNote);
-            Add("Screenshot", Step.HasScreenshot ? "available" : StepText.ScreenshotUnavailableReason(Step));
-            return sb.ToString();
-        }
-    }
+    /// <summary>The step's additional details, shown directly under its screenshot (same list as the exports).</summary>
+    public IReadOnlyList<DetailItem> DetailItems =>
+        StepDetails.For(Step, _sessionStart).Select(d => new DetailItem(d.Label, d.Value)).ToList();
+
+    public bool HasDetails => !Step.IsNote;
+
+    /// <summary>The details as plain "Label: value" lines (for copying and tests).</summary>
+    public string Details => string.Join("\n", DetailItems.Select(d => d.Label + ": " + d.Value));
 
     public static BitmapSource? LoadImage(string? path, int maxWidth)
     {
@@ -153,19 +140,5 @@ public sealed class StepViewModel : BindableBase
     }
 }
 
-/// <summary>The "Additional Details" section at the end of the review document.</summary>
-public sealed class ReviewDetailsViewModel
-{
-    public ReviewDetailsViewModel(RecordingSession session, IEnumerable<StepViewModel> steps)
-    {
-        var sb = new StringBuilder();
-        sb.Append("Recording started: ").Append(session.StartedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)).Append('\n');
-        sb.Append("Duration: ").Append(session.Duration.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)).Append('\n');
-        if (session.OperatingSystem is not null) sb.Append("Operating system: ").Append(session.OperatingSystem).Append('\n');
-        sb.Append('\n');
-        foreach (var s in steps) sb.Append(s.Details).Append('\n');
-        Text = sb.ToString().TrimEnd('\n');
-    }
-
-    public string Text { get; }
-}
+/// <summary>One "label: value" row of a step's additional details.</summary>
+public sealed record DetailItem(string Label, string Value);

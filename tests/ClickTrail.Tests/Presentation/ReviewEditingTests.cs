@@ -199,7 +199,7 @@ public sealed class ReviewEditingViewModelTests : IDisposable
         Assert.True(await _vm.RedactAsync(step, rects));
         Assert.Equal(1, _editor.Redactions.Single().Step);
         Assert.True(step.IsRedacted);
-        Assert.Contains("Redacted areas: 1", ((ReviewDetailsViewModel)_vm.ReviewItems[^1]).Text);
+        Assert.Contains("Redacted areas: 1", step.Details); // the details under this step's screenshot
         Assert.True(_vm.HasUnsavedRecording);
     }
 

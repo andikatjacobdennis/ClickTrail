@@ -251,7 +251,7 @@ public class RecorderViewModelTests
         Assert.True(_vm.IsReviewMode);
         Assert.Single(_vm.ReviewSteps);
         Assert.IsType<ReviewHeaderViewModel>(_vm.ReviewItems[0]);
-        Assert.IsType<ReviewDetailsViewModel>(_vm.ReviewItems[^1]);
+        Assert.IsType<StepViewModel>(_vm.ReviewItems[^1]); // details sit under each step; there is no end section
         Assert.True(_vm.SaveCommand.CanExecute());
         Assert.True(_vm.NewRecordingCommand.CanExecute());
         Assert.Equal(1, _vm.RecordedStepCount);

@@ -76,13 +76,18 @@ public static class MhtmlDocumentWriter
           .Append(".step{margin:12px 0 20px 0}.title{font-weight:bold;background:#E8EEF7;padding:4px 6px}")
           .Append(".comment{border-left:3px solid #4F81BD;padding:4px 8px;margin:6px 0;white-space:pre-wrap}")
           .Append("img{max-width:100%;border:1px solid #A0A0A0;margin-top:6px}.missing{font-style:italic;color:#555}")
-          .Append("table{border-collapse:collapse}td{padding:2px 8px 2px 0;vertical-align:top}</style></head><body>\n");
+          .Append("table{border-collapse:collapse}td{padding:2px 8px 2px 0;vertical-align:top}")
+          .Append(".details{margin-top:6px;color:#333;font-size:9pt}.details td:first-child{color:#555;white-space:nowrap}</style></head><body>\n");
         sb.Append($"<h1>{H(session.DisplayTitle)}</h1>\n");
         if (session.Summary is { Length: > 0 }) sb.Append($"<p style=\"white-space:pre-wrap\">{H(session.Summary)}</p>\n");
         if (session.Author is { Length: > 0 }) sb.Append($"<p>Author: {H(session.Author)}</p>\n");
         sb.Append("<p>This document contains the steps recorded on this computer, with screenshots where available. ")
           .Append("Screenshots may show other information that was visible on the screen; review them before sharing.</p>\n");
-        sb.Append("<p><a href=\"#steps\">Review the recorded steps</a><br><a href=\"#details\">Review the additional details</a></p>\n");
+        sb.Append("<table>\n");
+        foreach (var (label, value) in StepDetails.ForRecording(session))
+            sb.Append($"<tr><td>{H(label)}</td><td>{H(value)}</td></tr>\n");
+        sb.Append("</table>\n");
+        sb.Append("<p><a href=\"#steps\">Review the recorded steps</a></p>\n");
         sb.Append("<h2 id=\"steps\">Steps</h2>\n");
 
         foreach (var s in session.Steps.OrderBy(s => s.Number))
@@ -102,26 +107,16 @@ public static class MhtmlDocumentWriter
                 sb.Append($"<div class=\"missing\">No screenshot is available for this step. {H(StepText.ScreenshotUnavailableReason(s))}</div>\n");
             if (s.RedactedAreas > 0 && screenshotFiles.ContainsKey(s.Number))
                 sb.Append("<div class=\"missing\">Parts of this screenshot were redacted.</div>\n");
+            var details = StepDetails.For(s, session.StartedAt);
+            if (details.Count > 0)
+            {
+                sb.Append("<table class=\"details\" aria-label=\"Additional details\">\n");
+                foreach (var (label, value) in details) sb.Append($"<tr><td>{H(label)}</td><td>{H(value)}</td></tr>\n");
+                sb.Append("</table>\n");
+            }
             sb.Append("</div>\n");
         }
 
-        sb.Append("<h2 id=\"details\">Additional Details</h2>\n<table>\n");
-        sb.Append($"<tr><td>Started</td><td>{H(session.StartedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", inv))}</td></tr>\n");
-        sb.Append($"<tr><td>Duration</td><td>{H(MarkdownDocumentWriter.FormatDuration(session.Duration))}</td></tr>\n");
-        if (session.OperatingSystem is not null) sb.Append($"<tr><td>Operating system</td><td>{H(session.OperatingSystem)}</td></tr>\n");
-        sb.Append("</table>\n");
-        foreach (var s in session.Steps.OrderBy(s => s.Number))
-        {
-            sb.Append($"<p><b>Step {s.Number}:</b> {H(s.Description)}<br>\n");
-            if (s.ApplicationName is not null) sb.Append($"Application: {H(s.ApplicationName)}<br>\n");
-            if (s.ProcessName is not null) sb.Append($"Process: {H(s.ProcessName)}<br>\n");
-            if (s.WindowTitle is not null) sb.Append($"Window: {H(s.WindowTitle)}<br>\n");
-            if (s.TargetName is not null || s.TargetControlType is not null)
-                sb.Append($"UI element: {H(s.TargetName)} {(s.TargetControlType is null ? "" : "(" + H(s.TargetControlType) + ")")}<br>\n");
-            if (s.Pointer is { } p) sb.Append($"Pointer: {p.X}, {p.Y}<br>\n");
-            if (s.InspectionNote is not null) sb.Append($"Note: {H(s.InspectionNote)}<br>\n");
-            sb.Append("</p>\n");
-        }
         sb.Append("</body></html>\n");
         return sb.ToString();
     }

@@ -109,7 +109,7 @@ public sealed class ReviewFixesServiceTests : IDisposable
         Assert.Equal(new PixelPoint(400, 260), reloaded.Steps[0].DragEndPoint);
 
         var md = MarkdownDocumentWriter.Write(reloaded, new HashSet<int>());
-        Assert.Contains("**Drag:** from 100, 100 to 400, 260 (onto “Archive”)", md);
+        Assert.Contains("- Drag: from 100, 100 to 400, 260 (onto “Archive”)", md);
     }
 
     [Fact]

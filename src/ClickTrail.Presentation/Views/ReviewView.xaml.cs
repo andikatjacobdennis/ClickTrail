@@ -56,8 +56,6 @@ public partial class ReviewView : UserControl
     private void GoToSteps_Click(object sender, RoutedEventArgs e) =>
         ScrollToItem(Vm?.ReviewItems.OfType<StepViewModel>().FirstOrDefault());
 
-    private void GoToDetails_Click(object sender, RoutedEventArgs e) =>
-        ScrollToItem(Vm?.ReviewItems.OfType<ReviewDetailsViewModel>().FirstOrDefault());
 
     private void SlideShow_Click(object sender, RoutedEventArgs e)
     {

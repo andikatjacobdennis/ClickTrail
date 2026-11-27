@@ -144,7 +144,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             var session = new RecordingSession
             {
                 StartedAt = _clock.Now,
-                OperatingSystem = Environment.OSVersion.VersionString,
+                OperatingSystem = DescribeOperatingSystem(),
             };
             _startTimestamp = _clock.Timestamp;
             _store.Create(session);
@@ -712,6 +712,13 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         {
             PipelineFaulted?.Invoke(this, ex);
         }
+    }
+
+    /// <summary>"Windows 10.0.26300" — the platform and version only, without vendor or build-lab text.</summary>
+    internal static string DescribeOperatingSystem()
+    {
+        var v = Environment.OSVersion.Version;
+        return OperatingSystem.IsWindows() ? $"Windows {v.Major}.{v.Minor}.{v.Build}" : $"{Environment.OSVersion.Platform} {v}";
     }
 
     internal static string DescribeIoFailure(Exception ex) => ex switch

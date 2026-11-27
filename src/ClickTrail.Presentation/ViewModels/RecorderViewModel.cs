@@ -567,13 +567,12 @@ public sealed class RecorderViewModel : BindableBase
             _cachedImagesFor = session.Id;
         }
         var steps = session.Steps
-            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
+            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile), session.StartedAt))
             .ToList();
         var query = _searchText.Trim();
         var shown = query.Length == 0 ? steps : steps.Where(s => Matches(s.Step, query)).ToList();
         ReviewItems.Add(new ReviewHeaderViewModel(session, query.Length == 0 ? null : shown.Count));
         foreach (var s in shown) ReviewItems.Add(s);
-        ReviewItems.Add(new ReviewDetailsViewModel(session, steps));
     }
 
     internal static bool Matches(RecordedStep s, string query)
@@ -716,10 +715,6 @@ public sealed class RecorderViewModel : BindableBase
         _review.ClearHistory(session);
         RaiseCommands();
         step.ReloadScreenshot();
-        // Refresh the "Additional Details" section, which lists redacted areas.
-        int details = ReviewItems.Count - 1;
-        if (details >= 0 && ReviewItems[details] is ReviewDetailsViewModel)
-            ReviewItems[details] = new ReviewDetailsViewModel(session, ReviewSteps);
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         return Task.FromResult(true);
     }
