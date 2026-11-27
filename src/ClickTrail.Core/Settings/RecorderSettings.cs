@@ -5,7 +5,7 @@ public enum UiStyle
 {
     /// <summary>Windows 11 Fluent controls, follows <see cref="ThemePreference"/>.</summary>
     Modern,
-    /// <summary>The classic Windows 10 Steps Recorder look (system colours, light only).</summary>
+    /// <summary>The compact classic toolbar (system colours, light only).</summary>
     Classic,
 }
 
@@ -19,7 +19,7 @@ public enum ThemePreference
 }
 
 /// <summary>
-/// Application settings: the three options of the reference "Steps Recorder Settings" dialog plus the added
+/// Application settings: the original three recording options plus the added
 /// click-highlight and appearance options. Persisted between runs by <see cref="JsonFileSettingsService"/>.
 /// </summary>
 public sealed record RecorderSettings

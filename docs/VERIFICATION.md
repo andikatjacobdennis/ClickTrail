@@ -20,7 +20,7 @@ unit-tested with injected readings; the system monitor's real readings are check
 |---|---|---|
 | `tests/ClickTrail.Tests` | **301 passed, 0 failed** (4 consecutive runs, with `--blame-hang`) | Everything below, plus: **settings file** (round trip, enum names, corrupt/out-of-range/unknown values fall back and are set aside, missing folder only drops the output location, atomic write); **theme** choice (Classic/Modern × System/Light/Dark), identical keys in every palette and metrics set, WCAG contrast of the dark palette; **data-folder migration** from `StepsRecorderMd` (move, merge without overwriting, nothing to do); **review editing** (edit text and note as one undo step, notes keep line breaks, move/clamp/renumber, insert note, details sanitised, undo/redo order, bounded history, checkpoint for Remove, removal undoable with screenshot purged on save, redaction clears history, cancelled forms change nothing, search filter); notes and title/author/introduction in Markdown; **off-screen renders of the review and Settings in Classic, Modern Light and Modern Dark** (with the WPF Fluent theme). |
 | `tests/ClickTrail.IntegrationTests` | **17 passed, 0 failed** | As below. |
-| Built app | **Checked** | Toolbar captured in Modern Light, Modern Dark and Classic (title "ClickTrail", dark title bar in dark mode); a real `%LOCALAPPDATA%\StepsRecorderMd` folder was merged into `%LOCALAPPDATA%\ClickTrail` at start-up. |
+| Built app | **Checked** | Toolbar captured in Modern Light, Modern Dark and Classic (title "ClickTrail", dark title bar in dark mode); a real pre-rename data folder was merged into `%LOCALAPPDATA%\ClickTrail` at start-up. |
 | `tools/Run-EndToEndDemo.ps1` | **Not run since the rename** | It drives the real mouse and keyboard for about 30 s; run it when the machine is free. |
 
 Fixed while verifying 2.0:
@@ -35,7 +35,7 @@ Fixed while verifying 2.0:
   recurrence names the test.
 * The migration left the old data folder in place whenever the new folder already existed; it now merges.
 
-## Version 1 (Steps Recorder reimplementation)
+## Version 1
 
 | Suite | Result | Covers |
 |---|---|---|
@@ -57,17 +57,16 @@ Release build: 0 warnings, 0 errors.
 | Cursor halo smoothness | Visual; covered only by the hit-testing and lifecycle tests | M15 |
 | Windows 10 before 2004 (no capture exclusion) | Not available; live effects are designed to switch off there | M16 |
 | Elevated target windows, UAC prompt, lock screen | Requires interactive elevation | M8–M9 |
-| Pixel comparison against classic Windows 10 | No reference captures | REFERENCE_SPEC.md |
 | Long recordings, screen reader pass, opening the `.mht` in a browser | Time / manual | M4, M10, M11 |
 
 ## Manual checklist
 
 | # | Steps | Expected |
 |---|---|---|
-| M1 | Start, click in Notepad/Explorer, double-click a file, right-click, Ctrl+S, Stop | One step per action; markers: ring, two rings, "R" badge; green target rectangle still visible |
+| M1 | Start, click in a text editor and the file manager, double-click a file, right-click, Ctrl+S, Stop | One step per action; markers: ring, two rings, "R" badge; green target rectangle still visible |
 | M2 | Type a sentence (and a password in a login box) while recording | No text in review, Markdown, MHT or `session.json`; password/text fields described without their contents |
 | M3 | Save as Markdown; move the folder; open in a Markdown viewer | Every screenshot displays; links work; missing ones explained |
-| M4 | Save as ZIP; open the `.mht` in Edge or Word | All steps and images shown |
+| M4 | Save as ZIP; open the `.mht` in a web browser and a word processor | All steps and images shown |
 | M5 | Two monitors, secondary left of the primary (negative X) | Screenshots, markers and live ripples appear exactly at the clicked point on both monitors |
 | M6 | Monitors at 100 % and 150 % | Live ripple size looks the same physical size relative to UI on both; saved markers scale with each monitor |
 | M7 | Change display arrangement during recording | Overlay rebuilt; ripples still positioned correctly |
@@ -76,8 +75,8 @@ Release build: 0 warnings, 0 errors.
 | M10 | 30 minutes / 1000+ actions | Memory bounded; `steps.jsonl` grows, `session.json` unchanged until pause/stop |
 | M11 | Narrator + keyboard: toolbar, Help menu, Settings incl. Click highlights | All controls reachable and announced |
 | M12 | Kill the process (Task Manager) while recording, restart | Recovery prompt; Yes opens the steps; No deletes them; Cancel keeps them |
-| M13 | Hover/press/focus toolbar buttons | Matches REFERENCE_SPEC.md |
-| M14 | Drag a file between two monitors | Saved screenshot shows start ring and an arrow clipped at the monitor edge; Markdown "Drag:" line has both points |
+| M13 | Hover/press/focus toolbar buttons | Clear hot, pressed and focus states in every theme |
+| M14 | Drag a file between two monitors | Saved screenshot shows start ring and an arrow clipped at the monitor edge; the step's additional details list both points |
 | M15 | Record with click effects and halo on | Restrained ripple (~0.4 s), halo follows the pointer, nothing stays behind after Pause/Stop, clicks reach the app, focus never moves to the recorder |
 | M16 | Windows 10 1809/1909 | No live effects (unsupported), saved markers still present |
 | M17 | In the review, select Redact... on a step, drag two areas (one partly outside the image), Undo one, Apply, confirm; Save as Markdown | Only the remaining area is black in the review, viewer and exported PNG; "Parts of this screenshot were redacted." shown; recording marked unsaved until saved |
@@ -85,9 +84,9 @@ Release build: 0 warnings, 0 errors.
 
 ## Known limitations
 
-1. **Visual fidelity is unverified** against classic Windows 10 (see REFERENCE_SPEC.md); window chrome follows the running OS.
+1. **Window chrome follows the running OS** (caption, frame, shadow and corner rounding are drawn by Windows).
 2. **Live click effects are invisible to every screen capture**, by design: the same Windows exclusion that keeps
-   them out of recorded screenshots also hides them from other screen recorders and screen sharing (Teams, OBS).
+   them out of recorded screenshots also hides them from other screen recorders and screen sharing apps.
    Saved screenshot markers are unaffected. On Windows 10 before version 2004 the exclusion is unavailable, so live
    effects are switched off there.
 3. **Text-field names are not recorded.** Clicks in text boxes are described as "in <application>" unless the field

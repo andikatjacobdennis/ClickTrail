@@ -17,7 +17,7 @@ public class StepTextTests
     public void Describes_clicks_like_the_spec_examples()
     {
         Assert.Equal("User left-clicked “Save” in Example Editor", StepText.Describe(Step(ActionKind.LeftClick)));
-        Assert.Equal("User right-clicked in File Explorer", StepText.Describe(Step(ActionKind.RightClick, null, "File Explorer")));
+        Assert.Equal("User right-clicked in Example Files", StepText.Describe(Step(ActionKind.RightClick, null, "Example Files")));
         Assert.Equal("User double-clicked “Save” in Example Editor", StepText.Describe(Step(ActionKind.DoubleClick)));
     }
 

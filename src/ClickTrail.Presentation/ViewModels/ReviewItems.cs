@@ -69,7 +69,7 @@ public sealed class StepViewModel : BindableBase
     public int Number => Step.Number;
     public string AnchorName => "step" + Step.Number;
 
-    /// <summary>"Step 3: (15/01/2026 10:30:04) User left-clicked “Save” in Notepad"; notes read "Step 4: Note".</summary>
+    /// <summary>"Step 3: (15/01/2026 10:30:04) User left-clicked “Save” in Example Editor"; notes read "Step 4: Note".</summary>
     public string Header => Step.IsNote
         ? $"Step {Step.Number}: Note"
         : $"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}";

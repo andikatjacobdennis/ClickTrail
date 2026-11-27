@@ -10,7 +10,7 @@ public sealed class RecordedStep
     public DateTimeOffset Timestamp { get; set; }
     public TimeSpan Elapsed { get; set; }
     public ActionKind Action { get; set; }
-    /// <summary>Friendly sentence, e.g. "User left-clicked “Save” in Notepad".</summary>
+    /// <summary>Friendly sentence, e.g. "User left-clicked “Save” in Example Editor".</summary>
     public string Description { get; set; } = "";
     /// <summary>True when the description was written or changed in the review; it then also becomes the heading.</summary>
     public bool DescriptionEdited { get; set; }

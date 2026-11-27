@@ -8,7 +8,7 @@ using ClickTrail.Presentation.Services;
 
 namespace ClickTrail.Presentation.ViewModels;
 
-/// <summary>"ClickTrail Settings": output location, screen capture, number of recent screen captures.</summary>
+/// <summary>"ClickTrail Settings": output location, screen capture, number of recent screen captures, appearance.</summary>
 public sealed class SettingsViewModel : BindableBase, IDialogAware
 {
     private readonly ISettingsService _settings;
@@ -198,8 +198,7 @@ public sealed class AboutViewModel : BindableBase, IDialogAware
     public string ProductName => "ClickTrail";
     public string Version { get; }
     public string Ownership =>
-        "ClickTrail turns what you do on screen into step-by-step guides. It is an independent alternative to " +
-        "Microsoft's deprecated Steps Recorder (psr.exe) and is not made, endorsed or supported by Microsoft.";
+        "ClickTrail turns what you do on screen into step-by-step guides. It is an independent project.";
     public string Privacy =>
         "Recordings stay on this computer. Typed text is not recorded, but screenshots show whatever was visible " +
         "on the screen. Review recordings before sharing them.";

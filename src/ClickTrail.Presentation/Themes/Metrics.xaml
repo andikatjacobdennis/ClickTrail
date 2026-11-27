@@ -2,11 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <!--
-        Centralised visual measurements (device-independent units at 100% scaling).
-        STATUS: every value below is an ASSUMPTION for the classic Windows 10 Steps Recorder.
-        The machine used for development runs a newer, redesigned Steps Recorder, so the classic
-        toolbar could not be measured here. See docs/REFERENCE_SPEC.md for how to verify and update
-        these values from reference captures; change them here only.
+        Classic-style measurements (device-independent units at 100% scaling). The modern style uses
+        ModernMetrics.xaml with the same keys; ThemeService swaps the two.
     -->
 
     <!-- Typography: Windows 10 message font (Segoe UI 9pt). -->

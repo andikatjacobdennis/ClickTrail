@@ -68,7 +68,7 @@ public sealed class GdiScreenCaptureService : IScreenCaptureService
                 return CaptureResult.Failed("not enough memory to capture the screen");
             old = SelectObject(memory, bitmap);
             if (!BitBlt(memory, 0, 0, rect.Width, rect.Height, screen, rect.X, rect.Y, SRCCOPY | CAPTUREBLT))
-                return CaptureResult.Failed($"the screen could not be read (Win32 error {Marshal.GetLastWin32Error()})");
+                return CaptureResult.Failed($"the screen could not be read (system error {Marshal.GetLastWin32Error()})");
 
             var frame = CapturedFrame.Allocate(rect);
             Marshal.Copy(bits, frame.Pixels, 0, frame.Stride * frame.Height);

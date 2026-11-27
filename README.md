@@ -3,14 +3,13 @@
 **Turn what you do on screen into step-by-step guides — free, local and private.**
 
 ClickTrail records your clicks and shortcuts in any Windows app, takes a screenshot of each step with the
-clicked control highlighted, writes a description from UI Automation ("Click 'Save' button in Notepad") and
+clicked control highlighted, writes a description from UI Automation ("Click 'Save' button in Example Editor") and
 lets you review, redact and export the result as Markdown or a ZIP. It has a modern Windows 11 look with
 light and dark themes; the compact classic toolbar is still available as an option.
-Where it is heading — PDF/Word/HTML export, automatic redaction, video and coding tutorials — is in
+Where it is heading — PDF/DOCX/HTML export, automatic redaction, video and coding tutorials — is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
-> ClickTrail is an independent alternative to Microsoft's deprecated Steps Recorder (`psr.exe`). It is not made,
-> endorsed or supported by Microsoft, and it does not launch or embed `psr.exe`; all recording, capture and
+> ClickTrail is an independent project. It does not launch or embed any other program; all recording, capture and
 > export code is in this repository. The icon and all artwork are original.
 >
 > "ClickTrail" was chosen after a web search found no existing product of that name; run a formal trademark search
@@ -23,7 +22,7 @@ Where it is heading — PDF/Word/HTML export, automatic redaction, video and cod
 
 ## Build and run
 
-Requirements: Windows 10 1809+ or Windows 11 (x64), [.NET SDK 10.0](https://dotnet.microsoft.com/) (10.0.100 or later feature band; `global.json` rolls forward).
+Requirements: Windows 10 1809+ or Windows 11 (x64), .NET SDK 10.0 (10.0.100 or later feature band; `global.json` rolls forward).
 
 ```bash
 dotnet build ClickTrail.sln -c Release
@@ -80,7 +79,7 @@ from other screen recorders and screen sharing).
 
 ## Appearance
 
-**? → Settings... → Appearance**: *Modern* (Windows 11 Fluent controls) in *System* (follows the Windows light/dark
+**? → Settings... → Appearance**: *Modern* (Windows 11-style controls) in *System* (follows the Windows light/dark
 setting while running), *Light* or *Dark*, or *Classic* (the compact Windows 10-style toolbar). All settings are saved
 in `%LOCALAPPDATA%\ClickTrail\settings.json`; an unreadable file is set aside as `settings.json.bad` and the defaults
 are used.
@@ -154,8 +153,6 @@ checks that remain pending are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 ## Documentation
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, recording pipeline, state machine, coordinate spaces, persistence
-* [docs/REFERENCE_SPEC.md](docs/REFERENCE_SPEC.md) — visual reference baseline, measured vs. assumed values
 * [docs/VERIFICATION.md](docs/VERIFICATION.md) — test results, manual checklist, known limitations
 * [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — pinned packages and licences
 * [docs/ROADMAP.md](docs/ROADMAP.md) — the 120-feature plan and its status
-* [docs/COMPETITORS.md](docs/COMPETITORS.md) — 98 tools compared, and how ClickTrail differs

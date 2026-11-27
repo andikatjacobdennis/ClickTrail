@@ -42,7 +42,7 @@ public partial class App : PrismApplication
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // Data written by versions released as "Steps Recorder" moves to %LOCALAPPDATA%\ClickTrail once.
+        // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once.
         if (Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
             AppLog.Error("Legacy data folder could not be moved", null);
         DispatcherUnhandledException += (_, args) =>

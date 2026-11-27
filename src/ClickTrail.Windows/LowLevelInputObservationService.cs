@@ -82,7 +82,7 @@ public sealed class LowLevelInputObservationService : IInputObservationService
             {
                 int err = run._installError;
                 run.Stop();
-                throw new InvalidOperationException($"Global input hooks could not be installed (Win32 error {err}).");
+                throw new InvalidOperationException($"Global input hooks could not be installed (system error {err}).");
             }
             return run;
         }
@@ -152,7 +152,7 @@ public sealed class LowLevelInputObservationService : IInputObservationService
             else if (++_reinstallFailures >= MaxReinstallFailures)
             {
                 _channel.Writer.TryComplete(new InvalidOperationException(
-                    $"Windows removed the input hooks and they could not be reinstalled (Win32 error {Marshal.GetLastWin32Error()})."));
+                    $"Windows removed the input hooks and they could not be reinstalled (system error {Marshal.GetLastWin32Error()})."));
             }
         }
 

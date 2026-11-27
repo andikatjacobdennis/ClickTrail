@@ -16,7 +16,7 @@
 param(
     [string]$App = (Join-Path $PSScriptRoot '..\src\ClickTrail.App\bin\Debug\net10.0-windows\ClickTrail.exe'),
     [string]$OutputDir = (Join-Path $PSScriptRoot '..\docs\sample'),
-    [string]$ShotsDir = (Join-Path $PSScriptRoot '..\docs\screenshots\implementation')
+    [string]$ShotsDir = (Join-Path $PSScriptRoot '..\docs\screenshots\e2e')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms

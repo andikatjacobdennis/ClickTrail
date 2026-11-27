@@ -52,8 +52,8 @@ public sealed class ReviewRenderingTests : IDisposable
         await _vm.StopAsync();
         var s = _rec.Session!;
         s.Steps[0].Description = "User left-clicked “Start” in Settings";
-        s.Steps.Add(new RecordedStep { Number = 2, Description = "User pressed Ctrl+S in Notepad", Action = ActionKind.KeyPress, KeyChord = "Ctrl+S", ScreenshotStatus = ScreenshotStatus.Disabled, Comment = "Saves the file" });
-        s.Steps.Add(new RecordedStep { Number = 3, Description = "User double-clicked “Report.docx” in File Explorer", ScreenshotStatus = ScreenshotStatus.Expired });
+        s.Steps.Add(new RecordedStep { Number = 2, Description = "User pressed Ctrl+S in Example Editor", Action = ActionKind.KeyPress, KeyChord = "Ctrl+S", ScreenshotStatus = ScreenshotStatus.Disabled, Comment = "Saves the file" });
+        s.Steps.Add(new RecordedStep { Number = 3, Description = "User double-clicked “Report.docx” in Example Files", ScreenshotStatus = ScreenshotStatus.Expired });
         _vm.SearchText = "";
         _vm.EditDetailsCommand.Execute(); // no-op (form returns null) but rebuilds nothing
         _ui.NextDetails = null;
@@ -95,7 +95,7 @@ public sealed class ReviewRenderingTests : IDisposable
         Assert.Equal("Change a setting", header.Title);
         Assert.True(header.HasIntroduction);
 
-        _vm.SearchText = "notepad";
+        _vm.SearchText = "example editor";
         Assert.Single(_vm.ReviewSteps);
         Assert.True(((ReviewHeaderViewModel)_vm.ReviewItems[0]).IsFiltered);
         _vm.SearchText = "";
@@ -120,7 +120,7 @@ public sealed class ReviewRenderingTests : IDisposable
         Assert.Equal(2, _vm.ReviewSteps.Count);
         Assert.True(_vm.Undo());
         Assert.Equal(3, _vm.ReviewSteps.Count);
-        Assert.Equal("User pressed Ctrl+S in Notepad", _vm.ReviewSteps[1].Step.Description);
+        Assert.Equal("User pressed Ctrl+S in Example Editor", _vm.ReviewSteps[1].Step.Description);
 
         _ui.NextStepEdit = null;
         Assert.False(_vm.EditStep(_vm.ReviewSteps[0]));

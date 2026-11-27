@@ -2,7 +2,7 @@
 
 **Goal:** the best free, local Windows tool for **software documentation** — step-by-step guides **and** coding /
 software video tutorials — for **any** application: web apps, modern desktop apps and legacy software.
-One recording produces a written guide (Markdown, HTML, PDF, Word), a video (MP4/WebM/GIF) and video chapters —
+One recording produces a written guide (Markdown, HTML, PDF, DOCX), a video (MP4/WebM/GIF) and video chapters —
 with no account, no cloud, no watermark and no export paywall.
 
 ### Design principles: extremely intuitive, highly configurable
@@ -17,20 +17,18 @@ with no account, no cloud, no watermark and no export paywall.
 * **Discoverable:** first-run tour (skippable), empty states that explain the next step, contextual tips.
 * **Accessible:** screen-reader names, full keyboard use, high contrast, 200 % text scaling.
 
-See also [COMPETITORS.md](COMPETITORS.md) — 98 tools (33 open source) compared.
-
 ### Works with web, desktop and legacy software
 
 Step names come from the richest source each application offers, falling back automatically:
 
 | Application kind | Source of step names | Status |
 |---|---|---|
-| Web apps in Edge / Chrome / Firefox | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | names ✅, URL ⬜ (#101) |
-| Modern desktop (WPF, WinForms, UWP/WinUI, Office, Electron) | UI Automation | ✅ |
-| Classic Win32 / MFC / VB6 / Delphi / PowerBuilder | UI Automation → MSAA (IAccessible) → window class + control text | ⬜ (#102) |
-| Java Swing / AWT (Oracle Forms, many ERP clients) | Java Access Bridge | ⬜ (#103) |
-| SAP GUI for Windows | UI Automation / SAP GUI accessibility | ⬜ (#104) |
-| Citrix, RDP, VDI, mainframe 3270/5250 terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (Windows OCR), labelled "read from screen" | ⬜ (#105) |
+| Web apps in any modern browser | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | names ✅, URL ⬜ (#101) |
+| Modern desktop apps (native, managed and cross-platform frameworks, office suites) | UI Automation | ✅ |
+| Older native desktop apps (classic Windows API frameworks, 4GL tools) | UI Automation → the older accessibility interface → window class + control text | ⬜ (#102) |
+| Java desktop apps (many ERP clients) | The Java accessibility bridge | ⬜ (#103) |
+| ERP desktop clients | UI Automation / the client's own accessibility interface | ⬜ (#104) |
+| Remote and virtual desktop sessions, mainframe terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (the OCR built into Windows), labelled "read from screen" | ⬜ (#105) |
 
 Status: ✅ done · 🔨 in progress · ⬜ planned. Features are built in tested batches; each batch ends with the
 unit tests green and the app checked on screen.
@@ -39,14 +37,14 @@ unit tests green and the app checked on screen.
 
 | Pain with today's tools | Our answer |
 |---|---|
-| Exports are paywalled (Scribe/Tango free: no PDF/HTML/MD; StepShot: 10 steps; Guidde: no MP4) | Every format free and unlimited, no watermark |
+| Popular guide tools paywall exports (free plans: no PDF/HTML/Markdown, or only the first steps; no MP4) | Every format free and unlimited, no watermark |
 | Free tiers are browser-only; desktop capture costs extra | Native desktop capture of any Windows app via UI Automation |
 | Cloud upload of screens that contain customer data; auto-redaction is "Enterprise only" | Everything local; offline OCR + secret-pattern + UI Automation redaction for everyone |
 | Subscriptions keep rising; free tiers shrink | Free, open, no account |
-| psr.exe is deprecated and its replacements (Snipping Tool, Clipchamp) lost the step log | psr-style steps, a psr-compatible command line, and a modern UI |
-| Video tools (Screen Studio, Cursorful, FocuSee) are Mac-only, paid or non-commercial | Element-aware auto-zoom, shortcut overlay and chapters on Windows, free |
+| The step recorder that came with Windows is deprecated, and its suggested replacements (screenshot and video tools) dropped the step log | Real steps, a command line compatible with the old recorder's options, and a modern UI |
+| The best auto-zoom video tools are Mac-only, paid or non-commercial | Element-aware auto-zoom, shortcut overlay and chapters on Windows, free |
 
-Closest competitor: Wombat (Windows UIA labels, typed steps, offline HTML). Our edge: free export to every format,
+Closest competitor: a new offline Windows guide tool (UI labels, typed steps, HTML only). Our edge: free export to every format,
 automatic redaction, CLI + enterprise policy, and video + guide from one recording.
 
 ## Batch 1 — Professional foundation ✅
@@ -91,16 +89,16 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 22. ⬜ Single-file HTML (images embedded, works offline in any browser)
 23. ⬜ PDF
 24. ⬜ Word (.docx)
-25. ⬜ Copy the whole guide to the clipboard as rich text with images (paste into Outlook, Teams, Jira, Confluence)
+25. ⬜ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
 26. ⬜ Copy one step (image + text)
 27. ⬜ Title page: title, author, date, logo, summary
 28. ⬜ Export templates / brand colours
-29. ⬜ Markdown presets: GitHub, Azure DevOps wiki, MkDocs, Docusaurus (front-matter, admonitions)
+29. ⬜ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
 30. ⬜ Plain text / HTML for knowledge bases
 31. ⬜ Open the result or its folder after saving
 32. ⬜ Recent recordings list (reopen, export again)
 33. ⬜ Save / open a project file (`.srproj`) to keep editing later
-34. ⬜ Import legacy psr.exe `.mht`/`.zip` recordings
+34. ⬜ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
 35. ⬜ Choose which steps to export (selection)
 36. ⬜ Image format and quality (PNG / JPEG / WebP, max width)
 
@@ -124,7 +122,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 5 — Privacy & automatic redaction (offline)
 
-52. ⬜ On-device OCR of screenshots (Windows OCR)
+52. ⬜ On-device OCR of screenshots (the OCR built into Windows)
 53. ⬜ Detect and suggest redactions: e-mail, phone, IP, GUID, IBAN/card numbers
 54. ⬜ Detect secrets: API keys (`sk-`, `ghp_`, AKIA…), JWTs, connection strings, SAS tokens
 55. ⬜ Custom words / regex to always redact (names, customer IDs)
@@ -142,11 +140,11 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
        aspect-ratio mismatches are letterboxed, never stretched
 63. ⬜ Frame rate 15 / 24 / 30 / 60 fps and quality / bitrate presets
 64. ⬜ Export MP4, WebM and animated GIF (with GIF size optimisation)
-65. ⬜ Steps become video chapters (WebVTT, YouTube timestamps, MP4 chapter markers)
+65. ⬜ Steps become video chapters (WebVTT, video-site chapter timestamps, MP4 chapter markers)
 66. ⬜ One recording → video + matching Markdown guide
 67. ⬜ Auto-zoom to the clicked element's bounds (UI Automation), smooth pan
 68. ⬜ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
-69. ⬜ Shortcut command names for VS Code / Visual Studio (`Ctrl+K Ctrl+C → Comment selection`)
+69. ⬜ Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`)
 70. ⬜ Click ripples and cursor highlight rendered into the video (optional)
 71. ⬜ Cursor smoothing
 72. ⬜ Microphone narration
@@ -162,9 +160,9 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 7 — Professional distribution & automation
 
-82. ⬜ Command line compatible with psr.exe (`/start /stop /output /sc /maxsc /gui 0`)
+82. ⬜ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
 83. ⬜ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|mp4`
-84. ⬜ Installer (MSIX + per-user setup) and portable ZIP; winget manifest
+84. ⬜ Installer (MSIX + per-user setup) and portable ZIP; Windows package-manager manifest
 85. ⬜ Single-instance app with file associations (`.srproj`)
 86. ⬜ Enterprise policy (registry/ADMX): force redaction rules, allowed export formats, storage path
 87. ⬜ Bug-report mode: OS build, app version and file version of the clicked process (opt-in)
@@ -176,9 +174,9 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 8 — Integrations & optional local AI
 
-93. ⬜ Optional AI: rewrite step text and write a summary — local models (Windows AI / Ollama) or your own key; off by default; redaction runs first
+93. ⬜ Optional AI: rewrite step text and write a summary — on-device models or your own key; off by default; redaction runs first
 94. ⬜ Translate a guide (local model or own key)
-95. ⬜ Export to Notion / Confluence-ready formats
+95. ⬜ Export in formats ready for popular knowledge-base wikis
 96. ⬜ "Send to" e-mail with the ZIP attached (opens the mail client; nothing is uploaded by the app)
 97. ⬜ Watch-folder / scripting hooks after save
 98. ⬜ Step library: reuse common steps across guides
@@ -188,14 +186,14 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 ## Batch 9 — Any application: web, desktop, legacy
 
 101. ⬜ Web: page URL and title on each step (opt-in; query strings stripped by default)
-102. ⬜ Legacy Win32: MSAA (IAccessible) and window-class / control-text fallback when UI Automation has no name
-103. ⬜ Java Swing / AWT via the Java Access Bridge
-104. ⬜ SAP GUI: element names and transaction codes
-105. ⬜ Remote and inaccessible apps (Citrix, RDP, terminal emulators): OCR of the text under the pointer, marked "read from screen"
+102. ⬜ Older native apps: the older accessibility interface and window-class / control-text fallback when UI Automation has no name
+103. ⬜ Java desktop apps via the Java accessibility bridge
+104. ⬜ ERP desktop clients: element names and transaction codes
+105. ⬜ Remote and inaccessible apps (remote desktop sessions, terminal emulators): OCR of the text under the pointer, marked "read from screen"
 106. ⬜ Terminal-screen text capture for 3270/5250 emulators as a fenced block (opt-in)
 107. ⬜ Per-application naming profiles (e.g. treat a VB6 grid's cells as "row N, column X")
 
-## Batch 10 — Built for AI tools (Claude, ChatGPT, DeepSeek, Copilot …)
+## Batch 10 — Built for AI assistants
 
 ClickTrail records *structured* facts — app, window, element name and type, keys, time, screenshot — which is exactly
 what an AI assistant needs to write documentation, test cases or bug reports. Everything stays local unless the user
@@ -203,12 +201,12 @@ connects an AI tool themselves.
 
 108. ⬜ AI-ready JSON export with a published JSON Schema (`clicktrail.steps.v1`): steps, element info, image paths
 109. ⬜ MCP server (`ClickTrail.exe mcp`, stdio): tools `list_recordings`, `get_recording`, `get_step_screenshot`,
-        `start_recording`, `pause`, `stop`, `add_note`, `export` — usable from Claude Desktop/Code, ChatGPT and any
-        MCP-capable client (DeepSeek and other models through such clients)
+        `start_recording`, `pause`, `stop`, `add_note`, `export` — usable from any AI assistant that supports the
+        Model Context Protocol
 110. ⬜ Redaction enforced before anything reaches an AI tool (unreviewed suggestions block MCP access to screenshots)
 111. ⬜ "Copy for AI" button: Markdown + JSON in one prompt-ready block, with screenshots optional
 112. ⬜ Prompt packs: write an SOP, write test cases, write a bug report, write release notes, translate
-113. ⬜ Export steps as automation drafts (Playwright for web, Power Automate Desktop / UI Automation scripts for desktop) for an AI to refine
+113. ⬜ Export steps as automation drafts (browser-automation scripts for web apps, UI Automation scripts for desktop apps) for an AI to refine
 114. ⬜ `llms.txt`-style index for a folder of guides so assistants can find the right one
 
 ## Batch 11 — Intuitive and configurable
