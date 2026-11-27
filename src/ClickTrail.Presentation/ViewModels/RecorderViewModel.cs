@@ -123,6 +123,7 @@ public sealed class RecorderViewModel : BindableBase
         SettingsCommand = new DelegateCommand(ShowSettings, () => !_busy && State is RecorderState.Idle or RecorderState.Review);
         HelpCommand = new DelegateCommand(() => _shell.OpenHelp());
         AboutCommand = new DelegateCommand(() => _dialogs.ShowDialog(DialogNames.About, new DialogParameters(), _ => { }));
+        ShortcutsCommand = new DelegateCommand(() => _dialogs.ShowDialog(DialogNames.Shortcuts, new DialogParameters(), _ => { }));
         // Typed as object: the review list recycles item containers, so during a container swap the bound
         // CommandParameter can briefly be another review item (header/details). A DelegateCommand<StepViewModel>
         // would throw InvalidCastException in CanExecute at that moment.
@@ -234,6 +235,8 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand SettingsCommand { get; }
     public DelegateCommand HelpCommand { get; }
     public DelegateCommand AboutCommand { get; }
+    /// <summary>Opens the Keyboard shortcuts page (toolbar, Help menu, Settings, Ctrl+/).</summary>
+    public DelegateCommand ShortcutsCommand { get; }
     public DelegateCommand<object> ShowScreenshotCommand { get; }
     public DelegateCommand<object> RedactCommand { get; }
     public DelegateCommand<object> RemoveStepCommand { get; }
@@ -942,4 +945,5 @@ public static class DialogNames
 {
     public const string Settings = "Settings";
     public const string About = "About";
+    public const string Shortcuts = "Shortcuts";
 }

@@ -18,8 +18,13 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private bool _enableScreenCapture = true;
     private string _recentCaptureCount = RecorderSettings.DefaultRecentScreenCaptureCount.ToString(CultureInfo.CurrentCulture);
 
-    public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages)
+    private readonly IDialogService? _dialogs;
+
+    public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null)
     {
+        _dialogs = dialogs;
+        ShortcutsCommand = new DelegateCommand(() => _dialogs?.ShowDialog(DialogNames.Shortcuts, new DialogParameters(), _ => { }),
+            () => _dialogs is not null);
         _settings = settings;
         _files = files;
         _messages = messages;
@@ -66,6 +71,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public DelegateCommand OkCommand { get; }
     public DelegateCommand CancelCommand { get; }
     public DelegateCommand BrowseCommand { get; }
+    /// <summary>Opens the Keyboard shortcuts page from Settings.</summary>
+    public DelegateCommand ShortcutsCommand { get; }
     public DelegateCommand RestoreClickDefaultsCommand => _restoreDefaults ??= new DelegateCommand(() => LoadClicks(ClickVisualizationSettings.Defaults));
     private DelegateCommand? _restoreDefaults;
 

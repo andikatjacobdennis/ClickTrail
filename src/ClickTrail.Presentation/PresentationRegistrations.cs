@@ -51,5 +51,6 @@ public static class PresentationRegistrations
         r.RegisterSingleton<RecorderViewModel>();
         r.RegisterDialog<SettingsView, SettingsViewModel>(DialogNames.Settings);
         r.RegisterDialog<AboutView, AboutViewModel>(DialogNames.About);
+        r.RegisterDialog<ShortcutsView, ShortcutsViewModel>(DialogNames.Shortcuts);
     }
 }

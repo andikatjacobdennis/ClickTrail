@@ -33,12 +33,16 @@
         <KeyBinding Modifiers="Control" Key="Y" Command="{Binding RedoCommand}" />
         <KeyBinding Modifiers="Control+Shift" Key="Z" Command="{Binding RedoCommand}" />
         <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
+        <KeyBinding Modifiers="Control" Key="OemComma" Command="{Binding SettingsCommand}" />
+        <KeyBinding Modifiers="Control" Key="Oem2" Command="{Binding ShortcutsCommand}" />
+        <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
     </Window.InputBindings>
 
     <DockPanel>
         <Border x:Name="Toolbar" DockPanel.Dock="Top" Style="{StaticResource ToolbarStyle}"
                 KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
             <DockPanel LastChildFill="False">
+                <!-- Always visible: Help (right), Settings and Shortcuts next to it. -->
                 <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
                         Margin="{DynamicResource HelpButtonMargin}"
                         ctl:ToolbarAssist.Icon="{StaticResource IconHelp}"
@@ -51,12 +55,19 @@
                     <Button.ContextMenu>
                         <ContextMenu x:Name="HelpMenu" Opened="HelpMenu_Opened" Closed="HelpMenu_Closed">
                             <MenuItem Header="ClickTrail _Help" Command="{Binding HelpCommand}" />
+                            <MenuItem Header="_Keyboard Shortcuts" Command="{Binding ShortcutsCommand}" InputGestureText="Ctrl+/" />
                             <MenuItem Header="_About ClickTrail" Command="{Binding AboutCommand}" />
                             <Separator />
-                            <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" />
+                            <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" InputGestureText="Ctrl+," />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
+                <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SettingsCommand}"
+                        Content="Settings" ctl:ToolbarAssist.Icon="{StaticResource IconSettings}"
+                        ToolTip="Settings: output, screenshots, click highlights, appearance (Ctrl+,)" AutomationProperties.Name="Settings" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShortcutsCommand}"
+                        Content="Shortcuts" ctl:ToolbarAssist.Icon="{StaticResource IconKeyboard}"
+                        ToolTip="Keyboard shortcuts (Ctrl+/)" AutomationProperties.Name="Keyboard shortcuts" />
 
                 <!-- Recording toolbar -->
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource InverseBoolToVisibility}}">

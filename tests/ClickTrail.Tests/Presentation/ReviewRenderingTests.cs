@@ -176,6 +176,25 @@ public sealed class ReviewRenderingTests : IDisposable
         Snapshot(variant, "settings", 620, 640, view);
     });
 
+    [Theory]
+    [InlineData(ThemeVariant.ModernLight)]
+    [InlineData(ThemeVariant.ModernDark)]
+    public void Shortcuts_page_renders_in_every_theme(ThemeVariant variant) => StaTest.Run(() =>
+    {
+        if (Application.Current!.Resources.MergedDictionaries.Count == 0)
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+        Snapshot(variant, "shortcuts", 520, 720, new ShortcutsView { DataContext = new ShortcutsViewModel() });
+    });
+
+    [Fact]
+    public void Shortcut_catalog_covers_every_key_binding_of_the_main_window()
+    {
+        var keys = ShortcutCatalog.All.Select(s => s.Keys).ToList();
+        foreach (var expected in new[] { "Alt+A", "Alt+U", "Alt+S", "Alt+O", "Alt+C", "Ctrl+S", "Ctrl+Z", "Ctrl+F", "Ctrl+,", "Ctrl+/", "F1" })
+            Assert.Contains(keys, k => k.Split(" or ").Contains(expected) || k == expected);
+        Assert.Equal(ShortcutCatalog.All.Count, ShortcutCatalog.All.Select(s => s.Action).Distinct().Count());
+    }
+
     /// <summary>
     /// Renders an element with the same dictionaries the app merges for the variant — including the WPF Fluent theme
     /// for the modern variants — and checks it is not blank. Saves a PNG when CT_SNAPSHOT_DIR is set.
