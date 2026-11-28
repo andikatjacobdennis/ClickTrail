@@ -154,13 +154,37 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private int _selectedPage;
 
     /// <summary>The page shown: 0 General, 1 Click highlights, 2 Recording.</summary>
-    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 2)); }
+    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 3)); }
 
     private async Task PickRegionAsync()
     {
         if (_regionPicker is null) return;
         if (await _regionPicker.PickAsync() is { } r) ScopeRegion = r;
     }
+
+    // ------------------------------------------------------------ privacy
+
+    private bool _checkBeforeSaving = true, _hidePasswordFields = true;
+    private string _customTerms = "";
+    public bool CheckBeforeSaving { get => _checkBeforeSaving; set => SetProperty(ref _checkBeforeSaving, value); }
+    public bool HidePasswordFields { get => _hidePasswordFields; set => SetProperty(ref _hidePasswordFields, value); }
+    /// <summary>One word, phrase or /pattern/ per line.</summary>
+    public string CustomTerms { get => _customTerms; set => SetProperty(ref _customTerms, value ?? ""); }
+
+    private void LoadPrivacy(PrivacyOptions o)
+    {
+        CheckBeforeSaving = o.CheckBeforeSaving;
+        HidePasswordFields = o.HidePasswordFields;
+        CustomTerms = string.Join(Environment.NewLine, o.CustomTerms);
+    }
+
+    private PrivacyOptions BuildPrivacy() => new()
+    {
+        CheckBeforeSaving = CheckBeforeSaving,
+        HidePasswordFields = HidePasswordFields,
+        CustomTerms = CustomTerms.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+    };
 
     private void LoadRecording(RecordingOptions o)
     {
@@ -270,6 +294,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         SelectedTheme = s.Theme;
         LoadClicks(s.Clicks);
         LoadRecording(s.Recording ?? RecordingOptions.Defaults);
+        LoadPrivacy(s.Privacy ?? PrivacyOptions.Defaults);
     }
 
     private void Browse()
@@ -291,6 +316,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         return _settings.TryUpdate(_settings.Current with
         {
             Recording = recording,
+            Privacy = BuildPrivacy(),
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,

@@ -122,15 +122,15 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 5 — Privacy & automatic redaction (offline)
 
-52. ⬜ On-device OCR of screenshots (the OCR built into Windows)
-53. ⬜ Detect and suggest redactions: e-mail, phone, IP, GUID, IBAN/card numbers
-54. ⬜ Detect secrets: API keys (`sk-`, `ghp_`, AKIA…), JWTs, connection strings, SAS tokens
-55. ⬜ Custom words / regex to always redact (names, customer IDs)
-56. ⬜ Auto-box password fields and chosen UI elements by type or name
-57. ⬜ Review panel: accept / reject each suggestion before export
-58. ⬜ "Safe to share" check before saving (unreviewed suggestions warning)
-59. ⬜ Strip metadata (computer name, user name, paths) from step text on request
-60. ⬜ Redaction audit list in the export (what was hidden, not the content)
+52. ✅ On-device OCR of screenshots (the OCR built into Windows)
+53. ✅ Detect and suggest redactions: e-mail, phone, IP, GUID, IBAN/card numbers
+54. ✅ Detect secrets: API keys (`sk-`, `ghp_`, AKIA…), JWTs, connection strings, SAS tokens
+55. ✅ Custom words / regex to always redact (names, customer IDs)
+56. ✅ Auto-box password fields — chosen UI elements by name ⬜
+57. ✅ Review panel: accept / reject each suggestion before export
+58. ✅ "Safe to share" check before saving (unreviewed suggestions warning)
+59. ✅ Strip metadata (computer name, user name, paths) from step text on request
+60. ✅ Redaction audit list in the export (what was hidden, not the content)
 
 ## Batch 6 — Video & coding tutorials
 

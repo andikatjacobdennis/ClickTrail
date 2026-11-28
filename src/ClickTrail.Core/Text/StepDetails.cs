@@ -41,7 +41,8 @@ public static class StepDetails
         }
         if (s.TargetBounds is { } b) Add("Element bounds", $"{b.X.ToString(inv)}, {b.Y.ToString(inv)}, {b.Width.ToString(inv)} × {b.Height.ToString(inv)}");
         if (s.CommentRegion is { } r) Add("Highlighted area", $"{r.X.ToString(inv)}, {r.Y.ToString(inv)}, {r.Width.ToString(inv)} × {r.Height.ToString(inv)}");
-        if (s.RedactedAreas > 0) Add("Redacted areas", s.RedactedAreas.ToString(inv));
+        if (s.RedactedAreas > 0)
+            Add("Redacted areas", s.RedactedAreas.ToString(inv) + (string.IsNullOrEmpty(s.HiddenWhat) ? "" : " (" + s.HiddenWhat + ")"));
         Add("Recorder note", s.InspectionNote);
         return list;
     }

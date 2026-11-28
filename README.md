@@ -161,6 +161,17 @@ unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
+## Automatic privacy checks (offline)
+
+**Privacy → Check for private information** scans the step texts and, using the text recognition built into Windows,
+the words in every screenshot. It reports e-mail addresses, phone numbers, IPv4/IPv6 addresses, GUIDs, bank account
+numbers (mod-97 checked) and card numbers (Luhn checked), API keys and personal access tokens, JWTs, connection-string
+passwords, signed URLs, and your own words or `/patterns/`. Each finding shows a masked hint only; ticked findings
+are hidden with a black box (screenshots) or `[hidden]` (texts). The same check runs before saving unless turned off,
+clicked password fields are blacked out while recording, and **Replace my user name, computer name and user folder**
+swaps them for placeholders. Steps record *what kind* of thing was hidden (shown in their details), never the content.
+Nothing leaves the computer.
+
 ## Reliability
 
 ClickTrail is built to keep your steps even when the computer is struggling:

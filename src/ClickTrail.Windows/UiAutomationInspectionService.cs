@@ -115,7 +115,7 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
         if (!r.IsEmpty && !double.IsInfinity(r.Width) && !double.IsInfinity(r.Height) && r.Width > 0 && r.Height > 0)
             bounds = new PixelRect((int)Math.Round(r.X), (int)Math.Round(r.Y), (int)Math.Round(r.Width), (int)Math.Round(r.Height));
 
-        return new UiElementInfo(name, typeName, bounds, note);
+        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password);
     }
 
     private static CacheRequest CreateCacheRequest()

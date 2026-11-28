@@ -181,6 +181,7 @@ public sealed class ReviewRenderingTests : IDisposable
     [InlineData(ThemeVariant.ModernLight, 2)]
     [InlineData(ThemeVariant.ModernDark, 2)]
     [InlineData(ThemeVariant.Classic, 2)]
+    [InlineData(ThemeVariant.ModernLight, 3)]
     public void Every_settings_page_renders(ThemeVariant variant, int page) => StaTest.Run(() =>
     {
         if (Application.Current!.Resources.MergedDictionaries.Count == 0)

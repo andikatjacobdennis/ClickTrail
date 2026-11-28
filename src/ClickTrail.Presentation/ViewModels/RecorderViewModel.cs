@@ -43,6 +43,10 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IStepEditUi _editUi;
     private readonly IClipboardService? _clipboard;
     private readonly ICountdownUi? _countdown;
+    private readonly ClickTrail.Core.Privacy.ITextRecognizer? _ocr;
+    private readonly IPrivacyUi? _privacyUi;
+    private bool _privacyChecked; // the current review passed a check and was not edited since
+    private string? _busyNote;
     private readonly UiState? _uiState;
     private int _recordingGeneration;
     private bool _autoStopping;
@@ -81,8 +85,12 @@ public sealed class RecorderViewModel : BindableBase
         IClipboardService? clipboard = null,
         RecentFiles? recent = null,
         ICountdownUi? countdown = null,
-        UiState? uiState = null)
+        UiState? uiState = null,
+        ClickTrail.Core.Privacy.ITextRecognizer? textRecognizer = null,
+        IPrivacyUi? privacyUi = null)
     {
+        _ocr = textRecognizer;
+        _privacyUi = privacyUi;
         _countdown = countdown;
         _uiState = uiState;
         _clipboard = clipboard;
@@ -181,6 +189,8 @@ public sealed class RecorderViewModel : BindableBase
         OpenRecentCommand = new DelegateCommand<object>(p => { if (p is string path) _ = OpenProjectAsync(path); }, _ => CanOpenProject);
         RefreshRecent();
         CaptureNowCommand = new DelegateCommand(() => _ = CaptureNowAsync(), () => State == RecorderState.Recording);
+        CheckPrivacyCommand = new DelegateCommand(() => _ = CheckPrivacyAsync(beforeSave: false), () => CanEdit && _privacyUi is not null);
+        RemoveIdentityCommand = new DelegateCommand(() => RemoveIdentity(), () => CanEdit);
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
@@ -206,7 +216,7 @@ public sealed class RecorderViewModel : BindableBase
             : AppTitle + " - Recording Now",
         RecorderState.Finalizing => AppTitle + " - Preparing Recording",
         RecorderState.Exporting => AppTitle + " - Saving" + (_saveProgress is null ? "" : " (" + _saveProgress + ")"),
-        _ => AppTitle,
+        _ => AppTitle + (_busyNote is null ? "" : " - " + _busyNote),
     };
 
     /// <summary>Live indicators are shown only while actively recording; any other state hides them immediately.</summary>
@@ -280,6 +290,8 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand<object> RemoveStepCommand { get; }
     public DelegateCommand<object> EditImageCommand { get; }
     public DelegateCommand CaptureNowCommand { get; }
+    public DelegateCommand CheckPrivacyCommand { get; }
+    public DelegateCommand RemoveIdentityCommand { get; }
 
     /// <summary>Global shortcuts are on in Settings (the window registers them with the system).</summary>
     public bool GlobalHotkeysEnabled => _settings.Current.Recording?.GlobalHotkeys ?? true;
@@ -398,6 +410,8 @@ public sealed class RecorderViewModel : BindableBase
         RemoveStepCommand?.RaiseCanExecuteChanged();
         EditImageCommand?.RaiseCanExecuteChanged();
         CaptureNowCommand?.RaiseCanExecuteChanged();
+        CheckPrivacyCommand?.RaiseCanExecuteChanged();
+        RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
         PasteScreenshotCommand?.RaiseCanExecuteChanged();
         RevertImageCommand?.RaiseCanExecuteChanged();
@@ -768,6 +782,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (session.Id != _reviewSessionId)
         {
+            _privacyChecked = false;
             LastSavedPath = null; // a different recording: nothing saved from it yet
             // A different recording: start without a filter.
             _reviewSessionId = session.Id;
@@ -827,6 +842,7 @@ public sealed class RecorderViewModel : BindableBase
 
     private void AfterEdit(RecordingSession session, int? focusStep)
     {
+        _privacyChecked = false;
         BuildReview(session);
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         ReviewRebuilt?.Invoke(this, EventArgs.Empty);
@@ -1003,6 +1019,7 @@ public sealed class RecorderViewModel : BindableBase
 
     private void AfterImageChange(StepViewModel step)
     {
+        _privacyChecked = false;
         step.ReloadScreenshot();
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         RaiseCommands();
@@ -1107,6 +1124,110 @@ public sealed class RecorderViewModel : BindableBase
         return true;
     }
 
+    // ------------------------------------------------------------------ privacy
+
+    /// <summary>
+    /// Looks for private information in the step texts and (with text recognition) in the screenshots, and lets the
+    /// user hide what was found. Returns false only when the user cancelled (so a save stops).
+    /// </summary>
+    public async Task<bool> CheckPrivacyAsync(bool beforeSave)
+    {
+        var session = _recording.Session;
+        if (session is null || _privacyUi is null || !CanEdit) return true;
+        var options = _settings.Current.Privacy ?? PrivacyOptions.Defaults;
+        IReadOnlyList<ClickTrail.Core.Privacy.PrivacyFinding> findings;
+        bool screenshotsRead = _ocr?.IsAvailable == true;
+        SetBusy(true);
+        try
+        {
+            var progress = new Progress<int>(p => { _busyNote = $"Checking for private information ({p}%)"; RaisePropertyChanged(nameof(Title)); });
+            findings = await Task.Run(() => ClickTrail.Core.Privacy.PrivacyScanner.ScanAsync(session, _store, screenshotsRead ? _ocr : null, options, progress));
+        }
+        finally
+        {
+            _busyNote = null;
+            SetBusy(false);
+            RaisePropertyChanged(nameof(Title));
+        }
+        if (findings.Count == 0)
+        {
+            _privacyChecked = true;
+            if (!beforeSave)
+                _messages.ShowInformation(screenshotsRead
+                    ? "No private information was found in the step texts or the screenshots."
+                    : "No private information was found in the step texts. Text inside screenshots could not be read on this computer, so look through them yourself.");
+            return true;
+        }
+        var decision = _privacyUi.Review(findings, beforeSave, screenshotsRead);
+        switch (decision.Action)
+        {
+            case PrivacyAction.Cancel:
+                return !beforeSave;
+            case PrivacyAction.Continue:
+                _privacyChecked = true;
+                return true;
+        }
+        HideFindings(session, decision.Selected);
+        _privacyChecked = true;
+        return true;
+    }
+
+    /// <summary>Hides chosen findings: black boxes in screenshots, "[hidden]" in texts.</summary>
+    internal void HideFindings(RecordingSession session, IReadOnlyList<ClickTrail.Core.Privacy.PrivacyFinding> selected)
+    {
+        if (selected.Count == 0) return;
+        bool pixels = false;
+        var failures = new List<string>();
+        foreach (var group in selected.Where(f => f.Area is not null).GroupBy(f => f.StepNumber))
+        {
+            var marks = group.Select(f => new ImageMark(MarkKind.Hide, new PixelPoint(f.Area!.Value.X, f.Area.Value.Y),
+                new PixelPoint(f.Area.Value.Right, f.Area.Value.Bottom))).ToList();
+            try
+            {
+                if (_editor.EditImage(session, group.Key, new ImageEdit(marks)))
+                {
+                    pixels = true;
+                    session.Steps.FirstOrDefault(s => s.Number == group.Key)?.NoteHidden(group.Select(f => f.KindText));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+                                           or System.Runtime.InteropServices.COMException or FileFormatException)
+            {
+                failures.Add($"step {group.Key}: {ex.Message}");
+            }
+        }
+        if (pixels)
+        {
+            _review.ClearHistory(session);
+            _store.Save(session);
+        }
+        var texts = selected.Where(f => f.Area is null).Select(f => f.Match).Where(m => m.Length > 0).Distinct().OrderByDescending(m => m.Length).ToList();
+        if (texts.Count > 0)
+            _review.ReplaceText(session, t => t is null ? null : texts.Aggregate(t, (acc, m) => acc.Replace(m, "[hidden]", StringComparison.Ordinal)));
+        Services.ThumbnailCache.Shared.Clear();
+        AfterEdit(session, null);
+        _privacyChecked = true;
+        if (failures.Count > 0) _messages.ShowError("Some screenshots could not be changed:\n\n" + string.Join("\n", failures));
+    }
+
+    /// <summary>Replaces this computer's user name, computer name and user folder in all texts (undoable).</summary>
+    public int RemoveIdentity()
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return 0;
+        string user = Environment.UserName, machine = Environment.MachineName;
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        int changed = _review.ReplaceText(session, t => ClickTrail.Core.Privacy.PrivacyScanner.StripIdentity(t, user, machine, profile));
+        if (changed == 0)
+        {
+            _messages.ShowInformation("Your user name, computer name and user folder do not appear in the step texts.");
+            return 0;
+        }
+        AfterEdit(session, null);
+        _messages.ShowInformation($"Replaced in {changed} {(changed == 1 ? "text" : "texts")}: user name → [user], computer name → [computer], user folder → %USERPROFILE%. Undo (Ctrl+Z) puts them back.");
+        return changed;
+    }
+
     /// <summary>Runs the Save flow. Returns true when the recording was saved and verified.</summary>
     public async Task<bool> SaveAsync()
     {
@@ -1114,6 +1235,10 @@ public sealed class RecorderViewModel : BindableBase
         var session = _recording.Session;
         if (session is null) return false;
 
+        if ((_settings.Current.Privacy?.CheckBeforeSaving ?? true) && !_privacyChecked && _privacyUi is not null
+            && !await CheckPrivacyAsync(beforeSave: true))
+            return false;
+        session = _recording.Session ?? session;
         var defaultName = ExportNaming.DefaultRecordingName(session.StartedAt);
         var choice = _files.ShowSaveDialog(defaultName, _settings.Current.OutputLocation ?? _uiState?.SuggestSavePath(defaultName));
         if (choice is null) return false;

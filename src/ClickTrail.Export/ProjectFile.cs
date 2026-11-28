@@ -181,5 +181,6 @@ public static class ProjectFile
         CommentRegion = s.CommentRegion,
         InspectionNote = UntrustedText.SingleLine(s.InspectionNote),
         ExcludeFromExport = s.ExcludeFromExport,
+        HiddenWhat = UntrustedText.SingleLine(s.HiddenWhat, 300),
     };
 }

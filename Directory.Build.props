@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsNotAsErrors>NU1701</WarningsNotAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <Company>ClickTrail Project (independent; not affiliated with Microsoft)</Company>
+    <Company>ClickTrail Project</Company>
     <Product>ClickTrail</Product>
     <Copyright>Copyright (c) 2026 ClickTrail Project contributors</Copyright>
     <Version>2.0.0</Version>

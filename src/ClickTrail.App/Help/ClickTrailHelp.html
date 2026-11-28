@@ -137,6 +137,23 @@ the screenshot as it was before.</p>
 <p>Hidden areas cannot be recovered: ClickTrail asks before applying, and earlier versions of that screenshot are
 deleted so nothing hidden survives. Save again afterwards so the saved file contains your changes.</p>
 
+<h2>Finding private information automatically</h2>
+<p><b>Privacy</b> on the review toolbar has two commands:</p>
+<ul>
+<li><b>Check for private information...</b> looks in the step texts and, with the text recognition built into
+Windows, in the text of every screenshot. It finds e-mail addresses, phone numbers, IP addresses, identifiers,
+bank account and card numbers (checked with their check digits), API keys, access tokens, passwords in connection
+strings, signed links and the words you add in Settings. Tick what to hide and select <b>Hide ticked</b>: screenshots
+get a black box over the words, texts get "[hidden]".</li>
+<li><b>Replace my user name, computer name and user folder in the texts</b> puts [user], [computer] and
+%USERPROFILE% in their place. Undo brings them back.</li>
+</ul>
+<p>By default the check also runs when you save, and offers <b>Hide ticked and save</b>, <b>Save without hiding</b>
+or <b>Cancel saving</b>. It does not ask again until you change something. While recording, clicked password fields
+are blacked out in the screenshot. Each step's details list what kind of thing was hidden, never the content.
+Everything runs on this computer; nothing is sent anywhere. The <b>Privacy</b> page of Settings turns these on or
+off and holds your own words to find (one per line, or a /pattern/).</p>
+
 <h2>Recovering a recording</h2>
 <p>If ClickTrail closes unexpectedly, it offers the unsaved recording the next time it starts: open it to review
 and save, delete it, or keep it for later.</p>

@@ -27,6 +27,11 @@ public interface IReviewEditor
     RecordedStep? Split(RecordingSession session, int stepNumber) => null;
     /// <summary>Includes a step in exports or leaves it out (it stays in the review).</summary>
     bool SetIncluded(RecordingSession session, int stepNumber, bool included) => false;
+    /// <summary>
+    /// Rewrites every text of the recording (title, introduction, step texts, notes, window titles, element names)
+    /// as one undoable edit. Returns how many texts changed.
+    /// </summary>
+    int ReplaceText(RecordingSession session, Func<string?, string?> rewrite) => 0;
 
     /// <summary>Records the current state so the next operation (done elsewhere) can be undone.</summary>
     void Checkpoint(RecordingSession session);
@@ -271,6 +276,37 @@ public sealed class ReviewEditor : IReviewEditor
         step.ExcludeFromExport = !included;
         Commit(session);
         return true;
+    }
+
+    public int ReplaceText(RecordingSession session, Func<string?, string?> rewrite)
+    {
+        var before = Take(session);
+        int changed = 0;
+        string? Apply(string? value)
+        {
+            var next = rewrite(value);
+            if (!string.Equals(next, value, StringComparison.Ordinal)) changed++;
+            return next;
+        }
+        session.Title = Apply(session.Title);
+        session.Summary = Apply(session.Summary);
+        foreach (var s in session.Steps)
+        {
+            var d = Apply(s.Description);
+            if (!string.Equals(d, s.Description, StringComparison.Ordinal)) { s.Description = d ?? ""; s.DescriptionEdited = true; }
+            s.Comment = Apply(s.Comment);
+            s.WindowTitle = Apply(s.WindowTitle);
+            s.TargetName = Apply(s.TargetName);
+            s.DropTargetName = Apply(s.DropTargetName);
+            s.ApplicationName = Apply(s.ApplicationName);
+        }
+        if (changed == 0) return 0;
+        var h = For(session);
+        h.Undo.AddLast(before);
+        while (h.Undo.Count > MaxHistory) h.Undo.RemoveFirst();
+        h.Redo.Clear();
+        Commit(session);
+        return changed;
     }
 
     private static RecordedStep? Find(RecordingSession s, int number) => s.Steps.FirstOrDefault(x => x.Number == number);

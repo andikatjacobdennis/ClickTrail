@@ -46,6 +46,17 @@ public sealed class RecordedStep
     /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
     public string? InspectionNote { get; set; }
 
+    /// <summary>What kinds of things were hidden ("e-mail address, password field"), never the hidden content.</summary>
+    public string? HiddenWhat { get; set; }
+
+    /// <summary>Adds kinds to <see cref="HiddenWhat"/> without repeating any.</summary>
+    public void NoteHidden(IEnumerable<string> kinds)
+    {
+        var all = (HiddenWhat ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).Concat(kinds)
+            .Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.Ordinal).ToList();
+        HiddenWhat = all.Count == 0 ? null : string.Join(", ", all);
+    }
+
     /// <summary>Left out of every export (kept in the review and in projects).</summary>
     public bool ExcludeFromExport { get; set; }
     public bool HasScreenshot => ScreenshotStatus == ScreenshotStatus.Captured && ScreenshotFile is not null;

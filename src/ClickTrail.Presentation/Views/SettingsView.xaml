@@ -206,6 +206,20 @@
                     </Grid>
                 </Border>
             </TabItem>
+            <TabItem Header="_Privacy">
+                <StackPanel Margin="4,14,4,4">
+                    <CheckBox Content="_Check for private information before saving" IsChecked="{Binding CheckBeforeSaving}"
+                              ToolTip="Looks for e-mail addresses, phone and card numbers, keys, tokens and your own words in the texts and screenshots" />
+                    <CheckBox Content="Black out _password fields in screenshots while recording" IsChecked="{Binding HidePasswordFields}" Margin="0,8,0,0" />
+                    <Label Content="_Words to always find (one per line; /pattern/ for a pattern):" Target="{Binding ElementName=TermsBox}"
+                           Padding="0" Margin="0,14,0,4" />
+                    <TextBox x:Name="TermsBox" Height="150" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                             Text="{Binding CustomTerms, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Words to always find"
+                             ToolTip="Customer names, project code names, account numbers... Patterns are checked when you select OK." />
+                    <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                               Text="Everything is checked on this computer; nothing is sent anywhere. Text inside screenshots is read with the text recognition built into Windows when it is available for your language." />
+                </StackPanel>
+            </TabItem>
         </TabControl>
 
         <Button Grid.Row="1" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"

@@ -58,7 +58,7 @@ public interface IWindowInfoService
 }
 
 /// <summary>UI Automation details for an action target. <see cref="Note"/> explains fallbacks.</summary>
-public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null)
+public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null, bool IsPassword = false)
 {
     public static UiElementInfo Unavailable(string note) => new(null, null, null, note);
 }

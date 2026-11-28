@@ -643,6 +643,21 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.TargetControlType = UntrustedText.SingleLine(info.ControlType, 40);
             step.TargetBounds = info.Bounds;
             step.InspectionNote = info.Note;
+            // A clicked password field is blacked out in the screenshot (its dots still give away the length).
+            if (info.IsPassword && info.Bounds is { } pw && ctx.Frame is { } pf && (_settings.Current.Privacy ?? PrivacyOptions.Defaults).HidePasswordFields)
+            {
+                double sx = pf.Width / (double)pf.Bounds.Width, sy = pf.Height / (double)pf.Bounds.Height;
+                var o = pw.Intersect(pf.Bounds);
+                if (!o.IsEmpty && ClickTrail.Core.Editing.Redaction.Apply(pf, new[]
+                    {
+                        new PixelRect((int)Math.Floor((o.X - pf.Bounds.X) * sx), (int)Math.Floor((o.Y - pf.Bounds.Y) * sy),
+                            (int)Math.Ceiling(o.Width * sx), (int)Math.Ceiling(o.Height * sy)),
+                    }) > 0)
+                {
+                    ctx.Masked++;
+                    step.NoteHidden(new[] { ClickTrail.Core.Privacy.SensitiveText.Describe(ClickTrail.Core.Privacy.SensitiveKind.PasswordField) });
+                }
+            }
         }
         if (ctx?.DropInspection is { } drop)
         {
@@ -652,6 +667,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         step.Description = d.Comment?.Description is { Length: > 0 } custom ? UntrustedText.SingleLine(custom, 200) ?? StepText.Describe(step) : StepText.Describe(step);
         if (d.Comment?.Description is { Length: > 0 }) step.DescriptionEdited = true; // used as the heading
         step.RedactedAreas = ctx?.Masked ?? 0;
+        if (step.RedactedAreas > 0 && (_settings.Current.Recording?.MaskedApps.Count ?? 0) > 0 && step.HiddenWhat is null)
+            step.NoteHidden(new[] { "window of a blacked-out program" });
 
         // Screenshot.
         if (ctx?.Frame is { } frame)

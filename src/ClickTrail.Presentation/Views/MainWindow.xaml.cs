@@ -105,6 +105,23 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void PrivacyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button button) return;
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(new System.Windows.Controls.MenuItem
+        {
+            Header = "_Check for private information...", Command = _vm.CheckPrivacyCommand,
+            ToolTip = "Looks in the step texts and, on this computer, in the text of every screenshot",
+        });
+        menu.Items.Add(new System.Windows.Controls.MenuItem
+        {
+            Header = "_Replace my user name, computer name and user folder in the texts", Command = _vm.RemoveIdentityCommand,
+        });
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
     private void PillButton_Click(object sender, RoutedEventArgs e)
     {
         if (_pill is not null || !_vm.IsRecordingOrPaused) return;

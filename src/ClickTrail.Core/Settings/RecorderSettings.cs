@@ -36,6 +36,7 @@ public sealed record RecorderSettings
     public UiStyle Style { get; init; } = UiStyle.Modern;
     public ThemePreference Theme { get; init; } = ThemePreference.System;
     public RecordingOptions Recording { get; init; } = RecordingOptions.Defaults;
+    public PrivacyOptions Privacy { get; init; } = PrivacyOptions.Defaults;
 }
 
 public interface ISettingsService
@@ -75,6 +76,7 @@ public static class SettingsValidator
         if (!Enum.IsDefined(s.Theme)) errors.Add("The theme must be System, Light or Dark.");
         errors.AddRange((s.Clicks ?? ClickVisualizationSettings.Defaults).Validate());
         errors.AddRange((s.Recording ?? RecordingOptions.Defaults).Validate());
+        errors.AddRange((s.Privacy ?? PrivacyOptions.Defaults).Validate());
         if (s.RecentScreenCaptureCount is < RecorderSettings.MinRecentScreenCaptureCount or > RecorderSettings.MaxRecentScreenCaptureCount)
             errors.Add($"The number of recent screen captures to store must be between {RecorderSettings.MinRecentScreenCaptureCount} and {RecorderSettings.MaxRecentScreenCaptureCount}.");
 
