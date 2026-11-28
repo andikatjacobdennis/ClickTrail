@@ -117,14 +117,17 @@ public sealed class ThemeService : IThemeService, IDisposable
         foreach (Window w in app.Windows) ApplyCaption(w, variant == ThemeVariant.ModernDark);
     }
 
-    /// <summary>Replaces the dictionary in a slot ("Metrics"/"Palette"); later dictionaries win, so slots go last.</summary>
+    /// <summary>
+    /// Puts the dictionary for a slot ("Metrics"/"Palette") at the end of the merged dictionaries. Later dictionaries win,
+    /// so this also overrides the system control theme's sizes (compact density) whenever that theme was merged earlier.
+    /// </summary>
     private static void Replace(System.Collections.ObjectModel.Collection<ResourceDictionary> merged, string slot, Uri source)
     {
         var existing = merged.FirstOrDefault(d => IsSlot(d, slot));
-        if (existing?.Source == source) return;
-        var fresh = new ResourceDictionary { Source = source };
-        if (existing is null) merged.Add(fresh);
-        else merged[merged.IndexOf(existing)] = fresh;
+        bool isLast = existing is not null && merged.IndexOf(existing) >= merged.Count - 2;
+        if (existing?.Source == source && isLast) return;
+        if (existing is not null) merged.Remove(existing);
+        merged.Add(existing?.Source == source ? existing : new ResourceDictionary { Source = source });
     }
 
     private static bool IsSlot(ResourceDictionary d, string slot)

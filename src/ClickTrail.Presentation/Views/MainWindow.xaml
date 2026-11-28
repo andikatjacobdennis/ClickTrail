@@ -63,10 +63,10 @@
                     </Button.ContextMenu>
                 </Button>
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SettingsCommand}"
-                        Content="Settings" ctl:ToolbarAssist.Icon="{StaticResource IconSettings}"
+                        ctl:ToolbarAssist.Icon="{StaticResource IconSettings}" ctl:ToolbarAssist.LabelMargin="0"
                         ToolTip="Settings: output, screenshots, click highlights, appearance (Ctrl+,)" AutomationProperties.Name="Settings" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShortcutsCommand}"
-                        Content="Shortcuts" ctl:ToolbarAssist.Icon="{StaticResource IconKeyboard}"
+                        ctl:ToolbarAssist.Icon="{StaticResource IconKeyboard}" ctl:ToolbarAssist.LabelMargin="0"
                         ToolTip="Keyboard shortcuts (Ctrl+/)" AutomationProperties.Name="Keyboard shortcuts" />
 
                 <!-- Recording toolbar -->

@@ -2,39 +2,62 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <!--
-        Modern (Windows 11 / Fluent) measurements. Same keys as Metrics.xaml (classic); ThemeService swaps the two.
-        Values follow the Fluent design guidance: Segoe UI Variable, 14 px body text, 4 px control corners,
-        36-40 px command bars, 20-24 px dialog padding.
+        Modern measurements, compact density. Same app keys as Metrics.xaml (classic); ThemeService swaps the two and
+        merges this dictionary after the system control theme, so the second block below also tightens the standard
+        controls (buttons, text boxes, check boxes, lists) that the modern theme draws.
     -->
     <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
-    <sys:Double x:Key="UiFontSize">14</sys:Double>
+    <sys:Double x:Key="UiFontSize">13</sys:Double>
 
-    <Thickness x:Key="ToolbarPadding">6,6,6,6</Thickness>
-    <sys:Double x:Key="ToolbarButtonHeight">36</sys:Double>
+    <Thickness x:Key="ToolbarPadding">4,3,4,3</Thickness>
+    <sys:Double x:Key="ToolbarButtonHeight">30</sys:Double>
     <sys:Double x:Key="ToolbarButtonMinWidth">0</sys:Double>
-    <Thickness x:Key="ToolbarButtonPadding">11,0,12,0</Thickness>
-    <Thickness x:Key="ToolbarButtonMargin">0,0,4,0</Thickness>
-    <sys:Double x:Key="ToolbarIconSize">18</sys:Double>
-    <sys:Double x:Key="ToolbarIconTextGap">8</sys:Double>
-    <Thickness x:Key="HelpButtonMargin">16,0,0,0</Thickness>
-    <Thickness x:Key="DropDownArrowMargin">6,1,0,0</Thickness>
+    <Thickness x:Key="ToolbarButtonPadding">8,0,9,0</Thickness>
+    <Thickness x:Key="ToolbarButtonMargin">0,0,2,0</Thickness>
+    <sys:Double x:Key="ToolbarIconSize">16</sys:Double>
+    <sys:Double x:Key="ToolbarIconTextGap">6</sys:Double>
+    <Thickness x:Key="HelpButtonMargin">6,0,0,0</Thickness>
+    <Thickness x:Key="DropDownArrowMargin">4,1,0,0</Thickness>
     <CornerRadius x:Key="ToolbarButtonCornerRadius">4</CornerRadius>
 
-    <sys:Double x:Key="ReviewWindowWidth">980</sys:Double>
-    <sys:Double x:Key="ReviewWindowHeight">720</sys:Double>
-    <sys:Double x:Key="ReviewWindowMinWidth">560</sys:Double>
-    <sys:Double x:Key="ReviewWindowMinHeight">380</sys:Double>
-    <Thickness x:Key="ReviewDocumentPadding">28,20,28,28</Thickness>
-    <sys:Double x:Key="ReviewHeadingFontSize">28</sys:Double>
-    <sys:Double x:Key="ReviewSectionFontSize">20</sys:Double>
-    <sys:Double x:Key="ReviewScreenshotMaxWidth">900</sys:Double>
-    <Thickness x:Key="ReviewStepMargin">0,14,0,20</Thickness>
+    <sys:Double x:Key="ReviewWindowWidth">900</sys:Double>
+    <sys:Double x:Key="ReviewWindowHeight">660</sys:Double>
+    <sys:Double x:Key="ReviewWindowMinWidth">480</sys:Double>
+    <sys:Double x:Key="ReviewWindowMinHeight">320</sys:Double>
+    <Thickness x:Key="ReviewDocumentPadding">18,12,18,18</Thickness>
+    <sys:Double x:Key="ReviewHeadingFontSize">22</sys:Double>
+    <sys:Double x:Key="ReviewSectionFontSize">16</sys:Double>
+    <sys:Double x:Key="ReviewScreenshotMaxWidth">860</sys:Double>
+    <Thickness x:Key="ReviewStepMargin">0,8,0,12</Thickness>
 
-    <Thickness x:Key="DialogPadding">24,20,24,20</Thickness>
-    <sys:Double x:Key="DialogButtonWidth">96</sys:Double>
-    <sys:Double x:Key="DialogButtonHeight">32</sys:Double>
-    <sys:Double x:Key="DialogRowSpacing">12</sys:Double>
-    <sys:Double x:Key="DialogLabelGap">12</sys:Double>
-    <sys:Double x:Key="CommentDialogWidth">400</sys:Double>
-    <sys:Double x:Key="CommentBoxHeight">110</sys:Double>
+    <Thickness x:Key="DialogPadding">16,12,16,14</Thickness>
+    <sys:Double x:Key="DialogButtonWidth">84</sys:Double>
+    <sys:Double x:Key="DialogButtonHeight">28</sys:Double>
+    <sys:Double x:Key="DialogRowSpacing">8</sys:Double>
+    <sys:Double x:Key="DialogLabelGap">8</sys:Double>
+    <sys:Double x:Key="CommentDialogWidth">360</sys:Double>
+    <sys:Double x:Key="CommentBoxHeight">96</sys:Double>
+
+    <!-- Compact density for the modern system controls (overrides the theme's own resources of the same names). -->
+    <sys:Double x:Key="ControlContentThemeFontSize">13</sys:Double>
+    <sys:Double x:Key="BodyTextBlockFontSize">13</sys:Double>
+    <sys:Double x:Key="TreeViewItemFontSize">13</sys:Double>
+    <sys:Double x:Key="DefaultDataGridFontSize">13</sys:Double>
+    <sys:Double x:Key="GroupBoxHeaderFontSize">15</sys:Double>
+    <Thickness x:Key="GroupBoxHeaderMargin">0,2,0,6</Thickness>
+    <Thickness x:Key="ButtonPadding">9,3,9,4</Thickness>
+    <Thickness x:Key="RepeatButtonPadding">9,3,9,4</Thickness>
+    <Thickness x:Key="TextControlThemePadding">8,3,6,4</Thickness>
+    <sys:Double x:Key="TextControlThemeMinHeight">26</sys:Double>
+    <sys:Double x:Key="CheckBoxHeight">24</sys:Double>
+    <Thickness x:Key="CheckBoxPadding">6,3,0,0</Thickness>
+    <Thickness x:Key="RadioButtonPadding">6,3,0,0</Thickness>
+    <Thickness x:Key="ComboBoxPadding">9,3,0,4</Thickness>
+    <Thickness x:Key="ComboBoxEditableTextPadding">9,3,32,4</Thickness>
+    <Thickness x:Key="ComboBoxItemContentMargin">8,4,8,4</Thickness>
+    <sys:Double x:Key="ComboBoxPopupMinHeight">26</sys:Double>
+    <Thickness x:Key="ExpanderPadding">8,5,8,5</Thickness>
+    <Thickness x:Key="ListBoxItemPadding">8,4,8,4</Thickness>
+    <sys:Double x:Key="ListViewItemMinHeight">28</sys:Double>
+    <Thickness x:Key="ToolTipBorderPadding">7,4,7,5</Thickness>
 </ResourceDictionary>

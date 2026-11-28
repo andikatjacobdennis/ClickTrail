@@ -20,5 +20,6 @@
     <ProjectReference Include="..\..\src\ClickTrail.Core\ClickTrail.Core.csproj" />
     <ProjectReference Include="..\..\src\ClickTrail.Export\ClickTrail.Export.csproj" />
     <ProjectReference Include="..\..\src\ClickTrail.Presentation\ClickTrail.Presentation.csproj" />
+    <ProjectReference Include="..\..\installer\ClickTrail.Setup\ClickTrail.Setup.csproj" />
   </ItemGroup>
 </Project>

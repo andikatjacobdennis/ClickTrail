@@ -20,6 +20,33 @@ It exports to Markdown, DOCX, PDF and HTML. Where it is heading — automatic re
 | ![ClickTrail toolbar, light theme](docs/screenshots/clicktrail/toolbar-light.png) | ![ClickTrail toolbar, dark theme](docs/screenshots/clicktrail/toolbar-dark.png) |
 | ![Review, light theme](docs/screenshots/clicktrail/review-light.png) | ![Review, dark theme](docs/screenshots/clicktrail/review-dark.png) |
 
+## Install
+
+Run `ClickTrail-Setup-<version>-x64.exe`. It installs ClickTrail for the current user (no administrator rights),
+adds it to the Start menu (and, if you like, the desktop), and lists it in **Settings › Apps › Installed apps**, where
+**Uninstall** removes it again. Updating is the same: run a newer setup; your settings and recordings are kept.
+ClickTrail brings its own runtime, so nothing else needs to be installed.
+
+For IT departments:
+
+```bash
+ClickTrail-Setup-2.0.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+```
+
+```bash
+"%LOCALAPPDATA%\Programs\ClickTrail\Uninstall ClickTrail.exe" --uninstall --silent
+```
+
+Exit codes: 0 success, 1 cancelled, 2 failed, 3 ClickTrail is running. Setup writes a log to `%TEMP%\ClickTrail-Setup.log`.
+Uninstall removes only the files setup installed (listed in `install-manifest.txt`) and never touches your recordings
+unless you tick *Also delete my settings and unsaved recordings*.
+
+Build the setup yourself with:
+
+```bash
+pwsh -File installer/build-installer.ps1
+```
+
 ## Build and run
 
 Requirements: Windows 10 1809+ or Windows 11 (x64), .NET SDK 10.0 (10.0.100 or later feature band; `global.json` rolls forward).

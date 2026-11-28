@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ClickTrail setup and uninstaller. Build with installer/build-installer.ps1, which publishes the app, builds the
+    uninstaller (this project without a payload), zips the program, and builds the setup with the zip embedded.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>ClickTrail.Setup</RootNamespace>
+    <AssemblyName>ClickTrail.Setup</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\src\ClickTrail.Presentation\Assets\ClickTrail.ico</ApplicationIcon>
+    <AssemblyTitle>ClickTrail Setup</AssemblyTitle>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Published (see build-installer.ps1) as a small self-contained single file for win-x64: no .NET needed to run it. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Source-generated COM interop (shortcuts) is trim-safe; it needs unsafe code enabled. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="ClickTrail.Tests" />
+  </ItemGroup>
+<!-- The program package; absent when building the uninstaller. -->
+  <ItemGroup Condition="'$(PayloadZip)' != '' and Exists('$(PayloadZip)')">
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />
+  </ItemGroup>
+</Project>
