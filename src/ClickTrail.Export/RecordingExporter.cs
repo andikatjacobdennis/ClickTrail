@@ -90,6 +90,9 @@ public sealed class RecordingExporter : IExportService
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
             throw new ExportException(ExportError.FolderUnavailable, "The destination folder does not exist or is not available.");
 
+        // Steps the user left out are not part of any export; a project keeps everything (it is for editing later).
+        if (request.Format != ExportFormat.Project) request = request with { Session = request.Session.ForExport() };
+
         try
         {
             return request.Format switch

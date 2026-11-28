@@ -70,19 +70,19 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 7. ✅ Edit a step's description (Edit... form; edited text also becomes the export heading)
 8. ✅ Add / edit / delete a step's note (comment)
-9. ✅ Reorder steps (move up / down) — drag and drop ⬜
+9. ✅ Reorder steps (move up / down, drag and drop in the thumbnails)
 10. ✅ Insert a manual text-only step (tip, warning, heading)
-11. ⬜ Merge two steps · split a step
+11. ✅ Merge two steps · split a step
 12. ✅ Undo / redo for every edit
 13. ✅ Search and filter steps
 14. ✅ Rename the recording (title, author, description)
-15. ⬜ Crop a screenshot
-16. ⬜ Annotate: arrow, rectangle, ellipse, text callout, numbered badge
-17. ⬜ Blur / pixelate as well as black-box redaction (blur clearly labelled as weaker)
-18. ⬜ Replace or re-take a screenshot
-19. ⬜ Zoomed close-up image of the clicked element (crop around the target)
+15. ✅ Crop a screenshot
+16. ✅ Annotate: arrow, rectangle, ellipse, highlight, text callout, numbered badge
+17. ✅ Blur / pixelate as well as black-box redaction (blur clearly labelled as weaker)
+18. ✅ Replace a screenshot (picture file or clipboard) and revert image edits — re-take ⬜
+19. ✅ Zoomed close-up of the clicked area (or any chosen area), placed in the opposite corner
 20. ✅ Keyboard shortcuts in the review (Ctrl+Z, Ctrl+Y, Ctrl+F, Ctrl+S, Esc clears search)
-21. ⬜ Step thumbnails sidebar for fast navigation
+21. ✅ Step thumbnails sidebar for fast navigation
 
 ## Batch 3 — Export & sharing (all free) 🔨
 
@@ -99,7 +99,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 32. ✅ Recent recordings list (reopen, export again)
 33. ✅ Save / open a project file (`.ctrail`) to keep editing later
 34. ⬜ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
-35. ⬜ Choose which steps to export (selection)
+35. ✅ Choose which steps to export (selection)
 36. ⬜ Image format and quality (PNG / JPEG / WebP, max width)
 
 ## Batch 4 — Recording power

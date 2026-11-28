@@ -66,6 +66,84 @@ public partial class ReviewView : UserControl
         }
     }
 
+    /// <summary>The less common step actions, in a menu under the step's "More..." link.</summary>
+    private void More_Click(object sender, RoutedEventArgs e)
+    {
+        var step = StepOf(sender);
+        if (step is null || Vm is not { } vm) return;
+        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        void Add(string header, System.Windows.Input.ICommand command, string? tip = null) =>
+            menu.Items.Add(new MenuItem { Header = header, Command = command, CommandParameter = step, ToolTip = tip });
+        Add("Move _up", vm.MoveUpCommand);
+        Add("Move _down", vm.MoveDownCommand);
+        Add("Add a _note after this step...", vm.AddNoteCommand, "A text-only tip, warning or explanation");
+        menu.Items.Add(new Separator());
+        Add("_Merge with the next step", vm.MergeWithNextCommand, "One step with both texts and the first screenshot");
+        Add("_Split into two steps", vm.SplitStepCommand, "Two copies of this step, to edit separately");
+        menu.Items.Add(new Separator());
+        Add("Replace screenshot with a _picture...", vm.ReplaceScreenshotCommand, "Use a picture file as this step's screenshot");
+        Add("_Paste screenshot from the clipboard", vm.PasteScreenshotCommand, "Use a copied picture or screen clip");
+        Add("_Revert image", vm.RevertImageCommand, "Put back the screenshot as it was before the last change");
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem
+        {
+            Header = "_Include in the export",
+            IsCheckable = false,
+            IsChecked = step.IsIncluded,
+            Command = vm.ToggleIncludeCommand,
+            CommandParameter = step,
+        });
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    // ------------------------------------------------------------------ thumbnails
+
+    private Point? _dragStart;
+
+    private void Thumbnails_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Thumbnails.SelectedItem is not { } item) return;
+        if (item is ReviewHeaderViewModel) ScrollToTop();
+        else ScrollToItem(item);
+    }
+
+    private void Thumbnails_PreviewMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) =>
+        _dragStart = e.GetPosition(Thumbnails);
+
+    private void Thumbnails_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed) return;
+        var now = e.GetPosition(Thumbnails);
+        if (Math.Abs(now.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(now.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragStart = null;
+        if (ItemAt(start) is not StepViewModel step || Vm?.CanEdit != true) return;
+        DragDrop.DoDragDrop(Thumbnails, new DataObject(typeof(StepViewModel), step), DragDropEffects.Move);
+    }
+
+    private void Thumbnails_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(StepViewModel)) && ItemAt(e.GetPosition(Thumbnails)) is StepViewModel
+            ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Thumbnails_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(StepViewModel)) is not StepViewModel moved || Vm is null) return;
+        if (ItemAt(e.GetPosition(Thumbnails)) is StepViewModel target && !ReferenceEquals(target, moved))
+            Vm.MoveStepTo(moved, target.Number);
+        e.Handled = true;
+    }
+
+    private object? ItemAt(Point point)
+    {
+        var hit = Thumbnails.InputHitTest(point) as DependencyObject;
+        while (hit is not null and not ListBoxItem) hit = VisualTreeHelper.GetParent(hit);
+        return (hit as ListBoxItem)?.DataContext;
+    }
+
     private void Previous_Click(object sender, RoutedEventArgs e) => Navigate(StepOf(sender), -1);
     private void Next_Click(object sender, RoutedEventArgs e) => Navigate(StepOf(sender), +1);
 

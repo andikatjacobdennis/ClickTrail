@@ -102,6 +102,9 @@ public sealed class StepViewModel : BindableBase
 
     public bool IsRedacted => Step.RedactedAreas > 0;
 
+    /// <summary>False when the user left this step out of exports.</summary>
+    public bool IsIncluded => !Step.ExcludeFromExport;
+
     /// <summary>The step's additional details, shown directly under its screenshot (same list as the exports).</summary>
     public IReadOnlyList<DetailItem> DetailItems =>
         StepDetails.For(Step, _sessionStart).Select(d => new DetailItem(d.Label, d.Value)).ToList();

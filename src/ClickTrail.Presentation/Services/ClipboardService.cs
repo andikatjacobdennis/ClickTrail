@@ -11,6 +11,8 @@ public interface IClipboardService
     bool SetGuide(string html, string text);
     /// <summary>One step: the screenshot as an image (chat apps, tickets), plus HTML and plain text.</summary>
     bool SetStep(BitmapSource? image, string html, string text);
+    /// <summary>The picture on the clipboard, if there is one (to use as a step's screenshot).</summary>
+    BitmapSource? GetImage() => null;
 }
 
 public sealed class ClipboardService : IClipboardService
@@ -27,6 +29,17 @@ public sealed class ClipboardService : IClipboardService
         data.SetData(DataFormats.Html, ClipboardHtml.Wrap(html));
         data.SetData(DataFormats.UnicodeText, text);
     });
+
+    public BitmapSource? GetImage()
+    {
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            try { return Clipboard.ContainsImage() ? Clipboard.GetImage() : null; }
+            catch (System.Runtime.InteropServices.ExternalException) when (attempt < 5) { Thread.Sleep(40 * attempt); }
+            catch (System.Runtime.InteropServices.ExternalException) { return null; }
+        }
+        return null;
+    }
 
     /// <summary>The clipboard is often busy for a moment (another app reading it): retry briefly instead of failing.</summary>
     private static bool Set(Action<DataObject> fill)

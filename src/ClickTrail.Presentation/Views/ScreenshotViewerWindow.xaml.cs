@@ -24,7 +24,7 @@ public partial class ScreenshotViewerWindow : Window
         InitializeComponent();
         _vm = viewModel;
         DataContext = viewModel;
-        viewModel.PendingRedactions.CollectionChanged += (_, _) => DrawPending();
+        viewModel.PendingChanged += (_, _) => DrawPending();
         RedactionCanvas.SizeChanged += (_, _) => DrawPending();
     }
 
@@ -34,7 +34,7 @@ public partial class ScreenshotViewerWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (_vm.IsRedacting) _vm.IsRedacting = false;
+            if (_vm.IsEditing) _vm.IsEditing = false;
             else Close();
             e.Handled = true;
             return;
@@ -44,7 +44,7 @@ public partial class ScreenshotViewerWindow : Window
 
     private void Redaction_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!_vm.IsRedacting) return;
+        if (!_vm.IsEditing) return;
         _dragStart = e.GetPosition(RedactionCanvas);
         RedactionCanvas.CaptureMouse();
         _rubberBand = new Rectangle
@@ -73,11 +73,15 @@ public partial class ScreenshotViewerWindow : Window
         _dragStart = null;
         if (_rubberBand is not null) RedactionCanvas.Children.Remove(_rubberBand);
         _rubberBand = null;
-        AddRedaction(start, end);
+        AddMark(start, end);
         e.Handled = true;
     }
 
-    /// <summary>Adds an area given in canvas (displayed image) coordinates. Also used by tests.</summary>
+    /// <summary>Adds what the current tool makes from a drag, in canvas (displayed image) coordinates. Also used by tests.</summary>
+    internal void AddMark(Point a, Point b) =>
+        _vm.AddMark(a.X, a.Y, b.X, b.Y, RedactionCanvas.ActualWidth, RedactionCanvas.ActualHeight);
+
+    /// <summary>Adds a black box whatever the tool (redaction tests).</summary>
     internal void AddRedaction(Point a, Point b) =>
         _vm.AddRedaction(a.X, a.Y, b.X, b.Y, RedactionCanvas.ActualWidth, RedactionCanvas.ActualHeight);
 
@@ -91,28 +95,51 @@ public partial class ScreenshotViewerWindow : Window
         _rubberBand.Height = r.Height;
     }
 
+    /// <summary>
+    /// Previews what will be applied: drawn marks exactly as they will look (same drawing code, scaled to the view),
+    /// hiding as dark boxes labelled by kind, the crop as a dimmed outside, and the close-up.
+    /// </summary>
     private void DrawPending()
     {
-        foreach (var old in RedactionCanvas.Children.OfType<Rectangle>().Where(r => r.Tag is "pending").ToList())
+        foreach (var old in RedactionCanvas.Children.OfType<FrameworkElement>().Where(r => r.Tag is "pending").ToList())
             RedactionCanvas.Children.Remove(old);
         double w = RedactionCanvas.ActualWidth, h = RedactionCanvas.ActualHeight;
-        if (w <= 0 || h <= 0 || _vm.ImagePixelWidth == 0) return;
-        foreach (var p in _vm.PendingRedactions)
+        int iw = _vm.ImagePixelWidth, ih = _vm.ImagePixelHeight;
+        if (w <= 0 || h <= 0 || iw == 0) return;
+
+        var drawing = new DrawingGroup { Transform = new ScaleTransform(w / iw, h / ih) };
+        using (var dc = drawing.Open())
         {
-            var (x, y, rw, rh) = RedactionGeometry.ImageToView(p, w, h, _vm.ImagePixelWidth, _vm.ImagePixelHeight);
-            var rect = new Rectangle
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, iw, ih));
+            foreach (var m in _vm.PendingMarks)
             {
-                Tag = "pending",
-                Width = rw,
-                Height = rh,
-                Fill = new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)),
-                Stroke = Brushes.Red,
-                StrokeThickness = 1,
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
-            RedactionCanvas.Children.Add(rect);
+                if (m.IsRedaction)
+                {
+                    var a = m.Area;
+                    var fill = m.Kind switch
+                    {
+                        ClickTrail.Core.Editing.MarkKind.Hide => new SolidColorBrush(Color.FromArgb(220, 0, 0, 0)),
+                        ClickTrail.Core.Editing.MarkKind.Pixelate => new SolidColorBrush(Color.FromArgb(150, 60, 60, 90)),
+                        _ => new SolidColorBrush(Color.FromArgb(120, 120, 120, 140)),
+                    };
+                    dc.DrawRectangle(fill, new Pen(Brushes.Red, Math.Max(1, iw / w)), new Rect(a.X, a.Y, a.Width, a.Height));
+                }
+                else
+                {
+                    ClickTrail.Windows.ImageMarkDrawing.Draw(dc, m, iw);
+                }
+            }
+            if (_vm.PendingCloseUp is { } c && _vm.Image is { } img) ClickTrail.Windows.ImageMarkDrawing.DrawCloseUp(dc, img, c, iw);
+            if (_vm.PendingCrop is { } crop)
+            {
+                var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, iw, ih)),
+                    new RectangleGeometry(new Rect(crop.X, crop.Y, crop.Width, crop.Height)));
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), new Pen(Brushes.White, Math.Max(1, iw / w)) { DashStyle = DashStyles.Dash }, outside);
+            }
         }
+        var preview = new Image { Tag = "pending", Source = new DrawingImage(drawing), Width = w, Height = h, IsHitTestVisible = false, Stretch = Stretch.Fill };
+        Canvas.SetLeft(preview, 0);
+        Canvas.SetTop(preview, 0);
+        RedactionCanvas.Children.Insert(0, preview);
     }
 }

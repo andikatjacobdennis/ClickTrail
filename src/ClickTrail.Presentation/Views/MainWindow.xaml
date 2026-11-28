@@ -110,6 +110,8 @@
                             ToolTip="Open the file you just saved" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="Show in folder"
                             ToolTip="Show the saved file in its folder" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <ToggleButton Style="{StaticResource ToolbarToggleStyle}" Content="Thumbnails" IsChecked="{Binding ShowThumbnails}"
+                                  ToolTip="Show or hide the step thumbnails (click to go to a step, drag to move it)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="Undo"
                             ToolTip="Undo the last edit (Ctrl+Z)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" Content="Redo"

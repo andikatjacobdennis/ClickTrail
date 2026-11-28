@@ -131,18 +131,25 @@ are used.
 
 * **Title and details...** sets the guide's title, author and introduction, used by the review and every export.
 * **Edit...** changes a step's description (which then also becomes its heading in exports) and its note.
-* **Up** / **Down** reorder steps; **Add note...** inserts a text-only step (a tip, warning or explanation).
+* **Thumbnails** down the left: click to jump to a step, drag to reorder.
+* The checkbox by each step's title leaves it out of every export (it stays in the review and in projects).
+* **More...** per step: move up/down, add a note, **merge** with the next step, **split** into two, replace the
+  screenshot with a picture file or a clipboard picture, revert the last image change.
+* **Edit image...** opens the screenshot editor: arrow, box, ellipse, highlight, numbered circles, text callouts,
+  crop, and a 2× close-up (of a chosen area or of the click). Marks scale with the screenshot size. Changes are
+  previewed until **Apply**; **Revert image** restores the previous version (up to 10).
 * **Find** (Ctrl+F) shows only the steps that contain a word.
 * Every edit, including **Remove**, can be undone with **Undo** (Ctrl+Z) and redone (Ctrl+Y) until you leave the
   review. A removed step's screenshot stays in the local working folder until you save, so undo can bring it back;
   it is never exported.
 
 Each step also has **Redact...** and **Remove** links. **Remove** removes the step (after confirmation) and
-renumbers the remaining steps. **Redact...** opens the screenshot: drag over areas to hide,
-then **Apply Redaction**; the covered pixels are permanently replaced with solid black in the recording and in
-everything saved from it (no blur, which can leak text). Redacted screenshots are labelled in the review, Markdown
-and MHTML. Redaction cannot be undone (the pixels are gone), so it also clears the undo history. Edits mark the
-recording as unsaved; they are unavailable while recording or saving.
+renumbers the remaining steps. **Redact...** opens the screenshot with three ways to hide: **Hide** (solid black,
+the safe default), **Pixelate** and **Blur** (both labelled as weaker; blur is for faces and backgrounds, never for
+secrets). Hiding is applied before drawing, close-ups and crops, so a close-up can never show a hidden area. It is
+permanent: it asks first, deletes every earlier version of that screenshot and clears the undo history. Redacted
+screenshots are labelled in the review, Markdown and MHTML. Edits mark the recording as unsaved; they are
+unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 

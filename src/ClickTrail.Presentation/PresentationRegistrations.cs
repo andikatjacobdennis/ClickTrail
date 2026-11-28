@@ -35,7 +35,8 @@ public static class PresentationRegistrations
         r.RegisterSingleton<ClickTrail.Core.Editing.IImageDecoder, WicPngEncoder>();
         r.RegisterSingleton<ClickTrail.Core.Editing.ISessionEditor, ClickTrail.Core.Editing.SessionEditor>();
         r.RegisterSingleton<ClickTrail.Core.Editing.IReviewEditor, ClickTrail.Core.Editing.ReviewEditor>();
-        r.RegisterSingleton<ClickTrail.Core.Imaging.IClickAnnotationRenderer, WpfClickAnnotationRenderer>();
+        // One renderer (one drawing thread) serves click markers during recording and the image editor in the review.
+        r.RegisterManySingleton<WpfClickAnnotationRenderer>(typeof(ClickTrail.Core.Imaging.IClickAnnotationRenderer), typeof(ClickTrail.Core.Editing.IImageAnnotator));
 
         // Export
         r.RegisterSingleton<IExportService, RecordingExporter>();

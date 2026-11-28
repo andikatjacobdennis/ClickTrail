@@ -186,6 +186,46 @@ public sealed class ReviewRenderingTests : IDisposable
         Snapshot(variant, "shortcuts", 520, 720, new ShortcutsView { DataContext = new ShortcutsViewModel() });
     });
 
+    [Theory]
+    [InlineData(ThemeVariant.ModernLight)]
+    [InlineData(ThemeVariant.ModernDark)]
+    [InlineData(ThemeVariant.Classic)]
+    public void Image_editor_renders_its_tools_and_a_live_preview(ThemeVariant variant)
+    {
+        var path = Path.Combine(_dir.Path, "shot.png");
+        using (var frame = ClickTrail.Core.Imaging.CapturedFrame.Allocate(new ClickTrail.Core.Model.PixelRect(0, 0, 900, 420)))
+        {
+            for (int i = 0; i < frame.Pixels.Length; i += 4) { frame.Pixels[i] = 235; frame.Pixels[i + 1] = 225; frame.Pixels[i + 2] = 215; frame.Pixels[i + 3] = 255; }
+            using var s = File.Create(path);
+            new ClickTrail.Windows.WicPngEncoder().EncodePng(frame, s);
+        }
+        StaTest.Run(() =>
+        {
+            if (Application.Current!.Resources.MergedDictionaries.Count == 0)
+                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+            var step = new StepViewModel(new ClickTrail.Core.Model.RecordedStep
+            {
+                Number = 1, Description = "User left-clicked “Save”", ScreenshotFile = "x", ScreenshotStatus = ClickTrail.Core.Model.ScreenshotStatus.Captured,
+            }, () => path);
+            var vm = new ScreenshotViewerViewModel(new[] { step }, step, (_, _) => Task.FromResult(true), false,
+                (_, _) => Task.FromResult(true), EditTool.Arrow);
+            var window = new ScreenshotViewerWindow(vm);
+            var content = (FrameworkElement)window.Content;
+            window.Content = null;
+            content.DataContext = vm;
+            vm.AddMark(60, 60, 300, 180, 900, 420);
+            vm.Tool = EditTool.Number;
+            vm.AddMark(340, 200, 340, 200, 900, 420);
+            vm.Tool = EditTool.Hide;
+            vm.AddMark(500, 60, 700, 110, 900, 420);
+            vm.Tool = EditTool.Text;
+            vm.CalloutText = "Saves the file";
+            vm.AddMark(380, 220, 380, 220, 900, 420);
+            Snapshot(variant, "editor", 1000, 600, content);
+            window.Close();
+        });
+    }
+
     [Fact]
     public void Shortcut_catalog_covers_every_key_binding_of_the_main_window()
     {

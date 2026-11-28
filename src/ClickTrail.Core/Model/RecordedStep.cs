@@ -46,6 +46,8 @@ public sealed class RecordedStep
     /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
     public string? InspectionNote { get; set; }
 
+    /// <summary>Left out of every export (kept in the review and in projects).</summary>
+    public bool ExcludeFromExport { get; set; }
     public bool HasScreenshot => ScreenshotStatus == ScreenshotStatus.Captured && ScreenshotFile is not null;
     public bool IsNote => Action == ActionKind.Note;
 

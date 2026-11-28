@@ -12,7 +12,7 @@ namespace ClickTrail.Windows;
 /// STA thread, so work runs on one dedicated STA thread; only the small area around the markers is rendered and
 /// alpha-blended into the frame, never the whole screenshot.
 /// </summary>
-public sealed class WpfClickAnnotationRenderer : IClickAnnotationRenderer, IDisposable
+public sealed class WpfClickAnnotationRenderer : IClickAnnotationRenderer, ClickTrail.Core.Editing.IImageAnnotator, IDisposable
 {
     private readonly BlockingCollection<Action> _work = new();
     private readonly Thread _thread;
@@ -48,6 +48,48 @@ public sealed class WpfClickAnnotationRenderer : IClickAnnotationRenderer, IDisp
     }
 
     internal static readonly TimeSpan RenderTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Draws image-editor marks and a close-up onto the whole frame (on the renderer's STA thread).</summary>
+    public void Draw(CapturedFrame frame, IReadOnlyList<ClickTrail.Core.Editing.ImageMark> marks, ClickTrail.Core.Editing.CloseUp? closeUp)
+    {
+        if (marks.Count == 0 && closeUp is null) return;
+        int w = frame.Width, h = frame.Height, stride = frame.Stride;
+        // The renderer works on its own copy: after a timeout the caller may already have released the frame.
+        var input = new byte[stride * h];
+        Buffer.BlockCopy(frame.Pixels, 0, input, 0, input.Length);
+        var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _work.Add(() =>
+        {
+            try { result.TrySetResult(RenderMarks(input, w, h, stride, marks, closeUp)); }
+            catch (Exception ex) { result.TrySetException(ex); }
+        });
+        bool finished;
+        try { finished = result.Task.Wait(TimeSpan.FromSeconds(60)); }
+        catch (AggregateException) { finished = true; }
+        if (!finished) throw new TimeoutException("Drawing on the screenshot timed out.");
+        var output = result.Task.GetAwaiter().GetResult();
+        Buffer.BlockCopy(output, 0, frame.Pixels, 0, output.Length);
+    }
+
+    internal static byte[] RenderMarks(byte[] pixels, int w, int h, int stride,
+        IReadOnlyList<ClickTrail.Core.Editing.ImageMark> marks, ClickTrail.Core.Editing.CloseUp? closeUp)
+    {
+        var source = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        source.Freeze();
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(source, new System.Windows.Rect(0, 0, w, h));
+            foreach (var m in marks) ImageMarkDrawing.Draw(dc, m, w);
+            if (closeUp is not null) ImageMarkDrawing.DrawCloseUp(dc, source, closeUp, w);
+        }
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        var output = new byte[stride * h];
+        rtb.CopyPixels(new System.Windows.Int32Rect(0, 0, w, h), output, stride, 0);
+        for (int i = 3; i < output.Length; i += 4) output[i] = 255; // screenshots are opaque
+        return output;
+    }
 
     /// <summary>Renders the plan, translated so <paramref name="area"/> starts at (0,0). Returns premultiplied BGRA.</summary>
     internal static byte[] RenderArea(AnnotationPlan plan, PixelRect area)

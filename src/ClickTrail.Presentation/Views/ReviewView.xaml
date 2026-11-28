@@ -59,6 +59,15 @@
 
         <DataTemplate DataType="{x:Type vm:StepViewModel}">
             <StackPanel Margin="{DynamicResource ReviewStepMargin}">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                                <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
                 <DockPanel Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
                     <TextBlock DockPanel.Dock="Right" Margin="12,3,6,3" VerticalAlignment="Top">
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Previous_Click">Previous</Hyperlink>
@@ -71,23 +80,37 @@
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditStepCommand, ElementName=Root}"
                                    CommandParameter="{Binding}" ToolTip="Change the description or the note of this step">Edit...</Hyperlink>
                         <Run Text=" " />
-                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.MoveUpCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Move this step up">Up</Hyperlink>
-                        <Run Text=" " />
-                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.MoveDownCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Move this step down">Down</Hyperlink>
-                        <Run Text=" " />
-                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.AddNoteCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Add a text-only note (tip, warning, explanation) after this step">Add note...</Hyperlink>
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditImageCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Arrows, boxes, text, numbers, highlights, crop and close-ups">Edit image...</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RedactCommand, ElementName=Root}"
                                    CommandParameter="{Binding}" ToolTip="Hide parts of this screenshot before sharing">Redact...</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RemoveStepCommand, ElementName=Root}"
                                    CommandParameter="{Binding}" ToolTip="Remove this step from the recording">Remove</Hyperlink>
+                        <Run Text=" " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="More_Click"
+                                   ToolTip="Move, add a note, merge, split, replace the screenshot, leave out of the export">More...</Hyperlink>
                     </TextBlock>
+                    <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="6,4,0,0" IsChecked="{Binding IsIncluded, Mode=OneWay}"
+                              Command="{Binding DataContext.ToggleIncludeCommand, ElementName=Root}" CommandParameter="{Binding}"
+                              ToolTip="Include this step when saving (unticked steps stay here but are left out of every export)"
+                              AutomationProperties.Name="{Binding Number, StringFormat='Include step {0} in the export'}" />
                     <TextBlock Text="{Binding Header}" FontWeight="Bold" TextWrapping="Wrap" Padding="6,3,6,3" />
                 </DockPanel>
+                <TextBlock Margin="0,4,0,0" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                           Text="Left out of the export. Tick the box to include it again.">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Border Visibility="{Binding HasComment, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0"
                         BorderThickness="3,0,0,0" BorderBrush="{DynamicResource ReviewCommentBorderBrush}" Padding="8,3,8,3">
                     <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" />
@@ -133,7 +156,55 @@
     </UserControl.Resources>
 
     <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}">
-        <ItemsControl x:Name="Document" ItemsSource="{Binding ReviewItems}" Focusable="False"
+      <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <!-- Thumbnails: click to go to a step, drag to reorder. -->
+        <ListBox x:Name="Thumbnails" Width="132" ItemsSource="{Binding ReviewItems}" BorderThickness="0,0,1,0"
+                 BorderBrush="{DynamicResource ReviewDividerBrush}" Background="{DynamicResource ReviewBackgroundBrush}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                 VirtualizingPanel.VirtualizationMode="Recycling" AllowDrop="True"
+                 SelectionChanged="Thumbnails_SelectionChanged" PreviewMouseLeftButtonDown="Thumbnails_PreviewMouseDown"
+                 PreviewMouseMove="Thumbnails_PreviewMouseMove" DragOver="Thumbnails_DragOver" Drop="Thumbnails_Drop"
+                 AutomationProperties.Name="Step thumbnails" ToolTip="Click a step to go to it; drag a step to move it"
+                 Visibility="{Binding DataContext.ShowThumbnails, ElementName=Root, Converter={StaticResource BoolToVisibility}}">
+            <ListBox.Resources>
+                <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">
+                    <TextBlock Text="Overview" FontWeight="SemiBold" Margin="2,4" Foreground="{DynamicResource ReviewTextBrush}" />
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type vm:StepViewModel}">
+                    <StackPanel Margin="0,3" Width="104">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                                        <Setter Property="Opacity" Value="0.45" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <Border BorderBrush="{DynamicResource ReviewImageBorderBrush}" BorderThickness="1" Height="62"
+                                Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
+                            <Grid>
+                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                       Visibility="{Binding HasScreenshot, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" FontSize="10" Margin="4" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                           Visibility="{Binding IsNote, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Text="No screenshot" FontSize="10" FontStyle="Italic" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                           Visibility="{Binding ShowMissingScreenshot, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Number, StringFormat='Step {0}'}" FontSize="11" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource ReviewTextBrush}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.Resources>
+        </ListBox>
+        <ItemsControl x:Name="Document" Grid.Column="1" ItemsSource="{Binding ReviewItems}" Focusable="False"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                       KeyboardNavigation.TabNavigation="Continue">
@@ -152,5 +223,6 @@
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
         </ItemsControl>
+      </Grid>
     </Border>
 </UserControl>

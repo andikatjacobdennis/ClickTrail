@@ -22,7 +22,7 @@ public partial class MainWindow : Window
         _vm = viewModel;
         DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        viewModel.ScreenshotRequested += (_, request) => ShowScreenshot(request.Step, request.Redact);
+        viewModel.ScreenshotRequested += (_, request) => ShowScreenshot(request.Step, request.Redact, request.Tool);
         viewModel.StepFocusRequested += (_, number) => Review.ScrollToStep(number);
         viewModel.ReviewRebuilt += (_, _) =>
         {
@@ -134,9 +134,11 @@ public partial class MainWindow : Window
     private void HelpMenu_Opened(object sender, RoutedEventArgs e) => ToolbarAssist.SetIsMenuOpen(HelpButton, true);
     private void HelpMenu_Closed(object sender, RoutedEventArgs e) => ToolbarAssist.SetIsMenuOpen(HelpButton, false);
 
-    internal void ShowScreenshot(StepViewModel step, bool redact = false)
+    internal void ShowScreenshot(StepViewModel step, bool redact = false, EditTool? tool = null)
     {
-        var viewer = new ScreenshotViewerWindow(new ScreenshotViewerViewModel(_vm.ReviewSteps, step, _vm.RedactAsync, redact)) { Owner = this };
+        var editor = new ScreenshotViewerViewModel(_vm.ReviewSteps, step, _vm.RedactAsync, redact, _vm.EditImageAsync, tool,
+            _vm.RevertImageAsync, _vm.CanRevertImage);
+        var viewer = new ScreenshotViewerWindow(editor) { Owner = this };
         viewer.Show();
     }
 

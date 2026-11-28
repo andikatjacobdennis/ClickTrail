@@ -141,6 +141,19 @@ public sealed class RecorderViewModel : BindableBase
         RedactCommand = new DelegateCommand<object>(
             p => { if (p is StepViewModel s && CanEdit && s.HasScreenshot) ScreenshotRequested?.Invoke(this, new ScreenshotRequest(s, Redact: true)); },
             p => CanEdit && p is StepViewModel { HasScreenshot: true });
+        EditImageCommand = new DelegateCommand<object>(
+            p => { if (p is StepViewModel s && CanEdit && s.HasScreenshot) ScreenshotRequested?.Invoke(this, new ScreenshotRequest(s, Redact: false, Tool: EditTool.Arrow)); },
+            p => CanEdit && p is StepViewModel { HasScreenshot: true });
+        ReplaceScreenshotCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => ReplaceScreenshotFromFile(s)); },
+            p => CanEdit && p is StepViewModel { IsNote: false });
+        PasteScreenshotCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) PasteScreenshot(s); },
+            p => CanEdit && p is StepViewModel { IsNote: false });
+        RevertImageCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) _ = RevertImageAsync(s); },
+            p => CanEdit && p is StepViewModel s && CanRevertImage(s));
+        MergeWithNextCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) MergeWithNext(s); },
+            p => CanEdit && p is StepViewModel s && s.Number < (_recording.Session?.Steps.Count ?? 0));
+        SplitStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) SplitStep(s); }, p => CanEdit && p is StepViewModel);
+        ToggleIncludeCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) SetIncluded(s, !s.IsIncluded); }, p => CanEdit && p is StepViewModel);
         // Posted, not run inline: a Hyperlink's UI Automation Invoke is synchronous, so showing the modal confirmation
         // inside it would block screen readers and other automation clients until the dialog closes.
         RemoveStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => RemoveStep(s)); }, p => CanEdit && p is StepViewModel);
@@ -255,6 +268,13 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand<object> ShowScreenshotCommand { get; }
     public DelegateCommand<object> RedactCommand { get; }
     public DelegateCommand<object> RemoveStepCommand { get; }
+    public DelegateCommand<object> EditImageCommand { get; }
+    public DelegateCommand<object> ReplaceScreenshotCommand { get; }
+    public DelegateCommand<object> PasteScreenshotCommand { get; }
+    public DelegateCommand<object> RevertImageCommand { get; }
+    public DelegateCommand<object> MergeWithNextCommand { get; }
+    public DelegateCommand<object> SplitStepCommand { get; }
+    public DelegateCommand<object> ToggleIncludeCommand { get; }
     public DelegateCommand<object> EditStepCommand { get; }
     public DelegateCommand<object> MoveUpCommand { get; }
     public DelegateCommand<object> MoveDownCommand { get; }
@@ -357,6 +377,13 @@ public sealed class RecorderViewModel : BindableBase
         SettingsCommand.RaiseCanExecuteChanged();
         RedactCommand?.RaiseCanExecuteChanged();
         RemoveStepCommand?.RaiseCanExecuteChanged();
+        EditImageCommand?.RaiseCanExecuteChanged();
+        ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
+        PasteScreenshotCommand?.RaiseCanExecuteChanged();
+        RevertImageCommand?.RaiseCanExecuteChanged();
+        MergeWithNextCommand?.RaiseCanExecuteChanged();
+        SplitStepCommand?.RaiseCanExecuteChanged();
+        ToggleIncludeCommand?.RaiseCanExecuteChanged();
         EditStepCommand?.RaiseCanExecuteChanged();
         MoveUpCommand?.RaiseCanExecuteChanged();
         MoveDownCommand?.RaiseCanExecuteChanged();
@@ -707,6 +734,24 @@ public sealed class RecorderViewModel : BindableBase
         return true;
     }
 
+    /// <summary>Moves a step to a position (drag and drop in the thumbnails).</summary>
+    public bool MoveStepTo(StepViewModel step, int position)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null || !_review.MoveStep(session, step.Number, position)) return false;
+        AfterEdit(session, Math.Clamp(position, 1, session.Steps.Count));
+        return true;
+    }
+
+    private bool _showThumbnails = true;
+
+    /// <summary>The thumbnails column of the review (toggled from the toolbar).</summary>
+    public bool ShowThumbnails
+    {
+        get => _showThumbnails;
+        set => SetProperty(ref _showThumbnails, value);
+    }
+
     /// <summary>Adds a text-only note after a step (or at the start when <paramref name="after"/> is null).</summary>
     public bool AddNote(StepViewModel? after)
     {
@@ -773,6 +818,162 @@ public sealed class RecorderViewModel : BindableBase
         step.ReloadScreenshot();
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         return Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// Applies the image editor's changes to a step's screenshot. Hiding asks first (it cannot be undone); drawing,
+    /// cropping and close-ups can be put back with Revert image.
+    /// </summary>
+    public Task<bool> EditImageAsync(StepViewModel step, ImageEdit edit)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null || edit.IsEmpty) return Task.FromResult(false);
+        int hidden = edit.RedactionCount;
+        if (hidden > 0)
+        {
+            var question = $"Permanently hide {hidden} {(hidden == 1 ? "area" : "areas")} of the screenshot for step {step.Number}?\n\n" +
+                           "The hidden pixels are replaced in this recording and in everything you save from it. This cannot be undone, " +
+                           "and earlier versions of this screenshot are deleted.";
+            if (!_messages.AskYesNo(question)) return Task.FromResult(false);
+        }
+        try
+        {
+            if (!_editor.EditImage(session, step.Number, edit)) return Task.FromResult(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or TimeoutException
+                                       or System.Runtime.InteropServices.COMException or FileFormatException)
+        {
+            _messages.ShowError("The screenshot could not be changed.\n\n" + ex.Message);
+            return Task.FromResult(false);
+        }
+        if (hidden > 0) _review.ClearHistory(session);
+        AfterImageChange(step);
+        return Task.FromResult(true);
+    }
+
+    public bool CanRevertImage(StepViewModel step) => _recording.Session is { } s && _editor.CanRevertImage(s, step.Number);
+
+    public Task<bool> RevertImageAsync(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return Task.FromResult(false);
+        try
+        {
+            if (!_editor.RevertImage(session, step.Number)) return Task.FromResult(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The earlier screenshot could not be restored.\n\n" + ex.Message);
+            return Task.FromResult(false);
+        }
+        AfterImageChange(step);
+        return Task.FromResult(true);
+    }
+
+    private void AfterImageChange(StepViewModel step)
+    {
+        step.ReloadScreenshot();
+        RaisePropertyChanged(nameof(HasUnsavedRecording));
+        RaiseCommands();
+    }
+
+    /// <summary>Uses a picture file as the step's screenshot.</summary>
+    public bool ReplaceScreenshotFromFile(StepViewModel step)
+    {
+        if (!CanEdit || _recording.Session is null) return false;
+        var path = _files.ShowOpenDialog(ImageImport.OpenFilter);
+        if (path is null) return false;
+        ClickTrail.Core.Imaging.CapturedFrame frame;
+        try
+        {
+            frame = ImageImport.FromFile(path);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The picture could not be used.\n\n" + ex.Message);
+            return false;
+        }
+        return ReplaceScreenshot(step, frame);
+    }
+
+    /// <summary>Uses the picture on the clipboard (for example a screen clip) as the step's screenshot.</summary>
+    public bool PasteScreenshot(StepViewModel step)
+    {
+        if (!CanEdit || _recording.Session is null) return false;
+        var image = _clipboard?.GetImage();
+        if (image is null)
+        {
+            _messages.ShowError("There is no picture on the clipboard. Copy a picture or a screen clip first.");
+            return false;
+        }
+        ClickTrail.Core.Imaging.CapturedFrame frame;
+        try
+        {
+            frame = ImageImport.FromBitmap(image);
+        }
+        catch (InvalidDataException ex)
+        {
+            _messages.ShowError("The picture could not be used.\n\n" + ex.Message);
+            return false;
+        }
+        return ReplaceScreenshot(step, frame);
+    }
+
+    private bool ReplaceScreenshot(StepViewModel step, ClickTrail.Core.Imaging.CapturedFrame frame)
+    {
+        var session = _recording.Session!;
+        using (frame)
+        {
+            try
+            {
+                if (!_editor.ReplaceScreenshot(session, step.Number, frame)) return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+                                           or System.Runtime.InteropServices.COMException)
+            {
+                _messages.ShowError("The screenshot could not be replaced.\n\n" + ex.Message);
+                return false;
+            }
+        }
+        Services.ThumbnailCache.Shared.Clear();
+        AfterEdit(session, step.Number);
+        return true;
+    }
+
+    /// <summary>Joins a step with the next one (undoable).</summary>
+    public bool MergeWithNext(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null || !_review.MergeWithNext(session, step.Number)) return false;
+        AfterEdit(session, step.Number);
+        return true;
+    }
+
+    /// <summary>Splits a step into two copies to edit separately (undoable).</summary>
+    public bool SplitStep(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null) return false;
+        try
+        {
+            if (_review.Split(session, step.Number) is null) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The step could not be split.\n\n" + ex.Message);
+            return false;
+        }
+        AfterEdit(session, step.Number + 1);
+        return true;
+    }
+
+    /// <summary>Includes the step in exports or leaves it out (undoable; it stays in the review either way).</summary>
+    public bool SetIncluded(StepViewModel step, bool included)
+    {
+        var session = _recording.Session;
+        if (!CanEdit || session is null || !_review.SetIncluded(session, step.Number, included)) return false;
+        AfterEdit(session, step.Number);
+        return true;
     }
 
     /// <summary>Runs the Save flow. Returns true when the recording was saved and verified.</summary>
@@ -918,7 +1119,7 @@ public sealed class RecorderViewModel : BindableBase
     /// <summary>Copies the whole guide: rich text with screenshots (word processors, e-mail) and plain text.</summary>
     public bool CopyGuide()
     {
-        var session = _recording.Session;
+        var session = _recording.Session?.ForExport();
         if (session is null || _clipboard is null) return false;
         var images = session.Steps.Where(s => s.HasScreenshot)
             .Select(s => (s.Number, Path: _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
@@ -1078,7 +1279,7 @@ public sealed class RecorderViewModel : BindableBase
 }
 
 /// <summary>Request to open the screenshot viewer, optionally straight into redaction mode.</summary>
-public sealed record ScreenshotRequest(StepViewModel Step, bool Redact);
+public sealed record ScreenshotRequest(StepViewModel Step, bool Redact, EditTool? Tool = null);
 
 public static class DialogNames
 {

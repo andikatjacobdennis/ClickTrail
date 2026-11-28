@@ -180,5 +180,6 @@ public static class ProjectFile
         Comment = Nullify(UntrustedText.Multiline(s.Comment)),
         CommentRegion = s.CommentRegion,
         InspectionNote = UntrustedText.SingleLine(s.InspectionNote),
+        ExcludeFromExport = s.ExcludeFromExport,
     };
 }

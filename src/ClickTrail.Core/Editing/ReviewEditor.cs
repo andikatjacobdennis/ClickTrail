@@ -21,6 +21,12 @@ public interface IReviewEditor
     /// <summary>Inserts a text-only note at a 1-based position (1..count+1) and renumbers.</summary>
     RecordedStep? InsertNote(RecordingSession session, int position, string text);
     bool EditDetails(RecordingSession session, string? title, string? author, string? summary);
+    /// <summary>Joins a step with the one after it: texts are combined, the first screenshot (or else the second) is kept.</summary>
+    bool MergeWithNext(RecordingSession session, int stepNumber) => false;
+    /// <summary>Splits a step into two identical steps (the screenshot is copied) so each can be edited on its own.</summary>
+    RecordedStep? Split(RecordingSession session, int stepNumber) => null;
+    /// <summary>Includes a step in exports or leaves it out (it stays in the review).</summary>
+    bool SetIncluded(RecordingSession session, int stepNumber, bool included) => false;
 
     /// <summary>Records the current state so the next operation (done elsewhere) can be undone.</summary>
     void Checkpoint(RecordingSession session);
@@ -194,6 +200,75 @@ public sealed class ReviewEditor : IReviewEditor
         session.Title = t;
         session.Author = a;
         session.Summary = sum;
+        Commit(session);
+        return true;
+    }
+
+    public bool MergeWithNext(RecordingSession session, int stepNumber)
+    {
+        var first = Find(session, stepNumber);
+        var second = Find(session, stepNumber + 1);
+        if (first is null || second is null) return false;
+        Checkpoint(session);
+        string a = first.Description, b = second.Description;
+        string joined = a.Length == 0 ? b : b.Length == 0 ? a : first.IsNote && second.IsNote ? a + "\n" + b : a + ", then " + Lower(b);
+        first.Description = Truncate(UntrustedText.Multiline(joined), first.IsNote ? int.MaxValue : MaxDescriptionLength);
+        first.DescriptionEdited = true;
+        first.Comment = (first.Comment, second.Comment) switch
+        {
+            (null or "", var c) => c,
+            (var c, null or "") => c,
+            (var x, var y) => x + "\n" + y,
+        };
+        if (!first.HasScreenshot && second.HasScreenshot)
+        {
+            first.ScreenshotFile = second.ScreenshotFile;
+            first.ScreenshotStatus = second.ScreenshotStatus;
+            first.ScreenshotBounds = second.ScreenshotBounds;
+            first.ScreenshotNote = second.ScreenshotNote;
+            first.RedactedAreas = second.RedactedAreas;
+            first.Pointer = second.Pointer;
+            if (first.IsNote) first.Action = second.Action;
+        }
+        if (second.ScreenshotStatus is ScreenshotStatus.Failed or ScreenshotStatus.Dropped && session.FailedCaptures > 0) session.FailedCaptures--;
+        first.ExcludeFromExport &= second.ExcludeFromExport;
+        session.Steps.Remove(second);
+        Renumber(session);
+        Commit(session);
+        return true;
+    }
+
+    private static string Lower(string s) =>
+        s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    public RecordedStep? Split(RecordingSession session, int stepNumber)
+    {
+        var step = Find(session, stepNumber);
+        if (step is null) return null;
+        var copy = step.Clone();
+        if (step.HasScreenshot && _store is not null)
+        {
+            var source = _store.ResolveScreenshot(session.Id, step.ScreenshotFile);
+            if (source is null) return null;
+            using var target = _store.CreateUniqueScreenshot(session.Id, out var rel);
+            using (var s = File.OpenRead(source)) s.CopyTo(target);
+            copy.ScreenshotFile = rel;
+        }
+        Checkpoint(session);
+        session.Steps.Insert(session.Steps.IndexOf(step) + 1, copy);
+        Renumber(session);
+        Commit(session);
+        return copy;
+    }
+
+    public bool SetIncluded(RecordingSession session, int stepNumber, bool included)
+    {
+        var step = Find(session, stepNumber);
+        if (step is null || step.ExcludeFromExport == !included) return false;
+        Checkpoint(session);
+        step.ExcludeFromExport = !included;
         Commit(session);
         return true;
     }

@@ -88,6 +88,18 @@
         </Setter>
     </Style>
 
+    <!-- A toolbar button that stays pressed while selected (image editor tools). -->
+    <Style x:Key="ToolbarToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource ToolbarButtonStyle}">
+        <Setter Property="MinWidth" Value="0" />
+        <Style.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ToolbarPressedBorderBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="ToolbarStyle" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource ToolbarBackgroundBrush}" />
         <Setter Property="Padding" Value="{DynamicResource ToolbarPadding}" />

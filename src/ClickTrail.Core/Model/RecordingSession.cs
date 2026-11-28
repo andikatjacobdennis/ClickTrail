@@ -23,6 +23,20 @@ public sealed class RecordingSession
     /// <summary>Short introduction shown under the title in exports.</summary>
     public string? Summary { get; set; }
 
+    /// <summary>
+    /// The session as it is exported: steps left out by the user are dropped and the rest renumbered 1..n.
+    /// Returns this same instance when nothing is left out.
+    /// </summary>
+    public RecordingSession ForExport()
+    {
+        if (!Steps.Any(s => s.ExcludeFromExport)) return this;
+        var copy = (RecordingSession)MemberwiseClone();
+        copy.Steps = Steps.Where(s => !s.ExcludeFromExport).Select(s => s.Clone()).ToList();
+        for (int i = 0; i < copy.Steps.Count; i++) copy.Steps[i].Number = i + 1;
+        copy.FailedCaptures = copy.Steps.Count(s => s.ScreenshotStatus is ScreenshotStatus.Failed or ScreenshotStatus.Dropped);
+        return copy;
+    }
+
     public const string DefaultTitle = "Recorded Steps";
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? DefaultTitle : Title.Trim();
 

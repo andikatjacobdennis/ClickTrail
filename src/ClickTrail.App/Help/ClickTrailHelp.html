@@ -79,19 +79,41 @@ and screen sharing tools.</p>
 used in the review and in every saved file.</li>
 <li><b>Edit...</b> next to a step: change its description and add or change its note. An edited description is
 also used as the step's heading in saved files.</li>
-<li><b>Up</b> and <b>Down</b>: change the order of the steps.</li>
-<li><b>Add note...</b>: insert a text-only step after this one, for a tip, a warning or an explanation.</li>
+<li><b>Thumbnails</b> down the left side: click one to go to that step, or drag it to move the step. Hide them
+with <b>Thumbnails</b> on the toolbar.</li>
+<li>The box next to a step's title: untick it to leave the step out of everything you save. It stays in the review
+(dimmed) and in projects, so you can tick it again later.</li>
+<li><b>More...</b> next to a step: move it up or down, add a note after it, <b>merge</b> it with the next step (one
+step with both texts), <b>split</b> it into two copies to edit separately, or replace its screenshot with a picture
+file or a picture copied to the clipboard.</li>
 <li><b>Find</b> (Ctrl+F): show only the steps that contain a word. Press Esc to show all steps again.</li>
 <li><b>Undo</b> (Ctrl+Z) and <b>Redo</b> (Ctrl+Y) work for every edit, including removing a step, until you leave the
 review. Hiding information (below) cannot be undone.</li>
 </ul>
 
+<h2>Editing screenshots</h2>
+<p>Select <b>Edit image...</b> next to a step (or in the enlarged screenshot) and choose a tool:</p>
+<ul>
+<li><b>Arrow</b>, <b>Box</b>, <b>Ellipse</b> and <b>Highlight</b>: drag to draw. <b>Number</b>: click to place
+numbered circles 1, 2, 3. <b>Text</b>: type the text in the box on the toolbar, then click where it goes.</li>
+<li><b>Crop</b>: drag over the part to keep.</li>
+<li><b>Close-up</b>: drag over a small area to show it magnified in the opposite corner, or select
+<b>Close-up of the click</b> to magnify where the step clicked.</li>
+</ul>
+<p>Everything you add is a preview until you select <b>Apply</b> (Ctrl+Enter); <b>Undo</b> (Ctrl+Z) removes the last
+thing you added and <b>Cancel</b> (Esc) leaves the screenshot unchanged. After applying, <b>Revert image</b> puts back
+the screenshot as it was before.</p>
+
 <h2>Removing steps and hiding information</h2>
 <p>In the review, select <b>Remove</b> next to a step to remove it; the remaining steps are renumbered and
-<b>Undo</b> brings it back. Select <b>Redact...</b> to open the screenshot, drag over anything you want to hide, and select
-<b>Apply Redaction</b>. Hidden areas are replaced with solid black and cannot be recovered. Use <b>Undo</b> (Ctrl+Z)
-to remove the last area before applying, or <b>Cancel</b>. Save again afterwards so the saved file contains your
-changes.</p>
+<b>Undo</b> brings it back. Select <b>Redact...</b> to open the screenshot with the hiding tools:</p>
+<ul>
+<li><b>Hide</b> replaces the area with solid black. Use it for passwords, names, numbers and anything secret.</li>
+<li><b>Pixelate</b> turns the area into large blocks. Short text can sometimes be guessed from it.</li>
+<li><b>Blur</b> softens the area. It is the weakest: use it for faces and backgrounds, never for secrets.</li>
+</ul>
+<p>Hidden areas cannot be recovered: ClickTrail asks before applying, and earlier versions of that screenshot are
+deleted so nothing hidden survives. Save again afterwards so the saved file contains your changes.</p>
 
 <h2>Recovering a recording</h2>
 <p>If ClickTrail closes unexpectedly, it offers the unsaved recording the next time it starts: open it to review
