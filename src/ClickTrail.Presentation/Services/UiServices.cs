@@ -70,7 +70,8 @@ public sealed class Win32FileDialogService : IFileDialogService
         "Web page, single file (*.html)|*.html|" +
         "Web page with screenshots folder in ZIP File (*.zip)|*.zip|" +
         "Plain text (*.txt)|*.txt|" +
-        "ClickTrail project, to edit later (*.ctrail)|*.ctrail";
+        "ClickTrail project, to edit later (*.ctrail)|*.ctrail|" +
+        "Steps as JSON for AI tools and scripts (*.json)|*.json";
 
     /// <summary>Filter for opening saved projects.</summary>
     public const string OpenFilter = "ClickTrail project (*.ctrail)|*.ctrail";
@@ -115,6 +116,7 @@ public sealed class Win32FileDialogService : IFileDialogService
             ".html" or ".htm" => ExportFormat.Html,
             ".txt" => ExportFormat.Text,
             ".ctrail" => ExportFormat.Project,
+            ".json" => ExportFormat.Json,
             _ => filterIndex switch
             {
                 3 => ExportFormat.MarkdownZip,
@@ -132,6 +134,7 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".html" or ".htm" => 6,
         ".txt" => 8,
         ".ctrail" => 9,
+        ".json" => 10,
         _ => 1,
     };
 

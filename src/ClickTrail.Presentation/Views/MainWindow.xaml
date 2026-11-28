@@ -113,6 +113,8 @@
                             ToolTip="Open the file you just saved" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="Show in folder"
                             ToolTip="Show the saved file in its folder" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Copy for AI" Click="CopyForAiButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ToolTip="Copy the steps with instructions for an AI assistant: write an SOP, test cases, a bug report, a script..." />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Content="Privacy" Click="PrivacyButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
                             ToolTip="Find and hide private information: e-mail addresses, numbers, keys, your user name..." />
                     <ToggleButton Style="{StaticResource ToolbarToggleStyle}" Content="Thumbnails" IsChecked="{Binding ShowThumbnails}"

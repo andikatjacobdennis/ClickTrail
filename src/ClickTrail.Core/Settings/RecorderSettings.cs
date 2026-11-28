@@ -90,8 +90,8 @@ public static class SettingsValidator
             else
             {
                 var ext = Path.GetExtension(path).ToLowerInvariant();
-                if (ext is not (".zip" or ".md" or ".docx" or ".pdf" or ".html" or ".htm" or ".txt" or ".ctrail"))
-                    errors.Add("The output location must end with .zip, .md, .docx, .pdf, .html, .txt or .ctrail.");
+                if (ext is not (".zip" or ".md" or ".docx" or ".pdf" or ".html" or ".htm" or ".txt" or ".ctrail" or ".json"))
+                    errors.Add("The output location must end with .zip, .md, .docx, .pdf, .html, .txt, .ctrail or .json.");
                 var name = Path.GetFileNameWithoutExtension(path);
                 if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     errors.Add("The output location does not contain a valid file name.");

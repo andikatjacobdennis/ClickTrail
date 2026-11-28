@@ -25,6 +25,8 @@ public enum ExportFormat
     Text,
     /// <summary>A ClickTrail project (".ctrail") that can be opened again and edited.</summary>
     Project,
+    /// <summary>Steps as JSON for AI assistants and scripts (schema clicktrail.steps.v1), without screenshots.</summary>
+    Json,
 }
 
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
@@ -107,6 +109,8 @@ public sealed class RecordingExporter : IExportService
                     (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Text => ExportSingleFile(request.Session, full, ".txt", request.OverwriteConfirmed,
                     (stream, _, _) => stream.Write(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(PlainTextDocumentWriter.Write(request.Session))).ToArray()), ct),
+                ExportFormat.Json => ExportSingleFile(request.Session, full, ".json", request.OverwriteConfirmed,
+                    (stream, _, _) => stream.Write(Encoding.UTF8.GetBytes(Ai.StepsJson.Write(request.Session))), ct),
                 ExportFormat.Project => ExportSingleFile(request.Session, full, ProjectFile.Extension, request.OverwriteConfirmed,
                     (stream, sources, _) => ProjectFile.Write(stream, request.Session, sources, ct), ct),
                 ExportFormat.HtmlZip => ExportSingleFile(request.Session, full, ".zip", request.OverwriteConfirmed,
@@ -203,6 +207,10 @@ public sealed class RecordingExporter : IExportService
         var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes);
         var mdPath = ExportNaming.EnsureInside(root, Path.Combine(root, name + ".md"));
         WriteAllTextDurable(mdPath, markdown);
+        // The same steps as structured data next to the Markdown, for assistants and scripts.
+        var json = Ai.StepsJson.Write(session, s => written.ContainsKey(s.Number)
+            ? ExportNaming.ScreenshotFolder + "/" + ExportNaming.ScreenshotFileName(s.Number) : null);
+        WriteAllTextDurable(ExportNaming.EnsureInside(root, Path.Combine(root, name + ".steps.json")), json);
         return (written, notes);
     }
 

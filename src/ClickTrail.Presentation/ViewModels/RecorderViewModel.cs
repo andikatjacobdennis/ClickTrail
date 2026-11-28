@@ -191,6 +191,8 @@ public sealed class RecorderViewModel : BindableBase
         CaptureNowCommand = new DelegateCommand(() => _ = CaptureNowAsync(), () => State == RecorderState.Recording);
         CheckPrivacyCommand = new DelegateCommand(() => _ = CheckPrivacyAsync(beforeSave: false), () => CanEdit && _privacyUi is not null);
         RemoveIdentityCommand = new DelegateCommand(() => RemoveIdentity(), () => CanEdit);
+        CopyForAiCommand = new DelegateCommand<object>(p => CopyForAi(p as ClickTrail.Export.Ai.PromptPacks.Pack ?? ClickTrail.Export.Ai.PromptPacks.All[0]),
+            _ => State == RecorderState.Review && _recording.Session is not null);
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
@@ -292,6 +294,21 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand CaptureNowCommand { get; }
     public DelegateCommand CheckPrivacyCommand { get; }
     public DelegateCommand RemoveIdentityCommand { get; }
+    public DelegateCommand<object> CopyForAiCommand { get; }
+
+    /// <summary>
+    /// Copies a prompt-ready block for an AI assistant: the chosen instructions, the steps as text and as JSON.
+    /// Private information the detectors find is replaced by [hidden]; screenshots are not included.
+    /// </summary>
+    public bool CopyForAi(ClickTrail.Export.Ai.PromptPacks.Pack pack)
+    {
+        var session = _recording.Session?.ForExport();
+        if (session is null || _clipboard is null) return false;
+        var text = ClickTrail.Export.Ai.PromptPacks.Build(pack, session, (_settings.Current.Privacy ?? PrivacyOptions.Defaults).CustomTerms);
+        bool ok = _clipboard.SetText(text);
+        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        return ok;
+    }
 
     /// <summary>Global shortcuts are on in Settings (the window registers them with the system).</summary>
     public bool GlobalHotkeysEnabled => _settings.Current.Recording?.GlobalHotkeys ?? true;
@@ -411,6 +428,7 @@ public sealed class RecorderViewModel : BindableBase
         EditImageCommand?.RaiseCanExecuteChanged();
         CaptureNowCommand?.RaiseCanExecuteChanged();
         CheckPrivacyCommand?.RaiseCanExecuteChanged();
+        CopyForAiCommand?.RaiseCanExecuteChanged();
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
         PasteScreenshotCommand?.RaiseCanExecuteChanged();

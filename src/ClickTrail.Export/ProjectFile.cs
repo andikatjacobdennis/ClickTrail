@@ -67,10 +67,9 @@ public static class ProjectFile
         JsonSerializer.Serialize(ds, new Document { Version = FormatVersion, Session = copy }, Json);
     }
 
-    /// <summary>Imports a project into the store as a new, saved session and returns it.</summary>
-    public static RecordingSession Import(string path, IRecordingStore store)
+    /// <summary>Reads and checks project.json: format, version, sizes. Text is cleaned later, per field.</summary>
+    private static RecordingSession ReadDocument(ZipArchive zip)
     {
-        using var zip = ZipFile.OpenRead(path);
         if (zip.Entries.Sum(e => e.Length) > MaxTotalBytes)
             throw new InvalidDataException("The project is too large.");
         var jsonEntry = zip.GetEntry("project.json") ?? throw new InvalidDataException("This file is not a ClickTrail project.");
@@ -80,8 +79,59 @@ public static class ProjectFile
             doc = JsonSerializer.Deserialize<Document>(js, Json) ?? throw new InvalidDataException("The project is empty.");
         if (doc.Format != "clicktrail.project" || doc.Session is null) throw new InvalidDataException("This file is not a ClickTrail project.");
         if (doc.Version > FormatVersion) throw new InvalidDataException("This project was made with a newer version of ClickTrail.");
-        var source = doc.Session;
-        if (source.Steps.Count > MaxSteps) throw new InvalidDataException("The project has too many steps.");
+        if (doc.Session.Steps.Count > MaxSteps) throw new InvalidDataException("The project has too many steps.");
+        return doc.Session;
+    }
+
+    /// <summary>
+    /// Opens a project for reading without importing it (command line, assistants, indexes). Text is cleaned the same
+    /// way as on import; screenshots are read on demand with the same limits.
+    /// </summary>
+    public static ProjectDocument Open(string path)
+    {
+        var zip = ZipFile.OpenRead(path);
+        try
+        {
+            var source = ReadDocument(zip);
+            var session = new RecordingSession
+            {
+                Id = Guid.NewGuid(),
+                StartedAt = source.StartedAt,
+                EndedAt = source.EndedAt,
+                OperatingSystem = UntrustedText.SingleLine(source.OperatingSystem),
+                Title = UntrustedText.SingleLine(source.Title, 200),
+                Author = UntrustedText.SingleLine(source.Author, 200),
+                Summary = Nullify(UntrustedText.Multiline(source.Summary)),
+                IsSaved = true,
+            };
+            var images = new Dictionary<int, string>();
+            int number = 0;
+            foreach (var s in source.Steps.OrderBy(s => s.Number))
+            {
+                var step = Clean(s, ++number);
+                if (s.ScreenshotFile is { } name && s.ScreenshotStatus == ScreenshotStatus.Captured && name.StartsWith("img/", StringComparison.Ordinal)
+                    && !name.Contains("..") && zip.GetEntry(name) is { Length: > 8 and <= MaxImageBytes })
+                {
+                    images[step.Number] = name;
+                    step.ScreenshotFile = name;
+                    step.ScreenshotStatus = ScreenshotStatus.Captured;
+                }
+                session.Steps.Add(step);
+            }
+            return new ProjectDocument(zip, session, images);
+        }
+        catch
+        {
+            zip.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Imports a project into the store as a new, saved session and returns it.</summary>
+    public static RecordingSession Import(string path, IRecordingStore store)
+    {
+        using var zip = ZipFile.OpenRead(path);
+        var source = ReadDocument(zip);
 
         var session = new RecordingSession
         {
@@ -137,7 +187,7 @@ public static class ProjectFile
 
     private static string? Nullify(string s) => s.Length == 0 ? null : s;
 
-    private static void CopyBounded(Stream source, Stream target, long limit)
+    internal static void CopyBounded(Stream source, Stream target, long limit)
     {
         var buffer = new byte[81920];
         long total = 0;

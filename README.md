@@ -161,6 +161,38 @@ unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
+## Use with AI assistants
+
+* **Copy for AI** (review toolbar) copies a prompt-ready block: instructions from a prompt pack (write an SOP, test
+  cases, a bug report, a how-to, an automation script draft, a translation — or none), the steps as text, and the
+  same steps as JSON. Private information the detectors find is replaced by `[hidden]`.
+* **Save as JSON** (`*.json`) and every Markdown export (`name.steps.json` next to `name.md`) write the steps in the
+  documented schema [`clicktrail.steps.v1`](docs/schema/clicktrail.steps.v1.json): kind, heading, description, note,
+  times, application, window, element name/type/bounds, keys, pointer, screenshot file and what was hidden.
+* **MCP server** for assistants that support the Model Context Protocol. Add this to the assistant's MCP settings:
+
+  ```json
+  { "mcpServers": { "clicktrail": { "command": "%LOCALAPPDATA%\\Programs\\ClickTrail\\ClickTrail.exe", "args": ["mcp"] } } }
+  ```
+
+  Tools: `list_recordings` (recent projects, or a folder), `get_recording` (JSON or Markdown), `search_steps` and
+  `get_step_screenshot`. It only reads files. Texts are always masked, and a screenshot is only sent after its text was
+  read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
+  `--allow-unchecked-screenshots` to send screenshots on computers without text recognition).
+* `ClickTrail index <folder>` writes an `llms.txt` listing the guides in a folder (projects, Markdown and JSON
+  exports) so an assistant can find the right one.
+
+## Command line
+
+```
+ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json] [--out <path>] [--overwrite]
+ClickTrail index <folder>
+ClickTrail mcp [--allow-unchecked-screenshots]
+ClickTrail help | --version
+```
+
+Exit codes: 0 done, 1 wrong usage, 2 failed. No window opens for these commands.
+
 ## Automatic privacy checks (offline)
 
 **Privacy → Check for private information** scans the step texts and, using the text recognition built into Windows,

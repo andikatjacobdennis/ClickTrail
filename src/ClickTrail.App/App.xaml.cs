@@ -40,8 +40,24 @@ public partial class App : PrismApplication
         containerRegistry.Register<MainWindow>();
     }
 
+    private bool _commandLineOnly;
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        // "ClickTrail mcp", "ClickTrail export ...": run the command without any window and exit.
+        if (CommandLine.IsCommand(e.Args))
+        {
+            _commandLineOnly = true;
+            int code;
+            try { code = CommandLine.Run(e.Args); }
+            catch (Exception ex)
+            {
+                AppLog.Error("Command line", ex);
+                code = CommandLine.Failed;
+            }
+            Shutdown(code);
+            return;
+        }
         // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once.
         if (Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
             AppLog.Error("Legacy data folder could not be moved", null);
@@ -121,6 +137,11 @@ public partial class App : PrismApplication
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_commandLineOnly)
+        {
+            base.OnExit(e);
+            return;
+        }
         try
         {
             // Releases hooks and completes pending work if the process is ending unexpectedly.

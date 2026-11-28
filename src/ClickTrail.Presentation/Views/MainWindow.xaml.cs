@@ -105,6 +105,24 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void CopyForAiButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button button) return;
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var pack in ClickTrail.Export.Ai.PromptPacks.All)
+        {
+            menu.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = pack.Name.Replace("_", "__"),
+                Command = _vm.CopyForAiCommand,
+                CommandParameter = pack,
+                ToolTip = pack.Prompt.Length == 0 ? "The steps as text and JSON, with no instructions" : pack.Prompt,
+            });
+        }
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
     private void PrivacyButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button button) return;

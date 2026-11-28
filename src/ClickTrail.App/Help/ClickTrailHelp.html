@@ -154,6 +154,18 @@ are blacked out in the screenshot. Each step's details list what kind of thing w
 Everything runs on this computer; nothing is sent anywhere. The <b>Privacy</b> page of Settings turns these on or
 off and holds your own words to find (one per line, or a /pattern/).</p>
 
+<h2>Using a guide with an AI assistant</h2>
+<ul>
+<li><b>Copy for AI</b> on the review toolbar copies the steps with instructions for an assistant: write a standard
+operating procedure, test cases, a bug report, a how-to, a draft automation script, or a translation. Paste it into
+the assistant. Private information is replaced by [hidden], and screenshots are not included.</li>
+<li>Save as <b>Steps as JSON for AI tools and scripts</b> for structured data. Markdown saves include the same JSON
+next to the .md file.</li>
+<li>Assistants that support the Model Context Protocol can read your saved projects directly: set them up to run
+<code>ClickTrail.exe mcp</code>. They can list, read and search recordings and ask for screenshots; a screenshot is
+only sent after ClickTrail has checked it for private information on this computer.</li>
+</ul>
+
 <h2>Recovering a recording</h2>
 <p>If ClickTrail closes unexpectedly, it offers the unsaved recording the next time it starts: open it to review
 and save, delete it, or keep it for later.</p>

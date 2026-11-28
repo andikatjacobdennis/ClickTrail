@@ -161,7 +161,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 ## Batch 7 — Professional distribution & automation
 
 82. ⬜ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
-83. ⬜ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|mp4`
+83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json` — mp4 ⬜
 84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall) — portable ZIP and package-manager manifest ⬜
 85. ⬜ Single-instance app with file associations (`.srproj`)
 86. ⬜ Enterprise policy (registry/ADMX): force redaction rules, allowed export formats, storage path
@@ -199,15 +199,15 @@ ClickTrail records *structured* facts — app, window, element name and type, ke
 what an AI assistant needs to write documentation, test cases or bug reports. Everything stays local unless the user
 connects an AI tool themselves.
 
-108. ⬜ AI-ready JSON export with a published JSON Schema (`clicktrail.steps.v1`): steps, element info, image paths
-109. ⬜ MCP server (`ClickTrail.exe mcp`, stdio): tools `list_recordings`, `get_recording`, `get_step_screenshot`,
+108. ✅ AI-ready JSON export with a published JSON Schema (`clicktrail.steps.v1`): steps, element info, image paths
+109. ✅ MCP server (`ClickTrail.exe mcp`, stdio): tools `list_recordings`, `get_recording`, `get_step_screenshot`,
         `start_recording`, `pause`, `stop`, `add_note`, `export` — usable from any AI assistant that supports the
         Model Context Protocol
-110. ⬜ Redaction enforced before anything reaches an AI tool (unreviewed suggestions block MCP access to screenshots)
-111. ⬜ "Copy for AI" button: Markdown + JSON in one prompt-ready block, with screenshots optional
-112. ⬜ Prompt packs: write an SOP, write test cases, write a bug report, write release notes, translate
-113. ⬜ Export steps as automation drafts (browser-automation scripts for web apps, UI Automation scripts for desktop apps) for an AI to refine
-114. ⬜ `llms.txt`-style index for a folder of guides so assistants can find the right one
+110. ✅ Redaction enforced before anything reaches an AI tool (unreviewed suggestions block MCP access to screenshots)
+111. ✅ "Copy for AI" button: Markdown + JSON in one prompt-ready block, with screenshots optional
+112. ✅ Prompt packs: write an SOP, write test cases, write a bug report, write release notes, translate
+113. 🔨 Export steps as automation drafts (a Copy for AI prompt pack today; a built-in generator ⬜) (browser-automation scripts for web apps, UI Automation scripts for desktop apps) for an AI to refine
+114. ✅ `llms.txt`-style index for a folder of guides so assistants can find the right one
 
 ## Batch 11 — Intuitive and configurable
 

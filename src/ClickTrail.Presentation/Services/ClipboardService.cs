@@ -13,6 +13,8 @@ public interface IClipboardService
     bool SetStep(BitmapSource? image, string html, string text);
     /// <summary>The picture on the clipboard, if there is one (to use as a step's screenshot).</summary>
     BitmapSource? GetImage() => null;
+    /// <summary>Plain text only (prompts for AI assistants).</summary>
+    bool SetText(string text) => false;
 }
 
 public sealed class ClipboardService : IClipboardService
@@ -29,6 +31,8 @@ public sealed class ClipboardService : IClipboardService
         data.SetData(DataFormats.Html, ClipboardHtml.Wrap(html));
         data.SetData(DataFormats.UnicodeText, text);
     });
+
+    public bool SetText(string text) => Set(data => data.SetData(DataFormats.UnicodeText, text));
 
     public BitmapSource? GetImage()
     {

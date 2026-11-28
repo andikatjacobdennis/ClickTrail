@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clicktrail.steps.v1",
+  "title": "ClickTrail recorded steps",
+  "description": "A step-by-step guide recorded with ClickTrail, for AI assistants and scripts. Written by Save as JSON, next to every Markdown export (name.steps.json), and by the MCP tool get_recording.",
+  "type": "object",
+  "required": ["schema", "title", "startedAt", "stepCount", "steps"],
+  "properties": {
+    "schema": { "const": "clicktrail.steps.v1" },
+    "title": { "type": "string" },
+    "author": { "type": "string" },
+    "introduction": { "type": "string" },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "endedAt": { "type": "string", "format": "date-time" },
+    "operatingSystem": { "type": "string" },
+    "stepCount": { "type": "integer", "minimum": 0 },
+    "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } },
+      "description": "Physical screen pixels (may be negative on multi-monitor layouts)."
+    },
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "type": "integer" }, "y": { "type": "integer" },
+        "width": { "type": "integer", "minimum": 0 }, "height": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["number", "kind", "heading", "description", "elapsedSeconds"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["click", "rightClick", "middleClick", "doubleClick", "drag", "scroll", "keys", "comment", "note", "other"] },
+        "heading": { "type": "string", "description": "Short imperative title, for example \"Click “Save”\"." },
+        "description": { "type": "string", "description": "Full sentence, for example \"User left-clicked “Save” in Example Editor\"." },
+        "note": { "type": "string", "description": "The user's comment on this step." },
+        "elapsedSeconds": { "type": "number", "minimum": 0 },
+        "time": { "type": "string", "format": "date-time" },
+        "application": { "type": "string" },
+        "process": { "type": "string" },
+        "window": { "type": "string" },
+        "element": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "description": "Accessible name of the clicked element." },
+            "type": { "type": "string", "description": "Localized control type, for example \"button\"." },
+            "bounds": { "$ref": "#/$defs/rect" }
+          }
+        },
+        "keys": { "type": "string", "description": "Keyboard shortcut, for example \"Ctrl+S\". Typed text is never recorded." },
+        "repeat": { "type": "integer", "minimum": 2 },
+        "pointer": { "$ref": "#/$defs/point" },
+        "dragTo": { "$ref": "#/$defs/point" },
+        "dropTarget": { "type": "string" },
+        "screenshot": {
+          "type": "object",
+          "required": ["available"],
+          "properties": {
+            "available": { "type": "boolean" },
+            "file": { "type": "string", "description": "Relative path of the PNG in this export, or how to fetch it." },
+            "reason": { "type": "string", "description": "Why there is no file." },
+            "screenBounds": { "$ref": "#/$defs/rect" },
+            "hiddenAreas": { "type": "integer", "minimum": 1 },
+            "hiddenKinds": { "type": "string", "description": "What kind of things were hidden, never the content." }
+          }
+        }
+      }
+    }
+  }
+}
