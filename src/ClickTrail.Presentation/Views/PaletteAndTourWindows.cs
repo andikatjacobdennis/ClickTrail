@@ -91,17 +91,23 @@ public sealed class CommandPaletteWindow : Window
 public sealed class TourWindow : Window
 {
     private int _page;
+    private readonly IReadOnlyList<Tour.Page> _pages;
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), LineHeight = 20 };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
     private readonly Button _back = new() { Content = "_Back", MinWidth = 84, Margin = new Thickness(0, 0, 6, 0) };
     private readonly Button _next = new() { Content = "_Next", MinWidth = 84, IsDefault = true };
 
-    public TourWindow()
+    public TourWindow() : this(Tour.Pages.ToArray()) { }
+
+    /// <summary>Any set of pages (the tour, or a single "What's new" page).</summary>
+    public TourWindow(params Tour.Page[] pages)
     {
+        _pages = pages;
         Title = "Quick tour - ClickTrail";
-        Width = 480;
-        Height = 300;
+        Width = 520;
+        SizeToContent = SizeToContent.Height;
+        MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         ResizeMode = ResizeMode.NoResize;
@@ -109,7 +115,7 @@ public sealed class TourWindow : Window
         SetResourceReference(FontFamilyProperty, "UiFontFamily");
         SetResourceReference(FontSizeProperty, "UiFontSize");
         _back.Click += (_, _) => Show(_page - 1);
-        _next.Click += (_, _) => { if (_page == Tour.Pages.Count - 1) Close(); else Show(_page + 1); };
+        _next.Click += (_, _) => { if (_page == _pages.Count - 1) Close(); else Show(_page + 1); };
         var buttons = new DockPanel { LastChildFill = false };
         DockPanel.SetDock(_count, Dock.Left);
         buttons.Children.Add(_count);
@@ -121,7 +127,7 @@ public sealed class TourWindow : Window
         DockPanel.SetDock(buttons, Dock.Bottom);
         var root = new DockPanel { Margin = new Thickness(20, 16, 20, 16) };
         root.Children.Add(buttons);
-        var body = new StackPanel();
+        var body = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
         body.Children.Add(_title);
         body.Children.Add(_text);
         root.Children.Add(body);
@@ -134,11 +140,12 @@ public sealed class TourWindow : Window
 
     internal void Show(int page)
     {
-        _page = Math.Clamp(page, 0, Tour.Pages.Count - 1);
-        _title.Text = Tour.Pages[_page].Title;
-        _text.Text = Tour.Pages[_page].Text;
-        _count.Text = $"{_page + 1} of {Tour.Pages.Count}";
+        _page = Math.Clamp(page, 0, _pages.Count - 1);
+        _title.Text = _pages[_page].Title;
+        _text.Text = _pages[_page].Text;
+        _count.Text = _pages.Count == 1 ? "" : $"{_page + 1} of {_pages.Count}";
+        _back.Visibility = _pages.Count == 1 ? Visibility.Collapsed : Visibility.Visible;
         _back.IsEnabled = _page > 0;
-        _next.Content = _page == Tour.Pages.Count - 1 ? "_Done" : "_Next";
+        _next.Content = _page == _pages.Count - 1 ? "_Done" : "_Next";
     }
 }

@@ -46,6 +46,9 @@ public sealed class RecordedStep
     /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
     public string? InspectionNote { get; set; }
 
+    /// <summary>Version of the program the step happened in (bug-report mode only).</summary>
+    public string? ProgramVersion { get; set; }
+
     /// <summary>What kinds of things were hidden ("e-mail address, password field"), never the hidden content.</summary>
     public string? HiddenWhat { get; set; }
 

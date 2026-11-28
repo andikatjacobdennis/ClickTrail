@@ -11,8 +11,13 @@ public sealed record InstallEnvironment(
     string DesktopFolder,
     string UninstallKeyPath,
     string SettingsKeyPath,
-    string UserDataDir)
+    string UserDataDir,
+    string? ClassesKeyPath = null)
 {
+    /// <summary>The file type registered for projects, so a double-click opens them in ClickTrail.</summary>
+    public const string ProjectExtension = ".ctrail";
+    public const string ProgId = "ClickTrail.Project";
+
     public const string AppName = "ClickTrail";
     public const string AppExe = "ClickTrail.exe";
     public const string UninstallerExe = "Uninstall ClickTrail.exe";
@@ -25,7 +30,8 @@ public sealed record InstallEnvironment(
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
         @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppName,
         @"Software\" + AppName + @"\Install",
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName),
+        @"Software\Classes");
 
     public string StartMenuShortcut => Path.Combine(StartMenuFolder, AppName + ".lnk");
     public string DesktopShortcut => Path.Combine(DesktopFolder, AppName + ".lnk");
@@ -164,11 +170,54 @@ public sealed class InstallerCore
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
+        RegisterFileType(target);
         using var settings = Registry.CurrentUser.CreateSubKey(_env.SettingsKeyPath);
         settings.SetValue("InstallDir", target);
         settings.SetValue("DesktopShortcut", options.DesktopShortcut ? 1 : 0, RegistryValueKind.DWord);
         settings.SetValue("Version", version);
     }
+
+    /// <summary>Per-user file association: .ctrail → ClickTrail.Project → "ClickTrail.exe" "%1".</summary>
+    private void RegisterFileType(string target)
+    {
+        if (_env.ClassesKeyPath is not { } classes) return;
+        var exe = Path.Combine(target, InstallEnvironment.AppExe);
+        using (var ext = Registry.CurrentUser.CreateSubKey(classes + "\\" + InstallEnvironment.ProjectExtension))
+        {
+            ext.SetValue("", InstallEnvironment.ProgId);
+            ext.SetValue("Content Type", "application/vnd.clicktrail.project+zip");
+        }
+        using (var prog = Registry.CurrentUser.CreateSubKey(classes + "\\" + InstallEnvironment.ProgId))
+        {
+            prog.SetValue("", "ClickTrail project");
+            using (var icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + exe + "\",0");
+            using var command = prog.CreateSubKey(@"shell\open\command");
+            command.SetValue("", "\"" + exe + "\" \"%1\"");
+        }
+        NotifyShell();
+    }
+
+    private void UnregisterFileType()
+    {
+        if (_env.ClassesKeyPath is not { } classes) return;
+        string? owner;
+        using (var ext = Registry.CurrentUser.OpenSubKey(classes + "\\" + InstallEnvironment.ProjectExtension))
+            owner = ext?.GetValue("") as string;
+        // Only remove the extension when it still points to ClickTrail (another program may have taken it over).
+        if (owner is null || owner == InstallEnvironment.ProgId)
+            Registry.CurrentUser.DeleteSubKeyTree(classes + "\\" + InstallEnvironment.ProjectExtension, throwOnMissingSubKey: false);
+        Registry.CurrentUser.DeleteSubKeyTree(classes + "\\" + InstallEnvironment.ProgId, throwOnMissingSubKey: false);
+        NotifyShell();
+    }
+
+    private static void NotifyShell()
+    {
+        try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } // SHCNE_ASSOCCHANGED: refresh icons and "Open with"
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, int flags, IntPtr item1, IntPtr item2);
 
     /// <summary>The options of the existing installation, so an upgrade keeps the user's choices.</summary>
     public InstallOptions PreviousOptions()
@@ -209,6 +258,7 @@ public sealed class InstallerCore
         TryDeleteFile(_env.DesktopShortcut);
         Registry.CurrentUser.DeleteSubKeyTree(_env.UninstallKeyPath, throwOnMissingSubKey: false);
         Registry.CurrentUser.DeleteSubKeyTree(_env.SettingsKeyPath, throwOnMissingSubKey: false);
+        UnregisterFileType();
         var parentKey = Path.GetDirectoryName(_env.SettingsKeyPath);
         if (parentKey is not null)
         {

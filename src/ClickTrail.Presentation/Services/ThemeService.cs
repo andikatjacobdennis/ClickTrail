@@ -83,7 +83,8 @@ public sealed class ThemeService : IThemeService, IDisposable
             return;
         }
 
-        var variant = Resolve(settings.Style, settings.Theme, SystemUsesDarkMode());
+        // High contrast: the classic look uses the system colours, so it follows the user's contrast theme exactly.
+        var variant = SystemParameters.HighContrast ? ThemeVariant.Classic : Resolve(settings.Style, settings.Theme, SystemUsesDarkMode());
         ApplyTo(app, variant);
         if (!_listening && settings.Style == UiStyle.Modern && settings.Theme == ThemePreference.System)
         {

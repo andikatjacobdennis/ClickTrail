@@ -45,6 +45,8 @@ public sealed record RecordingOptions
     public bool GlobalHotkeys { get; init; } = true;
     /// <summary>Pause the recording when the computer is locked.</summary>
     public bool PauseWhenLocked { get; init; } = true;
+    /// <summary>Bug-report mode: record the version of the program each step happened in.</summary>
+    public bool ProgramVersions { get; init; }
     /// <summary>The keys of the global shortcuts.</summary>
     public GlobalShortcuts Shortcuts { get; init; } = GlobalShortcuts.Defaults;
 
@@ -55,7 +57,7 @@ public sealed record RecordingOptions
         other is not null && Scope == other.Scope && ScopeApp == other.ScopeApp && ScopeRegion == other.ScopeRegion
         && ScopeMonitor == other.ScopeMonitor && CountdownSeconds == other.CountdownSeconds && MaxSteps == other.MaxSteps
         && MaxMinutes == other.MaxMinutes && GlobalHotkeys == other.GlobalHotkeys && PauseWhenLocked == other.PauseWhenLocked
-        && Equals(Shortcuts, other.Shortcuts)
+        && Equals(Shortcuts, other.Shortcuts) && ProgramVersions == other.ProgramVersions
         && (IgnoredApps ?? Array.Empty<string>()).SequenceEqual(other.IgnoredApps ?? Array.Empty<string>())
         && (MaskedApps ?? Array.Empty<string>()).SequenceEqual(other.MaskedApps ?? Array.Empty<string>());
 

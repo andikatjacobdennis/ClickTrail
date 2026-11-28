@@ -27,7 +27,12 @@ public partial class App : PrismApplication
     protected override void OnInitialized()
     {
         base.OnInitialized();
-        if (Container.Resolve<Core.Settings.ISettingsService>() is Core.Settings.JsonFileSettingsService { LoadProblem: { } problem })
+        _instance?.Listen(args => Dispatcher.BeginInvoke(() => HandleArguments(args)));
+        if (_startArgs.Length > 0 && MainWindow is { } shell)
+            shell.ContentRendered += (_, _) => HandleArguments(_startArgs);
+        var settingsService = Container.Resolve<Core.Settings.ISettingsService>();
+        var fileSettings = ((settingsService as Core.Settings.PolicySettingsService)?.Inner ?? settingsService) as Core.Settings.JsonFileSettingsService;
+        if (fileSettings is { LoadProblem: { } problem })
         {
             AppLog.Error("Settings could not be loaded", null);
             Container.Resolve<Presentation.Services.IMessageService>().ShowInformation(problem);
@@ -41,6 +46,22 @@ public partial class App : PrismApplication
     }
 
     private bool _commandLineOnly;
+    private SingleInstance? _instance;
+    private string[] _startArgs = Array.Empty<string>();
+
+    /// <summary>Runs what a launch asked for in the window's view model, and brings the window forward.</summary>
+    private void HandleArguments(string[] args)
+    {
+        if (MainWindow is { } w)
+        {
+            if (!w.IsVisible && args.Length == 0) w.Show();
+            if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+            if (w.IsVisible) w.Activate();
+        }
+        if (args.Length == 0) return;
+        var vm = Container.Resolve<Presentation.ViewModels.RecorderViewModel>();
+        _ = vm.HandleArgumentsAsync(Presentation.Services.InstanceArguments.Parse(args));
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -58,6 +79,16 @@ public partial class App : PrismApplication
             Shutdown(code);
             return;
         }
+
+        // One ClickTrail per user: a second launch (double-click on a project, /start, /stop...) hands over and exits.
+        _instance = SingleInstance.Claim();
+        if (!_instance.IsFirst && _instance.Forward(e.Args))
+        {
+            _commandLineOnly = true;
+            Shutdown(0);
+            return;
+        }
+        _startArgs = e.Args;
         // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once.
         if (Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
             AppLog.Error("Legacy data folder could not be moved", null);
@@ -137,6 +168,7 @@ public partial class App : PrismApplication
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _instance?.Dispose();
         if (_commandLineOnly)
         {
             base.OnExit(e);

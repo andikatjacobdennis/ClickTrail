@@ -156,6 +156,15 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public string MaskedApps { get => _maskedApps; set => SetProperty(ref _maskedApps, value ?? ""); }
     public bool GlobalHotkeys { get => _globalHotkeys; set => SetProperty(ref _globalHotkeys, value); }
     public bool PauseWhenLocked { get => _pauseWhenLocked; set => SetProperty(ref _pauseWhenLocked, value); }
+    private bool _programVersions;
+    /// <summary>Bug-report mode: each step records the version of the program it happened in.</summary>
+    public bool ProgramVersions { get => _programVersions; set => SetProperty(ref _programVersions, value); }
+
+    /// <summary>"Some settings are managed by your organisation: ..." (empty when nothing is managed).</summary>
+    public string ManagedText => _settings is PolicySettingsService { Policy.IsManaged: true } p
+        ? "Some settings are set by your organisation: " + string.Join("; ", p.Policy.Describe()) + "."
+        : "";
+    public bool IsManaged => ManagedText.Length > 0;
     public DelegateCommand PickRegionCommand { get; }
 
     private int _selectedPage;
@@ -381,6 +390,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         MaskedApps = string.Join(", ", o.MaskedApps);
         GlobalHotkeys = o.GlobalHotkeys;
         PauseWhenLocked = o.PauseWhenLocked;
+        ProgramVersions = o.ProgramVersions;
         var k = o.Shortcuts ?? GlobalShortcuts.Defaults;
         (KeyStart, KeyPause, KeyStop, KeyComment, KeyCapture) = (k.StartOrResume, k.Pause, k.Stop, k.Comment, k.CaptureNow);
     }
@@ -404,6 +414,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             MaskedApps = ProgramNames.ParseList(MaskedApps),
             GlobalHotkeys = GlobalHotkeys,
             PauseWhenLocked = PauseWhenLocked,
+            ProgramVersions = ProgramVersions,
             Shortcuts = new GlobalShortcuts
             {
                 StartOrResume = Pretty(KeyStart), Pause = Pretty(KeyPause), Stop = Pretty(KeyStop), Comment = Pretty(KeyComment), CaptureNow = Pretty(KeyCapture),

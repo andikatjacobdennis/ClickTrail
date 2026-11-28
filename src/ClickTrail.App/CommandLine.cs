@@ -64,6 +64,14 @@ internal static class CommandLine
           ClickTrail index <folder>
               Writes llms.txt in the folder: a list of the guides in it, for AI assistants.
 
+          ClickTrail <project.ctrail>
+              Opens the project in ClickTrail (in the running copy if there is one).
+
+          ClickTrail /start | /stop [/output <file>] [/sc 0|1] [/maxsc <n>] [/gui 0|1]
+              Options of the old step recorder that came with Windows: start or stop recording in the running copy,
+              save on /stop to a file (its extension picks the type), screenshots on or off, how many to keep, and
+              whether the window is shown.
+
           ClickTrail help | --version
         """;
 
@@ -71,6 +79,11 @@ internal static class CommandLine
 
     private static int RunMcp(string[] args)
     {
+        if (Windows.PolicyReader.Read().DisableAiFeatures)
+        {
+            Console.Error.WriteLine("The assistant server is turned off by your organisation's policy.");
+            return Failed;
+        }
         bool allowUnchecked = args.Contains("--allow-unchecked-screenshots", StringComparer.OrdinalIgnoreCase);
         var utf8 = new UTF8Encoding(false);
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
@@ -127,6 +140,9 @@ internal static class CommandLine
         }
         if (project is null) return Print("Name the project to export.\n\n" + HelpText, Usage);
         if (!Formats.TryGetValue(format, out var f)) return Print($"Unknown format \"{format}\". Use one of: {string.Join(", ", Formats.Keys)}.", Usage);
+        var policy = Windows.PolicyReader.Read();
+        if (!policy.AllowsFormat(ExportFormats.Name(f.Format)))
+            return Print($"Your organisation does not allow saving as {ExportFormats.Name(f.Format)}. Allowed: {string.Join(", ", policy.AllowedFormats)}.", Failed);
         if (!File.Exists(project)) return Print("The project does not exist: " + project, Failed);
 
         output ??= Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!, Path.GetFileNameWithoutExtension(project) + f.Extension);

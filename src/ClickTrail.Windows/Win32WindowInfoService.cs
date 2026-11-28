@@ -15,7 +15,7 @@ namespace ClickTrail.Windows;
 public sealed class Win32WindowInfoService : IWindowInfoService
 {
     private readonly int _ownProcessId = Environment.ProcessId;
-    private readonly ConcurrentDictionary<int, (string? Exe, string? Description, long Expires)> _processCache = new();
+    private readonly ConcurrentDictionary<int, (string? Exe, string? Description, string? Version, long Expires)> _processCache = new();
 
     public WindowTarget? TargetAt(PixelPoint point)
     {
@@ -50,7 +50,7 @@ public sealed class Win32WindowInfoService : IWindowInfoService
             if (GetClassName(hwnd, sb, 256) > 0) cls = sb.ToString();
         }
 
-        var (exe, description) = ProcessInfo(target.ProcessId);
+        var (exe, description, version) = ProcessInfo(target.ProcessId);
         string? app = description;
         switch (cls)
         {
@@ -69,16 +69,16 @@ public sealed class Win32WindowInfoService : IWindowInfoService
                 app = title ?? app;
                 break;
         }
-        return new WindowContext(title, exe, app);
+        return new WindowContext(title, exe, app, version);
     }
 
-    private (string? Exe, string? Description) ProcessInfo(int pid)
+    private (string? Exe, string? Description, string? Version) ProcessInfo(int pid)
     {
         long now = Environment.TickCount64;
         if (_processCache.TryGetValue(pid, out var cached) && cached.Expires > now)
-            return (cached.Exe, cached.Description);
+            return (cached.Exe, cached.Description, cached.Version);
 
-        string? exe = null, description = null;
+        string? exe = null, description = null, version = null;
         var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (handle != IntPtr.Zero)
         {
@@ -94,6 +94,8 @@ public sealed class Win32WindowInfoService : IWindowInfoService
                     {
                         var info = FileVersionInfo.GetVersionInfo(path);
                         description = string.IsNullOrWhiteSpace(info.FileDescription) ? null : info.FileDescription.Trim();
+                        var v = string.IsNullOrWhiteSpace(info.ProductVersion) ? info.FileVersion : info.ProductVersion;
+                        version = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
                     {
@@ -107,8 +109,8 @@ public sealed class Win32WindowInfoService : IWindowInfoService
             }
         }
         description ??= exe is null ? null : Path.GetFileNameWithoutExtension(exe);
-        _processCache[pid] = (exe, description, now + 30_000);
-        return (exe, description);
+        _processCache[pid] = (exe, description, version, now + 30_000);
+        return (exe, description, version);
     }
 
     /// <summary>Visible, not minimised, not hidden-by-the-system top-level windows, front to back.</summary>

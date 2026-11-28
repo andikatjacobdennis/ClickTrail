@@ -43,6 +43,24 @@ public static class ReviewTips
     }
 }
 
+/// <summary>What changed in this version, shown once after an update.</summary>
+public static class WhatsNew
+{
+    public const string Version = "2.0";
+
+    public static IReadOnlyList<string> Items { get; } = new[]
+    {
+        "Save as DOCX, PDF, a web page, plain text, JSON or a project you can open and edit later.",
+        "Edit screenshots: arrows, boxes, numbers, text, highlights, crop, close-ups, pixelate and blur.",
+        "Merge, split, reorder by dragging thumbnails, and untick steps to leave them out.",
+        "Privacy check: finds e-mail addresses, numbers, keys and your own words in texts and screenshots.",
+        "Record one program, an area or one screen; countdown, limits, tray icon, floating pill and global shortcuts.",
+        "Copy for AI with prompt packs, JSON with a published schema, and an assistant server (ClickTrail.exe mcp).",
+        "Ctrl+K finds any command; presets set everything up for a kind of work.",
+        "Double-click a .ctrail project to open it; scripts can use /start, /stop and /output.",
+    };
+}
+
 /// <summary>The pages of the first-run tour.</summary>
 public static class Tour
 {

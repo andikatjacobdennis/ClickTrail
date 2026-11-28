@@ -14,6 +14,8 @@ public sealed record UiStateData
     public string? LastSavePath { get; init; }
     /// <summary>The first-run tour was shown.</summary>
     public bool TourSeen { get; init; }
+    /// <summary>The version whose "What's new" was shown.</summary>
+    public string? WhatsNewSeen { get; init; }
     /// <summary>Review tips the user chose not to see again.</summary>
     public IReadOnlyList<string> DismissedTips { get; init; } = Array.Empty<string>();
 }

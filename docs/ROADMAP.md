@@ -160,17 +160,17 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 7 — Professional distribution & automation
 
-82. ⬜ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
+82. ✅ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
 83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json` — mp4 ⬜
 84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall) — portable ZIP and package-manager manifest ⬜
-85. ⬜ Single-instance app with file associations (`.srproj`)
-86. ⬜ Enterprise policy (registry/ADMX): force redaction rules, allowed export formats, storage path
-87. ⬜ Bug-report mode: OS build, app version and file version of the clicked process (opt-in)
-88. ⬜ Crash recovery for edited (not only recorded) sessions
-89. ⬜ Accessible: full keyboard use, screen-reader names, high-contrast theme
+85. ✅ Single-instance app with file associations (`.ctrail`)
+86. ✅ Enterprise policy (registry): forced privacy rules, words to find, allowed export formats, AI features — ADMX template and storage path ⬜
+87. ✅ Bug-report mode: OS build, app version and file version of the clicked process (opt-in)
+88. ✅ Crash recovery for edited (not only recorded) sessions
+89. 🔨 Accessible: high contrast follows the system, keyboard access (Ctrl+K, access keys), screen-reader names on controls — full audit ⬜
 90. ⬜ Localisation-ready strings (English first)
-91. ⬜ In-app "What's new" and help pages
-92. ⬜ Diagnostics export (logs without content) for support
+91. ✅ In-app "What's new" and help pages
+92. ✅ Diagnostics export (logs without content) for support
 
 ## Batch 8 — Integrations & optional local AI
 

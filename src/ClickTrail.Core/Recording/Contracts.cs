@@ -42,7 +42,7 @@ public interface IInputObservationRun : IDisposable
 public sealed record WindowTarget(long Handle, int ProcessId, bool IsRecorderOwned, PixelRect? Bounds);
 
 /// <summary>Descriptive information about a window; text is untrusted.</summary>
-public sealed record WindowContext(string? WindowTitle, string? ProcessName, string? ApplicationName);
+public sealed record WindowContext(string? WindowTitle, string? ProcessName, string? ApplicationName, string? ProgramVersion = null);
 
 public interface IWindowInfoService
 {

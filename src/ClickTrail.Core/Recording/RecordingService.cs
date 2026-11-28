@@ -620,6 +620,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             ProcessName = UntrustedText.SingleLine(ctx?.Window?.ProcessName, 100),
             ApplicationName = UntrustedText.SingleLine(ctx?.Window?.ApplicationName, 100),
             ProcessId = ctx?.Target?.ProcessId,
+            ProgramVersion = _settings.Current.Recording?.ProgramVersions == true ? UntrustedText.SingleLine(ctx?.Window?.ProgramVersion, 60) : null,
         };
         if (d.Action is { } a)
         {

@@ -20,7 +20,10 @@ public static class PresentationRegistrations
         // Core
         r.RegisterSingleton<IClock, SystemClock>();
         settingsPath ??= sessionRoot is null ? JsonFileSettingsService.DefaultPath : Path.Combine(sessionRoot, "settings.json");
-        r.RegisterInstance<ISettingsService>(new JsonFileSettingsService(settingsPath));
+        // Organisation rules (registry policy) are applied on top of the user's settings everywhere.
+        var policy = sessionRoot is null ? ClickTrail.Windows.PolicyReader.Read() : OrganizationPolicy.None;
+        r.RegisterInstance(policy);
+        r.RegisterInstance<ISettingsService>(new PolicySettingsService(new JsonFileSettingsService(settingsPath), policy));
         var root = sessionRoot ?? FileRecordingStore.DefaultRoot;
         r.RegisterInstance<IRecordingStore>(new FileRecordingStore(root));
         r.RegisterInstance<IResourceMonitor>(new SystemResourceMonitor(root));

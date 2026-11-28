@@ -29,6 +29,39 @@ public enum ExportFormat
     Json,
 }
 
+/// <summary>Short names of the save types (command line and organisation policy) and the type for a file name.</summary>
+public static class ExportFormats
+{
+    public static string Name(ExportFormat f) => f switch
+    {
+        ExportFormat.MhtmlZip => "mht",
+        ExportFormat.Markdown => "md",
+        ExportFormat.MarkdownZip => "mdzip",
+        ExportFormat.Docx => "docx",
+        ExportFormat.Pdf => "pdf",
+        ExportFormat.Html => "html",
+        ExportFormat.HtmlZip => "htmlzip",
+        ExportFormat.Text => "txt",
+        ExportFormat.Project => "ctrail",
+        ExportFormat.Json => "json",
+        _ => f.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>The type chosen by a file's extension (".zip" is the web archive in a ZIP, as in the old recorder).</summary>
+    public static ExportFormat? ForPath(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".zip" => ExportFormat.MhtmlZip,
+        ".md" => ExportFormat.Markdown,
+        ".docx" => ExportFormat.Docx,
+        ".pdf" => ExportFormat.Pdf,
+        ".html" or ".htm" => ExportFormat.Html,
+        ".txt" => ExportFormat.Text,
+        ".json" => ExportFormat.Json,
+        ".ctrail" => ExportFormat.Project,
+        _ => null,
+    };
+}
+
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false);

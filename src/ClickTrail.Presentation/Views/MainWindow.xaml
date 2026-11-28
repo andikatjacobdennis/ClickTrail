@@ -61,6 +61,8 @@
                             <MenuItem Header="_Keyboard Shortcuts" Command="{Binding ShortcutsCommand}" InputGestureText="Ctrl+/" />
                             <MenuItem Header="_Find a command..." Command="{Binding PaletteCommand}" InputGestureText="Ctrl+K" />
                             <MenuItem Header="Quick _tour" Command="{Binding TourCommand}" />
+                            <MenuItem Header="_What's new" Command="{Binding WhatsNewCommand}" />
+                            <MenuItem Header="Save _diagnostics for support..." Command="{Binding DiagnosticsCommand}" />
                             <MenuItem Header="_About ClickTrail" Command="{Binding AboutCommand}" />
                             <Separator />
                             <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" InputGestureText="Ctrl+," />

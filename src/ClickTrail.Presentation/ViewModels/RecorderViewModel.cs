@@ -43,6 +43,10 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IStepEditUi _editUi;
     private readonly IClipboardService? _clipboard;
     private readonly ICountdownUi? _countdown;
+    private readonly OrganizationPolicy _policy;
+
+    /// <summary>The organisation's rules (none for most users).</summary>
+    public OrganizationPolicy Policy => _policy;
     private readonly ClickTrail.Core.Privacy.ITextRecognizer? _ocr;
     private readonly IPrivacyUi? _privacyUi;
     private bool _privacyChecked; // the current review passed a check and was not edited since
@@ -87,8 +91,10 @@ public sealed class RecorderViewModel : BindableBase
         ICountdownUi? countdown = null,
         UiState? uiState = null,
         ClickTrail.Core.Privacy.ITextRecognizer? textRecognizer = null,
-        IPrivacyUi? privacyUi = null)
+        IPrivacyUi? privacyUi = null,
+        OrganizationPolicy? policy = null)
     {
+        _policy = policy ?? (settings as PolicySettingsService)?.Policy ?? OrganizationPolicy.None;
         _ocr = textRecognizer;
         _privacyUi = privacyUi;
         _countdown = countdown;
@@ -195,7 +201,9 @@ public sealed class RecorderViewModel : BindableBase
         CheckPrivacyCommand = new DelegateCommand(() => _ = CheckPrivacyAsync(beforeSave: false), () => CanEdit && _privacyUi is not null);
         RemoveIdentityCommand = new DelegateCommand(() => RemoveIdentity(), () => CanEdit);
         CopyForAiCommand = new DelegateCommand<object>(p => CopyForAi(p as ClickTrail.Export.Ai.PromptPacks.Pack ?? ClickTrail.Export.Ai.PromptPacks.All[0]),
-            _ => State == RecorderState.Review && _recording.Session is not null);
+            _ => State == RecorderState.Review && _recording.Session is not null && !_policy.DisableAiFeatures);
+        DiagnosticsCommand = new DelegateCommand(() => SaveDiagnostics(), () => !_busy);
+        WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
@@ -365,6 +373,8 @@ public sealed class RecorderViewModel : BindableBase
             new("Anywhere", "Help", "F1", HelpCommand),
             new("Anywhere", "Quick tour", "", TourCommand),
             new("Anywhere", "About ClickTrail", "", AboutCommand),
+            new("Anywhere", "What's new", "", WhatsNewCommand),
+            new("Anywhere", "Save diagnostics for support", "", DiagnosticsCommand),
         };
         foreach (var pack in ClickTrail.Export.Ai.PromptPacks.All)
             list.Add(new("Copy for AI", pack.Name, "", CopyForAiCommand, pack));
@@ -374,6 +384,106 @@ public sealed class RecorderViewModel : BindableBase
     }
     public DelegateCommand RemoveIdentityCommand { get; }
     public DelegateCommand<object> CopyForAiCommand { get; }
+    public DelegateCommand DiagnosticsCommand { get; }
+    public DelegateCommand WhatsNewCommand { get; }
+    public event EventHandler? WhatsNewRequested;
+    /// <summary>A launch asked to show (true) or hide (false) the window (/gui 0|1).</summary>
+    public event EventHandler<bool>? WindowVisibilityRequested;
+    /// <summary>A hidden, scripted recording was saved (/gui 0 then /stop /output): the app can close, like the old recorder.</summary>
+    public event EventHandler? ExitRequested;
+    private bool _windowHidden;
+
+    /// <summary>Writes a diagnostics ZIP for support (no recordings, texts or file names).</summary>
+    public bool SaveDiagnostics()
+    {
+        var path = _files.ShowSaveFileDialog("ZIP File (*.zip)|*.zip", "ClickTrail diagnostics.zip");
+        if (path is null) return false;
+        var facts = new Dictionary<string, string>
+        {
+            ["App version"] = typeof(RecorderViewModel).Assembly.GetName().Version?.ToString(3) ?? "?",
+            ["Operating system"] = Environment.OSVersion.VersionString,
+            ["64-bit"] = Environment.Is64BitProcess.ToString(),
+            [".NET"] = Environment.Version.ToString(),
+            ["Culture"] = System.Globalization.CultureInfo.CurrentUICulture.Name,
+            ["Text recognition available"] = (_ocr?.IsAvailable == true).ToString(),
+            ["Managed by organisation"] = _policy.IsManaged.ToString(),
+            ["Screens"] = SafeScreens(),
+            ["State"] = State.ToString(),
+        };
+        try
+        {
+            ClickTrail.Core.Storage.Diagnostics.Write(path, facts, _settings.Current, AppPaths.Logs, AppPaths.Sessions);
+            _shell.ShowInFolder(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The diagnostics could not be saved.\n\n" + ex.Message);
+            return false;
+        }
+    }
+
+    private string SafeScreens()
+    {
+        try { return string.Join("; ", _capture.GetMonitorBounds().Select(b => $"{b.Width}x{b.Height}")); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return "?"; }
+    }
+
+    /// <summary>
+    /// Acts on what a launch asked for: open a project, or the old step recorder's options
+    /// (/start, /stop with /output, /sc, /maxsc, /gui).
+    /// </summary>
+    public async Task HandleArgumentsAsync(InstanceArguments args)
+    {
+        if (args.Problems.Count > 0)
+            _messages.ShowError("Some of the options could not be used:\n\n" + string.Join("\n", args.Problems));
+        if (args.ScreenCapture is not null || args.MaxScreenshots is not null)
+        {
+            var s = _settings.Current;
+            _settings.TryUpdate(s with
+            {
+                EnableScreenCapture = args.ScreenCapture ?? s.EnableScreenCapture,
+                RecentScreenCaptureCount = args.MaxScreenshots ?? s.RecentScreenCaptureCount,
+            });
+        }
+        if (args.ShowWindow is { } show)
+        {
+            _windowHidden = !show;
+            WindowVisibilityRequested?.Invoke(this, show);
+        }
+        if (args.OpenFile is { } file) await OpenProjectAsync(file);
+        if (args.Start && CanFire(RecorderTrigger.Start)) await StartAsync();
+        if (args.Stop && IsRecordingOrPaused)
+        {
+            if (State == RecorderState.Paused) await ResumeAsync();
+            await StopAsync();
+            if (args.Output is { } output && State == RecorderState.Review)
+            {
+                bool saved = await SaveToAsync(output);
+                if (_windowHidden)
+                {
+                    if (saved) ExitRequested?.Invoke(this, EventArgs.Empty);
+                    else { _windowHidden = false; WindowVisibilityRequested?.Invoke(this, true); } // show what went wrong
+                }
+            }
+            else if (_windowHidden && State == RecorderState.Review)
+            {
+                _windowHidden = false;
+                WindowVisibilityRequested?.Invoke(this, true); // nothing to save to: show the review
+            }
+        }
+    }
+
+    /// <summary>Saves straight to a file whose extension picks the type (/stop /output), replacing an existing file.</summary>
+    public async Task<bool> SaveToAsync(string path)
+    {
+        if (ExportFormats.ForPath(path) is not { } format)
+        {
+            _messages.ShowError($"\"{Path.GetFileName(path)}\" has a file type ClickTrail cannot save. Use .zip, .md, .docx, .pdf, .html, .txt, .json or .ctrail.");
+            return false;
+        }
+        return await SaveAsync(new SaveChoice(path, format, File.Exists(path)));
+    }
 
     /// <summary>
     /// Copies a prompt-ready block for an AI assistant: the chosen instructions, the steps as text and as JSON.
@@ -512,6 +622,7 @@ public sealed class RecorderViewModel : BindableBase
         CheckPrivacyCommand?.RaiseCanExecuteChanged();
         CopyForAiCommand?.RaiseCanExecuteChanged();
         PaletteCommand?.RaiseCanExecuteChanged();
+        DiagnosticsCommand?.RaiseCanExecuteChanged();
         RefreshTip();
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
@@ -1332,7 +1443,7 @@ public sealed class RecorderViewModel : BindableBase
     }
 
     /// <summary>Runs the Save flow. Returns true when the recording was saved and verified.</summary>
-    public async Task<bool> SaveAsync()
+    public async Task<bool> SaveAsync(SaveChoice? preset = null)
     {
         if (!CanFire(RecorderTrigger.BeginExport)) return false;
         var session = _recording.Session;
@@ -1343,8 +1454,13 @@ public sealed class RecorderViewModel : BindableBase
             return false;
         session = _recording.Session ?? session;
         var defaultName = ExportNaming.DefaultRecordingName(session.StartedAt);
-        var choice = _files.ShowSaveDialog(defaultName, _settings.Current.OutputLocation ?? _uiState?.SuggestSavePath(defaultName));
+        var choice = preset ?? _files.ShowSaveDialog(defaultName, _settings.Current.OutputLocation ?? _uiState?.SuggestSavePath(defaultName));
         if (choice is null) return false;
+        if (!_policy.AllowsFormat(ExportFormats.Name(choice.Format)))
+        {
+            _messages.ShowError($"Your organisation does not allow saving as {ExportFormats.Name(choice.Format)}. Allowed: {string.Join(", ", _policy.AllowedFormats)}.");
+            return false;
+        }
 
         SetBusy(true);
         _machine.Fire(RecorderTrigger.BeginExport);

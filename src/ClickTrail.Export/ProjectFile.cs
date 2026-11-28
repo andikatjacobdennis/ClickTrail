@@ -232,5 +232,6 @@ public static class ProjectFile
         InspectionNote = UntrustedText.SingleLine(s.InspectionNote),
         ExcludeFromExport = s.ExcludeFromExport,
         HiddenWhat = UntrustedText.SingleLine(s.HiddenWhat, 300),
+        ProgramVersion = UntrustedText.SingleLine(s.ProgramVersion, 60),
     };
 }

@@ -39,12 +39,24 @@ public partial class MainWindow : Window
             await viewModel.OfferRecoveryAsync();
             if (viewModel.UiState is { Current.TourSeen: false } ui)
             {
-                ui.Update(s => s with { TourSeen = true });
+                ui.Update(s => s with { TourSeen = true, WhatsNewSeen = WhatsNew.Version });
                 ShowTour();
+            }
+            else if (viewModel.UiState is { } seen && seen.Current.WhatsNewSeen != WhatsNew.Version)
+            {
+                seen.Update(s => s with { WhatsNewSeen = WhatsNew.Version });
+                ShowWhatsNew();
             }
         };
         viewModel.PaletteRequested += (_, _) => new CommandPaletteWindow(_vm.PaletteEntries()) { Owner = this }.ShowDialog();
         viewModel.TourRequested += (_, _) => ShowTour();
+        viewModel.WhatsNewRequested += (_, _) => ShowWhatsNew();
+        viewModel.ExitRequested += (_, _) => Close();
+        viewModel.WindowVisibilityRequested += (_, show) =>
+        {
+            if (show) { Show(); Activate(); }
+            else Hide(); // the tray icon shows the recording; clicking it brings the window back
+        };
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -275,6 +287,9 @@ public partial class MainWindow : Window
     }
 
     private void ShowTour() => new TourWindow { Owner = IsVisible ? this : null }.ShowDialog();
+
+    private void ShowWhatsNew() => new TourWindow(new Tour.Page("What's new in ClickTrail " + WhatsNew.Version,
+        string.Join("\n", WhatsNew.Items.Select(i => "• " + i)))) { Owner = IsVisible ? this : null, Title = "What's new - ClickTrail" }.ShowDialog();
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)
     {

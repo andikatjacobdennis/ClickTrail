@@ -202,6 +202,28 @@ ClickTrail help | --version
 
 Exit codes: 0 done, 1 wrong usage, 2 failed. No window opens for these commands.
 
+Only one ClickTrail runs per user. Launching it again hands the arguments to the running copy:
+
+```
+ClickTrail <project.ctrail>                       open a project (also what a double-click does; setup registers .ctrail)
+ClickTrail /start [/sc 0|1] [/maxsc <n>] [/gui 0]  start recording (screenshots on/off, how many kept, window hidden)
+ClickTrail /stop [/output <file>]                  stop; save to the file (.zip = web archive in a ZIP, .md, .pdf, .docx...)
+```
+
+These are the options of the old step recorder that came with Windows, so existing scripts keep working. After a
+hidden (`/gui 0`) recording is saved with `/stop /output`, ClickTrail exits, as before.
+
+## For organisations and support
+
+* **Policy**: registry rules under `Software\Policies\ClickTrail` can force the privacy check, add words to find,
+  limit save types, turn off AI features and more — see [docs/POLICY.md](docs/POLICY.md). Settings shows what is managed.
+* **Bug-report mode** (Settings → Recording → *Program versions*) notes the version of the program each step
+  happened in; the Windows build is always in the details.
+* **? → Save diagnostics for support** writes a ZIP with versions, settings without personal values and the error
+  logs (exception types only) — no recordings, texts, window titles or file names.
+* **High contrast**: when a high-contrast theme is on, ClickTrail uses the system colours.
+* **? → What's new** lists the changes in this version (shown once after an update).
+
 ## Automatic privacy checks (offline)
 
 **Privacy → Check for private information** scans the step texts and, using the text recognition built into Windows,
