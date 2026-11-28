@@ -22,8 +22,15 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private readonly IDialogService? _dialogs;
 
     public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null,
-        IRegionPicker? regionPicker = null)
+        IRegionPicker? regionPicker = null, PresetStore? presets = null)
     {
+        _presets = presets ?? new PresetStore();
+        ApplyPresetCommand = new DelegateCommand(ApplyPreset, () => SelectedPreset is not null);
+        SavePresetCommand = new DelegateCommand(SavePreset, () => !string.IsNullOrWhiteSpace(NewPresetName));
+        ImportPresetCommand = new DelegateCommand(ImportPreset);
+        ExportPresetCommand = new DelegateCommand(ExportPreset, () => SelectedPreset is not null);
+        DeletePresetCommand = new DelegateCommand(DeletePreset, () => SelectedPreset is { BuiltIn: false });
+        RefreshPresets();
         _dialogs = dialogs;
         _regionPicker = regionPicker;
         PickRegionCommand = new DelegateCommand(() => _ = PickRegionAsync(), () => _regionPicker is not null);
@@ -162,6 +169,181 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         if (await _regionPicker.PickAsync() is { } r) ScopeRegion = r;
     }
 
+    // ------------------------------------------------------------ presets
+
+    private readonly PresetStore _presets;
+    private Preset? _selectedPreset;
+    private string _newPresetName = "";
+    private const string PresetFilter = "ClickTrail preset (*.ctpreset)|*.ctpreset";
+
+    public System.Collections.ObjectModel.ObservableCollection<Preset> Presets { get; } = new();
+
+    public Preset? SelectedPreset
+    {
+        get => _selectedPreset;
+        set
+        {
+            if (!SetProperty(ref _selectedPreset, value)) return;
+            RaisePropertyChanged(nameof(PresetDescription));
+            ApplyPresetCommand.RaiseCanExecuteChanged();
+            ExportPresetCommand.RaiseCanExecuteChanged();
+            DeletePresetCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string PresetDescription => _selectedPreset?.Description ?? "Choose a preset to see what it sets.";
+    public string NewPresetName
+    {
+        get => _newPresetName;
+        set { if (SetProperty(ref _newPresetName, value ?? "")) SavePresetCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public DelegateCommand ApplyPresetCommand { get; }
+    public DelegateCommand SavePresetCommand { get; }
+    public DelegateCommand ImportPresetCommand { get; }
+    public DelegateCommand ExportPresetCommand { get; }
+    public DelegateCommand DeletePresetCommand { get; }
+
+    private void RefreshPresets(string? select = null)
+    {
+        Presets.Clear();
+        foreach (var p in _presets.All()) Presets.Add(p);
+        SelectedPreset = select is null ? null : Presets.FirstOrDefault(p => p.Name == select);
+    }
+
+    /// <summary>Fills every page with the preset's values; nothing is stored until OK.</summary>
+    private void ApplyPreset()
+    {
+        if (_selectedPreset is not { } preset) return;
+        var current = _settings.Current with { OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim() };
+        var keep = (OutputLocation, SelectedStyle, SelectedTheme);
+        Load(PresetStore.Apply(current, preset));
+        (OutputLocation, SelectedStyle, SelectedTheme) = keep;
+        PresetStatus = $"\"{preset.Name}\" is filled in on every page. Select OK to use it.";
+    }
+
+    private string _presetStatus = "";
+    public string PresetStatus { get => _presetStatus; private set => SetProperty(ref _presetStatus, value); }
+
+    /// <summary>The settings as entered on all pages, or null with the errors shown.</summary>
+    private RecorderSettings? Entered()
+    {
+        var errors = Build(out var settings);
+        if (errors.Count == 0) return settings;
+        _messages.ShowError(string.Join("\n", errors));
+        return null;
+    }
+
+    private void SavePreset()
+    {
+        if (Entered() is not { } settings) return;
+        try
+        {
+            _presets.Save(NewPresetName.Trim(), "Saved from Settings", settings);
+            RefreshPresets(NewPresetName.Trim());
+            PresetStatus = $"Saved the preset \"{NewPresetName.Trim()}\".";
+            NewPresetName = "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _messages.ShowError("The preset could not be saved.\n\n" + ex.Message);
+        }
+    }
+
+    private void ImportPreset()
+    {
+        var path = _files.ShowOpenDialog(PresetFilter);
+        if (path is null) return;
+        try
+        {
+            var preset = _presets.Import(path);
+            RefreshPresets(preset.Name);
+            PresetStatus = $"Imported \"{preset.Name}\". Select Apply to use it.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            _messages.ShowError("The preset could not be imported.\n\n" + ex.Message);
+        }
+    }
+
+    private void ExportPreset()
+    {
+        if (_selectedPreset is not { } preset) return;
+        var path = _files.ShowSaveFileDialog(PresetFilter, preset.Name + PresetStore.Extension);
+        if (path is null) return;
+        try
+        {
+            _presets.Save(preset.Name, preset.Description, preset.Settings, path);
+            PresetStatus = $"Exported \"{preset.Name}\" to share with others.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _messages.ShowError("The preset could not be exported.\n\n" + ex.Message);
+        }
+    }
+
+    private void DeletePreset()
+    {
+        if (_selectedPreset is not { BuiltIn: false } preset) return;
+        if (!_messages.AskYesNo($"Delete the preset \"{preset.Name}\"?")) return;
+        _presets.Delete(preset);
+        RefreshPresets();
+    }
+
+    // ------------------------------------------------------------ find a setting
+
+    private string _findText = "";
+    private string _findResult = "";
+
+    /// <summary>Words people use for each setting, and the page it is on.</summary>
+    private static readonly (string Words, int Page, string Label)[] SettingIndex =
+    {
+        ("output location folder file save default path", 0, "Output Location"),
+        ("screen capture screenshots on off enable", 0, "Enable screen capture"),
+        ("recent screen captures number keep store how many", 0, "Number of recent screen captures"),
+        ("preset profile sop bug report tutorial training privacy first import export", 0, "Presets"),
+        ("appearance theme dark light modern classic style colours colors window", 0, "Appearance"),
+        ("click effects highlight marker halo pointer cursor size colour color opacity animation ripple", 1, "Click highlights"),
+        ("record what scope one program app application area region screen monitor", 2, "Record"),
+        ("countdown 3 2 1 delay start", 2, "Countdown"),
+        ("stop after limit steps minutes time", 2, "Stop after"),
+        ("never record ignore programs skip", 2, "Never record"),
+        ("black out mask hide window programs mail chat", 2, "Black out"),
+        ("global shortcuts hotkeys keys keyboard ctrl alt f9", 2, "Global shortcuts"),
+        ("lock locked pause", 2, "Pause when locked"),
+        ("privacy private check before saving redact secrets email phone card", 3, "Check before saving"),
+        ("password fields black out", 3, "Password fields"),
+        ("words patterns custom terms names customers regex", 3, "Words to always find"),
+    };
+
+    public string FindText
+    {
+        get => _findText;
+        set
+        {
+            if (!SetProperty(ref _findText, value ?? "")) return;
+            var words = _findText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0) { FindResult = ""; return; }
+            var hit = SettingIndex.FirstOrDefault(e => words.All(w => e.Words.Contains(w, StringComparison.OrdinalIgnoreCase)
+                                                                     || e.Label.Contains(w, StringComparison.OrdinalIgnoreCase)));
+            if (hit.Words is null) { FindResult = "No setting matches."; return; }
+            SelectedPage = hit.Page;
+            FindResult = $"{hit.Label} — on the {PageNames[hit.Page]} page";
+        }
+    }
+
+    private static readonly string[] PageNames = { "General", "Click highlights", "Recording", "Privacy" };
+    public string FindResult { get => _findResult; private set => SetProperty(ref _findResult, value); }
+
+    // ------------------------------------------------------------ shortcuts
+
+    private string _keyStart = "", _keyPause = "", _keyStop = "", _keyComment = "", _keyCapture = "";
+    public string KeyStart { get => _keyStart; set => SetProperty(ref _keyStart, value ?? ""); }
+    public string KeyPause { get => _keyPause; set => SetProperty(ref _keyPause, value ?? ""); }
+    public string KeyStop { get => _keyStop; set => SetProperty(ref _keyStop, value ?? ""); }
+    public string KeyComment { get => _keyComment; set => SetProperty(ref _keyComment, value ?? ""); }
+    public string KeyCapture { get => _keyCapture; set => SetProperty(ref _keyCapture, value ?? ""); }
+
     // ------------------------------------------------------------ privacy
 
     private bool _checkBeforeSaving = true, _hidePasswordFields = true;
@@ -199,6 +381,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         MaskedApps = string.Join(", ", o.MaskedApps);
         GlobalHotkeys = o.GlobalHotkeys;
         PauseWhenLocked = o.PauseWhenLocked;
+        var k = o.Shortcuts ?? GlobalShortcuts.Defaults;
+        (KeyStart, KeyPause, KeyStop, KeyComment, KeyCapture) = (k.StartOrResume, k.Pause, k.Stop, k.Comment, k.CaptureNow);
     }
 
     /// <summary>The recording options as entered, or an error for a field that is not a whole number.</summary>
@@ -220,8 +404,15 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             MaskedApps = ProgramNames.ParseList(MaskedApps),
             GlobalHotkeys = GlobalHotkeys,
             PauseWhenLocked = PauseWhenLocked,
+            Shortcuts = new GlobalShortcuts
+            {
+                StartOrResume = Pretty(KeyStart), Pause = Pretty(KeyPause), Stop = Pretty(KeyStop), Comment = Pretty(KeyComment), CaptureNow = Pretty(KeyCapture),
+            },
         }, null);
     }
+
+    /// <summary>"ctrl+alt+f9" is stored as "Ctrl+Alt+F9"; anything unparsable is kept as typed so validation can name it.</summary>
+    private static string Pretty(string text) => KeyCombo.Parse(text)?.ToString() ?? text.Trim();
 
     // ------------------------------------------------------------ click highlights
 
@@ -303,9 +494,10 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         if (path is not null) OutputLocation = path;
     }
 
-    /// <summary>Validates and applies. Returns the validation errors (empty on success).</summary>
-    internal IReadOnlyList<string> Apply()
+    /// <summary>The settings entered on every page; errors for fields that are not numbers.</summary>
+    private IReadOnlyList<string> Build(out RecorderSettings settings)
     {
+        settings = _settings.Current;
         if (!int.TryParse(RecentCaptureCount.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out int count))
             return new[] { $"The number of recent screen captures to store must be a whole number between {RecorderSettings.MinRecentScreenCaptureCount} and {RecorderSettings.MaxRecentScreenCaptureCount}." };
         var clicks = BuildClicks(lenient: false);
@@ -313,7 +505,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             return new[] { $"The animation duration must be a whole number of milliseconds between {ClickVisualizationSettings.MinAnimationMs} and {ClickVisualizationSettings.MaxAnimationMs}." };
         var (recording, recordingError) = BuildRecording();
         if (recording is null) return new[] { recordingError! };
-        return _settings.TryUpdate(_settings.Current with
+        settings = _settings.Current with
         {
             Recording = recording,
             Privacy = BuildPrivacy(),
@@ -323,7 +515,15 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             Clicks = clicks,
             Style = SelectedStyle,
             Theme = SelectedTheme,
-        });
+        };
+        return SettingsValidator.Validate(settings);
+    }
+
+    /// <summary>Validates and applies. Returns the validation errors (empty on success).</summary>
+    internal IReadOnlyList<string> Apply()
+    {
+        var errors = Build(out var settings);
+        return errors.Count > 0 ? errors : _settings.TryUpdate(settings);
     }
 
     private void Ok()

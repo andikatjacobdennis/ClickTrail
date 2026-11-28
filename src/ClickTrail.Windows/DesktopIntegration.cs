@@ -26,7 +26,40 @@ public sealed class DesktopIntegration : IDisposable
         new GlobalHotkey(HotkeyAction.CaptureNow, MOD_CONTROL | MOD_ALT, 0x77, "Ctrl+Alt+F8"),
     };
 
-    private const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
+    private const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
+
+    /// <summary>The shortcuts chosen in Settings (combinations that cannot be mapped to a key are left out).</summary>
+    public static IReadOnlyList<GlobalHotkey> FromSettings(ClickTrail.Core.Settings.GlobalShortcuts s)
+    {
+        var list = new List<GlobalHotkey>();
+        void Add(HotkeyAction action, string text)
+        {
+            if (ClickTrail.Core.Settings.KeyCombo.Parse(text) is not { } c || VirtualKey(c.Key) is not { } vk) return;
+            uint mods = (c.Ctrl ? MOD_CONTROL : 0) | (c.Alt ? MOD_ALT : 0) | (c.Shift ? MOD_SHIFT : 0) | (c.Win ? MOD_WIN : 0);
+            list.Add(new GlobalHotkey(action, mods, vk, c.ToString()));
+        }
+        Add(HotkeyAction.StartOrResume, s.StartOrResume);
+        Add(HotkeyAction.Pause, s.Pause);
+        Add(HotkeyAction.Stop, s.Stop);
+        Add(HotkeyAction.Comment, s.Comment);
+        Add(HotkeyAction.CaptureNow, s.CaptureNow);
+        return list;
+    }
+
+    /// <summary>The virtual-key code for a key name from <see cref="ClickTrail.Core.Settings.KeyCombo"/>.</summary>
+    internal static uint? VirtualKey(string key)
+    {
+        var name = key switch
+        {
+            "Backspace" => "Back",
+            "ScrollLock" => "Scroll",
+            _ when key.Length == 1 && char.IsDigit(key[0]) => "D" + key,
+            _ => key,
+        };
+        if (!Enum.TryParse<System.Windows.Input.Key>(name, ignoreCase: true, out var k)) return null;
+        int vk = System.Windows.Input.KeyInterop.VirtualKeyFromKey(k);
+        return vk == 0 ? null : (uint)vk;
+    }
     private const int WM_HOTKEY = 0x0312, WM_WTSSESSION_CHANGE = 0x02B1, WM_APP_TRAY = 0x8000 + 77;
     private const int WTS_SESSION_LOCK = 7, WTS_SESSION_UNLOCK = 8;
     private const int WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_CONTEXTMENU = 0x007B, NIN_SELECT = 0x0400;

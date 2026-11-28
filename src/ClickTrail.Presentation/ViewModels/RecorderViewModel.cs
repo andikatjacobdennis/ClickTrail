@@ -189,6 +189,9 @@ public sealed class RecorderViewModel : BindableBase
         OpenRecentCommand = new DelegateCommand<object>(p => { if (p is string path) _ = OpenProjectAsync(path); }, _ => CanOpenProject);
         RefreshRecent();
         CaptureNowCommand = new DelegateCommand(() => _ = CaptureNowAsync(), () => State == RecorderState.Recording);
+        PaletteCommand = new DelegateCommand(() => PaletteRequested?.Invoke(this, EventArgs.Empty), () => !_busy);
+        TourCommand = new DelegateCommand(() => TourRequested?.Invoke(this, EventArgs.Empty));
+        DismissTipCommand = new DelegateCommand(DismissTip, () => Tip is not null);
         CheckPrivacyCommand = new DelegateCommand(() => _ = CheckPrivacyAsync(beforeSave: false), () => CanEdit && _privacyUi is not null);
         RemoveIdentityCommand = new DelegateCommand(() => RemoveIdentity(), () => CanEdit);
         CopyForAiCommand = new DelegateCommand<object>(p => CopyForAi(p as ClickTrail.Export.Ai.PromptPacks.Pack ?? ClickTrail.Export.Ai.PromptPacks.All[0]),
@@ -293,6 +296,82 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand<object> EditImageCommand { get; }
     public DelegateCommand CaptureNowCommand { get; }
     public DelegateCommand CheckPrivacyCommand { get; }
+    public DelegateCommand PaletteCommand { get; }
+    public DelegateCommand TourCommand { get; }
+    public DelegateCommand DismissTipCommand { get; }
+    public event EventHandler? PaletteRequested;
+    public event EventHandler? TourRequested;
+
+    private ReviewTip? _tip;
+
+    /// <summary>The tip shown above the review (null: none).</summary>
+    public ReviewTip? Tip
+    {
+        get => _tip;
+        private set
+        {
+            if (!SetProperty(ref _tip, value)) return;
+            RaisePropertyChanged(nameof(HasTip));
+            DismissTipCommand?.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool HasTip => _tip is not null;
+
+    private void RefreshTip()
+    {
+        var session = _recording.Session;
+        Tip = session is null || State != RecorderState.Review ? null
+            : ReviewTips.Choose(session, _privacyChecked, _settings.Current.Privacy?.CheckBeforeSaving ?? true,
+                (_uiState?.Current.DismissedTips ?? Array.Empty<string>()).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>Hides the current tip for good and shows the next useful one, if any.</summary>
+    private void DismissTip()
+    {
+        if (_tip is not { } tip) return;
+        if (_uiState is null)
+        {
+            Tip = null;
+            return;
+        }
+        _uiState.Update(s => s with { DismissedTips = s.DismissedTips.Append(tip.Id).Distinct().ToList() });
+        RefreshTip();
+    }
+
+    /// <summary>Every command for the Ctrl+K palette (the palette shows only those that can run now).</summary>
+    public IReadOnlyList<PaletteEntry> PaletteEntries()
+    {
+        var list = new List<PaletteEntry>
+        {
+            new("Recording", PrimaryText, "Alt+A / Alt+U / Alt+S", PrimaryCommand),
+            new("Recording", "Stop recording and review", "Alt+O", StopCommand),
+            new("Recording", "Highlight an area and add a comment", "Alt+C", AddCommentCommand),
+            new("Recording", "Add a step with a screenshot now", GlobalShortcuts.CaptureNow, CaptureNowCommand),
+            new("Review", "Save as...", "Ctrl+S", SaveCommand),
+            new("Review", "Copy the whole guide", "Ctrl+Shift+C", CopyGuideCommand),
+            new("Review", "Check for private information", "", CheckPrivacyCommand),
+            new("Review", "Replace my user name, computer name and user folder", "", RemoveIdentityCommand),
+            new("Review", "Edit title and details", "", EditDetailsCommand),
+            new("Review", "Add a note at the start", "", AddNoteCommand),
+            new("Review", "Undo", "Ctrl+Z", UndoCommand),
+            new("Review", "Redo", "Ctrl+Y", RedoCommand),
+            new("Review", "Open the saved file", "", OpenSavedCommand),
+            new("Review", "Show the saved file in its folder", "", ShowSavedInFolderCommand),
+            new("Review", "New recording", "", NewRecordingCommand),
+            new("Anywhere", "Open a project", "Ctrl+O", OpenProjectCommand),
+            new("Anywhere", "Settings", "Ctrl+,", SettingsCommand),
+            new("Anywhere", "Keyboard shortcuts", "Ctrl+/", ShortcutsCommand),
+            new("Anywhere", "Help", "F1", HelpCommand),
+            new("Anywhere", "Quick tour", "", TourCommand),
+            new("Anywhere", "About ClickTrail", "", AboutCommand),
+        };
+        foreach (var pack in ClickTrail.Export.Ai.PromptPacks.All)
+            list.Add(new("Copy for AI", pack.Name, "", CopyForAiCommand, pack));
+        foreach (var path in RecentFiles)
+            list.Add(new("Open recent", Path.GetFileName(path), "", OpenRecentCommand, path));
+        return list;
+    }
     public DelegateCommand RemoveIdentityCommand { get; }
     public DelegateCommand<object> CopyForAiCommand { get; }
 
@@ -312,6 +391,9 @@ public sealed class RecorderViewModel : BindableBase
 
     /// <summary>Global shortcuts are on in Settings (the window registers them with the system).</summary>
     public bool GlobalHotkeysEnabled => _settings.Current.Recording?.GlobalHotkeys ?? true;
+
+    /// <summary>The keys chosen for the global shortcuts.</summary>
+    public GlobalShortcuts GlobalShortcuts => _settings.Current.Recording?.Shortcuts ?? GlobalShortcuts.Defaults;
 
     /// <summary>Remembered window positions and the last save location (null in tests).</summary>
     public UiState? UiState => _uiState;
@@ -429,6 +511,8 @@ public sealed class RecorderViewModel : BindableBase
         CaptureNowCommand?.RaiseCanExecuteChanged();
         CheckPrivacyCommand?.RaiseCanExecuteChanged();
         CopyForAiCommand?.RaiseCanExecuteChanged();
+        PaletteCommand?.RaiseCanExecuteChanged();
+        RefreshTip();
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
         PasteScreenshotCommand?.RaiseCanExecuteChanged();
@@ -861,6 +945,7 @@ public sealed class RecorderViewModel : BindableBase
     private void AfterEdit(RecordingSession session, int? focusStep)
     {
         _privacyChecked = false;
+        RefreshTip();
         BuildReview(session);
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         ReviewRebuilt?.Invoke(this, EventArgs.Empty);

@@ -54,6 +54,8 @@ public interface IFileDialogService
     SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath);
     /// <summary>Asks for a file to open (projects). Null when cancelled.</summary>
     string? ShowOpenDialog(string filter) => null;
+    /// <summary>Asks where to save a file of one type (presets). Null when cancelled.</summary>
+    string? ShowSaveFileDialog(string filter, string defaultFileName) => null;
     /// <summary>Browse for the Settings output location.</summary>
     string? BrowseOutputLocation(string? current);
 }
@@ -137,6 +139,12 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".json" => 10,
         _ => 1,
     };
+
+    public string? ShowSaveFileDialog(string filter, string defaultFileName)
+    {
+        var dialog = new SaveFileDialog { Title = "Save As", Filter = filter, FileName = defaultFileName, AddExtension = true, OverwritePrompt = true };
+        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileName : null;
+    }
 
     public string? ShowOpenDialog(string filter)
     {

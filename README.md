@@ -161,6 +161,15 @@ unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
+## Easy to find, easy to set up
+
+* **Ctrl+K command palette**: type part of any command's name; only commands that can run now are shown.
+* **Quick tour** on first start (and in the **?** menu), a contextual **tip** above the review (dismiss for good),
+  and helpful empty states.
+* **Settings** has a *Find a setting* box, four short pages, and **presets** — built in (step-by-step guide, bug
+  report, coding tutorial, training material, privacy first) or your own, exported and imported as `.ctpreset` files.
+* **Global shortcut keys** are configurable (Settings → Recording).
+
 ## Use with AI assistants
 
 * **Copy for AI** (review toolbar) copies a prompt-ready block: instructions from a prompt pack (write an SOP, test

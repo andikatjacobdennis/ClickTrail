@@ -35,6 +35,7 @@
         <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
         <KeyBinding Modifiers="Control" Key="OemComma" Command="{Binding SettingsCommand}" />
         <KeyBinding Modifiers="Control" Key="O" Command="{Binding OpenProjectCommand}" />
+        <KeyBinding Modifiers="Control" Key="K" Command="{Binding PaletteCommand}" />
         <KeyBinding Modifiers="Control+Shift" Key="C" Command="{Binding CopyGuideCommand}" />
         <KeyBinding Modifiers="Control" Key="Oem2" Command="{Binding ShortcutsCommand}" />
         <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
@@ -58,6 +59,8 @@
                         <ContextMenu x:Name="HelpMenu" Opened="HelpMenu_Opened" Closed="HelpMenu_Closed">
                             <MenuItem Header="ClickTrail _Help" Command="{Binding HelpCommand}" />
                             <MenuItem Header="_Keyboard Shortcuts" Command="{Binding ShortcutsCommand}" InputGestureText="Ctrl+/" />
+                            <MenuItem Header="_Find a command..." Command="{Binding PaletteCommand}" InputGestureText="Ctrl+K" />
+                            <MenuItem Header="Quick _tour" Command="{Binding TourCommand}" />
                             <MenuItem Header="_About ClickTrail" Command="{Binding AboutCommand}" />
                             <Separator />
                             <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" InputGestureText="Ctrl+," />
@@ -137,6 +140,31 @@
                      ToolTip="Show only steps that contain this text (Ctrl+F). Esc clears it."
                      AutomationProperties.Name="Find steps" KeyDown="SearchBox_KeyDown" />
         </DockPanel>
+
+        <!-- One helpful tip at a time above the review; "Don't show again" hides that tip for good. -->
+        <Border DockPanel.Dock="Top" Padding="10,5,6,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}"
+                Background="{DynamicResource ReviewStepTitleBackgroundBrush}" AutomationProperties.Name="Tip">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsReviewMode}" Value="True" />
+                                <Condition Binding="{Binding HasTip}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DismissTipCommand}">Don't show again</Hyperlink>
+                </TextBlock>
+                <TextBlock Text="{Binding Tip.Text}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource ReviewTextBrush}" />
+            </DockPanel>
+        </Border>
 
         <views:ReviewView x:Name="Review" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}" />
     </DockPanel>

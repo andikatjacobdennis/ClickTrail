@@ -12,6 +12,10 @@ public sealed record UiStateData
     public bool ReviewMaximized { get; init; }
     /// <summary>The last file saved: its folder and type are offered first next time.</summary>
     public string? LastSavePath { get; init; }
+    /// <summary>The first-run tour was shown.</summary>
+    public bool TourSeen { get; init; }
+    /// <summary>Review tips the user chose not to see again.</summary>
+    public IReadOnlyList<string> DismissedTips { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>

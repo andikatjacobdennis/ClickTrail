@@ -34,7 +34,17 @@ public partial class MainWindow : Window
             foreach (var w in OwnedWindows.OfType<ScreenshotViewerWindow>().ToList()) w.Close();
         };
         // Offer recordings left behind by an unexpected exit once the toolbar is visible.
-        ContentRendered += async (_, _) => await viewModel.OfferRecoveryAsync();
+        ContentRendered += async (_, _) =>
+        {
+            await viewModel.OfferRecoveryAsync();
+            if (viewModel.UiState is { Current.TourSeen: false } ui)
+            {
+                ui.Update(s => s with { TourSeen = true });
+                ShowTour();
+            }
+        };
+        viewModel.PaletteRequested += (_, _) => new CommandPaletteWindow(_vm.PaletteEntries()) { Owner = this }.ShowDialog();
+        viewModel.TourRequested += (_, _) => ShowTour();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -67,7 +77,7 @@ public partial class MainWindow : Window
     private void RegisterHotkeys()
     {
         if (_desktop is null) return;
-        if (_vm.GlobalHotkeysEnabled) _desktop.RegisterHotkeys(ClickTrail.Windows.DesktopIntegration.DefaultHotkeys);
+        if (_vm.GlobalHotkeysEnabled) _desktop.RegisterHotkeys(ClickTrail.Windows.DesktopIntegration.FromSettings(_vm.GlobalShortcuts));
         else _desktop.UnregisterHotkeys();
     }
 
@@ -263,6 +273,8 @@ public partial class MainWindow : Window
         menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Open a _project...", Command = _vm.OpenProjectCommand, InputGestureText = "Ctrl+O" });
         menu.IsOpen = true;
     }
+
+    private void ShowTour() => new TourWindow { Owner = IsVisible ? this : null }.ShowDialog();
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)
     {

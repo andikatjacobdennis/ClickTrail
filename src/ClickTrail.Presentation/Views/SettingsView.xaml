@@ -28,10 +28,33 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Three short pages instead of one tall dialog, so it fits small screens. -->
-        <TabControl x:Name="Pages" Grid.ColumnSpan="2" Width="600" MinHeight="440" SelectedIndex="{Binding SelectedPage}">
+        <!-- Find a setting: typing a word opens the page that has it. -->
+        <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,8">
+            <Grid DockPanel.Dock="Left" Width="220">
+                <TextBox x:Name="FindBox" Text="{Binding FindText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Find a setting" ToolTip="Type what you want to change, for example countdown, dark or password" />
+                <TextBlock Text="Find a setting..." IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ReviewMutedTextBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=FindBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <TextBlock Text="{Binding FindResult}" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+        </DockPanel>
+
+        <!-- Short pages instead of one tall dialog, so it fits small screens. -->
+        <TabControl x:Name="Pages" Grid.Row="1" Grid.ColumnSpan="2" Width="600" MinHeight="440" SelectedIndex="{Binding SelectedPage}">
             <TabItem Header="_General">
                 <Grid Margin="4,14,4,4">
                     <Grid.ColumnDefinitions>
@@ -39,6 +62,7 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -82,6 +106,27 @@
                                   IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" />
                     </Grid>
                 </GroupBox>
+
+                    <GroupBox Grid.Row="4" Grid.ColumnSpan="2" Header="Presets" Margin="0,16,0,0" Padding="8,6,8,8">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <ComboBox MinWidth="220" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name"
+                                          AutomationProperties.Name="Preset" />
+                                <Button Content="_Apply" Margin="6,0,0,0" Padding="10,1" Command="{Binding ApplyPresetCommand}"
+                                        ToolTip="Fill in every page with this preset (OK keeps it, Cancel forgets it)" />
+                                <Button Content="E_xport..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ExportPresetCommand}" ToolTip="Save it as a file to share" />
+                                <Button Content="_Delete" Margin="6,0,0,0" Padding="10,1" Command="{Binding DeletePresetCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding PresetDescription}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBox Width="180" Text="{Binding NewPresetName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New preset name"
+                                         ToolTip="A name for the settings as they are on all pages now" />
+                                <Button Content="_Save as preset" Margin="6,0,0,0" Padding="10,1" Command="{Binding SavePresetCommand}" />
+                                <Button Content="_Import..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ImportPresetCommand}" ToolTip="Add a preset file someone shared" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding PresetStatus}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </GroupBox>
                 </Grid>
             </TabItem>
             <TabItem Header="_Click highlights">
@@ -156,6 +201,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Label Content="_Record:" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -199,10 +245,33 @@
                                  AutomationProperties.Name="Programs blacked out in screenshots" />
 
                         <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
-                            <CheckBox Content="_Global shortcuts (Ctrl+Alt+F8 to F12)" IsChecked="{Binding GlobalHotkeys}"
+                            <CheckBox Content="_Global shortcuts (keys below)" IsChecked="{Binding GlobalHotkeys}"
                                       ToolTip="Start, pause, stop, comment and take a screenshot while another program is in front" />
                             <CheckBox Content="_Pause when the computer is locked" Margin="16,0,0,0" IsChecked="{Binding PauseWhenLocked}" />
                         </StackPanel>
+
+                        <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,8,0,0" IsEnabled="{Binding GlobalHotkeys}">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
+                                <TextBlock Text="Start/resume" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="104" Text="{Binding KeyStart, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to start or resume" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
+                                <TextBlock Text="Pause" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="104" Text="{Binding KeyPause, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to pause" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
+                                <TextBlock Text="Stop" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="104" Text="{Binding KeyStop, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to stop" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
+                                <TextBlock Text="Comment" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="104" Text="{Binding KeyComment, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to add a comment" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
+                                <TextBlock Text="Screenshot now" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="104" Text="{Binding KeyCapture, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to take a screenshot step now" />
+                            </StackPanel>
+                        </WrapPanel>
                     </Grid>
                 </Border>
             </TabItem>
@@ -222,10 +291,10 @@
             </TabItem>
         </TabControl>
 
-        <Button Grid.Row="1" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
+        <Button Grid.Row="2" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
                 MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,2" Content="_Keyboard shortcuts..."
                 Command="{Binding ShortcutsCommand}" ToolTip="Every shortcut ClickTrail understands (Ctrl+/)" />
-        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" Command="{Binding OkCommand}" />
             <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" Margin="6,0,0,0" />
         </StackPanel>

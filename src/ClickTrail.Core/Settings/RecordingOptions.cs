@@ -45,6 +45,8 @@ public sealed record RecordingOptions
     public bool GlobalHotkeys { get; init; } = true;
     /// <summary>Pause the recording when the computer is locked.</summary>
     public bool PauseWhenLocked { get; init; } = true;
+    /// <summary>The keys of the global shortcuts.</summary>
+    public GlobalShortcuts Shortcuts { get; init; } = GlobalShortcuts.Defaults;
 
     public static RecordingOptions Defaults { get; } = new();
 
@@ -53,6 +55,7 @@ public sealed record RecordingOptions
         other is not null && Scope == other.Scope && ScopeApp == other.ScopeApp && ScopeRegion == other.ScopeRegion
         && ScopeMonitor == other.ScopeMonitor && CountdownSeconds == other.CountdownSeconds && MaxSteps == other.MaxSteps
         && MaxMinutes == other.MaxMinutes && GlobalHotkeys == other.GlobalHotkeys && PauseWhenLocked == other.PauseWhenLocked
+        && Equals(Shortcuts, other.Shortcuts)
         && (IgnoredApps ?? Array.Empty<string>()).SequenceEqual(other.IgnoredApps ?? Array.Empty<string>())
         && (MaskedApps ?? Array.Empty<string>()).SequenceEqual(other.MaskedApps ?? Array.Empty<string>());
 
@@ -73,6 +76,7 @@ public sealed record RecordingOptions
         if (MaxMinutes is < 0 or > 24 * 60) yield return "The time limit must be between 0 (no limit) and 1440 minutes.";
         if ((IgnoredApps?.Count ?? 0) > MaxListEntries || (MaskedApps?.Count ?? 0) > MaxListEntries)
             yield return $"Each program list can hold at most {MaxListEntries} programs.";
+        foreach (var e in (Shortcuts ?? GlobalShortcuts.Defaults).Validate()) yield return e;
     }
 }
 

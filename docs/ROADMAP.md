@@ -211,12 +211,12 @@ connects an AI tool themselves.
 
 ## Batch 11 — Intuitive and configurable
 
-115. ⬜ Presets / profiles: SOP guide, Bug report, Coding video, Training video, Privacy-first (copy, edit, import/export)
-116. ⬜ Tabbed, searchable Settings window with plain-language descriptions
-117. ⬜ Ctrl+K command palette listing every command and its shortcut
-118. ⬜ Customisable keyboard shortcuts
-119. ⬜ First-run tour and helpful empty states
-120. ⬜ Contextual tips (e.g. "Redact suggestions found — review before saving")
+115. ✅ Presets / profiles: SOP guide, Bug report, Coding video, Training video, Privacy-first (copy, edit, import/export)
+116. ✅ Tabbed, searchable Settings window with plain-language descriptions
+117. ✅ Ctrl+K command palette listing every command and its shortcut
+118. ✅ Customisable keyboard shortcuts (global ones; in-window keys ⬜)
+119. ✅ First-run tour and helpful empty states
+120. ✅ Contextual tips (e.g. "Redact suggestions found — review before saving")
 
 ## Batch 12 — Screen-video editing (parity with the leading paid video editors)
 
