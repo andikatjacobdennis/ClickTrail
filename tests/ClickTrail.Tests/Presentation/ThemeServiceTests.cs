@@ -42,14 +42,14 @@ public class ThemeServiceTests
     }
 
     [Fact]
-    public void Classic_and_modern_metrics_define_the_same_keys()
+    public void Modern_metrics_define_every_classic_key()
     {
+        // Modern may define more: it also tightens the built-in control sizes of the modern look (compact theme).
         StaTest.Run(() =>
         {
             var classic = Keys(Load(ThemeService.DictionariesFor(ThemeVariant.Classic).Metrics));
             var modern = Keys(Load(ThemeService.DictionariesFor(ThemeVariant.ModernLight).Metrics));
-            Assert.True(classic.SetEquals(modern), "metrics keys differ: " +
-                string.Join(", ", classic.Except(modern).Concat(modern.Except(classic))));
+            Assert.True(classic.IsSubsetOf(modern), "missing from modern: " + string.Join(", ", classic.Except(modern)));
         });
     }
 

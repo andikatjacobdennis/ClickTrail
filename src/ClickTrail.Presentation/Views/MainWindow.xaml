@@ -34,6 +34,8 @@
         <KeyBinding Modifiers="Control+Shift" Key="Z" Command="{Binding RedoCommand}" />
         <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
         <KeyBinding Modifiers="Control" Key="OemComma" Command="{Binding SettingsCommand}" />
+        <KeyBinding Modifiers="Control" Key="O" Command="{Binding OpenProjectCommand}" />
+        <KeyBinding Modifiers="Control+Shift" Key="C" Command="{Binding CopyGuideCommand}" />
         <KeyBinding Modifiers="Control" Key="Oem2" Command="{Binding ShortcutsCommand}" />
         <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
     </Window.InputBindings>
@@ -88,14 +90,26 @@
                             ctl:ToolbarAssist.Icon="{StaticResource IconStop}" ToolTip="Stop Record (Alt+O)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding AddCommentCommand}" Content="Add Comment"
                             ctl:ToolbarAssist.Icon="{StaticResource IconComment}" ToolTip="Add Comment (Alt+C)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Open" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ToolTip="Open a saved ClickTrail project or a recent file (Ctrl+O)"
+                            AutomationProperties.Name="Open" />
                 </StackPanel>
 
                 <!-- Review toolbar -->
                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}">
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewRecordingCommand}" Content="New Recording"
                             ctl:ToolbarAssist.Icon="{StaticResource IconRecord}" ToolTip="New Recording" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Open" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ToolTip="Open a saved ClickTrail project or a recent file (Ctrl+O)"
+                            AutomationProperties.Name="Open" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="Save"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save (Ctrl+S)" />
+                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save as Markdown, DOCX, PDF, web page, text or project (Ctrl+S)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CopyGuideCommand}" Content="Copy"
+                            ToolTip="Copy the whole guide with screenshots, to paste into a document or e-mail (Ctrl+Shift+C)" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding OpenSavedCommand}" Content="Open file"
+                            ToolTip="Open the file you just saved" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="Show in folder"
+                            ToolTip="Show the saved file in its folder" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="Undo"
                             ToolTip="Undo the last edit (Ctrl+Z)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" Content="Redo"

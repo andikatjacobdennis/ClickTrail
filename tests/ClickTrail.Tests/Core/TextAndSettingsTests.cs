@@ -157,7 +157,7 @@ public class SettingsTests
     [Theory]
     [InlineData("relative\\file.zip")]
     [InlineData("C:\\definitely-missing-folder-7f3a\\x.zip")]
-    [InlineData("C:\\Windows\\x.txt")]
+    [InlineData("C:\\Windows\\x.exe")]
     public void Rejects_invalid_output_locations(string path)
     {
         Assert.NotEmpty(SettingsValidator.Validate(new RecorderSettings { OutputLocation = path }));

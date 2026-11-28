@@ -18,6 +18,8 @@ public static class ShortcutCatalog
         new ShortcutInfo("Recording", "Stop recording and review", "Alt+O"),
         new ShortcutInfo("Recording", "Highlight an area and add a comment", "Alt+C"),
         new ShortcutInfo("Review", "Save", "Ctrl+S"),
+        new ShortcutInfo("Review", "Copy the whole guide", "Ctrl+Shift+C"),
+        new ShortcutInfo("Anywhere", "Open a project or a recent file", "Ctrl+O"),
         new ShortcutInfo("Review", "Undo the last edit", "Ctrl+Z"),
         new ShortcutInfo("Review", "Redo", "Ctrl+Y or Ctrl+Shift+Z"),
         new ShortcutInfo("Review", "Find steps", "Ctrl+F"),

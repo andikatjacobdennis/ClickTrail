@@ -21,6 +21,10 @@ public enum ExportFormat
     Html,
     /// <summary>A ZIP archive with "name/name.html" and "name/screenshots/step-NNNN.png" (relative links).</summary>
     HtmlZip,
+    /// <summary>Plain text (UTF-8) for tickets, chat and e-mail.</summary>
+    Text,
+    /// <summary>A ClickTrail project (".ctrail") that can be opened again and edited.</summary>
+    Project,
 }
 
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
@@ -98,6 +102,10 @@ public sealed class RecordingExporter : IExportService
                     (stream, sources, notes) => PdfDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Html => ExportSingleFile(request.Session, full, ".html", request.OverwriteConfirmed,
                     (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
+                ExportFormat.Text => ExportSingleFile(request.Session, full, ".txt", request.OverwriteConfirmed,
+                    (stream, _, _) => stream.Write(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(PlainTextDocumentWriter.Write(request.Session))).ToArray()), ct),
+                ExportFormat.Project => ExportSingleFile(request.Session, full, ProjectFile.Extension, request.OverwriteConfirmed,
+                    (stream, sources, _) => ProjectFile.Write(stream, request.Session, sources, ct), ct),
                 ExportFormat.HtmlZip => ExportSingleFile(request.Session, full, ".zip", request.OverwriteConfirmed,
                     (stream, sources, notes) => WriteHtmlZip(stream, request.Session, ExportNaming.SafeName(Path.GetFileNameWithoutExtension(full)),
                         sources, notes, ct, progress), ct),
@@ -320,7 +328,7 @@ public sealed class RecordingExporter : IExportService
             var info = new FileInfo(temp);
             if (!info.Exists || info.Length == 0)
                 throw new ExportException(ExportError.WriteFailed, "The file could not be verified after writing.");
-            if (extension is ".docx" or ".zip")
+            if (extension is ".docx" or ".zip" or ProjectFile.Extension)
             {
                 using var check = ZipFile.OpenRead(temp);
                 if (check.Entries.Count == 0) throw new ExportException(ExportError.WriteFailed, "The file could not be verified after writing.");

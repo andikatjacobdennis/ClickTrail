@@ -91,6 +91,13 @@ screenshot (click a screenshot to enlarge it; Left/Right move between steps). **
 | PDF document (*.pdf) | an A4 PDF with screenshots, page breaks that never split an image, and page numbers |
 | Web page, single file (*.html) | one self-contained page (screenshots embedded) that works offline in any browser, light or dark |
 | Web page with screenshots folder in ZIP File (*.zip) | `name/name.html` + `name/screenshots/…` with relative links |
+| Plain text (*.txt) | the steps and their details as UTF-8 text, for knowledge bases, tickets and chat |
+| ClickTrail project, to edit later (*.ctrail) | a ZIP with `project.json` and the screenshots; **Open** (Ctrl+O) brings it back into the review |
+
+After saving, **Open file** and **Show in folder** appear on the toolbar, and the file joins the **Open** menu of
+recent files. **Copy** (Ctrl+Shift+C) puts the whole guide on the clipboard as rich text with screenshots plus plain
+text; the **Copy** link on a step copies its screenshot and text. Opening a project validates it first (format,
+version, sizes, file names, text), so a damaged or hostile file is refused or loses only the bad parts.
 
 Every format puts each step's **additional details directly under its screenshot**, and every format is free and
 unlimited. All of them are written to a hidden temporary file first and only appear at the destination once

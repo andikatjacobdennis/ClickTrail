@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using ClickTrail.Presentation.Controls;
 using ClickTrail.Presentation.ViewModels;
@@ -94,6 +94,33 @@ public partial class MainWindow : Window
             SearchBox.Clear();
             e.Handled = true;
         }
+    }
+
+    /// <summary>Open: a menu of recent files plus "Open a project…" (or straight to the dialog when there are none).</summary>
+    private void OpenButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button button) return;
+        e.Handled = true;
+        if (!_vm.OpenProjectCommand.CanExecute()) return;
+        if (!_vm.HasRecentFiles)
+        {
+            if (_vm.OpenProjectCommand.CanExecute()) _vm.OpenProjectCommand.Execute();
+            return;
+        }
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var path in _vm.RecentFiles)
+        {
+            menu.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = System.IO.Path.GetFileName(path).Replace("_", "__"),
+                ToolTip = path,
+                Command = _vm.OpenRecentCommand,
+                CommandParameter = path,
+            });
+        }
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Open a _project...", Command = _vm.OpenProjectCommand, InputGestureText = "Ctrl+O" });
+        menu.IsOpen = true;
     }
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)

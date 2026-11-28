@@ -44,6 +44,8 @@ public static class PresentationRegistrations
         r.RegisterSingleton<IMessageService, MessageBoxService>();
         r.RegisterSingleton<IThemeService, ThemeService>();
         r.RegisterSingleton<IStepEditUi, StepEditUi>();
+        r.RegisterSingleton<IClipboardService, ClipboardService>();
+        r.RegisterInstance(sessionRoot is null ? new RecentFiles() : new RecentFiles(Path.Combine(sessionRoot, "recent.json")));
         r.RegisterSingleton<IFileDialogService, Win32FileDialogService>();
         r.RegisterSingleton<IShellService, ShellService>();
         r.RegisterSingleton<ICommentUi, CommentUi>();

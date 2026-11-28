@@ -65,6 +65,9 @@
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Next_Click">Next</Hyperlink>
                         <Run Text="   " />
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.CopyStepCommand, ElementName=Root}"
+                                   CommandParameter="{Binding}" ToolTip="Copy this step's screenshot and text, to paste into chat or a ticket">Copy</Hyperlink>
+                        <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditStepCommand, ElementName=Root}"
                                    CommandParameter="{Binding}" ToolTip="Change the description or the note of this step">Edit...</Hyperlink>
                         <Run Text=" " />

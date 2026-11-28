@@ -89,15 +89,15 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 22. ✅ Single-file HTML (images embedded, works offline in any browser)
 23. ✅ PDF
 24. ✅ DOCX document
-25. ⬜ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
-26. ⬜ Copy one step (image + text)
+25. ✅ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
+26. ✅ Copy one step (image + text)
 27. ⬜ Title page: title, author, date, logo, summary
 28. ⬜ Export templates / brand colours
 29. ⬜ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
-30. ⬜ Plain text / HTML for knowledge bases
-31. ⬜ Open the result or its folder after saving
-32. ⬜ Recent recordings list (reopen, export again)
-33. ⬜ Save / open a project file (`.srproj`) to keep editing later
+30. ✅ Plain text / HTML for knowledge bases
+31. ✅ Open the result or its folder after saving
+32. ✅ Recent recordings list (reopen, export again)
+33. ✅ Save / open a project file (`.ctrail`) to keep editing later
 34. ⬜ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
 35. ⬜ Choose which steps to export (selection)
 36. ⬜ Image format and quality (PNG / JPEG / WebP, max width)

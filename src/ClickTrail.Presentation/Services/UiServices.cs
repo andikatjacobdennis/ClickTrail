@@ -52,6 +52,8 @@ public interface IFileDialogService
 {
     /// <summary>Shows the Save dialog. Returns null when cancelled.</summary>
     SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath);
+    /// <summary>Asks for a file to open (projects). Null when cancelled.</summary>
+    string? ShowOpenDialog(string filter) => null;
     /// <summary>Browse for the Settings output location.</summary>
     string? BrowseOutputLocation(string? current);
 }
@@ -66,7 +68,12 @@ public sealed class Win32FileDialogService : IFileDialogService
         "DOCX document (*.docx)|*.docx|" +
         "PDF document (*.pdf)|*.pdf|" +
         "Web page, single file (*.html)|*.html|" +
-        "Web page with screenshots folder in ZIP File (*.zip)|*.zip";
+        "Web page with screenshots folder in ZIP File (*.zip)|*.zip|" +
+        "Plain text (*.txt)|*.txt|" +
+        "ClickTrail project, to edit later (*.ctrail)|*.ctrail";
+
+    /// <summary>Filter for opening saved projects.</summary>
+    public const string OpenFilter = "ClickTrail project (*.ctrail)|*.ctrail";
 
     public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath)
     {
@@ -106,6 +113,8 @@ public sealed class Win32FileDialogService : IFileDialogService
             ".docx" => ExportFormat.Docx,
             ".pdf" => ExportFormat.Pdf,
             ".html" or ".htm" => ExportFormat.Html,
+            ".txt" => ExportFormat.Text,
+            ".ctrail" => ExportFormat.Project,
             _ => filterIndex switch
             {
                 3 => ExportFormat.MarkdownZip,
@@ -121,8 +130,17 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".docx" => 4,
         ".pdf" => 5,
         ".html" or ".htm" => 6,
+        ".txt" => 8,
+        ".ctrail" => 9,
         _ => 1,
     };
+
+    public string? ShowOpenDialog(string filter)
+    {
+        var dialog = new OpenFileDialog { Title = "Open", Filter = filter, CheckFileExists = true, Multiselect = false };
+        var owner = Application.Current?.MainWindow;
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    }
 
     public string? BrowseOutputLocation(string? current)
     {
@@ -142,6 +160,10 @@ public sealed class Win32FileDialogService : IFileDialogService
 public interface IShellService
 {
     void OpenHelp();
+    /// <summary>Opens a file with its default app.</summary>
+    void OpenFile(string path) { }
+    /// <summary>Shows a file selected in the file manager.</summary>
+    void ShowInFolder(string path) { }
 }
 
 public sealed class ShellService : IShellService
@@ -152,6 +174,22 @@ public sealed class ShellService : IShellService
         var path = Path.Combine(AppContext.BaseDirectory, "Help", "ClickTrailHelp.html");
         if (!File.Exists(path)) return;
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
+    public void OpenFile(string path)
+    {
+        if (!File.Exists(path)) return;
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { /* no app is associated with this file type */ }
+    }
+
+    public void ShowInFolder(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path)) return;
+        var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+        psi.ArgumentList.Add("/select," + path);
+        try { Process.Start(psi)?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 }
 

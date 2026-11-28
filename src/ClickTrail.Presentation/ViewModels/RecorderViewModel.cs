@@ -41,6 +41,9 @@ public sealed class RecorderViewModel : BindableBase
     private readonly ISessionEditor _editor;
     private readonly IReviewEditor _review;
     private readonly IStepEditUi _editUi;
+    private readonly IClipboardService? _clipboard;
+    private readonly RecentFiles? _recent;
+    private string? _lastSavedPath;
     private string _searchText = "";
     private Guid _reviewSessionId;
     private Guid _cachedImagesFor;
@@ -70,8 +73,13 @@ public sealed class RecorderViewModel : BindableBase
         ILiveClickOverlay overlay,
         ISessionEditor editor,
         IStepEditUi? editUi = null,
-        IReviewEditor? review = null)
+        IReviewEditor? review = null,
+        IClipboardService? clipboard = null,
+        RecentFiles? recent = null)
     {
+        _clipboard = clipboard;
+        _recent = recent;
+        if (_recent is not null) _recent.Changed += (_, _) => Post(RefreshRecent);
         _review = review ?? new ReviewEditor(store);
         _editUi = editUi ?? NullStepEditUi.Instance;
         _overlay = overlay;
@@ -144,6 +152,13 @@ public sealed class RecorderViewModel : BindableBase
             p => CanEdit && p is StepViewModel s && s.Number < (_recording.Session?.Steps.Count ?? 0));
         AddNoteCommand = new DelegateCommand<object>(p => Post(() => AddNote(p as StepViewModel)), _ => CanEdit);
         EditDetailsCommand = new DelegateCommand(() => Post(() => EditDetails()), () => CanEdit);
+        CopyGuideCommand = new DelegateCommand(() => CopyGuide(), () => State == RecorderState.Review && _recording.Session is not null);
+        CopyStepCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) CopyStep(s); }, p => p is StepViewModel);
+        OpenSavedCommand = new DelegateCommand(() => { if (_lastSavedPath is { } p) _shell.OpenFile(p); }, () => _lastSavedPath is not null);
+        ShowSavedInFolderCommand = new DelegateCommand(() => { if (_lastSavedPath is { } p) _shell.ShowInFolder(p); }, () => _lastSavedPath is not null);
+        OpenProjectCommand = new DelegateCommand(() => _ = BrowseAndOpenProjectAsync(), () => CanOpenProject);
+        OpenRecentCommand = new DelegateCommand<object>(p => { if (p is string path) _ = OpenProjectAsync(path); }, _ => CanOpenProject);
+        RefreshRecent();
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
     }
@@ -248,6 +263,40 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand UndoCommand { get; }
     public DelegateCommand RedoCommand { get; }
 
+    public DelegateCommand CopyGuideCommand { get; }
+    public DelegateCommand<object> CopyStepCommand { get; }
+    public DelegateCommand OpenSavedCommand { get; }
+    public DelegateCommand ShowSavedInFolderCommand { get; }
+    public DelegateCommand OpenProjectCommand { get; }
+    public DelegateCommand<object> OpenRecentCommand { get; }
+
+    /// <summary>Recently saved or opened files, newest first (for the Open menu).</summary>
+    public ObservableCollection<string> RecentFiles { get; } = new();
+    public bool HasRecentFiles => RecentFiles.Count > 0;
+
+    /// <summary>The file written by the last successful save in this review (for Open / Show in folder).</summary>
+    public string? LastSavedPath
+    {
+        get => _lastSavedPath;
+        private set
+        {
+            if (!SetProperty(ref _lastSavedPath, value)) return;
+            RaisePropertyChanged(nameof(HasSavedFile));
+            OpenSavedCommand?.RaiseCanExecuteChanged();
+            ShowSavedInFolderCommand?.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool HasSavedFile => _lastSavedPath is not null;
+    private bool CanOpenProject => !_busy && State is RecorderState.Idle or RecorderState.Review;
+
+    private void RefreshRecent()
+    {
+        RecentFiles.Clear();
+        foreach (var f in _recent?.Items ?? Array.Empty<string>()) RecentFiles.Add(f);
+        RaisePropertyChanged(nameof(HasRecentFiles));
+    }
+
     public bool CanUndo => CanEdit && _recording.Session is { } s && _review.CanUndo(s);
     public bool CanRedo => CanEdit && _recording.Session is { } s && _review.CanRedo(s);
 
@@ -315,6 +364,9 @@ public sealed class RecorderViewModel : BindableBase
         EditDetailsCommand?.RaiseCanExecuteChanged();
         UndoCommand?.RaiseCanExecuteChanged();
         RedoCommand?.RaiseCanExecuteChanged();
+        CopyGuideCommand?.RaiseCanExecuteChanged();
+        OpenProjectCommand?.RaiseCanExecuteChanged();
+        OpenRecentCommand?.RaiseCanExecuteChanged();
         RaisePropertyChanged(nameof(CanUndo));
         RaisePropertyChanged(nameof(CanRedo));
     }
@@ -558,6 +610,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (session.Id != _reviewSessionId)
         {
+            LastSavedPath = null; // a different recording: nothing saved from it yet
             // A different recording: start without a filter.
             _reviewSessionId = session.Id;
             _searchText = "";
@@ -762,8 +815,10 @@ public sealed class RecorderViewModel : BindableBase
                 _saveProgress = total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots";
                 RaisePropertyChanged(nameof(Title));
             });
-            await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed), progress, ct);
+            var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed), progress, ct);
             session.IsSaved = true;
+            LastSavedPath = result.OutputPath;
+            _recent?.Add(result.OutputPath);
             _editor.PurgeRemovedScreenshots(session);
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));
@@ -856,6 +911,90 @@ public sealed class RecorderViewModel : BindableBase
     {
         try { _store.Delete(id); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // ------------------------------------------------------------------ sharing and projects
+
+    /// <summary>Copies the whole guide: rich text with screenshots (word processors, e-mail) and plain text.</summary>
+    public bool CopyGuide()
+    {
+        var session = _recording.Session;
+        if (session is null || _clipboard is null) return false;
+        var images = session.Steps.Where(s => s.HasScreenshot)
+            .Select(s => (s.Number, Path: _store.ResolveScreenshot(session.Id, s.ScreenshotFile)))
+            .Where(x => x.Path is not null)
+            .ToDictionary(x => x.Number, x => new Uri(x.Path!).AbsoluteUri);
+        var html = HtmlDocumentWriter.Write(session, images);
+        bool ok = _clipboard.SetGuide(html, PlainTextDocumentWriter.Write(session));
+        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        return ok;
+    }
+
+    /// <summary>Copies one step: its screenshot as an image plus its text (chat apps and tickets paste the image).</summary>
+    public bool CopyStep(StepViewModel step)
+    {
+        if (_clipboard is null) return false;
+        var s = step.Step;
+        var text = new System.Text.StringBuilder().Append(s.Number).Append(". ").Append(StepText.Heading(s));
+        if (!s.IsNote && s.Action != ActionKind.Comment) text.Append("\r\n").Append(s.Description);
+        if (s.IsNote) text.Append("\r\n").Append(s.Description);
+        else if (s.Comment is { Length: > 0 } c) text.Append("\r\nNote: ").Append(c);
+        var path = step.ScreenshotPath;
+        var image = path is null ? null : StepViewModel.LoadImage(path, maxWidth: 0);
+        var html = "<p><b>" + System.Net.WebUtility.HtmlEncode(s.Number + ". " + StepText.Heading(s)) + "</b><br>"
+                   + System.Net.WebUtility.HtmlEncode(s.Description) + "</p>"
+                   + (path is null ? "" : $"<img src=\"{new Uri(path).AbsoluteUri}\" alt=\"Screenshot for step {s.Number}\">");
+        bool ok = _clipboard.SetStep(image, html, text.ToString());
+        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        return ok;
+    }
+
+    private async Task BrowseAndOpenProjectAsync()
+    {
+        var path = _files.ShowOpenDialog(Win32FileDialogService.OpenFilter);
+        if (path is not null) await OpenProjectAsync(path);
+    }
+
+    /// <summary>Opens a saved ClickTrail project for review and editing (the current review is closed first).</summary>
+    public async Task<bool> OpenProjectAsync(string path)
+    {
+        if (!CanOpenProject) return false;
+        if (!File.Exists(path))
+        {
+            _recent?.Remove(path);
+            _messages.ShowError($"The file \"{path}\" no longer exists.");
+            return false;
+        }
+        if (State == RecorderState.Review)
+        {
+            if (!await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before opening another one?")) return false;
+            TryCloseSession(deleteData: true);
+            ReviewItems.Clear();
+            _machine.Fire(RecorderTrigger.Reset);
+        }
+        RecordingSession session;
+        try
+        {
+            SetBusy(true);
+            session = await Task.Run(() => ProjectFile.Import(path, _store));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                                       or System.Text.Json.JsonException or NotSupportedException)
+        {
+            _messages.ShowError("The project could not be opened.\n\n" + ex.Message);
+            return false;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+        _recording.OpenForReview(session);
+        BuildReview(session);
+        _machine.Fire(RecorderTrigger.OpenRecovered);
+        LastSavedPath = path;
+        _recent?.Add(path);
+        RaiseCommands();
+        return true;
     }
 
     /// <summary>For a finished session: true when it is saved, the user saved it now, or chose not to save.</summary>

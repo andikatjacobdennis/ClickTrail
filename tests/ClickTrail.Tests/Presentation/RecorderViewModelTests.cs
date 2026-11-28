@@ -97,6 +97,8 @@ internal sealed class FakeFiles : IFileDialogService
     public int Shown;
     public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath) { Shown++; return Choice; }
     public string? BrowseOutputLocation(string? current) => null;
+    public string? OpenPath;
+    public string? ShowOpenDialog(string filter) => OpenPath;
 }
 
 internal sealed class FakeCommentUi : ICommentUi
@@ -155,6 +157,10 @@ internal sealed class FakeEditor : ClickTrail.Core.Editing.ISessionEditor
 internal sealed class NullShell : IShellService
 {
     public void OpenHelp() { }
+    public List<string> Opened { get; } = new();
+    public List<string> Revealed { get; } = new();
+    public void OpenFile(string path) => Opened.Add(path);
+    public void ShowInFolder(string path) => Revealed.Add(path);
 }
 
 public class RecorderViewModelTests
