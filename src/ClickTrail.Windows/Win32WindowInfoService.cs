@@ -111,6 +111,33 @@ public sealed class Win32WindowInfoService : IWindowInfoService
         return (exe, description);
     }
 
+    /// <summary>Visible, not minimised, not hidden-by-the-system top-level windows, front to back.</summary>
+    public IReadOnlyList<VisibleWindow> VisibleWindows()
+    {
+        var result = new List<VisibleWindow>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (result.Count >= 400) return false;
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+            if (DwmGetCloaked(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (Describe(hwnd) is not { Bounds: { IsEmpty: false } b } target || target.IsRecorderOwned) return true;
+            result.Add(new VisibleWindow(b, ProcessInfo(target.ProcessId).Exe));
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
+
+    private const int DWMWA_CLOAKED = 14;
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int DwmGetCloaked(IntPtr hwnd, int attr, out int value, int size);
+
     private static readonly int[] ModifierKeys = { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C };
 
     public IReadOnlyCollection<int> GetHeldModifierKeys() =>

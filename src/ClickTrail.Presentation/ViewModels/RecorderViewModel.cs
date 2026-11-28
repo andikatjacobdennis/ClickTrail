@@ -42,6 +42,10 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IReviewEditor _review;
     private readonly IStepEditUi _editUi;
     private readonly IClipboardService? _clipboard;
+    private readonly ICountdownUi? _countdown;
+    private readonly UiState? _uiState;
+    private int _recordingGeneration;
+    private bool _autoStopping;
     private readonly RecentFiles? _recent;
     private string? _lastSavedPath;
     private string _searchText = "";
@@ -75,8 +79,12 @@ public sealed class RecorderViewModel : BindableBase
         IStepEditUi? editUi = null,
         IReviewEditor? review = null,
         IClipboardService? clipboard = null,
-        RecentFiles? recent = null)
+        RecentFiles? recent = null,
+        ICountdownUi? countdown = null,
+        UiState? uiState = null)
     {
+        _countdown = countdown;
+        _uiState = uiState;
         _clipboard = clipboard;
         _recent = recent;
         if (_recent is not null) _recent.Changed += (_, _) => Post(RefreshRecent);
@@ -102,7 +110,7 @@ public sealed class RecorderViewModel : BindableBase
             UpdateOverlay();
             RaiseStateProperties();
         };
-        _recording.StepRecorded += (_, _) => Post(() => RecordedStepCount++);
+        _recording.StepRecorded += (_, _) => Post(() => { RecordedStepCount++; CheckStepLimit(); });
         if (_recording is IResourceAwareRecording resourceAware)
         {
             resourceAware.ResourceLevelChanged += (_, level) => Post(() =>
@@ -172,6 +180,8 @@ public sealed class RecorderViewModel : BindableBase
         OpenProjectCommand = new DelegateCommand(() => _ = BrowseAndOpenProjectAsync(), () => CanOpenProject);
         OpenRecentCommand = new DelegateCommand<object>(p => { if (p is string path) _ = OpenProjectAsync(path); }, _ => CanOpenProject);
         RefreshRecent();
+        CaptureNowCommand = new DelegateCommand(() => _ = CaptureNowAsync(), () => State == RecorderState.Recording);
+        _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
     }
@@ -242,7 +252,7 @@ public sealed class RecorderViewModel : BindableBase
     public int RecordedStepCount
     {
         get => _recordedStepCount;
-        private set => SetProperty(ref _recordedStepCount, value);
+        private set { if (SetProperty(ref _recordedStepCount, value)) RaisePropertyChanged(nameof(StatusLine)); }
     }
 
     public ObservableCollection<object> ReviewItems { get; } = new();
@@ -269,6 +279,13 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand<object> RedactCommand { get; }
     public DelegateCommand<object> RemoveStepCommand { get; }
     public DelegateCommand<object> EditImageCommand { get; }
+    public DelegateCommand CaptureNowCommand { get; }
+
+    /// <summary>Global shortcuts are on in Settings (the window registers them with the system).</summary>
+    public bool GlobalHotkeysEnabled => _settings.Current.Recording?.GlobalHotkeys ?? true;
+
+    /// <summary>Remembered window positions and the last save location (null in tests).</summary>
+    public UiState? UiState => _uiState;
     public DelegateCommand<object> ReplaceScreenshotCommand { get; }
     public DelegateCommand<object> PasteScreenshotCommand { get; }
     public DelegateCommand<object> RevertImageCommand { get; }
@@ -359,6 +376,8 @@ public sealed class RecorderViewModel : BindableBase
         RaisePropertyChanged(nameof(IsReviewMode));
         RaisePropertyChanged(nameof(PrimaryAction));
         RaisePropertyChanged(nameof(PrimaryText));
+        RaisePropertyChanged(nameof(StatusLine));
+        RaisePropertyChanged(nameof(IsRecordingOrPaused));
         RaisePropertyChanged(nameof(PrimaryToolTip));
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         RaiseCommands();
@@ -378,6 +397,7 @@ public sealed class RecorderViewModel : BindableBase
         RedactCommand?.RaiseCanExecuteChanged();
         RemoveStepCommand?.RaiseCanExecuteChanged();
         EditImageCommand?.RaiseCanExecuteChanged();
+        CaptureNowCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
         PasteScreenshotCommand?.RaiseCanExecuteChanged();
         RevertImageCommand?.RaiseCanExecuteChanged();
@@ -423,14 +443,26 @@ public sealed class RecorderViewModel : BindableBase
     public async Task StartAsync()
     {
         if (!CanFire(RecorderTrigger.Start)) return;
+        int countdown = _settings.Current.Recording?.CountdownSeconds ?? 0;
+        if (countdown > 0 && _countdown is not null)
+        {
+            bool go;
+            SetBusy(true); // no second start while counting down
+            try { go = await _countdown.RunAsync(countdown); }
+            finally { SetBusy(false); }
+            if (!go || !CanFire(RecorderTrigger.Start)) return;
+        }
         SetBusy(true);
         try
         {
             RecordedStepCount = 0;
             _pipelineErrorShown = false;
             _observationFailureHandled = false;
+            _autoStopping = false;
+            PausedByLock = false;
             _machine.Fire(RecorderTrigger.Start);
             await _recording.StartAsync();
+            StartTimeLimit(++_recordingGeneration);
         }
         catch (Exception ex)
         {
@@ -442,6 +474,104 @@ public sealed class RecorderViewModel : BindableBase
         {
             SetBusy(false);
         }
+    }
+
+    // ------------------------------------------------------------------ limits, capture now, shortcuts, lock
+
+    /// <summary>"Recording · 12 steps" for the floating pill and the tray tooltip.</summary>
+    public string StatusLine => State switch
+    {
+        RecorderState.Recording => $"Recording · {RecordedStepCount} {(RecordedStepCount == 1 ? "step" : "steps")}",
+        RecorderState.Paused => $"Paused{(PausedByLock ? " (screen locked)" : "")} · {RecordedStepCount} {(RecordedStepCount == 1 ? "step" : "steps")}",
+        _ => "ClickTrail",
+    };
+
+    public bool IsRecordingOrPaused => State is RecorderState.Recording or RecorderState.Paused;
+
+    private bool _pausedByLock;
+
+    /// <summary>True when the recording was paused because the computer was locked.</summary>
+    public bool PausedByLock
+    {
+        get => _pausedByLock;
+        private set { if (SetProperty(ref _pausedByLock, value)) RaisePropertyChanged(nameof(StatusLine)); }
+    }
+
+    private void CheckStepLimit()
+    {
+        int max = _settings.Current.Recording?.MaxSteps ?? 0;
+        if (max > 0 && RecordedStepCount >= max && IsRecordingOrPaused && !_autoStopping)
+            _ = AutoStopAsync(_recordingGeneration, $"the limit of {max} steps");
+    }
+
+    private void StartTimeLimit(int generation)
+    {
+        int minutes = _settings.Current.Recording?.MaxMinutes ?? 0;
+        if (minutes <= 0) return;
+        _ = Task.Delay(TimeSpan.FromMinutes(minutes)).ContinueWith(
+            _ => Post(() => _ = AutoStopAsync(generation, $"the time limit of {minutes} {(minutes == 1 ? "minute" : "minutes")}")),
+            TaskScheduler.Default);
+    }
+
+    /// <summary>Stops by itself at a limit (only the recording the limit belongs to, and only once).</summary>
+    internal async Task AutoStopAsync(int generation, string reason)
+    {
+        if (generation != _recordingGeneration || _autoStopping || !IsRecordingOrPaused) return;
+        _autoStopping = true;
+        if (State == RecorderState.Paused) await ResumeAsync();
+        await StopAsync();
+        if (State == RecorderState.Review) _messages.ShowInformation($"Recording stopped by itself: it reached {reason}.");
+    }
+
+    /// <summary>Adds a step with a screenshot of the screen under the pointer right now (Ctrl+Alt+F8).</summary>
+    public async Task<bool> CaptureNowAsync()
+    {
+        if (State != RecorderState.Recording || _recording.Session is null) return false;
+        long timestamp = _clock.Timestamp;
+        ClickTrail.Core.Imaging.CapturedFrame? frame = null;
+        string? failure = null;
+        if (_settings.Current.EnableScreenCapture)
+        {
+            try
+            {
+                var r = _capture.CaptureMonitorAt(_capture.GetCursorPosition() ?? default);
+                frame = r.Frame;
+                failure = r.FailureReason;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failure = "unexpected capture error (" + ex.GetType().Name + ")";
+            }
+        }
+        try
+        {
+            await _recording.AddCommentAsync(new CommentInput("", null, frame, failure, timestamp, "Screenshot taken"));
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // the recording stopped meanwhile
+        }
+    }
+
+    /// <summary>A global shortcut was pressed (works while another app is in front).</summary>
+    public Task HandleHotkeyAsync(ClickTrail.Windows.HotkeyAction action) => action switch
+    {
+        ClickTrail.Windows.HotkeyAction.StartOrResume when State == RecorderState.Paused => ResumeAsync(),
+        ClickTrail.Windows.HotkeyAction.StartOrResume when CanFire(RecorderTrigger.Start) => StartAsync(),
+        ClickTrail.Windows.HotkeyAction.Pause => PauseAsync(),
+        ClickTrail.Windows.HotkeyAction.Stop => StopAsync(),
+        ClickTrail.Windows.HotkeyAction.Comment => AddCommentAsync(),
+        ClickTrail.Windows.HotkeyAction.CaptureNow => CaptureNowAsync(),
+        _ => Task.CompletedTask,
+    };
+
+    /// <summary>The computer was locked: pause (when that option is on), since nothing on a locked screen can be recorded.</summary>
+    public async Task OnSessionLockedAsync()
+    {
+        if (State != RecorderState.Recording || _settings.Current.Recording?.PauseWhenLocked == false) return;
+        await PauseAsync();
+        if (State == RecorderState.Paused) PausedByLock = true;
     }
 
     public async Task PauseAsync()
@@ -465,6 +595,7 @@ public sealed class RecorderViewModel : BindableBase
 
     public async Task ResumeAsync()
     {
+        PausedByLock = false;
         if (!CanFire(RecorderTrigger.Resume)) return;
         SetBusy(true);
         try
@@ -983,7 +1114,8 @@ public sealed class RecorderViewModel : BindableBase
         var session = _recording.Session;
         if (session is null) return false;
 
-        var choice = _files.ShowSaveDialog(ExportNaming.DefaultRecordingName(session.StartedAt), _settings.Current.OutputLocation);
+        var defaultName = ExportNaming.DefaultRecordingName(session.StartedAt);
+        var choice = _files.ShowSaveDialog(defaultName, _settings.Current.OutputLocation ?? _uiState?.SuggestSavePath(defaultName));
         if (choice is null) return false;
 
         SetBusy(true);
@@ -1020,6 +1152,7 @@ public sealed class RecorderViewModel : BindableBase
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);
+            _uiState?.Update(s => s with { LastSavePath = result.OutputPath });
             _editor.PurgeRemovedScreenshots(session);
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));

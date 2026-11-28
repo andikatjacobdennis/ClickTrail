@@ -15,6 +15,8 @@ public partial class MainWindow : Window
     private bool _closeApproved;
     private bool _closeInProgress;
     private Rect? _toolbarPosition;
+    private ClickTrail.Windows.DesktopIntegration? _desktop;
+    private PillWindow? _pill;
 
     public MainWindow(RecorderViewModel viewModel)
     {
@@ -22,6 +24,8 @@ public partial class MainWindow : Window
         _vm = viewModel;
         DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        RestoreToolbarPosition();
+        SourceInitialized += (_, _) => StartDesktopIntegration();
         viewModel.ScreenshotRequested += (_, request) => ShowScreenshot(request.Step, request.Redact, request.Tool);
         viewModel.StepFocusRequested += (_, number) => Review.ScrollToStep(number);
         viewModel.ReviewRebuilt += (_, _) =>
@@ -36,6 +40,108 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(RecorderViewModel.IsReviewMode)) ApplyLayout(_vm.IsReviewMode);
+        if (e.PropertyName is nameof(RecorderViewModel.StatusLine) or nameof(RecorderViewModel.IsRecordingOrPaused)) UpdateTray();
+        if (e.PropertyName == nameof(RecorderViewModel.IsRecordingOrPaused) && !_vm.IsRecordingOrPaused && _pill is not null) RestoreFromPill();
+        if (e.PropertyName == nameof(RecorderViewModel.GlobalHotkeysEnabled)) RegisterHotkeys();
+    }
+
+    // ------------------------------------------------------------------ tray, global shortcuts, lock, pill
+
+    private void StartDesktopIntegration()
+    {
+        try
+        {
+            _desktop = new ClickTrail.Windows.DesktopIntegration();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return; // the recorder works without these extras
+        }
+        _desktop.HotkeyPressed += (_, action) => _ = _vm.HandleHotkeyAsync(action);
+        _desktop.Locked += (_, _) => _ = _vm.OnSessionLockedAsync();
+        _desktop.TrayClicked += (_, _) => RestoreFromPill();
+        _desktop.TrayMenuRequested += (_, _) => ShowTrayMenu();
+        RegisterHotkeys();
+    }
+
+    private void RegisterHotkeys()
+    {
+        if (_desktop is null) return;
+        if (_vm.GlobalHotkeysEnabled) _desktop.RegisterHotkeys(ClickTrail.Windows.DesktopIntegration.DefaultHotkeys);
+        else _desktop.UnregisterHotkeys();
+    }
+
+    /// <summary>The notification-area icon is the recording indicator: red while recording, amber while paused.</summary>
+    private void UpdateTray()
+    {
+        if (_desktop is null) return;
+        if (!_vm.IsRecordingOrPaused)
+        {
+            _desktop.HideTray();
+            return;
+        }
+        var colour = _vm.State == ClickTrail.Core.State.RecorderState.Paused
+            ? System.Windows.Media.Color.FromRgb(0xF5, 0xA6, 0x23)
+            : System.Windows.Media.Color.FromRgb(0xE8, 0x11, 0x23);
+        _desktop.ShowTray("ClickTrail - " + _vm.StatusLine, colour);
+    }
+
+    private void ShowTrayMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        void Add(string header, System.Windows.Input.ICommand command, string keys)
+        {
+            if (command.CanExecute(null)) menu.Items.Add(new System.Windows.Controls.MenuItem { Header = header, Command = command, InputGestureText = keys });
+        }
+        Add("_Resume", _vm.ResumeCommand, "Ctrl+Alt+F9");
+        Add("_Pause", _vm.PauseCommand, "Ctrl+Alt+F10");
+        Add("Add a _comment", _vm.AddCommentCommand, "Ctrl+Alt+F12");
+        Add("_Screenshot now", _vm.CaptureNowCommand, "Ctrl+Alt+F8");
+        Add("S_top and review", _vm.StopCommand, "Ctrl+Alt+F11");
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        var show = new System.Windows.Controls.MenuItem { Header = "Show _ClickTrail" };
+        show.Click += (_, _) => RestoreFromPill();
+        menu.Items.Add(show);
+        menu.IsOpen = true;
+    }
+
+    private void PillButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pill is not null || !_vm.IsRecordingOrPaused) return;
+        _pill = new PillWindow(_vm);
+        _pill.ExpandRequested += (_, _) => RestoreFromPill();
+        _pill.Closed += (_, _) => _pill = null;
+        Hide();
+        _pill.Show();
+    }
+
+    private void RestoreFromPill()
+    {
+        var pill = _pill;
+        _pill = null;
+        pill?.Close();
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>Puts the toolbar back where it was last time, if that place is still on a screen.</summary>
+    private void RestoreToolbarPosition()
+    {
+        if (_vm.UiState?.Current is not { ToolbarLeft: { } left, ToolbarTop: { } top }) return;
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        if (!screen.Contains(new Point(left + 40, top + 10))) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = left;
+        Top = top;
+    }
+
+    private void RememberToolbarPosition()
+    {
+        var p = _vm.IsReviewMode ? _toolbarPosition?.TopLeft : new Point(Left, Top);
+        if (p is { } pos && double.IsFinite(pos.X) && double.IsFinite(pos.Y))
+            _vm.UiState?.Update(s => s with { ToolbarLeft = pos.X, ToolbarTop = pos.Y });
     }
 
     private void ApplyLayout(bool review)
@@ -146,6 +252,10 @@ public partial class MainWindow : Window
     {
         if (_closeApproved)
         {
+            RememberToolbarPosition();
+            _pill?.Close();
+            _desktop?.Dispose();
+            _desktop = null;
             base.OnClosing(e);
             return;
         }

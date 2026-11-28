@@ -173,7 +173,20 @@ public sealed class ReviewRenderingTests : IDisposable
         {
             DataContext = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), _messages),
         };
-        Snapshot(variant, "settings", 620, 640, view);
+        Snapshot(variant, "settings", 640, 560, view);
+    });
+
+    [Theory]
+    [InlineData(ThemeVariant.ModernLight, 1)]
+    [InlineData(ThemeVariant.ModernLight, 2)]
+    [InlineData(ThemeVariant.ModernDark, 2)]
+    [InlineData(ThemeVariant.Classic, 2)]
+    public void Every_settings_page_renders(ThemeVariant variant, int page) => StaTest.Run(() =>
+    {
+        if (Application.Current!.Resources.MergedDictionaries.Count == 0)
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
+        var vm = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), _messages) { SelectedPage = page, Scope = ClickTrail.Core.Settings.RecordScope.OneApp, ScopeApp = "editor" };
+        Snapshot(variant, "settings-page" + page, 640, 560, new SettingsView { DataContext = vm });
     });
 
     [Theory]

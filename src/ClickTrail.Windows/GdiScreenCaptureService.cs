@@ -35,6 +35,8 @@ public sealed class GdiScreenCaptureService : IScreenCaptureService
 
     public IReadOnlyList<PixelRect> GetMonitorBounds() => DisplayInfo.GetMonitors().Select(m => m.Bounds).ToList();
 
+    public PixelPoint? GetCursorPosition() => DisplayInfo.GetCursorPosition();
+
     public static bool IsInputDesktopAccessible()
     {
         var desktop = OpenInputDesktop(0, false, DESKTOP_SWITCHDESKTOP);

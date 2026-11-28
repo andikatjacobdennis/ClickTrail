@@ -86,6 +86,9 @@
                             </Style>
                         </Button.Style>
                     </Button>
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Pill" Click="PillButton_Click"
+                            ToolTip="Make the recorder a small floating pill (shortcuts and the tray icon still work)"
+                            Visibility="{Binding IsRecordingOrPaused, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding StopCommand}" Content="Stop Record"
                             ctl:ToolbarAssist.Icon="{StaticResource IconStop}" ToolTip="Stop Record (Alt+O)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding AddCommentCommand}" Content="Add Comment"

@@ -3,6 +3,7 @@ using System.Reflection;
 using Prism.Commands;
 using Prism.Mvvm;
 using Prism.Services.Dialogs;
+using ClickTrail.Core.Model;
 using ClickTrail.Core.Settings;
 using ClickTrail.Presentation.Services;
 
@@ -20,9 +21,12 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
 
     private readonly IDialogService? _dialogs;
 
-    public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null)
+    public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null,
+        IRegionPicker? regionPicker = null)
     {
         _dialogs = dialogs;
+        _regionPicker = regionPicker;
+        PickRegionCommand = new DelegateCommand(() => _ = PickRegionAsync(), () => _regionPicker is not null);
         ShortcutsCommand = new DelegateCommand(() => _dialogs?.ShowDialog(DialogNames.Shortcuts, new DialogParameters(), _ => { }),
             () => _dialogs is not null);
         _settings = settings;
@@ -75,6 +79,125 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public DelegateCommand ShortcutsCommand { get; }
     public DelegateCommand RestoreClickDefaultsCommand => _restoreDefaults ??= new DelegateCommand(() => LoadClicks(ClickVisualizationSettings.Defaults));
     private DelegateCommand? _restoreDefaults;
+
+    // ------------------------------------------------------------ recording
+
+    private readonly IRegionPicker? _regionPicker;
+    private RecordScope _scope = RecordScope.Everything;
+    private string _scopeApp = "";
+    private PixelRect? _scopeRegion;
+    private int _scopeMonitor;
+    private int _countdown;
+    private string _maxSteps = "0", _maxMinutes = "0", _ignoredApps = "", _maskedApps = "";
+    private bool _globalHotkeys = true, _pauseWhenLocked = true;
+
+    public sealed record ScopeOption(RecordScope Value, string Label);
+
+    public static IReadOnlyList<ScopeOption> ScopeOptions { get; } = new[]
+    {
+        new ScopeOption(RecordScope.Everything, "Everything"),
+        new ScopeOption(RecordScope.OneApp, "One program only"),
+        new ScopeOption(RecordScope.Region, "An area of the screen only"),
+        new ScopeOption(RecordScope.Monitor, "One screen only"),
+    };
+
+    public static IReadOnlyList<int> CountdownOptions { get; } = new[] { 0, 3, 5, 10 };
+
+    /// <summary>"Screen 1 (1920 × 1080)"... for the one-screen choice.</summary>
+    public IReadOnlyList<string> Monitors { get; } = SafeMonitors();
+
+    private static IReadOnlyList<string> SafeMonitors()
+    {
+        try
+        {
+            return ClickTrail.Windows.DisplayInfo.GetMonitors()
+                .Select((m, i) => $"Screen {i + 1} ({m.Bounds.Width} × {m.Bounds.Height}{(m.IsPrimary ? ", main" : "")})").ToList();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return new[] { "Screen 1" };
+        }
+    }
+
+    public RecordScope Scope
+    {
+        get => _scope;
+        set
+        {
+            if (!SetProperty(ref _scope, value)) return;
+            RaisePropertyChanged(nameof(IsOneApp));
+            RaisePropertyChanged(nameof(IsRegion));
+            RaisePropertyChanged(nameof(IsMonitor));
+        }
+    }
+
+    public bool IsOneApp => _scope == RecordScope.OneApp;
+    public bool IsRegion => _scope == RecordScope.Region;
+    public bool IsMonitor => _scope == RecordScope.Monitor;
+    public string ScopeApp { get => _scopeApp; set => SetProperty(ref _scopeApp, value ?? ""); }
+    public PixelRect? ScopeRegion
+    {
+        get => _scopeRegion;
+        set { if (SetProperty(ref _scopeRegion, value)) RaisePropertyChanged(nameof(ScopeRegionText)); }
+    }
+    public string ScopeRegionText => _scopeRegion is { } r ? $"{r.Width} × {r.Height} at {r.X}, {r.Y}" : "No area chosen yet";
+    public int ScopeMonitor { get => _scopeMonitor; set => SetProperty(ref _scopeMonitor, Math.Max(0, value)); }
+    public int CountdownSeconds { get => _countdown; set => SetProperty(ref _countdown, value); }
+    public string MaxSteps { get => _maxSteps; set => SetProperty(ref _maxSteps, value ?? ""); }
+    public string MaxMinutes { get => _maxMinutes; set => SetProperty(ref _maxMinutes, value ?? ""); }
+    public string IgnoredApps { get => _ignoredApps; set => SetProperty(ref _ignoredApps, value ?? ""); }
+    public string MaskedApps { get => _maskedApps; set => SetProperty(ref _maskedApps, value ?? ""); }
+    public bool GlobalHotkeys { get => _globalHotkeys; set => SetProperty(ref _globalHotkeys, value); }
+    public bool PauseWhenLocked { get => _pauseWhenLocked; set => SetProperty(ref _pauseWhenLocked, value); }
+    public DelegateCommand PickRegionCommand { get; }
+
+    private int _selectedPage;
+
+    /// <summary>The page shown: 0 General, 1 Click highlights, 2 Recording.</summary>
+    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 2)); }
+
+    private async Task PickRegionAsync()
+    {
+        if (_regionPicker is null) return;
+        if (await _regionPicker.PickAsync() is { } r) ScopeRegion = r;
+    }
+
+    private void LoadRecording(RecordingOptions o)
+    {
+        Scope = o.Scope;
+        ScopeApp = o.ScopeApp ?? "";
+        ScopeRegion = o.ScopeRegion;
+        ScopeMonitor = o.ScopeMonitor;
+        CountdownSeconds = o.CountdownSeconds;
+        MaxSteps = o.MaxSteps.ToString(CultureInfo.CurrentCulture);
+        MaxMinutes = o.MaxMinutes.ToString(CultureInfo.CurrentCulture);
+        IgnoredApps = string.Join(", ", o.IgnoredApps);
+        MaskedApps = string.Join(", ", o.MaskedApps);
+        GlobalHotkeys = o.GlobalHotkeys;
+        PauseWhenLocked = o.PauseWhenLocked;
+    }
+
+    /// <summary>The recording options as entered, or an error for a field that is not a whole number.</summary>
+    private (RecordingOptions? Options, string? Error) BuildRecording()
+    {
+        static bool Whole(string s, out int v) => int.TryParse(string.IsNullOrWhiteSpace(s) ? "0" : s.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out v);
+        if (!Whole(MaxSteps, out int steps)) return (null, "The step limit must be a whole number (0 for no limit).");
+        if (!Whole(MaxMinutes, out int minutes)) return (null, "The time limit must be a whole number of minutes (0 for no limit).");
+        return (new RecordingOptions
+        {
+            Scope = Scope,
+            ScopeApp = string.IsNullOrWhiteSpace(ScopeApp) ? null : ProgramNames.Normalize(ScopeApp),
+            ScopeRegion = ScopeRegion,
+            ScopeMonitor = ScopeMonitor,
+            CountdownSeconds = CountdownSeconds,
+            MaxSteps = steps,
+            MaxMinutes = minutes,
+            IgnoredApps = ProgramNames.ParseList(IgnoredApps),
+            MaskedApps = ProgramNames.ParseList(MaskedApps),
+            GlobalHotkeys = GlobalHotkeys,
+            PauseWhenLocked = PauseWhenLocked,
+        }, null);
+    }
 
     // ------------------------------------------------------------ click highlights
 
@@ -146,6 +269,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         SelectedStyle = s.Style;
         SelectedTheme = s.Theme;
         LoadClicks(s.Clicks);
+        LoadRecording(s.Recording ?? RecordingOptions.Defaults);
     }
 
     private void Browse()
@@ -162,8 +286,11 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         var clicks = BuildClicks(lenient: false);
         if (clicks is null)
             return new[] { $"The animation duration must be a whole number of milliseconds between {ClickVisualizationSettings.MinAnimationMs} and {ClickVisualizationSettings.MaxAnimationMs}." };
-        return _settings.TryUpdate(new RecorderSettings
+        var (recording, recordingError) = BuildRecording();
+        if (recording is null) return new[] { recordingError! };
+        return _settings.TryUpdate(_settings.Current with
         {
+            Recording = recording,
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,
@@ -186,7 +313,11 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
 
     public bool CanCloseDialog() => true;
     public void OnDialogClosed() { }
-    public void OnDialogOpened(IDialogParameters parameters) => Load(_settings.Current);
+    public void OnDialogOpened(IDialogParameters parameters)
+    {
+        Load(_settings.Current);
+        if (parameters.TryGetValue<int>("page", out var page)) SelectedPage = page;
+    }
 }
 
 public sealed class AboutViewModel : BindableBase, IDialogAware

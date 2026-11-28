@@ -104,21 +104,21 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 4 — Recording power
 
-37. ⬜ Global hotkeys (start, pause, stop, comment, marker) that work when the recorder is not focused
-38. ⬜ System-tray icon with menu and recording indicator
-39. ⬜ Start countdown (3-2-1)
-40. ⬜ Record one window only
-41. ⬜ Record a screen region only
-42. ⬜ Record a chosen monitor only
-43. ⬜ Auto-pause when the screen locks or a UAC prompt appears
+37. ✅ Global hotkeys (start/resume, pause, stop, comment, capture now) that work when the recorder is not focused — custom keys ⬜
+38. ✅ System-tray icon with menu and recording indicator
+39. ✅ Start countdown (3-2-1)
+40. ✅ Record one program only (screenshots cropped to its window)
+41. ✅ Record a screen region only
+42. ✅ Record a chosen monitor only
+43. ✅ Auto-pause when the screen locks — elevation prompts ⬜
 44. ⬜ Optional typed-text steps ("Type 'Contoso' in Name"), never for password fields — off by default
-45. ⬜ Manual "capture now" step (hotkey)
-46. ⬜ Step and time limits with auto-stop
-47. ⬜ Minimise to a small floating recording pill
-48. ⬜ Ignore list: apps whose input is never recorded
-49. ⬜ Exclude-from-capture list: windows blacked out automatically (password managers, mail, chat)
+45. ✅ Manual "capture now" step (hotkey, tray, pill)
+46. ✅ Step and time limits with auto-stop
+47. ✅ Minimise to a small floating recording pill
+48. ✅ Ignore list: apps whose input is never recorded
+49. ✅ Exclude-from-capture list: windows blacked out automatically (password managers, mail, chat)
 50. ⬜ Richer step text from UI Automation: menu paths, tab names, list item text, checkbox state
-51. ⬜ Remember toolbar position, size and last folder
+51. ✅ Remember toolbar position and last save folder and type
 
 ## Batch 5 — Privacy & automatic redaction (offline)
 

@@ -82,6 +82,8 @@ internal sealed class FakeWindows : IWindowInfoService
     public GroupingOptions GetGroupingOptions(long ticksPerMillisecond) => new() { TicksPerMillisecond = ticksPerMillisecond, DoubleClickTimeMs = 200 };
     public int[] HeldModifiers { get; set; } = Array.Empty<int>();
     public IReadOnlyCollection<int> GetHeldModifierKeys() => HeldModifiers;
+    public List<VisibleWindow> Visible { get; } = new();
+    public IReadOnlyList<VisibleWindow> VisibleWindows() => Visible;
 }
 
 internal sealed class FakeInspector : IUiElementInspectionService

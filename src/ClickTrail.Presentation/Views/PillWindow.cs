@@ -1,0 +1,94 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using ClickTrail.Presentation.ViewModels;
+using ClickTrail.Windows;
+
+namespace ClickTrail.Presentation.Views;
+
+/// <summary>
+/// The recorder made small: a floating pill with the status and Pause / Resume, Comment, Stop and Expand. It stays on
+/// top, can be dragged anywhere, and is left out of screenshots.
+/// </summary>
+public sealed class PillWindow : Window
+{
+    public event EventHandler? ExpandRequested;
+
+    public PillWindow(RecorderViewModel vm)
+    {
+        DataContext = vm;
+        Title = "ClickTrail";
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        Topmost = true;
+        ShowInTaskbar = false;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        ShowActivated = false;
+
+        var dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        dot.SetBinding(Shape.FillProperty, new Binding(nameof(RecorderViewModel.State))
+        {
+            Converter = new StateBrushConverter(),
+        });
+        var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Foreground = Brushes.White, FontSize = 13 };
+        status.SetBinding(TextBlock.TextProperty, new Binding(nameof(RecorderViewModel.StatusLine)));
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 6, 4) };
+        panel.Children.Add(dot);
+        panel.Children.Add(status);
+        panel.Children.Add(PillButton("Pause", vm.PauseCommand, "Pause (Ctrl+Alt+F10)"));
+        panel.Children.Add(PillButton("Resume", vm.ResumeCommand, "Resume (Ctrl+Alt+F9)"));
+        panel.Children.Add(PillButton("Comment", vm.AddCommentCommand, "Highlight an area and add a comment (Ctrl+Alt+F12)"));
+        panel.Children.Add(PillButton("Shot", vm.CaptureNowCommand, "Add a step with a screenshot now (Ctrl+Alt+F8)"));
+        panel.Children.Add(PillButton("Stop", vm.StopCommand, "Stop recording and review (Ctrl+Alt+F11)"));
+        var expand = PillButton("Expand", null, "Show the full recorder");
+        expand.Click += (_, _) => ExpandRequested?.Invoke(this, EventArgs.Empty);
+        panel.Children.Add(expand);
+
+        Content = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x20, 0x20, 0x20)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            Child = panel,
+        };
+        MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is not ButtonBase) DragMove(); };
+        SourceInitialized += (_, _) => OverlayInterop.ExcludeFromCapture(new WindowInteropHelper(this).Handle);
+        Loaded += (_, _) =>
+        {
+            var area = SystemParameters.WorkArea;
+            Left = area.Left + (area.Width - ActualWidth) / 2;
+            Top = area.Top + 12;
+        };
+    }
+
+    private static Button PillButton(string text, System.Windows.Input.ICommand? command, string tip)
+    {
+        var b = new Button
+        {
+            Content = text, Command = command, ToolTip = tip, Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 2, 8, 2),
+            Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+            BorderBrush = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, FontSize = 12,
+        };
+        // Commands that do not apply right now (Pause while paused...) are hidden rather than greyed, to stay small.
+        if (command is not null)
+            b.SetBinding(VisibilityProperty, new Binding(nameof(IsEnabled)) { Source = b, Converter = new BooleanToVisibilityConverter() });
+        return b;
+    }
+
+    private sealed class StateBrushConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            value is ClickTrail.Core.State.RecorderState.Paused ? Brushes.Orange : Brushes.Red;
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            Binding.DoNothing;
+    }
+}

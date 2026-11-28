@@ -46,6 +46,9 @@ public static class PresentationRegistrations
         r.RegisterSingleton<IThemeService, ThemeService>();
         r.RegisterSingleton<IStepEditUi, StepEditUi>();
         r.RegisterSingleton<IClipboardService, ClipboardService>();
+        r.RegisterSingleton<ICountdownUi, CountdownUi>();
+        r.RegisterSingleton<IRegionPicker, RegionPicker>();
+        r.RegisterInstance(sessionRoot is null ? new UiState() : new UiState(Path.Combine(sessionRoot, "ui-state.json")));
         r.RegisterInstance(sessionRoot is null ? new RecentFiles() : new RecentFiles(Path.Combine(sessionRoot, "recent.json")));
         r.RegisterSingleton<IFileDialogService, Win32FileDialogService>();
         r.RegisterSingleton<IShellService, ShellService>();

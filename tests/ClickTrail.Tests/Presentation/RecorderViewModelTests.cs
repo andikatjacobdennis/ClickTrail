@@ -62,6 +62,7 @@ internal sealed class FakeRecordingService : IRecordingService
 
     public Task ShutdownAsync() => Task.CompletedTask;
     public void RaiseFault() => PipelineFaulted?.Invoke(this, new IOException("x"));
+    public void RaiseStep() => StepRecorded?.Invoke(this, new RecordedStep { Number = 1, Description = "User left-clicked" });
 }
 
 internal sealed class FakeExporter : IExportService
@@ -95,7 +96,8 @@ internal sealed class FakeFiles : IFileDialogService
 {
     public SaveChoice? Choice = new("C:\\out\\Rec.md", ExportFormat.Markdown, false);
     public int Shown;
-    public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath) { Shown++; return Choice; }
+    public string? LastInitialPath;
+    public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath) { Shown++; LastInitialPath = initialPath; return Choice; }
     public string? BrowseOutputLocation(string? current) => null;
     public string? OpenPath;
     public string? ShowOpenDialog(string filter) => OpenPath;

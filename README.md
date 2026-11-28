@@ -78,6 +78,14 @@ dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o
 | Undo / redo an edit in the review | **Undo** / **Redo** | Ctrl+Z / Ctrl+Y |
 | Find steps in the review | Find box | Ctrl+F (Esc clears) |
 | Save | **Save** | Ctrl+S |
+| Start or resume / pause / stop, from any program | — | Ctrl+Alt+F9 / F10 / F11 |
+| Comment / screenshot now, from any program | tray menu, **Pill** | Ctrl+Alt+F12 / F8 |
+
+While recording, a tray icon shows the state (red recording, amber paused) and has a menu; **Pill** shrinks the
+recorder to a floating bar that is left out of screenshots. Settings → **Recording** chooses what to record (everything,
+one program, an area or one screen; screenshots are cropped to match), a 3-2-1 countdown, step and time limits that
+stop by themselves, programs that are never recorded, programs blacked out in every screenshot, global shortcuts and
+pausing when the computer is locked. The toolbar position and the last save folder and type are remembered.
 
 After **Stop Record** the window becomes the review: each step with its time, description, comment and
 screenshot (click a screenshot to enlarge it; Left/Right move between steps). **Save** offers:

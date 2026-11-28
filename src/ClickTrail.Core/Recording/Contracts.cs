@@ -50,6 +50,8 @@ public interface IWindowInfoService
     WindowTarget? ForegroundTarget();
     /// <summary>May query other processes (with timeouts). Never throws.</summary>
     WindowContext Describe(WindowTarget target);
+    /// <summary>Visible top-level windows with their programs (for blacking out chosen programs).</summary>
+    IReadOnlyList<VisibleWindow> VisibleWindows() => Array.Empty<VisibleWindow>();
     GroupingOptions GetGroupingOptions(long ticksPerMillisecond);
     /// <summary>Modifier keys (left/right Ctrl, Alt, Shift, Win virtual-key codes) physically held right now.</summary>
     IReadOnlyCollection<int> GetHeldModifierKeys();
@@ -79,6 +81,8 @@ public interface IScreenCaptureService
     /// <summary>Captures every monitor separately (for the comment overlay). Each result has its own bounds.</summary>
     IReadOnlyList<CaptureResult> CaptureAllMonitors();
     IReadOnlyList<PixelRect> GetMonitorBounds();
+    /// <summary>Where the mouse pointer is, in screen pixels (for "capture now").</summary>
+    PixelPoint? GetCursorPosition() => null;
 }
 
 public interface IImageEncoder

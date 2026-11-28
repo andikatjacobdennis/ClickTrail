@@ -16,6 +16,9 @@
             <Setter Property="Background" Value="{DynamicResource DialogBackgroundBrush}" />
         </Style>
     </prism:Dialog.WindowStyle>
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
 
     <Grid Margin="{DynamicResource DialogPadding}">
         <Grid.ColumnDefinitions>
@@ -25,113 +28,190 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Label Grid.Row="0" Grid.Column="0" Content="_Output Location:" Target="{Binding ElementName=OutputBox}"
-               Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <DockPanel Grid.Row="0" Grid.Column="1">
-            <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Browse..." Margin="6,0,0,0"
-                    Command="{Binding BrowseCommand}" />
-            <TextBox x:Name="OutputBox" Width="260" Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
-                     VerticalContentAlignment="Center" />
-        </DockPanel>
-
-        <Label Grid.Row="1" Grid.Column="0" Content="_Enable screen capture:" Target="{Binding ElementName=YesRadio}"
-               Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
-        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
-            <RadioButton x:Name="YesRadio" Content="_Yes" GroupName="Capture" IsChecked="{Binding EnableScreenCapture}" />
-            <RadioButton Content="_No" GroupName="Capture" IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
-        </StackPanel>
-
-        <Label Grid.Row="2" Grid.Column="0" Content="Number of recent screen _captures to store:" Target="{Binding ElementName=CountBox}"
-               Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
-        <TextBox x:Name="CountBox" Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
-                 Text="{Binding RecentCaptureCount, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" />
-
-        <!-- Click highlights (added feature). Same classic dialog controls as the fields above. -->
-        <GroupBox Grid.Row="3" Grid.ColumnSpan="2" Header="Click highlights" Margin="0,14,0,0" Padding="8,6,8,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="Show click _effects while recording" IsChecked="{Binding ShowLiveIndicators}" />
-                <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Show a _halo around the pointer while recording" IsChecked="{Binding ShowCursorHalo}" Margin="0,4,0,0" />
-                <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="_Mark clicks on saved screenshots" IsChecked="{Binding AnnotateScreenshots}" Margin="0,4,0,0" />
-
-                <Label Grid.Row="3" Content="Si_ze:" Target="{Binding ElementName=SizeSlider}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
-                <Slider x:Name="SizeSlider" Grid.Row="3" Grid.Column="1" Minimum="16" Maximum="96" SmallChange="2" LargeChange="8"
-                        Value="{Binding MarkerSize}" IsSnapToTickEnabled="True" TickFrequency="2" Margin="0,10,0,0"
-                        AutomationProperties.Name="Marker size" />
-                <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding MarkerSize, StringFormat={}{0:0} px}" MinWidth="44" Margin="8,10,0,0" VerticalAlignment="Center" />
-
-                <Label Grid.Row="4" Content="Co_lour:" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="130" HorizontalAlignment="Left" Margin="0,8,0,0"
-                          ItemsSource="{Binding ColorPresets}" Text="{Binding MarkerColor, UpdateSourceTrigger=PropertyChanged}"
-                          AutomationProperties.Name="Marker colour (#RRGGBB)" />
-                <Border Grid.Row="4" Grid.Column="2" Width="18" Height="18" Margin="8,8,0,0" HorizontalAlignment="Left"
-                        BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
-                    <Border.Background>
-                        <SolidColorBrush Color="{Binding PreviewSettings.Color, FallbackValue=#FFD400}" />
-                    </Border.Background>
-                </Border>
-
-                <Label Grid.Row="5" Content="O_pacity:" Target="{Binding ElementName=OpacitySlider}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                <Slider x:Name="OpacitySlider" Grid.Row="5" Grid.Column="1" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10"
-                        Value="{Binding OpacityPercent}" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,8,0,0"
-                        AutomationProperties.Name="Marker opacity" />
-                <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding OpacityPercent, StringFormat={}{0:0}%}" Margin="8,8,0,0" VerticalAlignment="Center" />
-
-                <Label Grid.Row="6" Content="_Animation (ms):" Target="{Binding ElementName=DurationBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                <TextBox x:Name="DurationBox" Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
-                         Text="{Binding AnimationMs, UpdateSourceTrigger=PropertyChanged}" />
-
-                <DockPanel Grid.Row="7" Grid.ColumnSpan="3" Margin="0,10,0,0">
-                    <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Restore Defaults" VerticalAlignment="Bottom"
-                            Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" />
-                    <ctl:ClickPreview Settings="{Binding PreviewSettings}" />
+        <!-- Three short pages instead of one tall dialog, so it fits small screens. -->
+        <TabControl x:Name="Pages" Grid.ColumnSpan="2" Width="600" MinHeight="440" SelectedIndex="{Binding SelectedPage}">
+            <TabItem Header="_General">
+                <Grid Margin="4,14,4,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                <Label Grid.Row="0" Grid.Column="0" Content="_Output Location:" Target="{Binding ElementName=OutputBox}"
+                       Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <DockPanel Grid.Row="0" Grid.Column="1">
+                    <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Browse..." Margin="6,0,0,0"
+                            Command="{Binding BrowseCommand}" />
+                    <TextBox x:Name="OutputBox" Width="260" Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
+                             VerticalContentAlignment="Center" />
                 </DockPanel>
-            </Grid>
-        </GroupBox>
 
-        <!-- Appearance (added): modern Fluent look in light/dark, or the classic look. Saved between runs. -->
-        <GroupBox Grid.Row="4" Grid.ColumnSpan="2" Header="Appearance" Margin="0,14,0,0" Padding="8,6,8,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Label Content="_Window style:" Target="{Binding ElementName=StyleBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox x:Name="StyleBox" Grid.Column="1" MinWidth="110" ItemsSource="{Binding Styles}" SelectedItem="{Binding SelectedStyle}"
-                          AutomationProperties.Name="Window style" />
-                <Label Grid.Column="2" Content="_Theme:" Target="{Binding ElementName=ThemeBox}" Padding="0" VerticalAlignment="Center" Margin="18,0,8,0" />
-                <ComboBox x:Name="ThemeBox" Grid.Column="3" MinWidth="110" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}"
-                          IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" />
-            </Grid>
-        </GroupBox>
+                <Label Grid.Row="1" Grid.Column="0" Content="_Enable screen capture:" Target="{Binding ElementName=YesRadio}"
+                       Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
+                    <RadioButton x:Name="YesRadio" Content="_Yes" GroupName="Capture" IsChecked="{Binding EnableScreenCapture}" />
+                    <RadioButton Content="_No" GroupName="Capture" IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
+                </StackPanel>
 
-        <Button Grid.Row="5" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
+                <Label Grid.Row="2" Grid.Column="0" Content="Number of recent screen _captures to store:" Target="{Binding ElementName=CountBox}"
+                       Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
+                <TextBox x:Name="CountBox" Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
+                         Text="{Binding RecentCaptureCount, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" />
+
+                <!-- Appearance (added): modern Fluent look in light/dark, or the classic look. Saved between runs. -->
+                <GroupBox Grid.Row="3" Grid.ColumnSpan="2" Header="Appearance" Margin="0,16,0,0" Padding="8,6,8,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Label Content="_Window style:" Target="{Binding ElementName=StyleBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="StyleBox" Grid.Column="1" MinWidth="110" ItemsSource="{Binding Styles}" SelectedItem="{Binding SelectedStyle}"
+                                  AutomationProperties.Name="Window style" />
+                        <Label Grid.Column="2" Content="_Theme:" Target="{Binding ElementName=ThemeBox}" Padding="0" VerticalAlignment="Center" Margin="18,0,8,0" />
+                        <ComboBox x:Name="ThemeBox" Grid.Column="3" MinWidth="110" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}"
+                                  IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" />
+                    </Grid>
+                </GroupBox>
+                </Grid>
+            </TabItem>
+            <TabItem Header="_Click highlights">
+                <Border Margin="4,14,4,4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="Show click _effects while recording" IsChecked="{Binding ShowLiveIndicators}" />
+                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Show a _halo around the pointer while recording" IsChecked="{Binding ShowCursorHalo}" Margin="0,4,0,0" />
+                        <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="_Mark clicks on saved screenshots" IsChecked="{Binding AnnotateScreenshots}" Margin="0,4,0,0" />
+
+                        <Label Grid.Row="3" Content="Si_ze:" Target="{Binding ElementName=SizeSlider}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
+                        <Slider x:Name="SizeSlider" Grid.Row="3" Grid.Column="1" Minimum="16" Maximum="96" SmallChange="2" LargeChange="8"
+                                Value="{Binding MarkerSize}" IsSnapToTickEnabled="True" TickFrequency="2" Margin="0,10,0,0"
+                                AutomationProperties.Name="Marker size" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding MarkerSize, StringFormat={}{0:0} px}" MinWidth="44" Margin="8,10,0,0" VerticalAlignment="Center" />
+
+                        <Label Grid.Row="4" Content="Co_lour:" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="130" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                  ItemsSource="{Binding ColorPresets}" Text="{Binding MarkerColor, UpdateSourceTrigger=PropertyChanged}"
+                                  AutomationProperties.Name="Marker colour (#RRGGBB)" />
+                        <Border Grid.Row="4" Grid.Column="2" Width="18" Height="18" Margin="8,8,0,0" HorizontalAlignment="Left"
+                                BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
+                            <Border.Background>
+                                <SolidColorBrush Color="{Binding PreviewSettings.Color, FallbackValue=#FFD400}" />
+                            </Border.Background>
+                        </Border>
+
+                        <Label Grid.Row="5" Content="O_pacity:" Target="{Binding ElementName=OpacitySlider}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <Slider x:Name="OpacitySlider" Grid.Row="5" Grid.Column="1" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10"
+                                Value="{Binding OpacityPercent}" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,8,0,0"
+                                AutomationProperties.Name="Marker opacity" />
+                        <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding OpacityPercent, StringFormat={}{0:0}%}" Margin="8,8,0,0" VerticalAlignment="Center" />
+
+                        <Label Grid.Row="6" Content="_Animation (ms):" Target="{Binding ElementName=DurationBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="DurationBox" Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
+                                 Text="{Binding AnimationMs, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <DockPanel Grid.Row="7" Grid.ColumnSpan="3" Margin="0,10,0,0">
+                            <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Restore Defaults" VerticalAlignment="Bottom"
+                                    Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" />
+                            <ctl:ClickPreview Settings="{Binding PreviewSettings}" />
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </TabItem>
+            <TabItem Header="_Recording">
+                <Border Margin="4,14,4,4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Label Content="_Record:" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <ComboBox x:Name="ScopeBox" MinWidth="190" ItemsSource="{Binding ScopeOptions}" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" SelectedValue="{Binding Scope}" AutomationProperties.Name="What to record" />
+                            <TextBox Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center" Text="{Binding ScopeApp, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="The program to record, for example notepad" AutomationProperties.Name="Program to record"
+                                     Visibility="{Binding IsOneApp, Converter={StaticResource BoolToVisibility}}" />
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsRegion, Converter={StaticResource BoolToVisibility}}">
+                                <Button Content="_Choose area..." Margin="8,0,0,0" Padding="8,1" Command="{Binding PickRegionCommand}"
+                                        ToolTip="Drag over the part of the screen to record (Esc cancels)" />
+                                <TextBlock Text="{Binding ScopeRegionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox MinWidth="170" Margin="8,0,0,0" ItemsSource="{Binding Monitors}" SelectedIndex="{Binding ScopeMonitor}"
+                                      AutomationProperties.Name="Screen to record" Visibility="{Binding IsMonitor, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+
+                        <Label Grid.Row="1" Content="Count_down:" Target="{Binding ElementName=CountdownBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                            <ComboBox x:Name="CountdownBox" MinWidth="60" ItemsSource="{Binding CountdownOptions}" SelectedItem="{Binding CountdownSeconds}"
+                                      AutomationProperties.Name="Countdown in seconds before recording starts" />
+                            <TextBlock Text="seconds before recording starts (0 = at once)" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Label Grid.Row="2" Content="Stop _after:" Target="{Binding ElementName=MaxStepsBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBox x:Name="MaxStepsBox" Width="56" Text="{Binding MaxSteps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Step limit" />
+                            <TextBlock Text="steps or" Margin="6,0,6,0" VerticalAlignment="Center" />
+                            <TextBox Width="56" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Time limit in minutes" />
+                            <TextBlock Text="minutes (0 = no limit)" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Label Grid.Row="3" Content="_Never record:" Target="{Binding ElementName=IgnoreBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="IgnoreBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding IgnoredApps, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Programs whose clicks and keys are never recorded, separated by commas (for example a password manager)"
+                                 AutomationProperties.Name="Programs never recorded" />
+
+                        <Label Grid.Row="4" Content="_Black out:" Target="{Binding ElementName=MaskBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="MaskBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" Text="{Binding MaskedApps, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Programs whose windows are blacked out in every screenshot, separated by commas (for example mail or chat)"
+                                 AutomationProperties.Name="Programs blacked out in screenshots" />
+
+                        <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox Content="_Global shortcuts (Ctrl+Alt+F8 to F12)" IsChecked="{Binding GlobalHotkeys}"
+                                      ToolTip="Start, pause, stop, comment and take a screenshot while another program is in front" />
+                            <CheckBox Content="_Pause when the computer is locked" Margin="16,0,0,0" IsChecked="{Binding PauseWhenLocked}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </TabItem>
+        </TabControl>
+
+        <Button Grid.Row="1" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
                 MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,2" Content="_Keyboard shortcuts..."
                 Command="{Binding ShortcutsCommand}" ToolTip="Every shortcut ClickTrail understands (Ctrl+/)" />
-        <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" Command="{Binding OkCommand}" />
             <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" Margin="6,0,0,0" />
         </StackPanel>

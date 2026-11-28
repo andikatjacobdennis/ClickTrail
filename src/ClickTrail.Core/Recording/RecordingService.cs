@@ -8,7 +8,8 @@ using ClickTrail.Core.Text;
 
 namespace ClickTrail.Core.Recording;
 
-public sealed record CommentInput(string Text, PixelRect? Region, CapturedFrame? Frame, string? CaptureFailure, long Timestamp);
+public sealed record CommentInput(string Text, PixelRect? Region, CapturedFrame? Frame, string? CaptureFailure, long Timestamp,
+    string? Description = null);
 
 public interface IRecordingService
 {
@@ -249,6 +250,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 CaptureFailure = comment.CaptureFailure,
                 CaptureDisabled = comment.Frame is null && comment.CaptureFailure is null,
             };
+            if (comment.Frame is { } f) ctx.Masked = MaskWindows(f);
             await writer.WriteAsync(new StepDraft(ActionKind.Comment, comment.Timestamp, null, ctx, comment)).ConfigureAwait(false);
         }
         finally
@@ -349,6 +351,10 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     private async Task ObserveLoopAsync(IInputObservationRun run, InputGrouper grouper, ChannelWriter<StepDraft> writer)
     {
         var contexts = new Dictionary<long, ActionContext>();
+        var processNames = new Dictionary<int, string?>();
+        IReadOnlyList<PixelRect> monitors;
+        try { monitors = _capture.GetMonitorBounds(); }
+        catch { monitors = Array.Empty<PixelRect>(); }
         var reader = run.Events;
         double ticksPerMs = _clock.Frequency / 1000.0;
         long lastId = 0;
@@ -407,7 +413,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
 
                     await EmitAsync(grouper.FlushDue(e.Timestamp)).ConfigureAwait(false);
                     var target = ResolveTarget(e);
-                    bool excluded = target?.IsRecorderOwned == true;
+                    bool excluded = target?.IsRecorderOwned == true || !InScope(e, target, processNames, monitors);
                     var result = grouper.Process(e, excluded);
                     if (result.Disposition == InputDisposition.StartsAction)
                         contexts[e.Id] = BeginAction(e, target);
@@ -445,6 +451,33 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             catch (Exception ex) { PipelineFaulted?.Invoke(this, ex); }
             foreach (var c in contexts.Values) c.Dispose();
         }
+    }
+
+    /// <summary>Scope and ignore list: input outside them is treated like input in ClickTrail's own windows.</summary>
+    private bool InScope(in RawInputEvent e, WindowTarget? target, Dictionary<int, string?> processNames, IReadOnlyList<PixelRect> monitors)
+    {
+        var options = _settings.Current.Recording ?? RecordingOptions.Defaults;
+        if (!RecordingScope.Filters(options)) return true;
+        if (e.Kind is not (RawInputKind.MouseDown or RawInputKind.MouseWheel or RawInputKind.KeyDown)) return true;
+        string? process = null;
+        if (target is not null && !processNames.TryGetValue(target.ProcessId, out process))
+        {
+            try { process = _windows.Describe(target).ProcessName; }
+            catch { process = null; }
+            if (processNames.Count > 512) processNames.Clear();
+            processNames[target.ProcessId] = process;
+        }
+        bool isMouse = e.Kind is RawInputKind.MouseDown or RawInputKind.MouseWheel;
+        return RecordingScope.Accepts(options, process, isMouse ? e.Point : null, target?.Bounds, monitors);
+    }
+
+    /// <summary>Blacks out the windows of programs chosen in Settings; never fails the step.</summary>
+    private int MaskWindows(CapturedFrame frame)
+    {
+        var options = _settings.Current.Recording ?? RecordingOptions.Defaults;
+        if (options.MaskedApps.Count == 0) return 0;
+        try { return RecordingScope.Mask(frame, options, _windows.VisibleWindows()); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return 0; }
     }
 
     private IReadOnlyCollection<int> SafeHeldModifiers()
@@ -508,8 +541,20 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             catch (Exception ex) { r = CaptureResult.Failed("unexpected capture error (" + ex.GetType().Name + ")"); }
             if (r.Frame is not null)
             {
-                r.Frame.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
-                ctx.Frame = r.Frame;
+                var frame = r.Frame;
+                // One app or one area: keep only that part (smaller files, nothing else on show).
+                if (RecordingScope.CropFor(_settings.Current.Recording ?? RecordingOptions.Defaults, target?.Bounds) is { } keep)
+                {
+                    try
+                    {
+                        var cropped = RecordingScope.Crop(frame, keep);
+                        if (!ReferenceEquals(cropped, frame)) { frame.Dispose(); frame = cropped; }
+                    }
+                    catch (ArgumentException) { /* the area is off this screen: keep the whole screenshot */ }
+                }
+                frame.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
+                ctx.Masked = MaskWindows(frame);
+                ctx.Frame = frame;
             }
             else
             {
@@ -586,7 +631,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         }
         if (d.Comment is { } c)
         {
-            step.Comment = UntrustedText.Multiline(c.Text);
+            var text = UntrustedText.Multiline(c.Text);
+            step.Comment = text.Length == 0 ? null : text;
             step.CommentRegion = c.Region is { IsEmpty: false } ? c.Region : null;
         }
 
@@ -603,7 +649,9 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             var info = await AwaitInspection(drop).ConfigureAwait(false);
             step.DropTargetName = UntrustedText.SingleLine(info.Name, 100);
         }
-        step.Description = StepText.Describe(step);
+        step.Description = d.Comment?.Description is { Length: > 0 } custom ? UntrustedText.SingleLine(custom, 200) ?? StepText.Describe(step) : StepText.Describe(step);
+        if (d.Comment?.Description is { Length: > 0 }) step.DescriptionEdited = true; // used as the heading
+        step.RedactedAreas = ctx?.Masked ?? 0;
 
         // Screenshot.
         if (ctx?.Frame is { } frame)
@@ -740,6 +788,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         public string? CaptureFailure;
         public bool CaptureDisabled;
         public bool CaptureDropped;
+        /// <summary>Windows of masked programs blacked out in the screenshot.</summary>
+        public int Masked;
         public Task<UiElementInfo>? Inspection;
         public Task<UiElementInfo>? DropInspection;
         public bool Excluded => Target?.IsRecorderOwned == true;
