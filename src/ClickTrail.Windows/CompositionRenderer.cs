@@ -1017,13 +1017,32 @@ public sealed partial class CompositionRenderer : IDisposable
 
         // Relationships under the classes.
         var line = Color.FromRgb(0xCB, 0xD5, 0xE1);
+        // Arrows between the same two classes are drawn side by side, not on top of each other.
+        var pairs = s.Edges.Where(e => e.From != e.To)
+            .GroupBy(e => string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From))
+            .ToDictionary(g => g.Key, g => g.ToList());
         foreach (var e in s.Edges)
         {
             if (!boxes.TryGetValue(e.From, out var from) || !boxes.TryGetValue(e.To, out var to)) continue;
             double grow = VideoPlan.Ease(Math.Clamp((local - e.Appear) / 0.5, 0, 1));
             if (grow <= 0) continue;
-            var a = Edge(from, Centre(to));
-            var b = Edge(to, Centre(from));
+            if (e.From == e.To)
+            {
+                DrawSelfEdge(dc, e, from, grow, line);
+                continue;
+            }
+            var key = string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From);
+            var siblings = pairs[key];
+            var shift = new Vector();
+            if (siblings.Count > 1)
+            {
+                var across = Centre(boxes[key.Item2]) - Centre(boxes[key.Item1]);
+                across.Normalize();
+                double offset = (siblings.IndexOf(e) - (siblings.Count - 1) / 2.0) * 28 * U;
+                shift = new Vector(-across.Y, across.X) * offset;
+            }
+            var a = Edge(from, Centre(to) + shift) + shift;
+            var b = Edge(to, Centre(from) + shift) + shift;
             var d = b - a;
             if (d.Length < 1) continue;
             d.Normalize();
@@ -1162,6 +1181,50 @@ public sealed partial class CompositionRenderer : IDisposable
             }
             dc.Pop();
             dc.Pop();
+        }
+    }
+
+    /// <summary>A class's relationship to itself (a chain's next handler, a node's children): a loop on its right side.</summary>
+    private void DrawSelfEdge(DrawingContext dc, DiagramEdge e, Rect box, double grow, Color colour)
+    {
+        var start = new Point(box.Right, box.Y + box.Height * 0.3);
+        var end = new Point(box.Right, box.Y + box.Height * 0.72);
+        double reach = 70 * U;
+        var loop = new StreamGeometry();
+        using (var g = loop.Open())
+        {
+            g.BeginFigure(start, false, false);
+            g.BezierTo(new Point(start.X + reach, start.Y - 30 * U), new Point(end.X + reach, end.Y + 30 * U), end, true, true);
+        }
+        bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(255 * grow), colour.R, colour.G, colour.B)), 2.5 * U)
+        {
+            DashStyle = dashed ? new DashStyle(new double[] { 4, 3 }, 0) : DashStyles.Solid,
+        };
+        dc.DrawGeometry(null, pen, loop);
+        // The arrowhead arrives from the right, pointing into the box; a diamond sits at the owner's end.
+        double head = 18 * U;
+        var arrow = new StreamGeometry();
+        using (var g = arrow.Open())
+        {
+            if (e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates)
+            {
+                g.BeginFigure(start, true, true);
+                g.LineTo(new Point(start.X + head * 0.8, start.Y - head * 0.45), true, true);
+                g.LineTo(new Point(start.X + head * 1.6, start.Y), true, true);
+                g.LineTo(new Point(start.X + head * 0.8, start.Y + head * 0.45), true, true);
+            }
+            g.BeginFigure(new Point(end.X + head, end.Y - head * 0.55), false, false);
+            g.LineTo(end, true, true);
+            g.LineTo(new Point(end.X + head, end.Y + head * 0.55), true, true);
+        }
+        dc.DrawGeometry(e.Style == EdgeStyle.Contains ? new SolidColorBrush(colour) : null, new Pen(pen.Brush, 2.5 * U) { LineJoin = PenLineJoin.Miter }, arrow);
+        var label = e.Label ?? (e.Style == EdgeStyle.Creates ? "«create»" : null);
+        var text = string.Join("  ", new[] { label, e.ToMultiplicity }.Where(x => !string.IsNullOrEmpty(x)));
+        if (text.Length > 0)
+        {
+            var t = Text(text, 19 * U, new SolidColorBrush(colour), SemiBold, 300 * U, 1);
+            dc.DrawText(t, new Point(box.Right + reach * 0.75 + 6 * U, box.Y + box.Height / 2 - t.Height / 2));
         }
     }
 

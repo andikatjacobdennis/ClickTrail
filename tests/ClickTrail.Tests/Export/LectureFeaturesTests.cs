@@ -159,6 +159,55 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public async Task Arrows_to_itself_loop_and_arrows_between_the_same_classes_sit_side_by_side()
+    {
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false },
+            Scenes =
+            {
+                new Scene
+                {
+                    Kind = SceneKind.Diagram, Seconds = 2,
+                    Nodes =
+                    {
+                        new DiagramNode { Id = "graphic", Title = "Graphic", Kind = NodeKind.Abstract, X = 0.5, Y = 0.2 },
+                        new DiagramNode { Id = "composite", Title = "CompositeGraphic", X = 0.5, Y = 0.7 },
+                        new DiagramNode { Id = "handler", Title = "Handler", Kind = NodeKind.Abstract, X = 0.2, Y = 0.45 },
+                    },
+                    Edges =
+                    {
+                        new DiagramEdge { From = "composite", To = "graphic", Style = EdgeStyle.Inherits },
+                        new DiagramEdge { From = "composite", To = "graphic", Style = EdgeStyle.Aggregates, Label = "children", ToMultiplicity = "*" },
+                        new DiagramEdge { From = "handler", To = "handler", Style = EdgeStyle.Uses, Label = "next", ToMultiplicity = "0..1" },
+                    },
+                },
+            },
+        };
+        Assert.Empty(c.Validate());
+        using var r = new CompositionRenderer(new CompositionTimeline(c), new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>());
+        var px = await r.RenderAsync(25);
+        // Two separate vertical lines between the boxes (one either side of the centre line), and a loop right of Handler.
+        int Light(int x, int y) { int i = (y * 1280 + x) * 4; return px[i] + px[i + 1] + px[i + 2]; }
+        int lines = 0;
+        bool inLine = false;
+        for (int x = 560; x < 720; x++)
+        {
+            bool bright = Light(x, 260) > 450;   // above the "children" label
+            if (bright && !inLine) lines++;
+            inLine = bright;
+        }
+        if (Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR") is { Length: > 0 } dir)
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1280, 720, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, 1280 * 4)));
+            using var fs = File.Create(Path.Combine(dir, "uml-arrows.png"));
+            enc.Save(fs);
+        }
+        Assert.True(lines >= 2, $"{lines} lines between the boxes");
+    }
+
+    [Fact]
     public async Task The_plain_editor_is_light_with_a_status_bar_and_no_colours()
     {
         var c = new VideoComposition
