@@ -1034,11 +1034,14 @@ public sealed partial class CompositionRenderer : IDisposable
             var key = string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From);
             var siblings = pairs[key];
             var shift = new Vector();
+            double labelAt = 0.5;
             if (siblings.Count > 1)
             {
                 var across = Centre(boxes[key.Item2]) - Centre(boxes[key.Item1]);
                 across.Normalize();
-                double offset = (siblings.IndexOf(e) - (siblings.Count - 1) / 2.0) * 28 * U;
+                double slot = siblings.IndexOf(e) - (siblings.Count - 1) / 2.0;
+                double offset = slot * 28 * U;
+                labelAt = 0.5 + slot * 0.3;   // labels of side-by-side arrows sit at different points along them
                 shift = new Vector(-across.Y, across.X) * offset;
             }
             var a = Edge(from, Centre(to) + shift) + shift;
@@ -1091,7 +1094,7 @@ public sealed partial class CompositionRenderer : IDisposable
             if (label is { Length: > 0 })
             {
                 var t = Text(label, 20 * U, new SolidColorBrush(line), SemiBold, _width * 0.25, 1);
-                var mid = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                var mid = new Point(a.X + (b.X - a.X) * labelAt, a.Y + (b.Y - a.Y) * labelAt);
                 var tag = new Rect(mid.X - t.Width / 2 - 8 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 16 * U, t.Height + 6 * U);
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, tag, 6 * U, 6 * U);
                 dc.DrawText(t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
