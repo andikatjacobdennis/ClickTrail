@@ -271,6 +271,7 @@ public static class SpeechPhrasing
     {
         var list = new List<(string, double)>();
         var parts = System.Text.RegularExpressions.Regex.Split(text.Trim(), @"\s*\[pause\]\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        int markersSincePhrase = 0;
         for (int p = 0; p < parts.Length; p++)
         {
             foreach (var raw in Boundary.Split(parts[p].Trim()))
@@ -279,8 +280,16 @@ public static class SpeechPhrasing
                 if (phrase.Length == 0) continue;
                 double pause = phrase[^1] switch { '?' => QuestionPause, '.' or '!' => SentencePause, _ => ColonPause };
                 list.Add((phrase, pause));
+                markersSincePhrase = 0;
             }
-            if (p < parts.Length - 1 && list.Count > 0) list[^1] = (list[^1].Item1, Math.Max(list[^1].Item2, MarkedPause));
+            if (p < parts.Length - 1 && list.Count > 0)
+            {
+                // One [pause] lengthens the phrase's own pause to a deliberate one; each further [pause] adds another,
+                // so "[pause] [pause]" gives real thinking time.
+                var (phrase, pause) = list[^1];
+                list[^1] = (phrase, markersSincePhrase == 0 ? Math.Max(pause, MarkedPause) : pause + MarkedPause);
+                markersSincePhrase++;
+            }
         }
         return list;
     }

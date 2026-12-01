@@ -32,6 +32,11 @@ public sealed class NaturalVoiceTests : IDisposable
         Assert.Equal(new[] { "Why should we learn this?", "In real projects, objects come in families.", "One more thing:", "this is common.", "Version 2.5 works", "mostly;", "see here." },
             phrases.Select(p => p.Text).ToArray());
         Assert.Equal(SpeechPhrasing.ColonPause, phrases[4].PauseAfter);   // the dash
+
+        // Pauses add up: two markers give twice the thinking time.
+        var quiz = SpeechPhrasing.Phrases("Pause the video, and think about it. [pause] [pause] [pause] The answer is: none.");
+        Assert.Equal(3 * SpeechPhrasing.MarkedPause, quiz[0].PauseAfter, 6);
+        Assert.Equal(SpeechPhrasing.MarkedPause, SpeechPhrasing.Phrases("One. [pause] Two.")[0].PauseAfter, 6);
         Assert.Equal(SpeechPhrasing.QuestionPause, phrases[0].PauseAfter);
         Assert.Equal(SpeechPhrasing.SentencePause, phrases[1].PauseAfter);
         Assert.Equal(SpeechPhrasing.ColonPause, phrases[2].PauseAfter);
