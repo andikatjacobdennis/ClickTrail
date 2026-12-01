@@ -191,6 +191,15 @@ and chapter times placed at the moment each step happened.
 * Step texts name **menu paths** ("File › Export › PDF"), the **list or tab** an item is in, and a **check box's
   state** when it was clicked; the details list them too.
 
+## Any application
+
+* **Web pages**: with Settings → Recording → *Note web page addresses*, each step in a web browser notes the page
+  address (in the details and the JSON). The part after `?` and `#` is removed unless you choose to keep it.
+* **Older desktop programs**: when a control has no accessible name, a button's or label's own caption is used (text
+  boxes are never read, as their text is what you typed).
+* **Remote desktops, terminal screens and drawn interfaces**: when nothing has a name, the words under the pointer are
+  read from the screenshot on this computer and used as the step's name, marked "name read from the screen".
+
 ## Fits into how you work
 
 * **Tools → Guide statistics**: duration, average and longest time per step, actions, and time spent in each program.

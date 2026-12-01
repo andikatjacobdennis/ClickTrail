@@ -50,6 +50,8 @@ public sealed class RecordedStep
     /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
     public string? InspectionNote { get; set; }
 
+    /// <summary>The web page's address when the step happened in a browser (opt-in).</summary>
+    public string? PageAddress { get; set; }
     /// <summary>Version of the program the step happened in (bug-report mode only).</summary>
     public string? ProgramVersion { get; set; }
 

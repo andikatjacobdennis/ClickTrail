@@ -60,14 +60,17 @@ public interface IWindowInfoService
 /// <summary>UI Automation details for an action target. <see cref="Note"/> explains fallbacks.</summary>
 /// <param name="Path">Where the element sits: a menu or tree path ("File › Save As") or its list or tab ("in “Files”").</param>
 /// <param name="State">A check box's or toggle's state when it was clicked ("checked", "not checked").</param>
+/// <param name="Address">The page address when the click was in a web browser (only when that option is on).</param>
 public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null, bool IsPassword = false,
-    string? Path = null, string? State = null)
+    string? Path = null, string? State = null, string? Address = null)
 {
     public static UiElementInfo Unavailable(string note) => new(null, null, null, note);
 }
 
 public interface IUiElementInspectionService
 {
+    /// <summary>Also read the browser's address for clicks in web browsers (opt-in); <c>full</c> keeps query strings.</summary>
+    void ConfigureAddresses(bool read, bool full) { }
     /// <summary>Inspects the element at a physical screen point. Never throws; returns a fallback with a note.</summary>
     Task<UiElementInfo> InspectAtAsync(PixelPoint point, CancellationToken cancellationToken = default);
 }

@@ -22,6 +22,19 @@ public static class TargetNamePolicy
     public const string PasswordNote = "password field: only its label is recorded";
     public const string NoNameNote = "the element has no accessible name";
 
+    /// <summary>A classic control's caption as shown: "&amp;Save" → "Save", "&amp;&amp;" → "&amp;", spaces tidied.</summary>
+    public static string? CleanCaption(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var sb = new System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '&') { if (i + 1 < text.Length && text[i + 1] == '&') { sb.Append('&'); i++; } continue; }
+            sb.Append(text[i]);
+        }
+        return UntrustedText.SingleLine(sb.ToString(), 100) is { Length: > 0 } clean ? clean : null;
+    }
+
     public static (string? Name, string? Note) Choose(string? elementName, TargetKind kind, string? labelName)
     {
         var label = Clean(labelName);

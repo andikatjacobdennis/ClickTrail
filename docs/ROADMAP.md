@@ -23,12 +23,12 @@ Step names come from the richest source each application offers, falling back au
 
 | Application kind | Source of step names | Status |
 |---|---|---|
-| Web apps in any modern browser | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | names ✅, URL ⬜ (#101) |
+| Web apps in any modern browser | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | ✅ |
 | Modern desktop apps (native, managed and cross-platform frameworks, office suites) | UI Automation | ✅ |
-| Older native desktop apps (classic Windows API frameworks, 4GL tools) | UI Automation → the older accessibility interface → window class + control text | ⬜ (#102) |
+| Older native desktop apps (classic Windows API frameworks, 4GL tools) | UI Automation → the older accessibility interface → window class + control text | ✅ (#102) |
 | Java desktop apps (many ERP clients) | The Java accessibility bridge | ⬜ (#103) |
 | ERP desktop clients | UI Automation / the client's own accessibility interface | ⬜ (#104) |
-| Remote and virtual desktop sessions, mainframe terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (the OCR built into Windows), labelled "read from screen" | ⬜ (#105) |
+| Remote and virtual desktop sessions, mainframe terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (the OCR built into Windows), labelled "read from screen" | ✅ (#105) |
 
 Status: ✅ done · 🔨 in progress · ⬜ planned. Features are built in tested batches; each batch ends with the
 unit tests green and the app checked on screen.
@@ -185,11 +185,11 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 9 — Any application: web, desktop, legacy
 
-101. ⬜ Web: page URL and title on each step (opt-in; query strings stripped by default)
-102. ⬜ Older native apps: the older accessibility interface and window-class / control-text fallback when UI Automation has no name
+101. ✅ Web: page URL and title on each step (opt-in; query strings stripped by default)
+102. ✅ Older native apps: the older accessibility interface and window-class / control-text fallback when UI Automation has no name
 103. ⬜ Java desktop apps via the Java accessibility bridge
 104. ⬜ ERP desktop clients: element names and transaction codes
-105. ⬜ Remote and inaccessible apps (remote desktop sessions, terminal emulators): OCR of the text under the pointer, marked "read from screen"
+105. ✅ Remote and inaccessible apps (remote desktop sessions, terminal emulators): OCR of the text under the pointer, marked "read from screen"
 106. ⬜ Terminal-screen text capture for 3270/5250 emulators as a fenced block (opt-in)
 107. ⬜ Per-application naming profiles (e.g. treat a VB6 grid's cells as "row N, column X")
 

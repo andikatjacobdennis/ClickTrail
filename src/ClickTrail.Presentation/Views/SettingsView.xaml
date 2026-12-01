@@ -208,6 +208,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Label Content="_Record:" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -257,6 +258,15 @@
                             <CheckBox Content="Program _versions (for bug reports)" Margin="16,0,0,0" IsChecked="{Binding ProgramVersions}"
                                       ToolTip="Each step notes the version of the program it happened in; the Windows build is always noted" />
                         </StackPanel>
+
+                        <WrapPanel Grid.Row="7" Grid.ColumnSpan="2" Margin="0,8,0,0">
+                            <CheckBox Content="Note _web page addresses" IsChecked="{Binding PageAddresses}" Margin="0,0,8,4"
+                                      ToolTip="Each step in a web browser notes the page address (shown in the details)" />
+                            <CheckBox Content="with the part after ? and #" IsChecked="{Binding FullAddresses}" Margin="0,0,16,4" IsEnabled="{Binding PageAddresses}"
+                                      ToolTip="Off by default: that part often holds personal data or sign-in tokens" />
+                            <CheckBox Content="Read names from the _screen when a program has none" IsChecked="{Binding ReadNamesFromScreen}" Margin="0,0,0,4"
+                                      ToolTip="Remote desktops, terminal screens and drawn interfaces: the text under the pointer is read on this computer" />
+                        </WrapPanel>
 
                         <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,8,0,0" IsEnabled="{Binding GlobalHotkeys}">
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">

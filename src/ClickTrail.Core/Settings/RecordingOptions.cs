@@ -45,6 +45,12 @@ public sealed record RecordingOptions
     public bool GlobalHotkeys { get; init; } = true;
     /// <summary>Pause the recording when the computer is locked.</summary>
     public bool PauseWhenLocked { get; init; } = true;
+    /// <summary>Note the page address of steps in web browsers.</summary>
+    public bool PageAddresses { get; init; }
+    /// <summary>Keep the part after "?" and "#" of page addresses (off: often personal data or tokens).</summary>
+    public bool FullAddresses { get; init; }
+    /// <summary>When a clicked element has no name, read the text under the pointer from the screenshot.</summary>
+    public bool ReadNamesFromScreen { get; init; } = true;
     /// <summary>Bug-report mode: record the version of the program each step happened in.</summary>
     public bool ProgramVersions { get; init; }
     /// <summary>The keys of the global shortcuts.</summary>
@@ -57,7 +63,8 @@ public sealed record RecordingOptions
         other is not null && Scope == other.Scope && ScopeApp == other.ScopeApp && ScopeRegion == other.ScopeRegion
         && ScopeMonitor == other.ScopeMonitor && CountdownSeconds == other.CountdownSeconds && MaxSteps == other.MaxSteps
         && MaxMinutes == other.MaxMinutes && GlobalHotkeys == other.GlobalHotkeys && PauseWhenLocked == other.PauseWhenLocked
-        && Equals(Shortcuts, other.Shortcuts) && ProgramVersions == other.ProgramVersions
+        && Equals(Shortcuts, other.Shortcuts) && ProgramVersions == other.ProgramVersions && PageAddresses == other.PageAddresses
+        && FullAddresses == other.FullAddresses && ReadNamesFromScreen == other.ReadNamesFromScreen
         && (IgnoredApps ?? Array.Empty<string>()).SequenceEqual(other.IgnoredApps ?? Array.Empty<string>())
         && (MaskedApps ?? Array.Empty<string>()).SequenceEqual(other.MaskedApps ?? Array.Empty<string>());
 

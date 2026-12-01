@@ -156,6 +156,10 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public string MaskedApps { get => _maskedApps; set => SetProperty(ref _maskedApps, value ?? ""); }
     public bool GlobalHotkeys { get => _globalHotkeys; set => SetProperty(ref _globalHotkeys, value); }
     public bool PauseWhenLocked { get => _pauseWhenLocked; set => SetProperty(ref _pauseWhenLocked, value); }
+    private bool _pageAddresses, _fullAddresses, _readNames = true;
+    public bool PageAddresses { get => _pageAddresses; set => SetProperty(ref _pageAddresses, value); }
+    public bool FullAddresses { get => _fullAddresses; set => SetProperty(ref _fullAddresses, value); }
+    public bool ReadNamesFromScreen { get => _readNames; set => SetProperty(ref _readNames, value); }
     private bool _programVersions;
     /// <summary>Bug-report mode: each step records the version of the program it happened in.</summary>
     public bool ProgramVersions { get => _programVersions; set => SetProperty(ref _programVersions, value); }
@@ -321,6 +325,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         ("black out mask hide window programs mail chat", 2, "Black out"),
         ("global shortcuts hotkeys keys keyboard ctrl alt f9", 2, "Global shortcuts"),
         ("lock locked pause", 2, "Pause when locked"),
+        ("web page address url browser link remote desktop terminal read screen names ocr", 2, "Web pages and screens"),
         ("privacy private check before saving redact secrets email phone card", 3, "Check before saving"),
         ("password fields black out", 3, "Password fields"),
         ("words patterns custom terms names customers regex", 3, "Words to always find"),
@@ -456,6 +461,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         GlobalHotkeys = o.GlobalHotkeys;
         PauseWhenLocked = o.PauseWhenLocked;
         ProgramVersions = o.ProgramVersions;
+        (PageAddresses, FullAddresses, ReadNamesFromScreen) = (o.PageAddresses, o.FullAddresses, o.ReadNamesFromScreen);
         var k = o.Shortcuts ?? GlobalShortcuts.Defaults;
         (KeyStart, KeyPause, KeyStop, KeyComment, KeyCapture) = (k.StartOrResume, k.Pause, k.Stop, k.Comment, k.CaptureNow);
     }
@@ -480,6 +486,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             GlobalHotkeys = GlobalHotkeys,
             PauseWhenLocked = PauseWhenLocked,
             ProgramVersions = ProgramVersions,
+            PageAddresses = PageAddresses,
+            FullAddresses = FullAddresses,
+            ReadNamesFromScreen = ReadNamesFromScreen,
             Shortcuts = new GlobalShortcuts
             {
                 StartOrResume = Pretty(KeyStart), Pause = Pretty(KeyPause), Stop = Pretty(KeyStop), Comment = Pretty(KeyComment), CaptureNow = Pretty(KeyCapture),

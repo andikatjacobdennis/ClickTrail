@@ -68,6 +68,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     private readonly IClock _clock;
     private readonly IClickAnnotationRenderer? _annotations;
     private readonly IResourceMonitor? _resources;
+    private readonly Privacy.ITextRecognizer? _ocr;
     private int _resourceLevel; // ResourceLevel, read and written atomically
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -91,8 +92,10 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         ISettingsService settings,
         IClock clock,
         IClickAnnotationRenderer? annotations = null,
-        IResourceMonitor? resources = null)
+        IResourceMonitor? resources = null,
+        Privacy.ITextRecognizer? textRecognizer = null)
     {
+        _ocr = textRecognizer;
         _resources = resources;
         _input = input;
         _windows = windows;
@@ -138,6 +141,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
 
     public async Task StartAsync()
     {
+        var opts = _settings.Current.Recording ?? Settings.RecordingOptions.Defaults;
+        _inspector.ConfigureAddresses(opts.PageAddresses, opts.FullAddresses);
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -644,6 +649,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.TargetControlType = UntrustedText.SingleLine(info.ControlType, 40);
             step.TargetBounds = info.Bounds;
             step.TargetPath = UntrustedText.SingleLine(info.Path, 200);
+            step.PageAddress = UntrustedText.SingleLine(info.Address, 2048);
             step.TargetState = UntrustedText.SingleLine(info.State, 30);
             step.InspectionNote = info.Note;
             // A clicked password field is blacked out in the screenshot (its dots still give away the length).
@@ -725,6 +731,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.ScreenshotStatus = ScreenshotStatus.Disabled;
         }
 
+        await NameFromScreenAsync(step).ConfigureAwait(false);
+
         IReadOnlyList<string> released;
         List<RecordedStep> expiredSteps;
         lock (_sessionLock)
@@ -750,6 +758,48 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* stays on disk until the session is closed */ }
         }
         return step;
+    }
+
+    /// <summary>
+    /// A click on something with no accessible name (remote desktops, terminal screens, drawn interfaces): read the
+    /// words under the pointer from the saved screenshot on this computer and use them, marked as read from the screen.
+    /// </summary>
+    private async Task NameFromScreenAsync(RecordedStep step)
+    {
+        if (step.TargetName is not null || step.Action is not (ActionKind.LeftClick or ActionKind.RightClick or ActionKind.DoubleClick or ActionKind.MiddleClick)) return;
+        if (_ocr is not { IsAvailable: true } || (_settings.Current.Recording?.ReadNamesFromScreen) == false) return;
+        if (!step.HasScreenshot || _store.ResolveScreenshot(Session?.Id ?? Guid.Empty, step.ScreenshotFile) is not { } path) return;
+        if (step.Pointer is not { } p || step.ScreenshotBounds is not { Width: > 0 } b) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var lines = await _ocr.RecognizeAsync(path, cts.Token).ConfigureAwait(false);
+            // Screenshot pixels: the frame may be scaled relative to the screen.
+            var size = ImageSize(path);
+            double sx = size is { } z ? z.Width / (double)b.Width : 1, sy = size is { } y ? y.Height / (double)b.Height : 1;
+            var click = new PixelPoint((int)((p.X - b.X) * sx), (int)((p.Y - b.Y) * sy));
+            if (ScreenText.NameAt(lines, click) is not { } name) return;
+            step.TargetName = name;
+            step.InspectionNote = (step.InspectionNote is null ? "" : step.InspectionNote + "; ") + "name read from the screen";
+            if (!step.DescriptionEdited) step.Description = StepText.Describe(step);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or UnauthorizedAccessException
+                                       or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            // Reading the screen is a bonus; the step is recorded without a name.
+        }
+    }
+
+    private static (int Width, int Height)? ImageSize(string png)
+    {
+        try
+        {
+            using var fs = File.OpenRead(png);
+            Span<byte> head = stackalloc byte[24];
+            if (fs.Read(head) != 24) return null;
+            return (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..20]), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[20..24]));
+        }
+        catch (IOException) { return null; }
     }
 
     /// <summary>Draws the static click marker (and drag arrow) when screenshot annotations are on.</summary>

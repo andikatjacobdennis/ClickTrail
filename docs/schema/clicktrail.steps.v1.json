@@ -45,6 +45,8 @@
         "application": { "type": "string" },
         "process": { "type": "string" },
         "window": { "type": "string" },
+        "programVersion": { "type": "string" },
+        "pageAddress": { "type": "string", "description": "The web page's address (opt-in; query strings removed unless chosen otherwise)." },
         "element": {
           "type": "object",
           "properties": {

@@ -19,6 +19,19 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
     private readonly Thread _thread;
     private readonly int _ownProcessId = Environment.ProcessId;
     private CacheRequest? _cache;
+    private volatile bool _readAddresses, _fullAddresses;
+
+    /// <summary>Programs whose address bar holds the page address (process names, lower case, without ".exe").</summary>
+    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "chromium", "iexplore", "arc", "librewolf", "waterfox", "thorium",
+    };
+
+    public void ConfigureAddresses(bool read, bool full)
+    {
+        _readAddresses = read;
+        _fullAddresses = full;
+    }
 
     public UiAutomationInspectionService()
     {
@@ -121,8 +134,81 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
             try { (path, state) = Context(element, controlType, name); }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
         }
-        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password, path, state);
+        // Older programs whose controls have no accessible name: a button's or label's own window text.
+        if (name is null && kind == TargetKind.Other && Win32Name(point) is { } legacy)
+        {
+            name = legacy.Name;
+            typeName ??= legacy.Type;
+            note = "name from the control's window text";
+        }
+
+        string? address = null;
+        if (_readAddresses)
+        {
+            try { address = BrowserAddress(element, cached.ProcessId); }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+        }
+        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password, path, state, address);
     }
+
+    /// <summary>The page address shown in a browser's address bar (the first edit box of the browser window).</summary>
+    private string? BrowserAddress(AutomationElement element, int processId)
+    {
+        string? process;
+        try { process = System.Diagnostics.Process.GetProcessById(processId).ProcessName; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return null; }
+        if (!Browsers.Contains(process)) return null;
+        var walker = TreeWalker.ControlViewWalker;
+        AutomationElement? window = element;
+        for (int i = 0; i < 40 && window is not null; i++)
+        {
+            var parent = walker.GetParent(window);
+            if (parent is null || parent == AutomationElement.RootElement) break;
+            window = parent;
+        }
+        if (window is null) return null;
+        var edit = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+            new PropertyCondition(AutomationElement.IsValuePatternAvailableProperty, true)));
+        if (edit is null || !edit.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) || pattern is not ValuePattern value) return null;
+        return ScreenText.CleanAddress(value.Current.Value, _fullAddresses);
+    }
+
+    /// <summary>
+    /// The window text of a button-like or label control under the point (classic Windows controls). Text boxes are never
+    /// read: their window text is what the user typed.
+    /// </summary>
+    private static (string Name, string Type)? Win32Name(PixelPoint point)
+    {
+        var hwnd = WindowFromPoint(new POINT { X = point.X, Y = point.Y });
+        if (hwnd == IntPtr.Zero) return null;
+        var cls = new System.Text.StringBuilder(64);
+        if (GetClassName(hwnd, cls, cls.Capacity) == 0) return null;
+        string? type = cls.ToString().ToLowerInvariant() switch
+        {
+            "button" => "button",
+            "static" => "label",
+            "syslink" => "link",
+            "thunderrt6commandbutton" or "thunderrt6checkbox" or "thunderrt6optionbutton" => "button",
+            "thunderrt6label" or "thunderrt6frame" => "label",
+            _ => null,
+        };
+        if (type is null) return null;
+        var text = new System.Text.StringBuilder(256);
+        if (InternalGetWindowText(hwnd, text, text.Capacity) == 0) return null;
+        var name = TargetNamePolicy.CleanCaption(text.ToString());
+        return name is { Length: > 0 } ? (name, type) : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int InternalGetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
 
     /// <summary>
     /// Where the element is and what state it was in: the chain of menu items or tree items above it

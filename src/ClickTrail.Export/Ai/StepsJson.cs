@@ -48,6 +48,7 @@ public static class StepsJson
                 WriteOptional(w, "application", s.ApplicationName);
                 WriteOptional(w, "process", s.ProcessName);
                 WriteOptional(w, "programVersion", s.ProgramVersion);
+                WriteOptional(w, "pageAddress", T(s.PageAddress));
                 WriteOptional(w, "window", T(s.WindowTitle));
                 if (s.TargetName is not null || s.TargetControlType is not null || s.TargetBounds is not null || s.TargetPath is not null)
                 {

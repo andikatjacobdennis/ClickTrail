@@ -235,5 +235,6 @@ public static class ProjectFile
         ExcludeFromExport = s.ExcludeFromExport,
         HiddenWhat = UntrustedText.SingleLine(s.HiddenWhat, 300),
         ProgramVersion = UntrustedText.SingleLine(s.ProgramVersion, 60),
+        PageAddress = UntrustedText.SingleLine(s.PageAddress, 2048),
     };
 }

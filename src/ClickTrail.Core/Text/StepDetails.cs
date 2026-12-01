@@ -22,6 +22,7 @@ public static class StepDetails
 
         Add("Time", FormatTime(s.Timestamp, sessionStart));
         Add("Application", s.ApplicationName);
+        Add("Page", s.PageAddress);
         Add("Version", s.ProgramVersion);
         Add("Process", s.ProcessName is null ? null : s.ProcessName + (s.ProcessId is { } pid ? $" (PID {pid.ToString(inv)})" : ""));
         if (!string.Equals(s.WindowTitle, s.ApplicationName, StringComparison.Ordinal)) Add("Window", s.WindowTitle);
