@@ -29,6 +29,8 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     public const long Bytes = 349_886_476;
     public const string InstalledMark = ".installed";
     public const string DefaultVoiceName = "Heart";
+    /// <summary>A little slower than the model's own pace: easier to follow while watching code being explained.</summary>
+    public const float Pace = 0.92f;
     private static readonly string Url = $"https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/{Archive}.tar.bz2";
 
     /// <summary>The model's English voices (speaker numbers 0 to 27).</summary>
@@ -75,21 +77,31 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ct.ThrowIfCancellationRequested();
-                var audio = Engine(chosen.BritishWords).Generate(text, 1.0f, chosen.Speaker);
-                float[] samples;
-                int rate;
-                try
+                // Spoken like a person: one phrase at a time at a slightly unhurried pace, the dead air at each phrase's
+                // edges trimmed, and a pause after it that fits its punctuation (longer after a question).
+                var engine = Engine(chosen.BritishWords);
+                var speech = new List<float>();
+                int rate = 24_000;
+                foreach (var (phrase, pause) in SpeechPhrasing.Phrases(text))
                 {
-                    samples = audio.Samples;
-                    rate = audio.SampleRate;
+                    ct.ThrowIfCancellationRequested();
+                    var audio = engine.Generate(phrase, Pace, chosen.Speaker);
+                    float[] samples;
+                    try
+                    {
+                        samples = audio.Samples;
+                        rate = audio.SampleRate;
+                    }
+                    finally
+                    {
+                        audio.Dispose();
+                    }
+                    speech.AddRange(SpeechPhrasing.Trim(samples, rate));
+                    speech.AddRange(new float[(int)(pause * rate)]);
                 }
-                finally
-                {
-                    audio.Dispose();
-                }
-                if (samples.Length == 0) return null;
-                return new PcmAudio(rate, Level(samples));
+                var all = SpeechPhrasing.Trim(speech.ToArray(), rate);
+                if (all.Length == 0) return null;
+                return new PcmAudio(rate, Level(all));
             }
             finally
             {

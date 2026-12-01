@@ -247,3 +247,52 @@ public static class CompositionSound
         return speaking[k] || speaking[ahead];
     }
 }
+
+/// <summary>
+/// How narration is phrased when it is spoken: split into phrases at sentence ends and colons, each followed by a
+/// pause a person would make, and the silence at a phrase's edges trimmed so the pauses are what is heard.
+/// </summary>
+public static class SpeechPhrasing
+{
+    public const double SentencePause = 0.38, QuestionPause = 0.55, ColonPause = 0.3;
+
+    private static readonly System.Text.RegularExpressions.Regex Boundary =
+        new(@"(?<=[.!?:])\s+(?=[\p{Lu}\p{N}""'(])", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static IReadOnlyList<(string Text, double PauseAfter)> Phrases(string text)
+    {
+        var list = new List<(string, double)>();
+        foreach (var raw in Boundary.Split(text.Trim()))
+        {
+            var phrase = raw.Trim();
+            if (phrase.Length == 0) continue;
+            double pause = phrase[^1] switch { '?' => QuestionPause, ':' => ColonPause, _ => SentencePause };
+            list.Add((phrase, pause));
+        }
+        return list;
+    }
+
+    /// <summary>The samples without the near-silence at their start and end (a few milliseconds kept, faded, so nothing clicks).</summary>
+    public static float[] Trim(float[] samples, int rate)
+    {
+        if (samples.Length == 0) return samples;
+        float peak = 0;
+        foreach (var s in samples) peak = Math.Max(peak, Math.Abs(s));
+        if (peak <= 0) return Array.Empty<float>();
+        float threshold = peak * 0.02f;
+        int first = Array.FindIndex(samples, s => Math.Abs(s) > threshold);
+        int last = Array.FindLastIndex(samples, s => Math.Abs(s) > threshold);
+        int keep = rate * 30 / 1000;
+        first = Math.Max(0, first - keep);
+        last = Math.Min(samples.Length - 1, last + keep);
+        var result = samples[first..(last + 1)];
+        int fade = Math.Min(rate * 8 / 1000, result.Length / 2);
+        for (int i = 0; i < fade; i++)
+        {
+            float k = i / (float)fade;
+            result[i] *= k;
+            result[^(i + 1)] *= k;
+        }
+        return result;
+    }
+}

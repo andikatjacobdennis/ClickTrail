@@ -26,6 +26,24 @@ public sealed class NaturalVoiceTests : IDisposable
     }
 
     [Fact]
+    public void Narration_is_spoken_in_phrases_with_natural_pauses()
+    {
+        var phrases = SpeechPhrasing.Phrases("Why should we learn this? In real projects, objects come in families. One more thing: This is common. Version 2.5 works, e.g. here.");
+        Assert.Equal(new[] { "Why should we learn this?", "In real projects, objects come in families.", "One more thing:", "This is common.", "Version 2.5 works, e.g. here." },
+            phrases.Select(p => p.Text).ToArray());
+        Assert.Equal(SpeechPhrasing.QuestionPause, phrases[0].PauseAfter);
+        Assert.Equal(SpeechPhrasing.SentencePause, phrases[1].PauseAfter);
+        Assert.Equal(SpeechPhrasing.ColonPause, phrases[2].PauseAfter);
+
+        // Silence at the edges is trimmed (a few milliseconds kept), the sound in the middle is kept.
+        var samples = new float[2400 + 480 + 2400];
+        for (int i = 2400; i < 2880; i++) samples[i] = 0.5f;
+        var trimmed = SpeechPhrasing.Trim(samples, 24_000);
+        Assert.InRange(trimmed.Length, 480, 480 + 2 * 720 + 2);
+        Assert.Empty(SpeechPhrasing.Trim(new float[100], 24_000));
+    }
+
+    [Fact]
     public void Speech_is_brought_to_an_even_level_without_clipping()
     {
         var quiet = Enumerable.Range(0, 1000).Select(i => (float)(0.02 * Math.Sin(i / 5.0))).ToArray();
