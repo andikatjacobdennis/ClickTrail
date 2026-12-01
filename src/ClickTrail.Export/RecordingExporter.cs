@@ -115,12 +115,14 @@ public sealed class RecordingExporter : IExportService
 
     private readonly IVideoWriter? _video;
     private readonly IImageResizer? _resizer;
+    private readonly IPdfFontProvider? _fonts;
 
-    public RecordingExporter(IRecordingStore store, IVideoWriter? video = null, IImageResizer? resizer = null)
+    public RecordingExporter(IRecordingStore store, IVideoWriter? video = null, IImageResizer? resizer = null, IPdfFontProvider? fonts = null)
     {
         _store = store;
         _video = video;
         _resizer = resizer;
+        _fonts = fonts;
     }
 
     /// <summary>Per export: the logo, the width limit and a folder for shrunk copies (one export runs on one thread).</summary>
@@ -213,7 +215,7 @@ public sealed class RecordingExporter : IExportService
                 ExportFormat.Docx => ExportSingleFile(request.Session, full, ".docx", request.OverwriteConfirmed,
                     (stream, sources, notes) => DocxDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Pdf => ExportSingleFile(request.Session, full, ".pdf", request.OverwriteConfirmed,
-                    (stream, sources, notes) => PdfDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress), ct),
+                    (stream, sources, notes) => PdfDocumentWriter.Write(stream, request.Session, sources, notes, ct, progress, _fonts), ct),
                 ExportFormat.Html => ExportSingleFile(request.Session, full, ".html", request.OverwriteConfirmed,
                     (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Text => ExportSingleFile(request.Session, full, ".txt", request.OverwriteConfirmed,

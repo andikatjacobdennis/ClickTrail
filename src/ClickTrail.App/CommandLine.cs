@@ -158,7 +158,7 @@ internal static class CommandLine
             var store = new FileRecordingStore(work);
             var session = ProjectFile.Import(project, store);
             var userSettings = new JsonFileSettingsService().Current;
-            var result = new RecordingExporter(store, new Windows.VideoWriter(), new Windows.ImageResizer())
+            var result = new RecordingExporter(store, new Windows.VideoWriter(), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
                 .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
                     userSettings.LogoPath, userSettings.MaxImageWidth)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");

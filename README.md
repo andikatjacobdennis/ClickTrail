@@ -109,8 +109,11 @@ version, sizes, file names, text), so a damaged or hostile file is refused or lo
 
 Every format puts each step's **additional details directly under its screenshot**, and every format is free and
 unlimited. All of them are written to a hidden temporary file first and only appear at the destination once
-complete, so a cancelled or failed save never leaves a half-written file. The PDF uses the standard PDF fonts, which
-cover Western European characters; other characters print as "?" (use DOCX or HTML for other scripts).
+complete, so a cancelled or failed save never leaves a half-written file. PDFs in Western European languages use the
+standard PDF fonts (nothing embedded); for any other script — Cyrillic, Greek, Chinese, Japanese, Korean and more — the
+installed fonts that have those letters are embedded (only the letters used), and the text stays searchable and
+copyable. Scripts that need letter shaping or right-to-left ordering (Arabic, Hebrew, Indic) show each letter but not
+joined or reordered; use DOCX or HTML for those.
 
 The Markdown is UTF-8 (no BOM), deterministic, uses only relative forward-slash links, embeds no Base64 and
 needs no HTML. Steps without an image say why (screen capture off, older screenshot not kept, capture

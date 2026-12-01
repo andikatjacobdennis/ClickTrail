@@ -10,8 +10,9 @@ namespace ClickTrail.Export;
 /// <summary>
 /// Writes the guide as a PDF (A4) with no third-party library: title, introduction, recording facts, then per step a
 /// heading, the action, the note, the screenshot scaled to the page width (never split across pages) and the additional
-/// details directly under it, with page numbers. Text uses the standard PDF fonts (Helvetica family, Western European
-/// character set; other characters print as "?"). Screenshots are decoded from PNG and stored losslessly (Flate).
+/// details directly under it, with page numbers. Western European text uses the standard PDF fonts (nothing embedded);
+/// when the guide has other scripts and a font provider is given, the installed fonts that have them are embedded (only
+/// the glyphs used), so every language prints. Screenshots are decoded from PNG and stored losslessly (Flate).
 /// </summary>
 public static class PdfDocumentWriter
 {
@@ -22,13 +23,21 @@ public static class PdfDocumentWriter
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         WinAnsi = Encoding.GetEncoding(1252, new EncoderReplacementFallback("?"), DecoderFallback.ReplacementFallback);
+        StrictWinAnsi = Encoding.GetEncoding(1252, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
     }
 
     public static void Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots,
-        IReadOnlyDictionary<int, string>? missingNotes = null, CancellationToken ct = default, IProgress<int>? progress = null)
+        IReadOnlyDictionary<int, string>? missingNotes = null, CancellationToken ct = default, IProgress<int>? progress = null,
+        IPdfFontProvider? fonts = null)
     {
-        var pdf = new PdfBuilder();
-        var layout = new Layout(pdf);
+        UnicodeText? unicode = null;
+        if (fonts is not null && NeedsUnicode(session))
+        {
+            var engine = new UnicodeText(fonts);
+            if (engine.Usable) unicode = engine;
+        }
+        var pdf = new PdfBuilder(unicode);
+        var layout = new Layout(pdf, unicode);
         var accent = (0.0, 0.243, 0.573);
         var muted = (0.36, 0.36, 0.36);
         var black = (0.1, 0.1, 0.1);
@@ -94,6 +103,26 @@ public static class PdfDocumentWriter
 
     private static string EnsurePeriod(string s) => s.EndsWith('.') || s.EndsWith('…') ? s : s + ".";
 
+    private static readonly Encoding StrictWinAnsi;
+
+    /// <summary>True when some text of the guide cannot be written with the standard fonts.</summary>
+    internal static bool NeedsUnicode(RecordingSession session)
+    {
+        bool Fits(string? s)
+        {
+            if (string.IsNullOrEmpty(s)) return true;
+            try { StrictWinAnsi.GetBytes(s); return true; }
+            catch (EncoderFallbackException) { return false; }
+        }
+        if (!Fits(session.DisplayTitle) || !Fits(session.Author) || !Fits(session.Summary)) return true;
+        foreach (var s in session.Steps)
+        {
+            if (!Fits(StepText.Heading(s)) || !Fits(s.Description) || !Fits(s.Comment)) return true;
+            if (StepDetails.For(s, session.StartedAt).Any(d => !Fits(d.Value))) return true;
+        }
+        return StepDetails.ForRecording(session).Any(d => !Fits(d.Value));
+    }
+
     internal enum Font { Regular, Bold, Italic }
 
     // ---------------------------------------------------------------------------------------------- text metrics
@@ -135,7 +164,9 @@ public static class PdfDocumentWriter
     }
 
     /// <summary>Word wrap by measured width; keeps explicit line breaks; splits words longer than a line.</summary>
-    internal static List<string> Wrap(string text, Font font, double size, double width)
+    internal static List<string> Wrap(string text, Font font, double size, double width) => Wrap(text, font, size, width, Measure);
+
+    internal static List<string> Wrap(string text, Font font, double size, double width, Func<string, Font, double, double> Measure)
     {
         var result = new List<string>();
         foreach (var paragraph in text.Replace("\r\n", "\n").Split('\n'))
@@ -184,16 +215,28 @@ public static class PdfDocumentWriter
     private sealed class Layout
     {
         private readonly PdfBuilder _pdf;
+        private readonly UnicodeText? _unicode;
         private StringBuilder _content = null!;
         private readonly List<StringBuilder> _pages = new();
         private readonly List<List<int>> _pageImages = new();
         private double _y; // distance from the top edge
 
-        public Layout(PdfBuilder pdf)
+        public Layout(PdfBuilder pdf, UnicodeText? unicode)
         {
             _pdf = pdf;
+            _unicode = unicode;
             NewPage();
         }
+
+        private double Measure(string text, Font font, double size) =>
+            _unicode?.Measure(text, (int)font, size) ?? PdfDocumentWriter.Measure(text, font, size);
+
+        private List<string> Wrap(string text, Font font, double size, double width) =>
+            PdfDocumentWriter.Wrap(text, font, size, width, Measure);
+
+        /// <summary>The text operators for a string: standard fonts, or embedded glyphs.</summary>
+        private string Show(string text, Font font, double size) =>
+            _unicode?.Show(text, (int)font, size) ?? $"/F{(int)font + 1} {N(size)} Tf {PdfString(text)} Tj";
 
         private static double Width => PageWidth - 2 * Margin;
         private static double Bottom => PageHeight - Margin - 14;
@@ -235,7 +278,7 @@ public static class PdfDocumentWriter
         private void DrawText(string text, Font font, double size, (double R, double G, double B) c, double x, double baselineFromTop)
         {
             if (text.Length == 0) return;
-            _content.Append($"BT {N(c.R)} {N(c.G)} {N(c.B)} rg /F{(int)font + 1} {N(size)} Tf {N(x)} {N(PageHeight - baselineFromTop)} Td {PdfString(text)} Tj ET\n");
+            _content.Append($"BT {N(c.R)} {N(c.G)} {N(c.B)} rg {N(x)} {N(PageHeight - baselineFromTop)} Td {Show(text, font, size)} ET\n");
         }
 
         public void Note(string text, (double R, double G, double B) bar)
@@ -309,7 +352,7 @@ public static class PdfDocumentWriter
             {
                 var label = $"Page {i + 1} of {_pages.Count}";
                 double x = PageWidth - Margin - Measure(label, Font.Regular, 8.5);
-                _pages[i].Append($"BT {N(muted.Item1)} {N(muted.Item2)} {N(muted.Item3)} rg /F1 8.5 Tf {N(x)} {N(Margin - 20)} Td {PdfString(label)} Tj ET\n");
+                _pages[i].Append($"BT {N(muted.Item1)} {N(muted.Item2)} {N(muted.Item3)} rg {N(x)} {N(Margin - 20)} Td {Show(label, Font.Regular, 8.5)} ET\n");
                 _pdf.AddPage(_pages[i].ToString(), _pageImages[i]);
             }
         }
@@ -419,9 +462,12 @@ public static class PdfDocumentWriter
         private readonly List<int> _pageObjects = new();
         private readonly Dictionary<int, int> _imageObjects = new(); // image id → object number
         private const int Catalog = 1, Pages = 2, FontRegular = 3, FontBold = 4, FontItalic = 5;
+        private readonly UnicodeText? _unicode;
+        private readonly List<(string Content, IReadOnlyList<int> Images)> _pending = new();
 
-        public PdfBuilder()
+        public PdfBuilder(UnicodeText? unicode)
         {
+            _unicode = unicode;
             for (int i = 0; i < 5; i++) _objects.Add(Array.Empty<byte>()); // reserved, filled in Save
         }
 
@@ -448,7 +494,10 @@ public static class PdfDocumentWriter
             return id;
         }
 
-        public void AddPage(string content, IReadOnlyList<int> images)
+        /// <summary>Pages are written in Save, once the embedded fonts (if any) have their object numbers.</summary>
+        public void AddPage(string content, IReadOnlyList<int> images) => _pending.Add((content, images));
+
+        private void WritePage(string content, IReadOnlyList<int> images, string extraFonts)
         {
             byte[] compressed;
             using (var ms = new MemoryStream())
@@ -461,12 +510,24 @@ public static class PdfDocumentWriter
             var xobjects = images.Count == 0 ? "" : " /XObject << " + string.Join(" ", images.Select(i => $"/Im{i} {_imageObjects[i]} 0 R")) + " >>";
             int page = Add(Encoding.ASCII.GetBytes(
                 $"<< /Type /Page /Parent {Pages} 0 R /MediaBox [0 0 {N(PageWidth)} {N(PageHeight)}] " +
-                $"/Resources << /Font << /F1 {FontRegular} 0 R /F2 {FontBold} 0 R /F3 {FontItalic} 0 R >>{xobjects} >> /Contents {contents} 0 R >>"));
+                $"/Resources << /Font << /F1 {FontRegular} 0 R /F2 {FontBold} 0 R /F3 {FontItalic} 0 R{extraFonts} >>{xobjects} >> /Contents {contents} 0 R >>"));
             _pageObjects.Add(page);
         }
 
         public void Save(Stream destination, string title, string? author)
         {
+            var extraFonts = new StringBuilder();
+            if (_unicode is not null)
+            {
+                int index = 0;
+                foreach (var (face, (resource, used)) in _unicode.Embedded)
+                {
+                    var objs = UnicodeText.Objects(face, used, _objects.Count + 1, index++);
+                    foreach (var o in objs) Add(o);
+                    extraFonts.Append(' ').Append('/').Append(resource).Append(' ').Append(_objects.Count).Append(" 0 R");
+                }
+            }
+            foreach (var (content, images) in _pending) WritePage(content, images, extraFonts.ToString());
             static byte[] Font(string name) => Encoding.ASCII.GetBytes(
                 $"<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding >>");
             _objects[Catalog - 1] = Encoding.ASCII.GetBytes($"<< /Type /Catalog /Pages {Pages} 0 R >>");

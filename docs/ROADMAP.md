@@ -255,4 +255,4 @@ locally and free. Items already listed in Batch 6 are not repeated.
 149. ⬜ Audio-only export
 150. ⬜ Replace one step's image while keeping its edits; open a screenshot in another image editor
 151. ⬜ Import existing videos to add captions, chapters and effects
-152. ⬜ PDF with an embedded Unicode font (all scripts, not only Western European)
+152. ✅ PDF with embedded fonts for all scripts (subset, searchable) — shaping for Arabic, Hebrew and Indic scripts ⬜
