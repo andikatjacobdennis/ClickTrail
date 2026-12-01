@@ -274,5 +274,9 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 163. ✅ Tools for AI assistants: authoring guide, personas, templates, voices, screen text, draft, render video and playlist
 164. ✅ Command line: `ClickTrail video guide|personas|templates|voices|draft|render|playlist|template-save`
 165. ✅ AI operates the computer's interface itself (windows, elements, click, type, keys, scroll, screenshots, programs, start/stop recording) to capture demos — opt-in, banner, corner stop, no password typing
+165a. ✅ Lectures: pictures, UML 2 class diagrams (compartments, notes, multiplicities, self and side-by-side arrows), plain editor look, review and quiz cards
+165b. ✅ Built-in 3D presenter: a pen with arms and legs that walks, 40 emotions, 30 actions, confetti and sparkles, directed by the scene and the words
+165c. ✅ Accessible videos: burned-in captions kept clear of the presenter, chapter signpost with progress dots, readable font
+165d. ✅ Your own narration (recorded per scene), voice matching, spoken forms of words, cumulative pauses, even loudness
 166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
 167. ⬜ Microphone and webcam layers; recorded cursor data

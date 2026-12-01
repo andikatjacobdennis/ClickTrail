@@ -206,7 +206,23 @@ and any AI assistant can write them for it.
   * overlays: box, highlight, arrow (drawn on), spotlight, blur, text banner, call-out, click ripple, animated
     pointer, key caps;
   * transitions: fade, cut, slide, zoom, wipe; caption bar, pill or minimal captions; a progress bar;
-  * brand: accent colour, logo, watermark; background **music** that is lowered automatically under the voice.
+  * brand: accent colour, logo, watermark; background **music** (your own file, or calm or bright music made in
+    the app) that is lowered automatically under the voice;
+  * **pictures** that pop in and float, beside cards, diagrams and code;
+  * a **presenter**: your own picture, or the built-in 3D pen (`"style": "mascot"`) with arms and legs that walks
+    between spots, with 40 emotions and 30 actions (waving, pointing, thinking, writing, celebrating with confetti…)
+    chosen from the scene and the words, or cued scene by scene;
+  * **UML class diagrams**: attribute and operation compartments, abstract members in italics, «interface»,
+    underlined objects, notes, multiplicities, aggregation, composition and dependency, arrows to the class itself
+    and side-by-side arrows;
+  * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
+  * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
+    of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.
+* **Voice**: the narration is spoken phrase by phrase with natural pauses (`[pause]` adds thinking time, and they add
+  up), at a pace you choose, with every scene brought to the same loudness. Words can be given a spoken form
+  (`"pronounce": { "UML": "U M L" }`) while captions keep the written one. **Your own voice**: record each scene
+  (`scene-01.m4a`… or `narrationFile`) and it replaces the computer voice; `ClickTrail video script` lists what to
+  read, and `ClickTrail video match-voice my-voice.m4a` suggests the natural voices closest to yours.
 * **Templates** are reusable designs: background, colours, title layout (centred, left, split) and animation (rise,
   zoom, wipe, typewriter), caption style, transitions, and **opening, closing and section cards** with placeholders
   ({title}, {series}, {part}, {next}, {channel}…). Built in: Midnight, Studio light, Neon code, Corporate,
