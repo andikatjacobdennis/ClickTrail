@@ -120,6 +120,29 @@ public sealed partial class VideoTests
     }
 
     [Fact]
+    public void Chapters_follow_named_chapters_and_merge_repeats()
+    {
+        var named = new VideoComposition
+        {
+            Scenes =
+            {
+                new Scene { Kind = SceneKind.Card, Title = "Intro", Seconds = 2, Chapter = "Welcome" },
+                new Scene { Kind = SceneKind.Code, Title = "A.cs", Code = "x", Seconds = 3, Chapter = "Step 1" },
+                new Scene { Kind = SceneKind.Code, Title = "A.cs", Code = "x", Seconds = 2 },   // same chapter
+                new Scene { Kind = SceneKind.Code, Title = "B.cs", Code = "x", Seconds = 2, Chapter = "Step 2" },
+            },
+        };
+        var t = new CompositionTimeline(named);
+        Assert.Equal(new[] { ("Welcome", 0.0, 2.0), ("Step 1", 2.0, 7.0), ("Step 2", 7.0, 9.0) },
+            t.ChapterList().Select(c => (c.Label, c.Start, c.End)).ToArray());
+        Assert.Equal("0:00 Welcome\n0:02 Step 1\n0:07 Step 2\n", t.Timestamps());
+
+        // Without named chapters, repeated titles (the same file shown twice) are one chapter.
+        foreach (var s in named.Scenes) s.Chapter = null;
+        Assert.Equal(new[] { "Intro", "A.cs", "B.cs" }, new CompositionTimeline(named).ChapterList().Select(c => c.Label).ToArray());
+    }
+
+    [Fact]
     public void Spoken_text_spells_out_symbols()
     {
         Assert.Equal("Generics in C sharp make List of T and Dictionary of TKey and TValue type safe, for example on dot net.",
@@ -240,6 +263,24 @@ public sealed partial class VideoTests
             new ExportRequest(_session, Path.Combine(_dir.Path, "Broken.mp4"), ExportFormat.Mp4, false, Small, Composition: edited)));
         Assert.Contains("needs \"code\"", ex.Message);
         Assert.False(File.Exists(Path.Combine(_dir.Path, "Broken.mp4")));
+    }
+
+    [Fact]
+    public async Task Making_a_video_again_replaces_its_chapters_subtitles_and_composition()
+    {
+        var exporter = new RecordingExporter(_store, new VideoWriter(new ToneNarrator()));
+        var path = Path.Combine(_dir.Path, "Again.mp4");
+        VideoComposition Made(string chapter) => new()
+        {
+            Canvas = new CanvasLayer { Resolution = "VGA", Fps = 15 },
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = "A", Seconds = 1, Chapter = chapter, Narration = "Say " + chapter } },
+        };
+        await exporter.ExportAsync(new ExportRequest(_session, path, ExportFormat.Mp4, false, Small, Composition: Made("First")));
+        await exporter.ExportAsync(new ExportRequest(_session, path, ExportFormat.Mp4, true, Small, Composition: Made("Second")));
+        Assert.Equal("0:00 Second\n", File.ReadAllText(Path.Combine(_dir.Path, "Again.chapters.txt")));
+        Assert.Contains("Say Second", File.ReadAllText(Path.Combine(_dir.Path, "Again.srt")));
+        Assert.Contains("\"chapter\": \"Second\"", File.ReadAllText(Path.Combine(_dir.Path, "Again.video.json")));
+        Assert.Empty(Directory.GetFiles(_dir.Path, "*.tmp"));
     }
 
     [Fact]

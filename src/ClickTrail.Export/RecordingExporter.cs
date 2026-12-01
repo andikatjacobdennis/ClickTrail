@@ -473,9 +473,9 @@ public sealed class RecordingExporter : IExportService
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
             try
             {
-                WriteAllTextDurable(stem + ".chapters.vtt", Core.Video.VideoText.Chapters(plan));
-                WriteAllTextDurable(stem + ".srt", Core.Video.VideoText.Captions(plan));
-                WriteAllTextDurable(stem + ".chapters.txt", Core.Video.VideoText.Timestamps(plan));
+                WriteCompanion(stem + ".chapters.vtt", Core.Video.VideoText.Chapters(plan));
+                WriteCompanion(stem + ".srt", Core.Video.VideoText.Captions(plan));
+                WriteCompanion(stem + ".chapters.txt", Core.Video.VideoText.Timestamps(plan));
             }
             catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
         }
@@ -511,10 +511,10 @@ public sealed class RecordingExporter : IExportService
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
             try
             {
-                WriteAllTextDurable(stem + ".chapters.vtt", made.Timeline.Chapters());
-                WriteAllTextDurable(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
-                WriteAllTextDurable(stem + ".chapters.txt", made.Timeline.Timestamps());
-                WriteAllTextDurable(stem + ".video.json", composition.ToJson());
+                WriteCompanion(stem + ".chapters.vtt", made.Timeline.Chapters());
+                WriteCompanion(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
+                WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
+                WriteCompanion(stem + ".video.json", composition.ToJson());
             }
             catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
         }
@@ -623,6 +623,24 @@ public sealed class RecordingExporter : IExportService
         using var es = entry.Open();
         using var src = File.OpenRead(source);
         src.CopyTo(es);
+    }
+
+    /// <summary>
+    /// Writes a file that belongs to a video just saved beside it (chapters, subtitles, its composition): replaced
+    /// whole when it exists, so it always matches the video, never half-written (a temporary file is renamed over it).
+    /// </summary>
+    private static void WriteCompanion(string path, string text)
+    {
+        var temp = Path.Combine(Path.GetDirectoryName(path)!, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp");
+        try
+        {
+            WriteAllTextDurable(temp, text);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            TryDeleteFile(temp);
+        }
     }
 
     private static void WriteAllTextDurable(string path, string text)

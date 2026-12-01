@@ -49,6 +49,10 @@ public static class VideoAuthoring
               its number) with a zoom to the click, the pointer moving to it, a ripple, boxes, arrows, call-outs,
               spotlights and blur for anything private.
             - Recap: a card or text overlays with the three key points, then a closing card with a small practice task.
+            - Output: a code scene with "language": "console" (a "> dotnet run" prompt line, then the output) typed in.
+            - Chapters: give the first scene of each part a "chapter" name ("Step 2: The concrete products"); the video's
+              chapters and description times then follow those names.
+            - Cards can carry timed "text" overlays with "place": "bottom" that underline each point as the voice makes it.
 
             ## Recording a demo yourself
 

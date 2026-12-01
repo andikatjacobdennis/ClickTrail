@@ -646,7 +646,11 @@ public sealed partial class CompositionRenderer : IDisposable
     private double DrawCodeLine(DrawingContext dc, string line, Point at, double size, HashSet<string> keywords)
     {
         double x = at.X;
-        foreach (var (text, colour) in Tokens(line, keywords))
+        // Console output: plain terminal text, the prompt line ("> …" or "$ …") in the accent colour.
+        var pieces = ReferenceEquals(keywords, ConsoleWords)
+            ? new[] { (line, line.TrimStart().StartsWith('>') || line.TrimStart().StartsWith('$') ? Accent : CodeConsole) }
+            : Tokens(line, keywords);
+        foreach (var (text, colour) in pieces)
         {
             var t = Text(text, size, new SolidColorBrush(colour), Code, 10000, 1);
             t.Trimming = TextTrimming.None;
@@ -867,8 +871,12 @@ public sealed partial class CompositionRenderer : IDisposable
         "distinct", "count", "sum", "avg", "min", "max", "limit", "top", "union", "all", "case", "when", "then", "else", "end",
     };
 
+    private static readonly HashSet<string> ConsoleWords = new();
+    private static readonly Color CodeConsole = Color.FromRgb(0xC9, 0xF2, 0xC7);
+
     private static HashSet<string> Keywords(string? language) => language?.ToLowerInvariant() switch
     {
+        "console" or "output" or "terminal" or "shell" or "text" => ConsoleWords,
         "python" or "py" => PythonWords,
         "sql" => SqlWords,
         _ => CStyle,

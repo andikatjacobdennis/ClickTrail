@@ -264,6 +264,11 @@ public sealed class Scene
     public string? Narration { get; set; }
     /// <summary>Seconds into the scene when the voice starts.</summary>
     public double NarrationStart { get; set; } = 0.35;
+    /// <summary>
+    /// The chapter this scene starts ("Step 1: The products"). When any scene names one, only those start chapters;
+    /// otherwise each scene's caption or title does (repeats merged).
+    /// </summary>
+    public string? Chapter { get; set; }
     /// <summary>A caption bar along the bottom (the step's title, say); null for none.</summary>
     public string? Caption { get; set; }
     /// <summary>The scene's shortest length; it grows to fit its narration.</summary>
@@ -498,13 +503,9 @@ public sealed class CompositionTimeline
     {
         var sb = new System.Text.StringBuilder("WEBVTT\n\n");
         int n = 1;
-        for (int i = 0; i < Starts.Count; i++)
-        {
-            var label = SceneLabel(i);
-            if (label is null) continue;
-            sb.Append("Chapter ").Append(n++).Append('\n').Append(VideoText.Time(Starts[i], true)).Append(" --> ")
-              .Append(VideoText.Time(Starts[i] + Lengths[i], true)).Append('\n').Append(label.Replace("-->", "->")).Append("\n\n");
-        }
+        foreach (var (start, end, label) in ChapterList())
+            sb.Append("Chapter ").Append(n++).Append('\n').Append(VideoText.Time(start, true)).Append(" --> ")
+              .Append(VideoText.Time(end, true)).Append('\n').Append(label.Replace("-->", "->")).Append("\n\n");
         return sb.ToString();
     }
 
@@ -512,10 +513,9 @@ public sealed class CompositionTimeline
     public string Timestamps()
     {
         var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < Starts.Count; i++)
+        foreach (var (start, _, label) in ChapterList())
         {
-            if (SceneLabel(i) is not { } label) continue;
-            var t = TimeSpan.FromSeconds(Starts[i]);
+            var t = TimeSpan.FromSeconds(start);
             sb.Append(t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}").Append(' ').Append(label).Append('\n');
         }
         return sb.ToString();
@@ -573,10 +573,27 @@ public sealed class CompositionTimeline
         return pieces;
     }
 
-    private string? SceneLabel(int i)
+    /// <summary>
+    /// The chapters: scenes that name a chapter start one (or, when none do, each caption or title does); scenes in
+    /// between, and repeats of the same label, belong to the chapter before. The first chapter starts at 0.
+    /// </summary>
+    public IReadOnlyList<(double Start, double End, string Label)> ChapterList()
     {
-        var s = Composition.Scenes[i];
-        var label = s.Caption ?? s.Title;
-        return string.IsNullOrWhiteSpace(label) ? null : Text.UntrustedText.SingleLine(label, 100);
+        bool named = Composition.Scenes.Any(s => !string.IsNullOrWhiteSpace(s.Chapter));
+        var list = new List<(double Start, double End, string Label)>();
+        for (int i = 0; i < Starts.Count; i++)
+        {
+            var s = Composition.Scenes[i];
+            var raw = named ? s.Chapter : s.Caption ?? s.Title;
+            var label = string.IsNullOrWhiteSpace(raw) ? null : Text.UntrustedText.SingleLine(raw, 100);
+            double end = Starts[i] + Lengths[i];
+            if (label is null || (list.Count > 0 && list[^1].Label == label))
+            {
+                if (list.Count > 0) list[^1] = (list[^1].Start, end, list[^1].Label);
+                continue;
+            }
+            list.Add((list.Count == 0 ? 0 : Starts[i], end, label));
+        }
+        return list;
     }
 }
