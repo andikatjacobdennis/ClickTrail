@@ -143,6 +143,25 @@ public sealed partial class VideoTests
     }
 
     [Fact]
+    public async Task Pronunciations_change_the_speech_but_not_the_subtitles()
+    {
+        var voice = new VoiceLayer { Pronounce = new() { ["Ajdcode"] = "A J D code", ["SQL"] = "sequel" } };
+        Assert.Equal("Welcome to A J D code! We use sequel, not SQLite.", voice.Spoken("Welcome to Ajdcode! We use SQL, not SQLite."));
+        Assert.Equal("ajdcode stays", new VoiceLayer().Spoken("ajdcode stays"));
+
+        var narrator = new ToneNarrator();
+        var exporter = new RecordingExporter(_store, new VideoWriter(narrator));
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "VGA", Fps = 15 }, Voice = voice,
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = "Hi", Seconds = 1, Narration = "Welcome to Ajdcode!" } },
+        };
+        await exporter.ExportAsync(new ExportRequest(_session, Path.Combine(_dir.Path, "Said.mp4"), ExportFormat.Mp4, false, Small, Composition: c));
+        Assert.Equal("Welcome to A J D code!", Assert.Single(narrator.Spoken));
+        Assert.Contains("Welcome to Ajdcode!", File.ReadAllText(Path.Combine(_dir.Path, "Said.srt")));
+    }
+
+    [Fact]
     public void Spoken_text_spells_out_symbols()
     {
         Assert.Equal("Generics in C sharp make List of T and Dictionary of TKey and TValue type safe, for example on dot net.",

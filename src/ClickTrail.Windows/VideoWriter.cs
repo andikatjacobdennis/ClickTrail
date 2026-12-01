@@ -63,7 +63,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             {
                 ct.ThrowIfCancellationRequested();
                 if (composition.Scenes[i].Narration is not { } text || string.IsNullOrWhiteSpace(text)) continue;
-                if (_narrator.SpeakAsync(VideoText.ForSpeech(text), voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                if (_narrator.SpeakAsync(VideoText.ForSpeech(composition.Voice.Spoken(text)), voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
                     narrations[i] = speech;
             }
         }

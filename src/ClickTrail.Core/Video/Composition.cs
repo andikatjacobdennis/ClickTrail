@@ -196,6 +196,21 @@ public sealed class VoiceLayer
     public double Pause { get; set; } = 0.6;
     /// <summary>A soft click sound with each click ripple.</summary>
     public bool ClickSounds { get; set; } = true;
+    /// <summary>
+    /// How words are said, when the voice would get them wrong: {"Ajdcode": "A J D code"}. Only the speech changes;
+    /// subtitles keep the written words.
+    /// </summary>
+    public Dictionary<string, string>? Pronounce { get; set; }
+
+    /// <summary>The text with each word in <see cref="Pronounce"/> replaced by how it is said (whole words, any case).</summary>
+    public string Spoken(string text)
+    {
+        if (Pronounce is null) return text;
+        foreach (var (word, said) in Pronounce.Where(p => p.Key.Length > 0).OrderByDescending(p => p.Key.Length))
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(word) + @"(?!\w)",
+                said.Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return text;
+    }
 }
 
 public sealed class BrandLayer

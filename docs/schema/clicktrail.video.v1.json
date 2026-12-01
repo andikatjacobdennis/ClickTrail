@@ -19,7 +19,8 @@
         "name": { "type": "string", "description": "A voice from list_voices; omit for the persona's voice." },
         "persona": { "type": "string" },
         "pause": { "type": "number", "minimum": 0, "default": 0.6 },
-        "clickSounds": { "type": "boolean", "default": true }
+        "clickSounds": { "type": "boolean", "default": true },
+        "pronounce": { "type": "object", "additionalProperties": { "type": "string" }, "description": "How words are said, e.g. { \"Ajdcode\": \"A J D code\" }; subtitles keep the written words." }
       }
     },
     "brand": { "$ref": "#/$defs/brand" },
