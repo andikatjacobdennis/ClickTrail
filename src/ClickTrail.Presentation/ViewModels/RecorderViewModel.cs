@@ -1489,10 +1489,12 @@ public sealed class RecorderViewModel : BindableBase
             var progress = new Progress<int>(done =>
             {
                 // Shown in the title bar ("ClickTrail - Saving (3 of 10 screenshots)"); no extra UI is added.
-                _saveProgress = total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots";
+                _saveProgress = choice.Format is ExportFormat.Mp4 or ExportFormat.Gif ? $"video frame {done}"
+                    : total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots";
                 RaisePropertyChanged(nameof(Title));
             });
-            var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed), progress, ct);
+            var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
+                _settings.Current.Video), progress, ct);
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);

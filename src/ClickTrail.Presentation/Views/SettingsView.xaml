@@ -295,6 +295,43 @@
                                Text="Everything is checked on this computer; nothing is sent anywhere. Text inside screenshots is read with the text recognition built into Windows when it is available for your language." />
                 </StackPanel>
             </TabItem>
+            <TabItem Header="_Video">
+                <Grid Margin="4,14,4,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Save as &quot;Video made from the steps (*.mp4)&quot; or &quot;Animated GIF&quot; to turn a recording into a video. Chapters (.chapters.vtt), captions (.srt) and chapter times (.chapters.txt) are saved next to an MP4." />
+                    <Label Grid.Row="1" Content="Video _size:" Target="{Binding ElementName=SizeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+                        <ComboBox x:Name="SizeBox" MinWidth="200" ItemsSource="{Binding VideoSizes}" SelectedItem="{Binding VideoSize}" AutomationProperties.Name="Video size" />
+                        <ComboBox MinWidth="70" Margin="12,0,0,0" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FramesPerSecond}" AutomationProperties.Name="Frames per second" />
+                        <TextBlock Text="frames per second" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Label Grid.Row="2" Content="_Each step:" Target="{Binding ElementName=SecondsBox}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
+                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
+                        <TextBox x:Name="SecondsBox" Width="56" Text="{Binding SecondsPerStep, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Seconds per step" />
+                        <TextBlock Text="seconds" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                        <CheckBox Content="_Zoom in on each click" IsChecked="{Binding ZoomToClick}" Margin="0,0,16,6" />
+                        <CheckBox Content="Step _titles" IsChecked="{Binding StepTitles}" Margin="0,0,16,6" />
+                        <CheckBox Content="_Keyboard shortcuts" IsChecked="{Binding KeyOverlay}" Margin="0,0,16,6" />
+                        <CheckBox Content="Click _ripple" IsChecked="{Binding ClickRipple}" Margin="0,0,16,6" />
+                        <CheckBox Content="_Fade between steps" IsChecked="{Binding Fade}" Margin="0,0,16,6" />
+                    </WrapPanel>
+                    <TextBlock Grid.Row="4" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                               Text="Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small." />
+                </Grid>
+            </TabItem>
         </TabControl>
 
         <Button Grid.Row="3" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"

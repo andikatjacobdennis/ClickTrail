@@ -170,7 +170,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private int _selectedPage;
 
     /// <summary>The page shown: 0 General, 1 Click highlights, 2 Recording.</summary>
-    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 3)); }
+    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 4)); }
 
     private async Task PickRegionAsync()
     {
@@ -323,6 +323,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         ("privacy private check before saving redact secrets email phone card", 3, "Check before saving"),
         ("password fields black out", 3, "Password fields"),
         ("words patterns custom terms names customers regex", 3, "Words to always find"),
+        ("video mp4 gif resolution size 4k 8k vga full hd frame rate fps zoom title ripple fade", 4, "Video"),
     };
 
     public string FindText
@@ -341,7 +342,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         }
     }
 
-    private static readonly string[] PageNames = { "General", "Click highlights", "Recording", "Privacy" };
+    private static readonly string[] PageNames = { "General", "Click highlights", "Recording", "Privacy", "Video" };
     public string FindResult { get => _findResult; private set => SetProperty(ref _findResult, value); }
 
     // ------------------------------------------------------------ shortcuts
@@ -352,6 +353,40 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public string KeyStop { get => _keyStop; set => SetProperty(ref _keyStop, value ?? ""); }
     public string KeyComment { get => _keyComment; set => SetProperty(ref _keyComment, value ?? ""); }
     public string KeyCapture { get => _keyCapture; set => SetProperty(ref _keyCapture, value ?? ""); }
+
+    // ------------------------------------------------------------ video
+
+    public static IReadOnlyList<ClickTrail.Core.Video.VideoResolution> VideoSizes => ClickTrail.Core.Video.VideoResolution.Presets;
+    public static IReadOnlyList<int> FrameRates => ClickTrail.Core.Video.VideoOptions.FrameRates;
+    private ClickTrail.Core.Video.VideoResolution _videoSize = ClickTrail.Core.Video.VideoResolution.Find(null);
+    private int _fps = 30;
+    private string _secondsPerStep = "3";
+    private bool _zoom = true, _titles = true, _keys = true, _ripple = true, _fade = true;
+    public ClickTrail.Core.Video.VideoResolution VideoSize { get => _videoSize; set => SetProperty(ref _videoSize, value); }
+    public int FramesPerSecond { get => _fps; set => SetProperty(ref _fps, value); }
+    public string SecondsPerStep { get => _secondsPerStep; set => SetProperty(ref _secondsPerStep, value ?? ""); }
+    public bool ZoomToClick { get => _zoom; set => SetProperty(ref _zoom, value); }
+    public bool StepTitles { get => _titles; set => SetProperty(ref _titles, value); }
+    public bool KeyOverlay { get => _keys; set => SetProperty(ref _keys, value); }
+    public bool ClickRipple { get => _ripple; set => SetProperty(ref _ripple, value); }
+    public bool Fade { get => _fade; set => SetProperty(ref _fade, value); }
+
+    private void LoadVideo(ClickTrail.Core.Video.VideoOptions o)
+    {
+        VideoSize = ClickTrail.Core.Video.VideoResolution.Find(o.Resolution);
+        FramesPerSecond = o.FramesPerSecond;
+        SecondsPerStep = o.SecondsPerStep.ToString(CultureInfo.CurrentCulture);
+        (ZoomToClick, StepTitles, KeyOverlay, ClickRipple, Fade) = (o.ZoomToClick, o.StepTitles, o.KeyOverlay, o.ClickRipple, o.Fade);
+    }
+
+    private ClickTrail.Core.Video.VideoOptions? BuildVideo() =>
+        double.TryParse(SecondsPerStep.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var seconds)
+            ? new ClickTrail.Core.Video.VideoOptions
+            {
+                Resolution = VideoSize.Name, FramesPerSecond = FramesPerSecond, SecondsPerStep = seconds,
+                ZoomToClick = ZoomToClick, StepTitles = StepTitles, KeyOverlay = KeyOverlay, ClickRipple = ClickRipple, Fade = Fade,
+            }
+            : null;
 
     // ------------------------------------------------------------ privacy
 
@@ -497,6 +532,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         LoadClicks(s.Clicks);
         LoadRecording(s.Recording ?? RecordingOptions.Defaults);
         LoadPrivacy(s.Privacy ?? PrivacyOptions.Defaults);
+        LoadVideo(s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults);
     }
 
     private void Browse()
@@ -516,10 +552,13 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             return new[] { $"The animation duration must be a whole number of milliseconds between {ClickVisualizationSettings.MinAnimationMs} and {ClickVisualizationSettings.MaxAnimationMs}." };
         var (recording, recordingError) = BuildRecording();
         if (recording is null) return new[] { recordingError! };
+        var video = BuildVideo();
+        if (video is null) return new[] { "The time per step must be a number of seconds, for example 3 or 2.5." };
         settings = _settings.Current with
         {
             Recording = recording,
             Privacy = BuildPrivacy(),
+            Video = video,
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,

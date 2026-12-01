@@ -27,6 +27,17 @@ public enum ExportFormat
     Project,
     /// <summary>Steps as JSON for AI assistants and scripts (schema clicktrail.steps.v1), without screenshots.</summary>
     Json,
+    /// <summary>A video made from the steps (MP4), with chapters and captions next to it.</summary>
+    Mp4,
+    /// <summary>An animated GIF made from the steps.</summary>
+    Gif,
+}
+
+/// <summary>Makes a video or animated GIF from the steps (needs drawing and an encoder, so it lives in the Windows layer).</summary>
+public interface IVideoWriter
+{
+    void Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
+        Core.Video.VideoOptions options, IProgress<int>? progress, CancellationToken ct);
 }
 
 /// <summary>Short names of the save types (command line and organisation policy) and the type for a file name.</summary>
@@ -44,6 +55,8 @@ public static class ExportFormats
         ExportFormat.Text => "txt",
         ExportFormat.Project => "ctrail",
         ExportFormat.Json => "json",
+        ExportFormat.Mp4 => "mp4",
+        ExportFormat.Gif => "gif",
         _ => f.ToString().ToLowerInvariant(),
     };
 
@@ -58,13 +71,16 @@ public static class ExportFormats
         ".txt" => ExportFormat.Text,
         ".json" => ExportFormat.Json,
         ".ctrail" => ExportFormat.Project,
+        ".mp4" => ExportFormat.Mp4,
+        ".gif" => ExportFormat.Gif,
         _ => null,
     };
 }
 
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
-public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false);
+public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
+    Core.Video.VideoOptions? Video = null);
 
 /// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
 public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot);
@@ -91,7 +107,13 @@ public sealed class RecordingExporter : IExportService
 {
     private readonly IRecordingStore _store;
 
-    public RecordingExporter(IRecordingStore store) => _store = store;
+    private readonly IVideoWriter? _video;
+
+    public RecordingExporter(IRecordingStore store, IVideoWriter? video = null)
+    {
+        _store = store;
+        _video = video;
+    }
 
     /// <summary>Test hook: called after staging is complete and before commit.</summary>
     internal Action<string>? BeforeCommit { get; set; }
@@ -142,6 +164,7 @@ public sealed class RecordingExporter : IExportService
                     (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Text => ExportSingleFile(request.Session, full, ".txt", request.OverwriteConfirmed,
                     (stream, _, _) => stream.Write(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(PlainTextDocumentWriter.Write(request.Session))).ToArray()), ct),
+                ExportFormat.Mp4 or ExportFormat.Gif => ExportVideo(request, full, progress, ct),
                 ExportFormat.Json => ExportSingleFile(request.Session, full, ".json", request.OverwriteConfirmed,
                     (stream, _, _) => stream.Write(Encoding.UTF8.GetBytes(Ai.StepsJson.Write(request.Session))), ct),
                 ExportFormat.Project => ExportSingleFile(request.Session, full, ProjectFile.Extension, request.OverwriteConfirmed,
@@ -348,6 +371,48 @@ public sealed class RecordingExporter : IExportService
     /// Writes one output file through a hidden temporary file next to the destination, verifies it, and commits it with
     /// a single rename — the same guarantees as the other formats: nothing half-written is ever left at the destination.
     /// </summary>
+    /// <summary>The video (or GIF), plus for MP4: chapters (.chapters.vtt), captions (.srt) and chapter timestamps (.chapters.txt).</summary>
+    private ExportResult ExportVideo(ExportRequest request, string path, IProgress<int>? progress, CancellationToken ct)
+    {
+        if (_video is null) throw new ExportException(ExportError.WriteFailed, "Videos cannot be made here.");
+        var options = request.Video ?? Core.Video.VideoOptions.Defaults;
+        string ext = request.Format == ExportFormat.Gif ? ".gif" : ".mp4";
+        var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
+            (stream, sources, _) => _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct);
+        if (request.Format == ExportFormat.Mp4)
+        {
+            var (sources, _) = CollectScreenshots(request.Session);
+            var plan = Core.Video.VideoPlan.Build(request.Session, options, s => sources.TryGetValue(s.Number, out var f) ? PngSize(f) : null);
+            var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
+            try
+            {
+                WriteAllTextDurable(stem + ".chapters.vtt", Core.Video.VideoText.Chapters(plan));
+                WriteAllTextDurable(stem + ".srt", Core.Video.VideoText.Captions(plan));
+                WriteAllTextDurable(stem + ".chapters.txt", Core.Video.VideoText.Timestamps(plan));
+            }
+            catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
+        }
+        return result;
+    }
+
+    /// <summary>Width and height from a PNG header (bytes 16-23), without decoding.</summary>
+    internal static (int Width, int Height)? PngSize(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            Span<byte> head = stackalloc byte[24];
+            if (fs.Read(head) != 24 || head[0] != 0x89 || head[1] != (byte)'P') return null;
+            int w = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..20]);
+            int h = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[20..24]);
+            return w > 0 && h > 0 ? (w, h) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private ExportResult ExportSingleFile(RecordingSession session, string path, string extension, bool overwriteConfirmed,
         Action<Stream, IReadOnlyDictionary<int, string>, IReadOnlyDictionary<int, string>> write, CancellationToken ct)
     {

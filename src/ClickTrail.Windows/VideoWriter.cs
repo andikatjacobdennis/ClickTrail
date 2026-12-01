@@ -1,0 +1,410 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ClickTrail.Core.Model;
+using ClickTrail.Core.Video;
+using ClickTrail.Export;
+using Windows.Media.Core;
+using Windows.Media.MediaProperties;
+using Windows.Media.Transcoding;
+
+namespace ClickTrail.Windows;
+
+/// <summary>
+/// Makes a video from the steps: frames are drawn with WPF on one STA thread (screenshot, camera move, fade, title bar,
+/// keys badge, click ripple) and encoded as MP4 with the encoder built into Windows, or as an animated GIF.
+/// </summary>
+public sealed class VideoWriter : IVideoWriter
+{
+    public void Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
+        VideoOptions options, IProgress<int>? progress, CancellationToken ct)
+    {
+        var sizes = new Dictionary<int, (int, int)>();
+        foreach (var (step, path) in screenshots)
+            if (ImageSize(path) is { } s) sizes[step] = s;
+        var plan = VideoPlan.Build(session, options, s => sizes.TryGetValue(s.Number, out var z) ? z : null);
+        if (plan.Segments.Count == 0) throw new ExportException(ExportError.WriteFailed, "There are no steps to put in a video.");
+
+        var resolution = VideoResolution.Find(options.Resolution);
+        using var renderer = new FrameRenderer(screenshots);
+        if (format == ExportFormat.Gif) WriteGif(destination, plan, renderer, resolution, progress, ct);
+        else WriteMp4Async(destination, plan, renderer, resolution, progress, ct).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Reads a PNG's pixel size without decoding the pixels.</summary>
+    private static (int Width, int Height)? ImageSize(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            var frame = BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            return (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ MP4
+
+    private static async Task WriteMp4Async(Stream destination, VideoPlan plan, FrameRenderer renderer, VideoResolution res,
+        IProgress<int>? progress, CancellationToken ct)
+    {
+        int w = res.Width, h = res.Height, fps = plan.Options.FramesPerSecond;
+        var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)w, (uint)h);
+        input.FrameRate.Numerator = (uint)fps;
+        input.FrameRate.Denominator = 1;
+        var source = new MediaStreamSource(new VideoStreamDescriptor(input))
+        {
+            BufferTime = TimeSpan.Zero,
+            Duration = TimeSpan.FromSeconds(plan.FrameCount / (double)fps),
+            CanSeek = false,
+        };
+        int next = 0;
+        long frameTicks = TimeSpan.TicksPerSecond / fps;
+        source.SampleRequested += (_, e) =>
+        {
+            if (next >= plan.FrameCount || ct.IsCancellationRequested)
+            {
+                e.Request.Sample = null; // end of stream
+                return;
+            }
+            var deferral = e.Request.GetDeferral();
+            int index = next++;
+            renderer.RenderAsync(plan, index, w, h).ContinueWith(t =>
+            {
+                try
+                {
+                    if (t.IsCompletedSuccessfully)
+                    {
+                        // Uncompressed RGB frames are read bottom row first by the encoder: flip so the video is upright.
+                        var sample = MediaStreamSample.CreateFromBuffer(FlipRows(t.Result, w * 4).AsBuffer(), TimeSpan.FromTicks(index * frameTicks));
+                        sample.Duration = TimeSpan.FromTicks(frameTicks);
+                        sample.KeyFrame = index % (fps * 2) == 0;
+                        e.Request.Sample = sample;
+                        progress?.Report(index + 1);
+                    }
+                    else
+                    {
+                        e.Request.Sample = null;
+                    }
+                }
+                finally
+                {
+                    deferral.Complete();
+                }
+            }, TaskScheduler.Default);
+        };
+
+        // H.264 encoders stop around 4096 × 2304; larger sizes (8K) need the HEVC encoder when it is installed.
+        bool large = (long)w * h > 4096L * 2304;
+        var profile = large ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
+        profile.Audio = null;
+        profile.Video.Width = (uint)w;
+        profile.Video.Height = (uint)h;
+        profile.Video.FrameRate.Numerator = (uint)fps;
+        profile.Video.FrameRate.Denominator = 1;
+        // Screen content is sharp text on flat colour: about 0.08 bits per pixel per frame keeps text crisp.
+        profile.Video.Bitrate = (uint)Math.Clamp((long)w * h * fps * 8 / 100, 1_000_000, 200_000_000);
+
+        // Not disposed: that would close the caller's file before it is flushed and checked.
+        var output = destination.AsRandomAccessStream();
+        var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
+        var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile).AsTask(ct).ConfigureAwait(false);
+        if (!prepared.CanTranscode)
+            throw new ExportException(ExportError.WriteFailed, large
+                ? $"This computer has no video encoder for {res.Width} × {res.Height}. Choose 4K or smaller, or install the HEVC video encoder."
+                : "This computer's video encoder could not be started (" + prepared.FailureReason + ").");
+        await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
+        await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>Reverses the order of the rows in place.</summary>
+    internal static byte[] FlipRows(byte[] pixels, int stride)
+    {
+        int rows = pixels.Length / stride;
+        var temp = new byte[stride];
+        for (int top = 0, bottom = rows - 1; top < bottom; top++, bottom--)
+        {
+            Buffer.BlockCopy(pixels, top * stride, temp, 0, stride);
+            Buffer.BlockCopy(pixels, bottom * stride, pixels, top * stride, stride);
+            Buffer.BlockCopy(temp, 0, pixels, bottom * stride, stride);
+        }
+        return pixels;
+    }
+
+    // ------------------------------------------------------------------ GIF
+
+    /// <summary>
+    /// GIFs get big quickly, so they are kept to at most 960 pixels wide and 10 frames per second, and identical
+    /// frames in a row are merged into one longer frame.
+    /// </summary>
+    private static void WriteGif(Stream destination, VideoPlan plan, FrameRenderer renderer, VideoResolution res, IProgress<int>? progress, CancellationToken ct)
+    {
+        double scale = Math.Min(1.0, 960.0 / res.Width);
+        int w = Math.Max(2, (int)(res.Width * scale)), h = Math.Max(2, (int)(res.Height * scale));
+        int step = Math.Max(1, plan.Options.FramesPerSecond / 10);
+        int delayCs = (int)Math.Round(100.0 * step / plan.Options.FramesPerSecond);
+        var gif = new AnimatedGif(destination, w, h);
+        byte[]? previous = null;
+        int pendingDelay = 0;
+        byte[]? pendingFrame = null;
+        for (int f = 0; f < plan.FrameCount; f += step)
+        {
+            ct.ThrowIfCancellationRequested();
+            var pixels = renderer.RenderAsync(plan, f, w, h).GetAwaiter().GetResult();
+            if (previous is not null && pixels.AsSpan().SequenceEqual(previous))
+            {
+                pendingDelay += delayCs;
+            }
+            else
+            {
+                if (pendingFrame is not null) gif.AddFrame(pendingFrame, pendingDelay);
+                pendingFrame = pixels;
+                pendingDelay = delayCs;
+                previous = pixels;
+            }
+            progress?.Report(f + 1);
+        }
+        if (pendingFrame is not null) gif.AddFrame(pendingFrame, pendingDelay);
+        gif.Finish();
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    /// <summary>Draws frames on its own STA thread; keeps the two screenshots in use decoded.</summary>
+    internal sealed class FrameRenderer : IDisposable
+    {
+        private readonly IReadOnlyDictionary<int, string> _screenshots;
+        private readonly BlockingCollection<Action> _work = new();
+        private readonly Thread _thread;
+        private readonly Dictionary<int, BitmapSource> _cache = new();
+        private RenderTargetBitmap? _target;
+        private static readonly Typeface TitleFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        private static readonly Typeface KeysFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+        public FrameRenderer(IReadOnlyDictionary<int, string> screenshots)
+        {
+            _screenshots = screenshots;
+            _thread = new Thread(() => { foreach (var a in _work.GetConsumingEnumerable()) a(); })
+            {
+                IsBackground = true,
+                Name = "ClickTrail video renderer",
+            };
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
+        }
+
+        public Task<byte[]> RenderAsync(VideoPlan plan, int frame, int width, int height)
+        {
+            var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _work.Add(() =>
+            {
+                try { tcs.SetResult(Render(plan.Frame(frame), width, height)); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            });
+            return tcs.Task;
+        }
+
+        private BitmapSource? Image(int step)
+        {
+            if (_cache.TryGetValue(step, out var cached)) return cached;
+            if (!_screenshots.TryGetValue(step, out var path)) return null;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            bmp.UriSource = new Uri(path);
+            bmp.EndInit();
+            bmp.Freeze();
+            if (_cache.Count >= 3) _cache.Remove(_cache.Keys.Min());
+            _cache[step] = bmp;
+            return bmp;
+        }
+
+        internal byte[] Render(FrameState state, int width, int height)
+        {
+            var visual = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+            double unit = height / 1080.0; // sizes are designed for 1080 lines and scaled
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)), null, new Rect(0, 0, width, height));
+                if (state.FadingFrom is { } from) DrawSegment(dc, from, state.FadingFromCamera, width, height, unit, 1, null, 0);
+                dc.PushOpacity(state.FadeIn);
+                DrawSegment(dc, state.Segment, state.Camera, width, height, unit, state.TitleOpacity, state.RippleAt, state.Ripple);
+                dc.Pop();
+            }
+            if (_target is null || _target.PixelWidth != width || _target.PixelHeight != height)
+                _target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            else
+                _target.Clear();
+            _target.Render(visual);
+            var pixels = new byte[width * height * 4];
+            _target.CopyPixels(pixels, width * 4, 0);
+            return pixels;
+        }
+
+        private void DrawSegment(DrawingContext dc, VideoSegment seg, ViewRect camera, int width, int height, double unit,
+            double titleOpacity, PixelPoint? rippleAt, double ripple)
+        {
+            if (seg.IsCard || Image(seg.StepNumber) is not { } image)
+            {
+                var card = Text(seg.Title, 56 * unit, Brushes.White, TitleFace, width * 0.8);
+                var number = Text("Step " + seg.StepNumber.ToString(CultureInfo.InvariantCulture), 30 * unit,
+                    new SolidColorBrush(Color.FromRgb(0xF5, 0xC2, 0x3D)), TitleFace, width * 0.8);
+                double top = (height - card.Height - number.Height - 16 * unit) / 2;
+                dc.DrawText(number, new Point((width - number.Width) / 2, top));
+                dc.DrawText(card, new Point((width - card.Width) / 2, top + number.Height + 16 * unit));
+                return;
+            }
+            var (x, y, w, h) = VideoPlan.Letterbox(camera.Width, camera.Height, width, height);
+            double s = w / camera.Width;
+            dc.PushClip(new RectangleGeometry(new Rect(x, y, w, h)));
+            dc.DrawImage(image, new Rect(x - camera.X * s, y - camera.Y * s, image.PixelWidth * s, image.PixelHeight * s));
+            dc.Pop();
+
+            if (rippleAt is { } c && ripple > 0)
+            {
+                var center = new Point(x + (c.X - camera.X) * s, y + (c.Y - camera.Y) * s);
+                var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(230 * (1 - ripple)), 0xF5, 0xC2, 0x3D)), 6 * unit);
+                dc.DrawEllipse(null, pen, center, (14 + 70 * ripple) * unit, (14 + 70 * ripple) * unit);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(160 * (1 - ripple)), 0xF5, 0xC2, 0x3D)), null, center, 10 * unit, 10 * unit);
+            }
+
+            if (seg.Keys is { Length: > 0 } keys)
+            {
+                var k = Text(keys, 40 * unit, Brushes.White, KeysFace, width * 0.5);
+                double pad = 18 * unit;
+                var box = new Rect(width - k.Width - pad * 3, pad * 2, k.Width + pad * 2, k.Height + pad);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x10, 0x10, 0x10)), null, box, 10 * unit, 10 * unit);
+                dc.DrawText(k, new Point(box.X + pad, box.Y + pad / 2));
+            }
+
+            if (titleOpacity > 0)
+            {
+                var title = Text("Step " + seg.StepNumber.ToString(CultureInfo.InvariantCulture) + "  ·  " + seg.Title, 36 * unit, Brushes.White, TitleFace, width * 0.86);
+                double pad = 22 * unit;
+                var bar = new Rect(width * 0.05, height - title.Height - pad * 3, Math.Min(width * 0.9, title.Width + pad * 2), title.Height + pad * 1.4);
+                dc.PushOpacity(titleOpacity);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD8, 0x12, 0x12, 0x12)), null, bar, 12 * unit, 12 * unit);
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF5, 0xC2, 0x3D)), null, new Rect(bar.X, bar.Y, 6 * unit, bar.Height));
+                dc.DrawText(title, new Point(bar.X + pad, bar.Y + pad * 0.7));
+                dc.Pop();
+            }
+        }
+
+        private static FormattedText Text(string text, double size, Brush brush, Typeface face, double maxWidth) =>
+            new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, Math.Max(8, size), brush, 1.0)
+            {
+                MaxTextWidth = Math.Max(50, maxWidth), MaxLineCount = 2, Trimming = TextTrimming.CharacterEllipsis,
+            };
+
+        public void Dispose()
+        {
+            _work.CompleteAdding();
+            _thread.Join(TimeSpan.FromSeconds(5));
+        }
+    }
+}
+
+/// <summary>
+/// An animated GIF built from single-frame GIFs that WPF encodes (and palettises). Each frame keeps its own colour
+/// table, gets a delay, and the animation loops forever.
+/// </summary>
+internal sealed class AnimatedGif
+{
+    private readonly Stream _out;
+    private readonly int _width, _height;
+    private bool _started;
+
+    public AnimatedGif(Stream destination, int width, int height)
+    {
+        _out = destination;
+        _width = width;
+        _height = height;
+    }
+
+    /// <param name="bgra">Premultiplied BGRA pixels of an opaque frame.</param>
+    /// <param name="delayCs">How long the frame shows, in hundredths of a second.</param>
+    public void AddFrame(byte[] bgra, int delayCs)
+    {
+        var source = BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Bgr32, null, bgra, _width * 4);
+        var encoder = new GifBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(source));
+        using var single = new MemoryStream();
+        encoder.Save(single);
+        var g = single.ToArray();
+
+        // Header (6), logical screen descriptor (7), optional global colour table.
+        int flags = g[10];
+        bool hasGlobal = (flags & 0x80) != 0;
+        int globalSize = hasGlobal ? 3 * (1 << ((flags & 0x07) + 1)) : 0;
+        var colours = g.AsSpan(13, globalSize).ToArray();
+        int p = 13 + globalSize;
+
+        if (!_started)
+        {
+            _started = true;
+            _out.Write("GIF89a"u8);
+            WriteShort(_width);
+            WriteShort(_height);
+            _out.Write(new byte[] { 0x00, 0x00, 0x00 }); // no global table: every frame has its own
+            // Loop forever.
+            _out.Write(new byte[] { 0x21, 0xFF, 0x0B });
+            _out.Write("NETSCAPE2.0"u8);
+            _out.Write(new byte[] { 0x03, 0x01, 0x00, 0x00, 0x00 });
+        }
+
+        // Skip the frame's own extensions up to its image descriptor.
+        while (p < g.Length && g[p] == 0x21)
+        {
+            p += 2;
+            while (p < g.Length && g[p] != 0) p += g[p] + 1;
+            p++;
+        }
+        if (p >= g.Length || g[p] != 0x2C) throw new InvalidDataException("The frame could not be encoded as GIF.");
+
+        // Graphic control extension: the delay.
+        _out.Write(new byte[] { 0x21, 0xF9, 0x04, 0x00 });
+        WriteShort(Math.Clamp(delayCs, 2, 65535));
+        _out.Write(new byte[] { 0x00, 0x00 });
+
+        // Image descriptor with a local colour table (the frame's own palette).
+        var descriptor = g.AsSpan(p, 10).ToArray();
+        int localFlags = descriptor[9];
+        if (hasGlobal && (localFlags & 0x80) == 0)
+            descriptor[9] = (byte)(0x80 | (flags & 0x07) | (localFlags & 0x40));
+        _out.Write(descriptor);
+        p += 10;
+        if ((localFlags & 0x80) == 0) _out.Write(colours);
+        else
+        {
+            int localSize = 3 * (1 << ((localFlags & 0x07) + 1));
+            _out.Write(g.AsSpan(p, localSize));
+            p += localSize;
+        }
+        // LZW minimum code size and the data sub-blocks, up to and including the terminator.
+        int start = p;
+        p++;
+        while (p < g.Length && g[p] != 0) p += g[p] + 1;
+        _out.Write(g.AsSpan(start, p + 1 - start));
+    }
+
+    public void Finish()
+    {
+        if (!_started) throw new InvalidDataException("The animation has no frames.");
+        _out.WriteByte(0x3B);
+    }
+
+    private void WriteShort(int v)
+    {
+        _out.WriteByte((byte)(v & 0xFF));
+        _out.WriteByte((byte)((v >> 8) & 0xFF));
+    }
+}

@@ -161,6 +161,17 @@ unavailable while recording or saving.
 
 If ClickTrail closes unexpectedly, the next start offers to recover the unsaved recording.
 
+## Videos made from the steps
+
+Save as **Video made from the steps (\*.mp4)** or **Animated GIF** (also `ClickTrail export … --format mp4|gif`).
+Each step is shown for a few seconds; the camera eases in towards the click and back out, a ripple marks the click,
+the step title appears in a bar along the bottom, keyboard shortcuts appear as a badge, and steps cross-fade. Notes
+become title cards. Sizes: VGA 640×480, XGA 1024×768, WXGA 1280×800, SXGA 1280×1024, HD 1280×720, Full HD,
+QHD, 4K UHD and 8K UHD (8K needs the HEVC encoder); 15, 24, 30 or 60 frames per second. Screenshots are letterboxed,
+never stretched. Next to an MP4: chapters (`.chapters.vtt`), captions (`.srt`) and chapter times for a video
+description (`.chapters.txt`). GIFs are kept to 960 px and 10 fps and merge identical frames, so they stay small.
+Encoding uses the encoder built into Windows; nothing extra is installed. Settings → **Video** has the options.
+
 ## Easy to find, easy to set up
 
 * **Ctrl+K command palette**: type part of any command's name; only commands that can run now are shown.

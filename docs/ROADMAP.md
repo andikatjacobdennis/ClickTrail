@@ -135,22 +135,22 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 ## Batch 6 — Video & coding tutorials
 
 61. ⬜ Screen video recording (Windows.Graphics.Capture, hardware H.264/HEVC encode)
-62. ⬜ Output resolution presets: VGA 640×480, XGA 1024×768, SXGA 1280×1024, WXGA 1280×800,
+62. ✅ Output resolution presets: VGA 640×480, XGA 1024×768, SXGA 1280×1024, WXGA 1280×800,
        Full HD 1920×1080, QHD 2560×1440, 4K UHD 3840×2160, 8K UHD 7680×4320 — plus Native and Custom;
        aspect-ratio mismatches are letterboxed, never stretched
-63. ⬜ Frame rate 15 / 24 / 30 / 60 fps and quality / bitrate presets
-64. ⬜ Export MP4, WebM and animated GIF (with GIF size optimisation)
-65. ⬜ Steps become video chapters (WebVTT, video-site chapter timestamps, MP4 chapter markers)
+63. ✅ Frame rate 15 / 24 / 30 / 60 fps (bitrate chosen for sharp text) — quality presets ⬜
+64. ✅ Export MP4 and animated GIF (with GIF size optimisation) — WebM ⬜
+65. ✅ Steps become video chapters (WebVTT, video-site chapter timestamps) — chapter markers inside the MP4 ⬜
 66. ⬜ One recording → video + matching Markdown guide
 67. ⬜ Auto-zoom to the clicked element's bounds (UI Automation), smooth pan
-68. ⬜ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
+68. ✅ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
 69. ⬜ Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`)
-70. ⬜ Click ripples and cursor highlight rendered into the video (optional)
+70. ✅ Click ripples rendered into the video (optional) — cursor highlight ⬜
 71. ⬜ Cursor smoothing
 72. ⬜ Microphone narration
 73. ⬜ System audio
 74. ⬜ Webcam bubble (position, size, shape)
-75. ⬜ Captions (SRT/VTT) from step text, and offline speech-to-text of narration
+75. ✅ Captions (SRT/VTT) from step text — speech-to-text of narration ⬜
 76. ⬜ Trim start/end and cut sections
 77. ⬜ Speed up long typing / idle stretches automatically
 78. ⬜ Re-take one step and splice it into the video and guide
@@ -161,7 +161,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 ## Batch 7 — Professional distribution & automation
 
 82. ✅ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
-83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json` — mp4 ⬜
+83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json|mp4|gif`
 84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall) — portable ZIP and package-manager manifest ⬜
 85. ✅ Single-instance app with file associations (`.ctrail`)
 86. ✅ Enterprise policy (registry): forced privacy rules, words to find, allowed export formats, AI features — ADMX template and storage path ⬜
@@ -228,12 +228,12 @@ locally and free. Items already listed in Batch 6 are not repeated.
 123. ⬜ Smooth / straighten the cursor path between clicks
 124. ⬜ Cursor spotlight and magnifier lens
 125. ⬜ Optional click sound
-126. ⬜ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
+126. ✅ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
         elements, titles from step text (no live video needed)
-127. ⬜ Step titles as lower-thirds
+127. ✅ Step titles as lower-thirds
 128. ⬜ Arrows, boxes, text and highlights on the video, timed to steps
 129. ⬜ Freeze or extend a frame while narration explains it
-130. ⬜ Transitions between steps (fade, slide, zoom)
+130. ✅ Transitions between steps (fade) — slide and zoom ⬜
 131. ⬜ Edit the video by editing its transcript (delete words to cut)
 132. ⬜ Remove filler words and long pauses
 133. ⬜ Noise removal for narration (on-device)

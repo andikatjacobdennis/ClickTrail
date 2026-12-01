@@ -42,6 +42,7 @@ public static class PresentationRegistrations
         r.RegisterManySingleton<WpfClickAnnotationRenderer>(typeof(ClickTrail.Core.Imaging.IClickAnnotationRenderer), typeof(ClickTrail.Core.Editing.IImageAnnotator));
 
         // Export
+        r.RegisterSingleton<IVideoWriter, VideoWriter>();
         r.RegisterSingleton<IExportService, RecordingExporter>();
 
         // Presentation

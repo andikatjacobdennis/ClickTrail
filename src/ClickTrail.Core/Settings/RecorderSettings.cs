@@ -37,6 +37,7 @@ public sealed record RecorderSettings
     public ThemePreference Theme { get; init; } = ThemePreference.System;
     public RecordingOptions Recording { get; init; } = RecordingOptions.Defaults;
     public PrivacyOptions Privacy { get; init; } = PrivacyOptions.Defaults;
+    public Video.VideoOptions Video { get; init; } = ClickTrail.Core.Video.VideoOptions.Defaults;
 }
 
 public interface ISettingsService
@@ -77,6 +78,7 @@ public static class SettingsValidator
         errors.AddRange((s.Clicks ?? ClickVisualizationSettings.Defaults).Validate());
         errors.AddRange((s.Recording ?? RecordingOptions.Defaults).Validate());
         errors.AddRange((s.Privacy ?? PrivacyOptions.Defaults).Validate());
+        errors.AddRange((s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults).Validate());
         if (s.RecentScreenCaptureCount is < RecorderSettings.MinRecentScreenCaptureCount or > RecorderSettings.MaxRecentScreenCaptureCount)
             errors.Add($"The number of recent screen captures to store must be between {RecorderSettings.MinRecentScreenCaptureCount} and {RecorderSettings.MaxRecentScreenCaptureCount}.");
 
@@ -90,8 +92,8 @@ public static class SettingsValidator
             else
             {
                 var ext = Path.GetExtension(path).ToLowerInvariant();
-                if (ext is not (".zip" or ".md" or ".docx" or ".pdf" or ".html" or ".htm" or ".txt" or ".ctrail" or ".json"))
-                    errors.Add("The output location must end with .zip, .md, .docx, .pdf, .html, .txt, .ctrail or .json.");
+                if (ext is not (".zip" or ".md" or ".docx" or ".pdf" or ".html" or ".htm" or ".txt" or ".ctrail" or ".json" or ".mp4" or ".gif"))
+                    errors.Add("The output location must end with .zip, .md, .docx, .pdf, .html, .txt, .ctrail, .json, .mp4 or .gif.");
                 var name = Path.GetFileNameWithoutExtension(path);
                 if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     errors.Add("The output location does not contain a valid file name.");

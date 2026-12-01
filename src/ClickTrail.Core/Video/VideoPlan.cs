@@ -1,0 +1,227 @@
+using ClickTrail.Core.Model;
+
+namespace ClickTrail.Core.Video;
+
+/// <summary>An output frame size. Screenshots are fitted inside it with bars (letterboxing), never stretched.</summary>
+public sealed record VideoResolution(string Name, int Width, int Height)
+{
+    public override string ToString() => $"{Name} ({Width} × {Height})";
+
+    public static IReadOnlyList<VideoResolution> Presets { get; } = new[]
+    {
+        new VideoResolution("VGA", 640, 480),
+        new VideoResolution("XGA", 1024, 768),
+        new VideoResolution("WXGA", 1280, 800),
+        new VideoResolution("SXGA", 1280, 1024),
+        new VideoResolution("HD", 1280, 720),
+        new VideoResolution("Full HD", 1920, 1080),
+        new VideoResolution("QHD", 2560, 1440),
+        new VideoResolution("4K UHD", 3840, 2160),
+        new VideoResolution("8K UHD", 7680, 4320),
+    };
+
+    public static VideoResolution Find(string? name) =>
+        Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? Presets[5];
+}
+
+/// <summary>How a video made from the steps looks.</summary>
+public sealed record VideoOptions
+{
+    public string Resolution { get; init; } = "Full HD";
+    public int FramesPerSecond { get; init; } = 30;
+    /// <summary>How long each step is shown.</summary>
+    public double SecondsPerStep { get; init; } = 3.0;
+    /// <summary>Zoom towards the click, then back out.</summary>
+    public bool ZoomToClick { get; init; } = true;
+    /// <summary>The step's title in a bar along the bottom.</summary>
+    public bool StepTitles { get; init; } = true;
+    /// <summary>Keyboard shortcuts shown as a badge.</summary>
+    public bool KeyOverlay { get; init; } = true;
+    /// <summary>A ring that grows where the click was.</summary>
+    public bool ClickRipple { get; init; } = true;
+    /// <summary>Cross-fade between steps.</summary>
+    public bool Fade { get; init; } = true;
+    /// <summary>Steps without a screenshot (notes) are shown as a title card.</summary>
+    public bool NoteCards { get; init; } = true;
+
+    public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
+    public static VideoOptions Defaults { get; } = new();
+
+    public IEnumerable<string> Validate()
+    {
+        if (!VideoResolution.Presets.Any(p => string.Equals(p.Name, Resolution, StringComparison.OrdinalIgnoreCase)))
+            yield return "Choose one of the video sizes.";
+        if (!FrameRates.Contains(FramesPerSecond)) yield return "The frame rate must be 15, 24, 30 or 60.";
+        if (SecondsPerStep is < 1 or > 30) yield return "Each step must be shown for 1 to 30 seconds.";
+    }
+}
+
+/// <summary>A rectangle in screenshot pixels, with fractions (the camera moves smoothly).</summary>
+public readonly record struct ViewRect(double X, double Y, double Width, double Height)
+{
+    public static ViewRect Lerp(ViewRect a, ViewRect b, double t) =>
+        new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Width + (b.Width - a.Width) * t, a.Height + (b.Height - a.Height) * t);
+}
+
+/// <summary>One step's part of the video.</summary>
+public sealed record VideoSegment(int StepNumber, int Index, double Start, double Duration, int ImageWidth, int ImageHeight,
+    PixelPoint? Click, string Title, string? Keys, bool IsCard);
+
+/// <summary>What one frame shows: the step (and the previous one while fading), the camera, and the overlays.</summary>
+public sealed record FrameState(double Time, VideoSegment Segment, ViewRect Camera, VideoSegment? FadingFrom, ViewRect FadingFromCamera,
+    double FadeIn, double Ripple, PixelPoint? RippleAt, double TitleOpacity);
+
+/// <summary>
+/// The timeline of a video made from the steps: each step is held for a while, the camera eases in towards the click
+/// and back out, steps cross-fade, and overlays appear on cue. Pure arithmetic, so every frame can be tested.
+/// </summary>
+public sealed class VideoPlan
+{
+    public const double FadeSeconds = 0.4;
+    public const double ZoomFactor = 1.8;
+
+    public VideoPlan(IReadOnlyList<VideoSegment> segments, VideoOptions options)
+    {
+        Segments = segments;
+        Options = options;
+        Duration = segments.Count == 0 ? 0 : segments[^1].Start + segments[^1].Duration;
+        FrameCount = (int)Math.Ceiling(Duration * options.FramesPerSecond);
+    }
+
+    public IReadOnlyList<VideoSegment> Segments { get; }
+    public VideoOptions Options { get; }
+    public double Duration { get; }
+    public int FrameCount { get; }
+
+    /// <summary>The steps of a recording that appear in its video (left-out steps never do).</summary>
+    /// <param name="imageSize">The pixel size of a step's screenshot, or null when it has none.</param>
+    public static VideoPlan Build(RecordingSession session, VideoOptions options, Func<RecordedStep, (int Width, int Height)?> imageSize)
+    {
+        var list = new List<VideoSegment>();
+        double t = 0;
+        foreach (var s in session.Steps.Where(s => !s.ExcludeFromExport))
+        {
+            var size = s.HasScreenshot ? imageSize(s) : null;
+            bool card = size is null;
+            if (card && !options.NoteCards) continue;
+            var title = Text.StepText.Heading(s);
+            double duration = card ? Math.Min(options.SecondsPerStep, 2.5) : options.SecondsPerStep;
+            var click = size is { } z ? Editing.ImageOps.ClickInImage(s, z.Width, z.Height) : null;
+            list.Add(new VideoSegment(s.Number, list.Count, t, duration, size?.Width ?? 0, size?.Height ?? 0, click,
+                title, s.Action == ActionKind.KeyPress ? s.KeyChord : null, card));
+            t += duration;
+        }
+        return new VideoPlan(list, options);
+    }
+
+    /// <summary>The state of frame <paramref name="frame"/> (0-based).</summary>
+    public FrameState Frame(int frame)
+    {
+        if (Segments.Count == 0) throw new InvalidOperationException("The video has no steps.");
+        double time = Math.Min(frame / (double)Options.FramesPerSecond, Math.Max(0, Duration - 1e-9));
+        int i = Segments.Count - 1;
+        for (int k = 0; k < Segments.Count; k++)
+        {
+            if (time < Segments[k].Start + Segments[k].Duration) { i = k; break; }
+        }
+        var seg = Segments[i];
+        double local = time - seg.Start;
+        var camera = Camera(seg, local);
+        VideoSegment? from = null;
+        ViewRect fromCamera = default;
+        double fadeIn = 1;
+        if (Options.Fade && i > 0 && local < FadeSeconds)
+        {
+            from = Segments[i - 1];
+            fromCamera = Camera(from, from.Duration);
+            fadeIn = Ease(local / FadeSeconds);
+        }
+        double ripple = 0;
+        if (Options.ClickRipple && seg.Click is not null && !seg.IsCard)
+        {
+            // The ripple plays once the zoom has arrived: from 35% to 65% of the step.
+            double r = (local / seg.Duration - 0.35) / 0.3;
+            ripple = r is > 0 and < 1 ? r : 0;
+        }
+        double titleOpacity = Options.StepTitles ? Math.Clamp(local / 0.3, 0, 1) * Math.Clamp((seg.Duration - local) / 0.3, 0, 1) : 0;
+        return new FrameState(time, seg, camera, from, fromCamera, fadeIn, ripple, seg.Click, titleOpacity);
+    }
+
+    /// <summary>
+    /// The visible part of the screenshot: the whole image, easing to a 1.8× close view around the click between 15%
+    /// and 40% of the step, holding, and easing back out over the last 25%.
+    /// </summary>
+    public ViewRect Camera(VideoSegment seg, double local)
+    {
+        var full = new ViewRect(0, 0, Math.Max(1, seg.ImageWidth), Math.Max(1, seg.ImageHeight));
+        if (!Options.ZoomToClick || seg.Click is not { } c || seg.IsCard) return full;
+        double w = full.Width / ZoomFactor, h = full.Height / ZoomFactor;
+        var close = new ViewRect(Math.Clamp(c.X - w / 2, 0, full.Width - w), Math.Clamp(c.Y - h / 2, 0, full.Height - h), w, h);
+        double p = seg.Duration <= 0 ? 0 : local / seg.Duration;
+        double amount = p < 0.15 ? 0 : p < 0.4 ? Ease((p - 0.15) / 0.25) : p < 0.75 ? 1 : Ease(1 - (p - 0.75) / 0.25);
+        return ViewRect.Lerp(full, close, amount);
+    }
+
+    /// <summary>Smooth start and stop (cubic ease in and out).</summary>
+    public static double Ease(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+    }
+
+    /// <summary>Where the image goes inside the frame: as large as possible, centred, same proportions.</summary>
+    public static (double X, double Y, double Width, double Height) Letterbox(double contentWidth, double contentHeight, int frameWidth, int frameHeight)
+    {
+        double scale = Math.Min(frameWidth / contentWidth, frameHeight / contentHeight);
+        double w = contentWidth * scale, h = contentHeight * scale;
+        return ((frameWidth - w) / 2, (frameHeight - h) / 2, w, h);
+    }
+}
+
+/// <summary>Chapters and captions next to a video, from the step titles.</summary>
+public static class VideoText
+{
+    public static string Time(double seconds, bool vtt)
+    {
+        var t = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return vtt ? $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}.{t.Milliseconds:000}"
+                   : $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00},{t.Milliseconds:000}";
+    }
+
+    /// <summary>WebVTT chapters: one cue per step.</summary>
+    public static string Chapters(VideoPlan plan)
+    {
+        var sb = new System.Text.StringBuilder("WEBVTT\n\n");
+        foreach (var s in plan.Segments)
+            sb.Append("Step ").Append(s.StepNumber).Append('\n').Append(Time(s.Start, true)).Append(" --> ").Append(Time(s.Start + s.Duration, true))
+              .Append('\n').Append(Cue(s)).Append("\n\n");
+        return sb.ToString();
+    }
+
+    /// <summary>SubRip captions with each step's title (for players that show captions).</summary>
+    public static string Captions(VideoPlan plan)
+    {
+        var sb = new System.Text.StringBuilder();
+        int n = 1;
+        foreach (var s in plan.Segments)
+            sb.Append(n++).Append('\n').Append(Time(s.Start, false)).Append(" --> ").Append(Time(s.Start + s.Duration, false))
+              .Append('\n').Append(Cue(s)).Append("\n\n");
+        return sb.ToString();
+    }
+
+    /// <summary>"0:00 Step 1 — Click Save" lines, the form video sites use for chapters in a description.</summary>
+    public static string Timestamps(VideoPlan plan)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var s in plan.Segments)
+        {
+            var t = TimeSpan.FromSeconds(s.Start);
+            sb.Append(t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}")
+              .Append(" Step ").Append(s.StepNumber).Append(" — ").Append(s.Title).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    private static string Cue(VideoSegment s) => (s.Title + (s.Keys is { Length: > 0 } k && !s.Title.Contains(k, StringComparison.Ordinal) ? " (" + k + ")" : ""))
+        .Replace("-->", "->").Replace("\n", " ");
+}

@@ -111,7 +111,7 @@
                             ToolTip="Open a saved ClickTrail project or a recent file (Ctrl+O)"
                             AutomationProperties.Name="Open" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="Save"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save as Markdown, DOCX, PDF, web page, text or project (Ctrl+S)" />
+                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ToolTip="Save as Markdown, DOCX, PDF, web page, text, JSON, video, GIF or project (Ctrl+S)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CopyGuideCommand}" Content="Copy"
                             ToolTip="Copy the whole guide with screenshots, to paste into a document or e-mail (Ctrl+Shift+C)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding OpenSavedCommand}" Content="Open file"

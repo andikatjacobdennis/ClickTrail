@@ -73,7 +73,9 @@ public sealed class Win32FileDialogService : IFileDialogService
         "Web page with screenshots folder in ZIP File (*.zip)|*.zip|" +
         "Plain text (*.txt)|*.txt|" +
         "ClickTrail project, to edit later (*.ctrail)|*.ctrail|" +
-        "Steps as JSON for AI tools and scripts (*.json)|*.json";
+        "Steps as JSON for AI tools and scripts (*.json)|*.json|" +
+        "Video made from the steps (*.mp4)|*.mp4|" +
+        "Animated GIF made from the steps (*.gif)|*.gif";
 
     /// <summary>Filter for opening saved projects.</summary>
     public const string OpenFilter = "ClickTrail project (*.ctrail)|*.ctrail";
@@ -119,6 +121,8 @@ public sealed class Win32FileDialogService : IFileDialogService
             ".txt" => ExportFormat.Text,
             ".ctrail" => ExportFormat.Project,
             ".json" => ExportFormat.Json,
+            ".mp4" => ExportFormat.Mp4,
+            ".gif" => ExportFormat.Gif,
             _ => filterIndex switch
             {
                 3 => ExportFormat.MarkdownZip,
@@ -137,6 +141,8 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".txt" => 8,
         ".ctrail" => 9,
         ".json" => 10,
+        ".mp4" => 11,
+        ".gif" => 12,
         _ => 1,
     };
 

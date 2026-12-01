@@ -58,7 +58,7 @@ internal static class CommandLine
               Tools: list_recordings, get_recording, search_steps, get_step_screenshot.
               Private information is masked; screenshots are only sent after a privacy check on this computer.
 
-          ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json] [--out <path>] [--overwrite]
+          ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif] [--out <path>] [--overwrite]
               Saves a project in another format without opening the window (default: md next to the project).
 
           ClickTrail index <folder>
@@ -119,6 +119,8 @@ internal static class CommandLine
         ["txt"] = (ExportFormat.Text, ".txt"),
         ["text"] = (ExportFormat.Text, ".txt"),
         ["json"] = (ExportFormat.Json, ".json"),
+        ["mp4"] = (ExportFormat.Mp4, ".mp4"),
+        ["gif"] = (ExportFormat.Gif, ".gif"),
     };
 
     internal static int Export(string[] args)
@@ -155,7 +157,9 @@ internal static class CommandLine
         {
             var store = new FileRecordingStore(work);
             var session = ProjectFile.Import(project, store);
-            var result = new RecordingExporter(store).ExportAsync(new ExportRequest(session, output, f.Format, overwrite)).GetAwaiter().GetResult();
+            var video = (new JsonFileSettingsService().Current.Video) ?? Core.Video.VideoOptions.Defaults;
+            var result = new RecordingExporter(store, new Windows.VideoWriter())
+                .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, video)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException
