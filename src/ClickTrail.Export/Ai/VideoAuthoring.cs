@@ -50,6 +50,15 @@ public static class VideoAuthoring
               spotlights and blur for anything private.
             - Recap: a card or text overlays with the three key points, then a closing card with a small practice task.
 
+            ## Recording a demo yourself
+
+            When the user started ClickTrail's server with --allow-ui-control, you can capture real demos: open the
+            program (ui_launch), call start_recording, then operate it with ui_find (to locate elements by name), ui_click,
+            ui_type, ui_keys and ui_scroll, checking with ui_screenshot; call stop_recording with a .ctrail path and pass
+            that recording to draft_video. Work slowly and deliberately, one action at a time, wait for windows to open
+            (ui_wait), never type passwords or personal data (ask the user to do that), and stop at once if a tool says
+            the user took control back. Without that permission, ask the user to record the steps in ClickTrail.
+
             ## Timing
 
             Times are seconds from the start of the scene. A scene lasts at least "seconds" and grows to fit its

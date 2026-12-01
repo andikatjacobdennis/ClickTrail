@@ -284,6 +284,12 @@ ClickTrail renders them.
   are only read; videos are written only where the assistant asks, as .mp4 or .wav, never over a file unless told. Texts are always masked, and a screenshot is only sent after its text was
   read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
   `--allow-unchecked-screenshots` to send screenshots on computers without text recognition).
+* **Let an assistant operate the computer** (off unless you allow it): add `--allow-ui-control` to the server's
+  arguments (`"args": ["mcp", "--allow-ui-control"]`). The assistant can then list windows, find interface elements
+  by name, click, type, press keys, scroll, take privacy-checked screenshots, open programs, and start and stop
+  ClickTrail's recorder — so it can record a demo itself and turn it into a narrated video. A red banner shows at the
+  top of the screen while it is in control (it is kept out of screenshots and recordings); **move the pointer to the
+  top-left corner of the screen to stop it** for the rest of the session. It never types into password fields.
 * `ClickTrail index <folder>` writes an `llms.txt` listing the guides in a folder (projects, Markdown and JSON
   exports) so an assistant can find the right one.
 
@@ -297,7 +303,7 @@ ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--overwrit
 ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
 ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
 ClickTrail index <folder>
-ClickTrail mcp [--allow-unchecked-screenshots]
+ClickTrail mcp [--allow-unchecked-screenshots] [--allow-ui-control]
 ClickTrail help | --version
 ```
 

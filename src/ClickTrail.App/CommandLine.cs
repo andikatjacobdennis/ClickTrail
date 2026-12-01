@@ -55,11 +55,15 @@ internal static class CommandLine
     internal const string HelpText = """
         ClickTrail command line
 
-          ClickTrail mcp [--allow-unchecked-screenshots]
+          ClickTrail mcp [--allow-unchecked-screenshots] [--allow-ui-control]
               Serves recordings to AI assistants over standard input/output (Model Context Protocol).
               Tools: list_recordings, get_recording, search_steps, get_step_screenshot, read_screen_text,
               get_video_guide, list_personas, list_voices, draft_video, render_video, render_playlist.
               Private information is masked; screenshots are only sent after a privacy check on this computer.
+              --allow-ui-control also lets the assistant operate this computer (ui_list_windows, ui_find, ui_click,
+              ui_type, ui_keys, ui_scroll, ui_screenshot, ui_launch, ui_wait, start_recording, stop_recording) to
+              record demos itself. A banner shows while it is in control; move the pointer to the top-left corner
+              of the screen to stop it. It never types into password fields.
 
           ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
               Saves a project in another format without opening the window (default: md next to the project).
@@ -204,6 +208,19 @@ internal static class CommandLine
 
     // ------------------------------------------------------------------ mcp
 
+    /// <summary>Hands /start or /stop to the recorder (the running copy, or a new hidden one) and waits for the handoff.</summary>
+    private static async Task<int> RunRecorderAsync(string[] arguments, CancellationToken ct)
+    {
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("ClickTrail's program file was not found.");
+        var start = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+        foreach (var a in arguments) start.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("ClickTrail could not be started.");
+        // A new copy keeps running as the recorder; a handoff to a running copy exits at once.
+        var done = p.WaitForExitAsync(ct);
+        if (await Task.WhenAny(done, Task.Delay(TimeSpan.FromSeconds(4), ct)).ConfigureAwait(false) == done) return p.ExitCode;
+        return 0;
+    }
+
     private static int RunMcp(string[] args)
     {
         if (Windows.PolicyReader.Read().DisableAiFeatures)
@@ -217,9 +234,13 @@ internal static class CommandLine
         using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
         var settings = new JsonFileSettingsService();
         var recent = new RecentFiles();
+        // Operating the computer is never on by default: the user adds --allow-ui-control to the assistant's settings.
+        bool allowUi = args.Contains("--allow-ui-control", StringComparer.OrdinalIgnoreCase);
+        using var ui = allowUi ? new Windows.UiController() : null;
         var server = new McpServer(new Windows.SystemTextRecognizer(), () => recent.Items,
             (settings.Current.Privacy ?? PrivacyOptions.Defaults).CustomTerms, allowUnchecked, Version(),
-            new VideoStudio(VideoWriter()), AllPersonas, Core.Video.VideoTemplates.DefaultFolder);
+            new VideoStudio(VideoWriter()), AllPersonas, Core.Video.VideoTemplates.DefaultFolder,
+            ui, allowUi ? RunRecorderAsync : null);
         try
         {
             server.RunAsync(input, output).GetAwaiter().GetResult();

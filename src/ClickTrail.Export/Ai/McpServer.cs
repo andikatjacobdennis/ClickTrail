@@ -25,14 +25,19 @@ public sealed class McpServer
     private readonly VideoStudio? _studio;
     private readonly Func<IReadOnlyList<Core.Video.Persona>> _personas;
     private readonly string? _templateFolder;
+    private readonly IUiControl? _ui;
+    private readonly Func<string[], CancellationToken, Task<int>>? _runRecorder;
     private readonly Func<IReadOnlyList<Core.Video.VideoTemplate>> _templates;
 
     /// <param name="knownProjects">Projects the user worked with recently (the Open menu's list).</param>
     /// <param name="allowUncheckedScreenshots">Hand out screenshots even when their text cannot be read on this computer.</param>
     public McpServer(ITextRecognizer? ocr, Func<IEnumerable<string>> knownProjects, IReadOnlyList<string>? customTerms = null,
         bool allowUncheckedScreenshots = false, string version = "2.0.0", VideoStudio? studio = null,
-        Func<IReadOnlyList<Core.Video.Persona>>? personas = null, string? templateFolder = null)
+        Func<IReadOnlyList<Core.Video.Persona>>? personas = null, string? templateFolder = null,
+        IUiControl? ui = null, Func<string[], CancellationToken, Task<int>>? runRecorder = null)
     {
+        _ui = ui;
+        _runRecorder = runRecorder;
         _studio = studio;
         _templateFolder = templateFolder;
         _templates = () => Core.Video.VideoTemplates.BuiltIn.Concat(_templateFolder is null ? Array.Empty<Core.Video.VideoTemplate>()
@@ -218,7 +223,52 @@ public sealed class McpServer
             foreach (var t in tools.Where(t => t!["name"]!.GetValue<string>() is not ("list_recordings" or "get_recording" or "search_steps"
                                                    or "get_step_screenshot" or "read_screen_text")).ToList())
                 tools.Remove(t);
+        if (_ui is not null) foreach (var t in UiTools()) tools.Add(t);
         return tools;
+    }
+
+    /// <summary>Tools that operate the computer: only when the user started the server with --allow-ui-control.</summary>
+    private IEnumerable<JsonObject> UiTools()
+    {
+        static JsonObject Tool(string name, string description, JsonObject schema) =>
+            new() { ["name"] = name, ["description"] = description, ["inputSchema"] = schema };
+        static JsonObject Props(params (string Name, string Type, string Description, bool Required)[] props)
+        {
+            var properties = new JsonObject();
+            var required = new JsonArray();
+            foreach (var (name, type, description, req) in props)
+            {
+                properties[name] = new JsonObject { ["type"] = type, ["description"] = description };
+                if (req) required.Add(name);
+            }
+            return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = required };
+        }
+        const string Note = " The user can stop control at any time by moving the pointer to the top-left corner.";
+        yield return Tool("ui_list_windows", "Lists the open windows (title, program, position and size)." + Note, Props());
+        yield return Tool("ui_find", "Finds interface elements by name and/or type (button, edit, menuitem, tabitem, checkbox, listitem, hyperlink, " +
+                                     "text, …) in a window (default: the one in front). Returns names, types and screen positions to click.",
+            Props(("window", "string", "Part of the window's title.", false), ("name", "string", "Part of the element's name.", false),
+                  ("type", "string", "Element type, e.g. button.", false), ("max", "integer", "Most results (default 25).", false)));
+        yield return Tool("ui_focus", "Brings a window to the front." + Note, Props(("window", "string", "Part of the window's title.", true)));
+        yield return Tool("ui_click", "Clicks at a screen position, or on the first element found by name (and window)." + Note,
+            Props(("x", "integer", "Screen x.", false), ("y", "integer", "Screen y.", false), ("name", "string", "Element name to click instead of x, y.", false),
+                  ("window", "string", "Window title part, with name.", false), ("button", "string", "left (default), right or middle.", false),
+                  ("double", "boolean", "Double-click.", false)));
+        yield return Tool("ui_type", "Types text into the focused field (never into password fields)." + Note, Props(("text", "string", "The text.", true)));
+        yield return Tool("ui_keys", "Presses a key or combination: Enter, Escape, Tab, Ctrl+S, Ctrl+Shift+P, Alt+F4, F5." + Note,
+            Props(("keys", "string", "The keys.", true)));
+        yield return Tool("ui_scroll", "Scrolls at a screen position (positive notches scroll up)." + Note,
+            Props(("x", "integer", "Screen x.", true), ("y", "integer", "Screen y.", true), ("notches", "integer", "How far.", true)));
+        yield return Tool("ui_screenshot", "Returns a PNG of the screen (or of a window), after checking it for private information on this computer.",
+            Props(("window", "string", "Part of a window's title (default: the screen in front).", false)));
+        yield return Tool("ui_launch", "Opens a program, document or web address (as if double-clicked)." + Note,
+            Props(("target", "string", "Program name or path, document path, or web address.", true), ("arguments", "string", "Program arguments.", false)));
+        yield return Tool("ui_wait", "Waits for the interface to settle (at most 10 seconds).", Props(("seconds", "number", "How long.", true)));
+        if (_runRecorder is null) yield break;
+        yield return Tool("start_recording", "Starts ClickTrail recording steps (hidden), so what you do next becomes a guide with screenshots, " +
+                                             "ready for draft_video.", Props());
+        yield return Tool("stop_recording", "Stops recording and saves the steps as a ClickTrail project.",
+            Props(("output", "string", "Full path of the .ctrail file to save.", true)));
     }
 
     private async Task<JsonObject> CallToolAsync(JsonObject? p, CancellationToken ct)
@@ -240,16 +290,120 @@ public sealed class McpServer
                 "list_voices" => Text(JsonSerializer.Serialize(_studio?.Voices ?? Array.Empty<string>(), Indented)),
                 "list_templates" => Text(JsonSerializer.Serialize(_templates().Select(t => new { t.Id, t.Name, t.Description }), Indented)),
                 "save_template" => SaveTemplate(JsonArgument(args, "template"), Flag(args, "overwrite")),
+                "ui_list_windows" => Text(JsonSerializer.Serialize(Ui.Windows().Select(w => w with { Title = StepsJson.Mask(w.Title, _customTerms) }), Indented)),
+                "ui_find" => Text(JsonSerializer.Serialize(Ui.Find(Optional(args, "window"), Optional(args, "name"), Optional(args, "type"), OptionalInt(args, "max") ?? 25)
+                    .Select(e => new { name = e.Name is null ? null : StepsJson.Mask(e.Name, _customTerms), e.Type, e.Id, x = e.CenterX, y = e.CenterY, e.Width, e.Height, e.Enabled }), Indented)),
+                "ui_focus" => Text(Ui.Focus(Required(args, "window")) ? "The window is in front." : "No window's title contains that text; see ui_list_windows."),
+                "ui_click" => UiClick(args),
+                "ui_type" => Done(() => Ui.Type(args["text"]?.GetValue<string>() ?? throw new ArgumentException("\"text\" is required.")), "Typed."),
+                "ui_keys" => Done(() => Ui.Keys(Required(args, "keys")), "Pressed " + Required(args, "keys") + "."),
+                "ui_scroll" => Done(() => Ui.Scroll(RequiredInt(args, "x"), RequiredInt(args, "y"), RequiredInt(args, "notches")), "Scrolled."),
+                "ui_screenshot" => await UiScreenshotAsync(Optional(args, "window"), ct).ConfigureAwait(false),
+                "ui_launch" => Done(() => Ui.Launch(Required(args, "target"), Optional(args, "arguments")), "Opened " + Required(args, "target") + "."),
+                "ui_wait" => await WaitAsync(args, ct).ConfigureAwait(false),
+                "start_recording" => await RecorderAsync(new[] { "/start", "/gui", "0" }, null, ct).ConfigureAwait(false),
+                "stop_recording" => await RecorderAsync(new[] { "/stop", "/output", CheckedProjectOutput(Required(args, "output")) }, Required(args, "output"), ct).ConfigureAwait(false),
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
                 "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
                 "render_playlist" => await RenderPlaylistAsync(JsonArgument(args, "playlist"), Required(args, "folder"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
                 _ => throw new ArgumentException("Unknown tool: " + name),
             };
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ExportException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ExportException
+                                       or UiControlStoppedException)
         {
             return ToolError(ex.Message);
         }
+        catch (InvalidOperationException ex) when (name.StartsWith("ui_", StringComparison.Ordinal))
+        {
+            return ToolError(ex.Message); // e.g. a password field: the assistant is told, and can ask the user
+        }
+    }
+
+    private IUiControl Ui => _ui ?? throw new ArgumentException("This server does not operate the computer. The user can allow it by starting it with --allow-ui-control.");
+
+    private static JsonObject Done(Action action, string message)
+    {
+        action();
+        return Text(message);
+    }
+
+    private static int? OptionalInt(JsonObject args, string name) => args[name] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+
+    private JsonObject UiClick(JsonObject args)
+    {
+        bool twice = Flag(args, "double");
+        string button = Optional(args, "button") ?? "left";
+        if (Optional(args, "name") is { } name)
+        {
+            var element = Ui.Find(Optional(args, "window"), name, null, 10).FirstOrDefault(e => e.Enabled)
+                          ?? throw new ArgumentException($"No enabled element named like \"{name}\" was found; use ui_find to see what is there.");
+            Ui.Click(element.CenterX, element.CenterY, button, twice);
+            return Text($"Clicked \"{StepsJson.Mask(element.Name ?? name, _customTerms)}\" ({element.Type}) at {element.CenterX}, {element.CenterY}.");
+        }
+        Ui.Click(RequiredInt(args, "x"), RequiredInt(args, "y"), button, twice);
+        return Text("Clicked.");
+    }
+
+    private async Task<JsonObject> UiScreenshotAsync(string? window, CancellationToken ct)
+    {
+        var png = Ui.Screenshot(window);
+        if (await PrivateKindsAsync(png, ct).ConfigureAwait(false) is { } problem) return ToolError(problem.Replace("{what}", "The screenshot"));
+        return new JsonObject
+        {
+            ["content"] = new JsonArray { new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" } },
+        };
+    }
+
+    /// <summary>Null when the image may be sent; otherwise why not (with "{what}" for its name).</summary>
+    private async Task<string?> PrivateKindsAsync(byte[] png, CancellationToken ct)
+    {
+        if (_ocr is not { IsAvailable: true })
+            return _allowUncheckedScreenshots ? null
+                : "{what} was not sent: its text cannot be checked for private information on this computer. Use ui_find to read the screen instead.";
+        var temp = Path.Combine(Path.GetTempPath(), "ClickTrail-mcp-" + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            await File.WriteAllBytesAsync(temp, png, ct).ConfigureAwait(false);
+            var lines = await _ocr.RecognizeAsync(temp, ct).ConfigureAwait(false);
+            var kinds = PrivacyScanner.FindInLines(lines, _customTerms).Select(f => SensitiveText.Describe(f.Kind)).Distinct().ToList();
+            return kinds.Count == 0 ? null
+                : "{what} was not sent because it shows private information (" + string.Join(", ", kinds) + "). Use ui_find to read the screen instead.";
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<JsonObject> WaitAsync(JsonObject args, CancellationToken ct)
+    {
+        double seconds = args["seconds"] is JsonValue v && v.TryGetValue<double>(out var s) ? s : 1;
+        await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 10)), ct).ConfigureAwait(false);
+        return Text("Waited.");
+    }
+
+    private static string CheckedProjectOutput(string output)
+    {
+        if (!Path.IsPathFullyQualified(output)) throw new ArgumentException("\"output\" must be a full path.");
+        if (!output.EndsWith(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("\"output\" must end in " + ProjectFile.Extension + ".");
+        if (Path.GetDirectoryName(output) is not { } dir || !Directory.Exists(dir)) throw new ArgumentException("The folder for \"output\" does not exist.");
+        if (File.Exists(output)) throw new ArgumentException("\"output\" already exists; choose a new file name.");
+        return output;
+    }
+
+    /// <summary>Starts or stops ClickTrail's recorder (hidden); after a stop, waits until the project has been saved.</summary>
+    private async Task<JsonObject> RecorderAsync(string[] arguments, string? output, CancellationToken ct)
+    {
+        if (_runRecorder is null) throw new ArgumentException("Recording cannot be started from this server.");
+        if (_ui?.Stopped == true) throw new UiControlStoppedException();
+        int code = await _runRecorder(arguments, ct).ConfigureAwait(false);
+        if (code != 0) return ToolError("ClickTrail could not " + (output is null ? "start" : "stop") + " recording (code " + code + ").");
+        if (output is null) return Text("Recording. Everything you do now is recorded as steps with screenshots; call stop_recording when done.");
+        for (int i = 0; i < 120 && !File.Exists(output); i++) await Task.Delay(250, ct).ConfigureAwait(false);
+        return File.Exists(output)
+            ? Text("Saved " + output + ". Use draft_video with it to make a video.")
+            : ToolError("Recording stopped, but the project was not saved within 30 seconds.");
     }
 
     /// <summary>A JSON argument given either as a JSON object or as a string holding JSON.</summary>
