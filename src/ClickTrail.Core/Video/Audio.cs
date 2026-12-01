@@ -260,8 +260,9 @@ public static class SpeechPhrasing
 {
     public const double SentencePause = 0.38, QuestionPause = 0.55, ColonPause = 0.3;
 
+    // A phrase ends at . ! ? : ; followed by a space (so "2.5" and "C#.NET" stay whole), or at a spaced dash ( — / – ).
     private static readonly System.Text.RegularExpressions.Regex Boundary =
-        new(@"(?<=[.!?:])\s+(?=[\p{Lu}\p{N}""'(])", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"(?<=[.!?:;])\s+|\s+[—–]\s+", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>A deliberate pause written into narration as [pause] (to let a point land).</summary>
     public const double MarkedPause = 0.8;
@@ -276,7 +277,7 @@ public static class SpeechPhrasing
             {
                 var phrase = raw.Trim();
                 if (phrase.Length == 0) continue;
-                double pause = phrase[^1] switch { '?' => QuestionPause, ':' => ColonPause, _ => SentencePause };
+                double pause = phrase[^1] switch { '?' => QuestionPause, '.' or '!' => SentencePause, _ => ColonPause };
                 list.Add((phrase, pause));
             }
             if (p < parts.Length - 1 && list.Count > 0) list[^1] = (list[^1].Item1, Math.Max(list[^1].Item2, MarkedPause));

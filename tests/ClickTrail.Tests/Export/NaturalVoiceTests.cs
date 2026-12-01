@@ -28,9 +28,10 @@ public sealed class NaturalVoiceTests : IDisposable
     [Fact]
     public void Narration_is_spoken_in_phrases_with_natural_pauses()
     {
-        var phrases = SpeechPhrasing.Phrases("Why should we learn this? In real projects, objects come in families. One more thing: This is common. Version 2.5 works, e.g. here.");
-        Assert.Equal(new[] { "Why should we learn this?", "In real projects, objects come in families.", "One more thing:", "This is common.", "Version 2.5 works, e.g. here." },
+        var phrases = SpeechPhrasing.Phrases("Why should we learn this? In real projects, objects come in families. One more thing: this is common. Version 2.5 works — mostly; see here.");
+        Assert.Equal(new[] { "Why should we learn this?", "In real projects, objects come in families.", "One more thing:", "this is common.", "Version 2.5 works", "mostly;", "see here." },
             phrases.Select(p => p.Text).ToArray());
+        Assert.Equal(SpeechPhrasing.ColonPause, phrases[4].PauseAfter);   // the dash
         Assert.Equal(SpeechPhrasing.QuestionPause, phrases[0].PauseAfter);
         Assert.Equal(SpeechPhrasing.SentencePause, phrases[1].PauseAfter);
         Assert.Equal(SpeechPhrasing.ColonPause, phrases[2].PauseAfter);

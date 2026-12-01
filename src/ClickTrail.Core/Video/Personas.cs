@@ -182,6 +182,7 @@ public static class Composer
             Title = session.DisplayTitle,
             Canvas = new CanvasLayer { Resolution = options.Resolution, Fps = options.FramesPerSecond },
             Voice = new VoiceLayer { Name = voice ?? options.Voice, Persona = persona.Id, ClickSounds = true },
+            Presenter = options.Presenter ? new PresenterLayer { Style = "mascot", Corner = Corner.BottomLeft, Size = 0.14, OnCards = true } : null,
         };
         c.Scenes.Add(new Scene
         {

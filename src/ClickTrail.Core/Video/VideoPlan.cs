@@ -62,6 +62,8 @@ public sealed record VideoOptions
     public string? Persona { get; init; }
     /// <summary>The design of tutorial videos (a template id); null for the plain design.</summary>
     public string? Template { get; init; }
+    /// <summary>Show ClickTrail's 3D presenter character in tutorial videos.</summary>
+    public bool Presenter { get; init; }
 
     public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
     public static VideoOptions Defaults { get; } = new();

@@ -373,6 +373,8 @@
                         <ComboBox MinWidth="160" ItemsSource="{Binding TemplateChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                   SelectedValue="{Binding Template}" IsEnabled="{Binding IsTutorial}" Margin="0,0,0,4" AutomationProperties.Name="Video template"
                                   ToolTip="A design: background, colours, title animation, captions, transitions, opening and closing cards. Your own templates go in %APPDATA%\ClickTrail\Templates." />
+                        <CheckBox Content="3D _presenter" IsChecked="{Binding Presenter}" IsEnabled="{Binding IsTutorial}" VerticalAlignment="Center" Margin="10,0,0,4"
+                                  ToolTip="A friendly 3D character in the corner who turns, nods, blinks and talks along with the narration. Drawn by ClickTrail; no pictures needed." />
                     </WrapPanel>
                     <TextBlock Grid.Row="7" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
                                Text="Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small." />

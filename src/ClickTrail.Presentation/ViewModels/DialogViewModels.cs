@@ -433,6 +433,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool IsTutorial => _videoStyle == nameof(ClickTrail.Core.Video.VideoStyle.Tutorial);
     public string? Persona { get => _persona; set => SetProperty(ref _persona, value); }
     public string? Template { get => _template; set => SetProperty(ref _template, value); }
+    private bool _presenter;
+    public bool Presenter { get => _presenter; set => SetProperty(ref _presenter, value); }
 
     public const string DefaultVoice = "Default voice";
     private readonly ClickTrail.Core.Video.INarrator? _narrator;
@@ -534,6 +536,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         VideoStyle = o.Style.ToString();
         Persona = PersonaChoices.Any(p => p.Value == o.Persona) ? o.Persona : ClickTrail.Core.Video.Personas.Default.Id;
         Template = TemplateChoices.Any(t => t.Value == o.Template) ? o.Template : null;
+        Presenter = o.Presenter;
         Voice = o.Voice is { Length: > 0 } v && Voices.Contains(v) ? v : DefaultVoice;
     }
 
@@ -546,7 +549,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
                 RecordScreen = RecordScreen, ShowCursorInVideo = CursorInVideo,
                 Narrate = Narrate, ClickSounds = ClickSounds, Voice = Voice == DefaultVoice ? null : Voice,
                 Style = IsTutorial ? ClickTrail.Core.Video.VideoStyle.Tutorial : ClickTrail.Core.Video.VideoStyle.Simple,
-                Persona = Persona, Template = Template,
+                Persona = Persona, Template = Template, Presenter = Presenter,
             }
             : null;
 

@@ -25,6 +25,8 @@ public sealed partial class CompositionRenderer : IDisposable
     private readonly Dictionary<string, BitmapSource?> _images = new(StringComparer.OrdinalIgnoreCase);
     private RenderTargetBitmap? _target;
     private readonly bool _poster;
+    /// <summary>How loud the voice is at each frame (0 to 1), so the presenter moves with it.</summary>
+    private readonly float[]? _speech;
     private readonly int _width, _height;
 
     private static readonly FontFamily Ui = new("Segoe UI");
@@ -38,9 +40,10 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <param name="clicks">Where each step's click is in its screenshot (for zooms to the click).</param>
     /// <param name="poster">Draw cards larger, for a thumbnail.</param>
     public CompositionRenderer(CompositionTimeline timeline, IReadOnlyDictionary<int, string> screenshots, IReadOnlyDictionary<int, PixelPoint?> clicks,
-        bool poster = false)
+        bool poster = false, float[]? speech = null)
     {
         _poster = poster;
+        _speech = speech;
         _timeline = timeline;
         _screenshots = screenshots;
         _clicks = clicks;
@@ -85,6 +88,10 @@ public sealed partial class CompositionRenderer : IDisposable
             DrawBackground(dc);
             var (scene, local) = _timeline.At(time);
             var s = C.Scenes[scene];
+            // The presenter's pose decides some screen effects (a shake when something goes wrong).
+            PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
+            bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
+            if (shaking) dc.PushTransform(new TranslateTransform(Math.Sin(time * 70) * 6 * U, Math.Cos(time * 55) * 3 * U));
             double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
             if (scene > 0 && s.Transition != TransitionKind.Cut && t < 1)
             {
@@ -138,7 +145,12 @@ public sealed partial class CompositionRenderer : IDisposable
             {
                 DrawScene(dc, scene, local);
             }
+            if (shaking) dc.Pop();
+            DrawPresenter(dc, s, time, local, pose);
+            if (pose is { } effects) DrawEffects(dc, effects, time);
             DrawBrand(dc);
+            if (C.Canvas.Signpost) DrawSignpost(dc, time);
+            if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption);
             if (C.Canvas.ProgressBar && _timeline.Duration > 0)
             {
                 double bar = 6 * U;
@@ -185,6 +197,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 else DrawScreen(dc, index, s, image, local);
                 break;
         }
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Image)) DrawPicture(dc, index, o, local);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Text or OverlayType.Keys))
         {
             double a = _timeline.OverlayOpacity(index, o, local);
@@ -201,6 +214,195 @@ public sealed partial class CompositionRenderer : IDisposable
             DrawCaption(dc, caption);
             dc.Pop();
         }
+    }
+
+    /// <summary>A picture placed in shares of the frame: it pops in with a little overshoot, floats gently, and fades out.</summary>
+    private void DrawPicture(DrawingContext dc, int index, Overlay o, double local)
+    {
+        double a = _timeline.OverlayOpacity(index, o, local);
+        if (a <= 0 || Image(o.Image) is not { } picture) return;
+        double pop = Math.Clamp((local - o.Start) / 0.45, 0, 1);
+        double scale = pop < 1 ? 0.6 + 0.4 * (1 + 2.2 * Math.Pow(pop - 1, 3) + 1.2 * Math.Pow(pop - 1, 2)) : 1; // ease-out with overshoot
+        double w = _width * (o.Width ?? 0.2);
+        double h = o.Height is > 0 and <= 1 ? _height * o.Height.Value : w * picture.PixelHeight / Math.Max(1, picture.PixelWidth);
+        double cx = _width * (o.X ?? 0.5), cy = _height * (o.Y ?? 0.5) + Math.Sin((local - o.Start) * 1.8) * 6 * U;
+        dc.PushOpacity(a);
+        dc.PushTransform(new ScaleTransform(scale, scale, cx, cy));
+        dc.DrawImage(picture, new Rect(cx - w / 2, cy - h / 2, w, h));
+        dc.Pop();
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// The presenter character, animated: it pops in at the start, hops when a new scene begins, bounces in a
+    /// syllable-like rhythm and tilts while the voice speaks, and breathes and sways gently while it listens. Its
+    /// shadow shrinks as it rises.
+    /// </summary>
+    private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose)
+    {
+        if (C.Presenter is not { } p) return;
+        if (scene.Kind == SceneKind.Card && !p.OnCards) return;
+        int frame = (int)(time * C.Canvas.Fps);
+        double speaking = _speech is { Length: > 0 } s ? s[Math.Clamp(frame, 0, s.Length - 1)] : 0;
+        if (string.Equals(p.Style, "mascot", StringComparison.OrdinalIgnoreCase))
+        {
+            DrawMascot(dc, p, time, local, speaking, pose ?? default);
+            return;
+        }
+        if (Image(p.Image) is not { } picture) return;
+        double h = _height * Math.Clamp(p.Size, 0.05, 0.5), w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight);
+
+        double entrance = time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1;                       // pops in at the start
+        double hop = local < 0.45 && time > 0.6 ? Math.Sin(Math.PI * local / 0.45) * 16 * U : 0; // a little hop on each new scene
+        double talk = speaking * Math.Abs(Math.Sin(time * 9.5)) * 9 * U;                        // bounces with the syllables
+        double breathe = Math.Sin(time * 2.1) * 2.5 * U;
+        double lift = hop + talk + breathe;
+        double tilt = Math.Sin(time * 1.3) * 2.0 + speaking * Math.Sin(time * 6.5) * 4.0;       // degrees
+        double squash = 1 + speaking * 0.04 * Math.Sin(time * 9.5);
+
+        double margin = 26 * U;
+        double x = p.Corner is Corner.BottomLeft or Corner.TopLeft ? margin : _width - w - margin;
+        double y = p.Corner is Corner.TopLeft or Corner.TopRight ? margin : _height - h - margin - 12 * U;
+        var feet = new Point(x + w / 2, y + h);
+        double shadow = Math.Clamp(1 - lift / (40 * U), 0.6, 1);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x55 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 2 * U), w * 0.3 * shadow, 6 * U * shadow);
+        dc.PushTransform(new ScaleTransform(entrance * (2 - squash), entrance * squash, feet.X, feet.Y));
+        dc.PushTransform(new RotateTransform(tilt, feet.X, feet.Y));
+        dc.DrawImage(picture, new Rect(x, y - lift, w, h));
+        dc.Pop();
+        dc.Pop();
+    }
+
+    private Mascot3D? _mascot;
+    private PresenterDirector? _director;
+    private bool IsMascot => string.Equals(C.Presenter?.Style, "mascot", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The built-in 3D presenter: rendered in 3D each frame. The director decides where it stands (it walks between
+    /// spots), what it does and how it feels; the model adds talking, blinking and breathing.
+    /// </summary>
+    private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose)
+    {
+        _mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent);
+        double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
+        int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
+        double entrance = time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1;
+        double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
+        var frame = _mascot.Render(pixels, time, speaking, hop, pose);
+        double w = h;
+        double margin = 18 * U;
+        double centre = pose.X > 0 ? pose.X * _width : (p.Corner is Corner.BottomLeft or Corner.TopLeft ? margin + w / 2 : _width - w / 2 - margin);
+        double x = Math.Clamp(centre - w / 2, 0, _width - w);
+        double y = p.Corner is Corner.TopLeft or Corner.TopRight ? margin : _height - h - margin - 6 * U;
+        var feet = new Point(x + w / 2, y + h);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x50 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 4 * U), w * 0.32, 6 * U);
+        dc.PushTransform(new ScaleTransform(entrance, entrance, feet.X, feet.Y));
+        dc.DrawImage(frame, new Rect(x, y, w, h));
+        dc.Pop();
+    }
+
+    // ------------------------------------------------------------------ effects, signposts and captions
+
+    private static readonly Color[] Confetti =
+    {
+        Color.FromRgb(0xF5, 0xC2, 0x3D), Color.FromRgb(0x38, 0xBD, 0xF8), Color.FromRgb(0xF4, 0x72, 0xB6),
+        Color.FromRgb(0x34, 0xD3, 0x99), Color.FromRgb(0xA7, 0x8B, 0xFA), Color.FromRgb(0xFB, 0x92, 0x3C),
+    };
+
+    /// <summary>
+    /// Effects that go with what the presenter does: a burst of confetti when it celebrates or cheers, and twinkling
+    /// sparkles around it when it is impressed or inspired.
+    /// </summary>
+    private void DrawEffects(DrawingContext dc, PresenterPose pose, double time)
+    {
+        double ox = pose.X * _width, oy = _height * 0.78;
+        if (pose.Action is PresenterAction.Celebrate or PresenterAction.Cheer && pose.ActionTime < 2.2)
+        {
+            double t = pose.ActionTime;
+            var random = new Random(7);
+            for (int i = 0; i < 70; i++)
+            {
+                double angle = -Math.PI / 2 + (random.NextDouble() - 0.5) * 2.2;
+                double speed = (380 + random.NextDouble() * 520) * U;
+                double px = ox + Math.Cos(angle) * speed * t;
+                double py = oy + Math.Sin(angle) * speed * t + 700 * U * t * t;
+                double spin = t * (4 + random.NextDouble() * 6) + i;
+                double fade = Math.Clamp(1 - (t - 1.5) / 0.7, 0, 1);
+                var colour = Confetti[i % Confetti.Length];
+                dc.PushTransform(new RotateTransform(spin * 57.3, px, py));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(230 * fade), colour.R, colour.G, colour.B)), null,
+                    new Rect(px - 6 * U, py - 3 * U, 12 * U, 6 * U));
+                dc.Pop();
+            }
+        }
+        if (pose.Emotion is Emotion.Impressed or Emotion.Inspired or Emotion.Excited or Emotion.Proud)
+        {
+            var random = new Random(3);
+            for (int i = 0; i < 7; i++)
+            {
+                double a = random.NextDouble() * Math.PI * 2, r = (70 + random.NextDouble() * 60) * U;
+                double twinkle = Math.Max(0, Math.Sin(time * 4 + i * 1.7));
+                if (twinkle <= 0.05) continue;
+                double sx = ox + Math.Cos(a) * r, sy = oy - 60 * U + Math.Sin(a) * r * 0.7;
+                double size = 10 * U * twinkle;
+                var star = new StreamGeometry();
+                using (var g = star.Open())
+                {
+                    g.BeginFigure(new Point(sx, sy - size), true, true);
+                    g.LineTo(new Point(sx + size * 0.25, sy - size * 0.25), true, true);
+                    g.LineTo(new Point(sx + size, sy), true, true);
+                    g.LineTo(new Point(sx + size * 0.25, sy + size * 0.25), true, true);
+                    g.LineTo(new Point(sx, sy + size), true, true);
+                    g.LineTo(new Point(sx - size * 0.25, sy + size * 0.25), true, true);
+                    g.LineTo(new Point(sx - size, sy), true, true);
+                    g.LineTo(new Point(sx - size * 0.25, sy - size * 0.25), true, true);
+                }
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(240 * twinkle), 0xFF, 0xE8, 0x8A)), null, star);
+            }
+        }
+    }
+
+    private Typeface SignFace => C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal) : SemiBold;
+
+    /// <summary>"Part 3 of 12 · Step 1: The abstract products" at the top left, with dots for the parts done and to come.</summary>
+    private void DrawSignpost(DrawingContext dc, double time)
+    {
+        if (_timeline.ChapterAt(time) is not { } chapter) return;
+        var text = Text($"{chapter.Number} of {chapter.Count}  ·  {chapter.Label}", 22 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
+        double pad = 14 * U;
+        var box = new Rect(24 * U, 22 * U, text.Width + pad * 2, text.Height + pad * 1.2 + 12 * U);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
+        dc.DrawText(text, new Point(box.X + pad, box.Y + pad * 0.5));
+        // Progress dots: done, current, to come.
+        double dot = 5 * U, gap = 6 * U, dx = box.X + pad, dy = box.Bottom - pad * 0.6 - dot;
+        int shown = Math.Min(chapter.Count, (int)((box.Width - pad * 2) / (dot * 2 + gap)));
+        for (int i = 1; i <= shown; i++)
+        {
+            int index = chapter.Count <= shown ? i : (int)Math.Round(i * chapter.Count / (double)shown);
+            var colour = index < chapter.Number ? Accent : index == chapter.Number ? Colors.White : Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF);
+            dc.DrawEllipse(new SolidColorBrush(colour), null, new Point(dx + dot, dy + dot), dot, dot);
+            dx += dot * 2 + gap;
+        }
+    }
+
+    /// <summary>
+    /// The narration as a caption in the picture: large, plain, widely spaced text, off-white on a calm dark band, at
+    /// most two short lines, centred above the progress bar.
+    /// </summary>
+    private void DrawSubtitle(DrawingContext dc, string caption)
+    {
+        var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal) : Regular;
+        var t = new FormattedText(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, 34 * U,
+            new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE)), 1.0)
+        {
+            MaxTextWidth = _width * 0.66, MaxLineCount = 2, Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center,
+            LineHeight = 34 * U * 1.5,
+        };
+        double padX = 26 * U, padY = 12 * U;
+        double w = t.Width + padX * 2, h = t.Height + padY * 2;
+        var box = new Rect((_width - w) / 2, _height - h - 26 * U, w, h);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD9, 0x14, 0x17, 0x1F)), null, box, 12 * U, 12 * U);
+        dc.DrawText(t, new Point(box.X + padX + (t.Width - t.Width) / 2 - (t.MaxTextWidth - t.Width) / 2, box.Y + padY));
     }
 
     // ------------------------------------------------------------------ the framed screen
@@ -804,8 +1006,10 @@ public sealed partial class CompositionRenderer : IDisposable
             double pad = 14 * U;
             double stereotype = n.Kind == NodeKind.Interface ? 22 * U : 0;
             double widest = compartments.SelectMany(c => c).Select(l => l.Width).DefaultIfEmpty(0).Max();
-            double w = Math.Max(190 * U, Math.Max(title.Width, widest) + pad * 2);
-            double h = pad + stereotype + title.Height + pad + compartments.Sum(c => Math.Max(c.Sum(l => l.Height + 3 * U), 10 * U) + pad);
+            double icon = Image(n.Image) is not null ? 46 * U : 0;
+            double nameWidth = title.Width + (icon > 0 ? icon + 10 * U : 0);
+            double w = Math.Max(190 * U, Math.Max(nameWidth, widest) + pad * 2);
+            double h = pad + stereotype + Math.Max(title.Height, icon) + pad + compartments.Sum(c => Math.Max(c.Sum(l => l.Height + 3 * U), 10 * U) + pad);
             var box = new Rect(area.X + area.Width * n.X - w / 2, area.Y + area.Height * n.Y - h / 2, w, h);
             boxes[n.Id] = box;
             drawn.Add((n, box, title, compartments, colour));
@@ -929,8 +1133,21 @@ public sealed partial class CompositionRenderer : IDisposable
                 y += 22 * U;
             }
             bool left = note;
-            dc.DrawText(title, new Point(left ? box.X + pad : box.X + (box.Width - title.Width) / 2, y));
-            y += title.Height + pad;
+            if (Image(n.Image) is { } pic)
+            {
+                // The picture beside the name, the pair centred: a reminder of the idea at a glance.
+                double icon = 46 * U, rowH = Math.Max(title.Height, icon);
+                double rowW = icon + 10 * U + title.Width;
+                double rx = left ? box.X + pad : box.X + (box.Width - rowW) / 2;
+                dc.DrawImage(pic, new Rect(rx, y + (rowH - icon) / 2, icon, icon));
+                dc.DrawText(title, new Point(rx + icon + 10 * U, y + (rowH - title.Height) / 2));
+                y += rowH + pad;
+            }
+            else
+            {
+                dc.DrawText(title, new Point(left ? box.X + pad : box.X + (box.Width - title.Width) / 2, y));
+                y += title.Height + pad;
+            }
             foreach (var compartment in compartments)
             {
                 if (!note) dc.DrawLine(new Pen(new SolidColorBrush(colour), 1.5 * U), new Point(box.X, y - pad / 2), new Point(box.Right, y - pad / 2));

@@ -1,0 +1,447 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using ClickTrail.Core.Video;
+
+namespace ClickTrail.Windows;
+
+/// <summary>
+/// The built-in presenter: an expressive ballpoint pen with arms and legs, modelled and lit in real 3D by ClickTrail
+/// itself (no picture files). A <see cref="PresenterPose"/> sets its face (eyebrows, eyes, pupils, a smile or a frown,
+/// an open mouth, blush, a sweat drop, a wink) and what it does (thirty actions from waving to walking); on top of
+/// that it talks with the voice, blinks and breathes. One frame at a time is rendered to a transparent bitmap on the
+/// calling (STA) thread.
+/// </summary>
+internal sealed class Mascot3D
+{
+    private readonly Viewport3D _viewport;
+    // The whole pen.
+    private readonly ScaleTransform3D _squash = new(1, 1, 1, 0, -1.9, 0);
+    private readonly AxisAngleRotation3D _sway = new(new Vector3D(0, 0, 1), 0);
+    private readonly AxisAngleRotation3D _pitch = new(new Vector3D(1, 0, 0), 0);
+    private readonly AxisAngleRotation3D _turn = new(new Vector3D(0, 1, 0), 0);
+    private readonly TranslateTransform3D _move = new(0, 0, 0);
+    // The face.
+    private readonly ScaleTransform3D _leftEye = new(1, 1, 1, -0.17, 0.62, 0.45);
+    private readonly ScaleTransform3D _rightEye = new(1, 1, 1, 0.17, 0.62, 0.45);
+    private readonly ScaleTransform3D _pupils = new(1, 1, 1, 0, 0.6, 0.45);
+    private readonly TranslateTransform3D _look = new(0, 0, 0);
+    private readonly TranslateTransform3D _browsUp = new(0, 0, 0);
+    private readonly AxisAngleRotation3D _leftBrow = new(new Vector3D(0, 0, 1), 0);
+    private readonly AxisAngleRotation3D _rightBrow = new(new Vector3D(0, 0, 1), 0);
+    private readonly ScaleTransform3D _mouthOpen = new(1, 1, 1, 0, 0.12, 0.43);
+    private readonly ScaleTransform3D _smile = new(1, 1, 1, 0, 0.19, 0.43);
+    private readonly SolidColorBrush _blush = new(Color.FromArgb(0, 0xFF, 0x7A, 0x90));
+    private readonly ScaleTransform3D _sweat = new(0, 0, 0, 0.42, 0.85, 0.2);
+    // Arms (raised sideways about Z, swung forward about X, at the shoulders) and legs (about X, at the hips).
+    private readonly AxisAngleRotation3D _leftArm = new(new Vector3D(0, 0, 1), 0), _leftArmFwd = new(new Vector3D(1, 0, 0), 0);
+    private readonly AxisAngleRotation3D _rightArm = new(new Vector3D(0, 0, 1), 0), _rightArmFwd = new(new Vector3D(1, 0, 0), 0);
+    private readonly AxisAngleRotation3D _leftLeg = new(new Vector3D(1, 0, 0), 0), _rightLeg = new(new Vector3D(1, 0, 0), 0);
+    private RenderTargetBitmap? _target;
+
+    private const double Radius = 0.42, ShoulderY = -0.15, HipY = -1.0;
+
+    public Mascot3D(Color barrel, Color accent)
+    {
+        var dark = Color.FromRgb(0x1F, 0x22, 0x2A);
+        var metal = Color.FromRgb(0xC9, 0xCF, 0xD8);
+        var pen = new Model3DGroup();
+
+        // Barrel, grip, clicker, clip, a coloured band and the metal writing tip.
+        pen.Children.Add(Part(Cylinder(32), barrel, 0.6, new Vector3D(Radius, 2.2, Radius), new Vector3D(0, 0.1, 0)));
+        pen.Children.Add(Part(Cylinder(32), Darker(barrel, 0.65), 0.3, new Vector3D(Radius * 1.04, 0.45, Radius * 1.04), new Vector3D(0, -0.78, 0)));
+        pen.Children.Add(Part(Sphere(28, 16), barrel, 0.6, new Vector3D(Radius, 0.14, Radius), new Vector3D(0, 1.2, 0)));
+        pen.Children.Add(Part(Cylinder(20), metal, 0.9, new Vector3D(0.2, 0.3, 0.2), new Vector3D(0, 1.38, 0)));
+        pen.Children.Add(Part(Sphere(16, 10), metal, 0.9, new Vector3D(0.2, 0.06, 0.2), new Vector3D(0, 1.53, 0)));
+        pen.Children.Add(Part(Box(0.12, 1.3, 0.06), metal, 0.9, new Vector3D(1, 1, 1), new Vector3D(0, 0.75, -0.47)));
+        pen.Children.Add(Part(Cone(32), metal, 0.9, new Vector3D(Radius * 1.04, 0.55, Radius * 1.04), new Vector3D(0, -1.28, 0)));
+        pen.Children.Add(Part(Sphere(12, 8), dark, 1.0, new Vector3D(0.05, 0.05, 0.05), new Vector3D(0, -1.56, 0)));
+        pen.Children.Add(Part(Cylinder(32), accent, 0.4, new Vector3D(Radius * 1.02, 0.06, Radius * 1.02), new Vector3D(0, 0.98, 0)));
+
+        // Eyes (each can blink or wink), pupils that look around and grow or shrink.
+        var pupils = new Model3DGroup();
+        var pupilTransform = new Transform3DGroup();
+        pupilTransform.Children.Add(_pupils);
+        pupilTransform.Children.Add(_look);
+        pupils.Transform = pupilTransform;
+        foreach (var (x, eyeScale) in new[] { (-0.17, _leftEye), (0.17, _rightEye) })
+        {
+            var eye = new Model3DGroup { Transform = eyeScale };
+            eye.Children.Add(Part(Sphere(20, 14), Colors.White, 0.9, new Vector3D(0.15, 0.19, 0.08), new Vector3D(x, 0.62, 0.38)));
+            pen.Children.Add(eye);
+            pupils.Children.Add(Part(Sphere(16, 10), dark, 1.0, new Vector3D(0.075, 0.095, 0.04), new Vector3D(x, 0.6, 0.45)));
+            pupils.Children.Add(Part(Sphere(8, 6), Colors.White, 1.0, new Vector3D(0.022, 0.022, 0.015), new Vector3D(x + 0.03, 0.64, 0.49)));
+        }
+        pen.Children.Add(pupils);
+
+        // Eyebrows (rise and tilt), blush, a sweat drop, a smile or frown, and an open mouth.
+        var brows = new Model3DGroup { Transform = _browsUp };
+        brows.Children.Add(Brow(-0.17, _leftBrow, dark));
+        brows.Children.Add(Brow(0.17, _rightBrow, dark));
+        pen.Children.Add(brows);
+        var blush = new DiffuseMaterial(_blush);
+        foreach (double x in new[] { -0.27, 0.27 })
+        {
+            var t = new Transform3DGroup();
+            t.Children.Add(new ScaleTransform3D(0.08, 0.04, 0.02));
+            t.Children.Add(new TranslateTransform3D(x, 0.35, 0.4));
+            pen.Children.Add(new GeometryModel3D(Sphere(12, 8), blush) { Transform = t });
+        }
+        var drop = new Model3DGroup { Transform = _sweat };
+        drop.Children.Add(Part(Sphere(12, 10), Color.FromRgb(0x7D, 0xC8, 0xFF), 1.0, new Vector3D(0.05, 0.08, 0.04), new Vector3D(0.42, 0.85, 0.2)));
+        pen.Children.Add(drop);
+        var smile = new Model3DGroup { Transform = _smile };
+        for (int i = 0; i <= 6; i++)
+        {
+            double a = Math.PI * (0.15 + 0.7 * i / 6.0);
+            smile.Children.Add(Part(Sphere(8, 6), dark, 0.2, new Vector3D(0.035, 0.035, 0.03), new Vector3D(Math.Cos(a) * 0.17, 0.24 - Math.Sin(a) * 0.1, 0.415)));
+        }
+        pen.Children.Add(smile);
+        var mouth = new Model3DGroup { Transform = _mouthOpen };
+        mouth.Children.Add(Part(Sphere(20, 12), Color.FromRgb(0x5A, 0x16, 0x1E), 0.4, new Vector3D(0.13, 0.09, 0.04), new Vector3D(0, 0.12, 0.41)));
+        mouth.Children.Add(Part(Sphere(14, 8), Color.FromRgb(0xF2, 0x6D, 0x7D), 0.3, new Vector3D(0.07, 0.035, 0.03), new Vector3D(0, 0.07, 0.43)));
+        pen.Children.Add(mouth);
+
+        // Arms with round white gloves, legs with shoes.
+        pen.Children.Add(Limb(_leftArm, _leftArmFwd, new Point3D(-Radius, ShoulderY, 0), new Vector3D(-0.55, -0.55, 0.12), barrel, Colors.White, glove: true));
+        pen.Children.Add(Limb(_rightArm, _rightArmFwd, new Point3D(Radius, ShoulderY, 0), new Vector3D(0.55, -0.55, 0.12), barrel, Colors.White, glove: true));
+        pen.Children.Add(Limb(_leftLeg, null, new Point3D(-0.2, HipY, 0), new Vector3D(-0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
+        pen.Children.Add(Limb(_rightLeg, null, new Point3D(0.2, HipY, 0), new Vector3D(0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
+
+        var whole = new Transform3DGroup();
+        whole.Children.Add(_squash);
+        whole.Children.Add(new RotateTransform3D(_pitch, 0, -1.9, 0));
+        whole.Children.Add(new RotateTransform3D(_sway, 0, -1.9, 0));
+        whole.Children.Add(new RotateTransform3D(_turn));
+        whole.Children.Add(_move);
+        pen.Transform = whole;
+
+        var scene = new Model3DGroup();
+        scene.Children.Add(pen);
+        scene.Children.Add(new AmbientLight(Color.FromRgb(0x6C, 0x6C, 0x74)));
+        scene.Children.Add(new DirectionalLight(Color.FromRgb(0xB8, 0xB2, 0xA8), new Vector3D(-0.5, -0.35, -1)));
+        scene.Children.Add(new DirectionalLight(Color.FromRgb(0x44, 0x4C, 0x66), new Vector3D(0.9, 0.3, -0.4)));
+
+        _viewport = new Viewport3D
+        {
+            // Framed so the pen fills the picture with room above for raised arms and jumps.
+            Camera = new PerspectiveCamera(new Point3D(0, -0.05, 6.3), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), 40),
+            ClipToBounds = false,
+        };
+        _viewport.Children.Add(new ModelVisual3D { Content = scene });
+    }
+
+    /// <summary>Renders one frame. <paramref name="speaking"/> is the voice's loudness now (0 to 1); <paramref name="hop"/> adds a scene-change hop (0 to 1).</summary>
+    public BitmapSource Render(int size, double time, double speaking, double hop, PresenterPose pose)
+    {
+        var f = pose.Face;
+        double e = 0.5 + f.Energy;                      // how big movements are
+        double beat = Math.Abs(Math.Sin(time * 9.5));   // syllable rhythm
+        double t = pose.ActionTime;
+        double idle = 1 - Math.Min(1, speaking * 2);
+
+        // Defaults: breathing, gentle sway, arms at rest, talking with the voice.
+        double sway = idle * Math.Sin(time * 1.2) * 3 * e + speaking * Math.Sin(time * 3.1) * 5 * e;
+        double turn = idle * Math.Sin(time * 0.5) * 14 * e + speaking * Math.Sin(time * 1.7) * 6;
+        double pitch = 0, lift = Math.Sin(time * 2.1) * 0.025 + hop * 0.45 + speaking * 0.05 * beat * e, shiftX = 0;
+        double stretch = 1 + speaking * 0.05 * Math.Sin(time * 9.5) * e + hop * 0.08;
+        double la = -8 - idle * 3 * Math.Sin(time * 1.4), ra = 8 + idle * 3 * Math.Sin(time * 1.4 + 0.5);
+        double laf = 0, raf = 0, ll = 0, rl = 0;
+        double lookX = idle * Math.Sin(time * 0.5) * 0.03, lookY = 0;
+
+        switch (pose.Action)
+        {
+            case PresenterAction.Talk:
+                la -= speaking * (16 + 20 * Math.Sin(time * 4.3)) * e;
+                ra += speaking * (16 + 20 * Math.Sin(time * 3.7 + 1)) * e;
+                break;
+            case PresenterAction.Wave:
+                ra = t < 2.2 ? 120 + 25 * Math.Sin(t * 14) : ra; raf = 10; turn = 10;
+                break;
+            case PresenterAction.PointLeft:
+                la = -85; laf = 10; turn = -22; lookX = -0.04;
+                break;
+            case PresenterAction.PointRight:
+                ra = 85; raf = 10; turn = 22; lookX = 0.04;
+                break;
+            case PresenterAction.PointUp:
+                ra = 150 + 6 * Math.Sin(t * 6); lookY = 0.03; lift += 0.04 * Math.Abs(Math.Sin(t * 3));
+                break;
+            case PresenterAction.ThumbsUp:
+                ra = 95 + 10 * Math.Sin(t * 8); raf = 35; turn = 12;
+                break;
+            case PresenterAction.Clap:
+                laf = raf = 70; la = -35 + 22 * Math.Abs(Math.Sin(t * 10)); ra = 35 - 22 * Math.Abs(Math.Sin(t * 10));
+                break;
+            case PresenterAction.Jump:
+                if (t < 0.7) { lift += 0.9 * Math.Sin(Math.PI * t / 0.7); la = -140; ra = 140; ll = -20; rl = 20; stretch = 1.1; }
+                break;
+            case PresenterAction.Spin:
+                if (t < 0.9) turn = 360 * VideoPlan.Ease(t / 0.9);
+                la = -40; ra = 40;
+                break;
+            case PresenterAction.Walk:
+                double step = Math.Sin(pose.WalkPhase * Math.PI);
+                ll = 28 * step; rl = -28 * step; laf = -22 * step; raf = 22 * step;
+                lift += 0.07 * Math.Abs(step); turn = pose.Facing * 55; sway = pose.Facing * -4;
+                break;
+            case PresenterAction.Nod:
+                if (t < 1.4) pitch = 9 * Math.Sin(t * 9) * e;
+                break;
+            case PresenterAction.ShakeHead:
+                if (t < 1.4) turn = 18 * Math.Sin(t * 11);
+                break;
+            case PresenterAction.Shrug:
+                la = -60; ra = 60; laf = raf = 25; lift += 0.05; stretch = 0.95;
+                break;
+            case PresenterAction.Think:
+                ra = 125; raf = 70; turn = -10; lookX = 0.035; lookY = 0.04; sway = -6;
+                break;
+            case PresenterAction.Celebrate:
+                la = -150 - 12 * Math.Sin(t * 12); ra = 150 + 12 * Math.Sin(t * 12 + 1); lift += 0.25 * Math.Abs(Math.Sin(t * 6)); rl = 15 * Math.Sin(t * 12);
+                break;
+            case PresenterAction.Bow:
+                pitch = t < 1.4 ? 32 * Math.Sin(Math.PI * Math.Min(1, t / 1.4)) : 0; la = -20; ra = 20; laf = raf = 30;
+                break;
+            case PresenterAction.Dance:
+                sway = 16 * Math.Sin(t * 6); la = -60 - 50 * Math.Max(0, Math.Sin(t * 6)); ra = 60 + 50 * Math.Max(0, -Math.Sin(t * 6));
+                ll = 18 * Math.Sin(t * 6); rl = -18 * Math.Sin(t * 6); lift += 0.06 * Math.Abs(Math.Sin(t * 6));
+                break;
+            case PresenterAction.Peek:
+                sway = 22; shiftX = 0.25; lookX = 0.045;
+                break;
+            case PresenterAction.LeanIn:
+                pitch = 14; stretch = 1.04; laf = raf = 20; la = -30; ra = 30;
+                break;
+            case PresenterAction.Facepalm:
+                ra = 145; raf = 80; pitch = 10; lookY = -0.03;
+                break;
+            case PresenterAction.ScratchHead:
+                ra = 160 + 8 * Math.Sin(t * 16); raf = 20; sway = 6; lookY = 0.03;
+                break;
+            case PresenterAction.Write:
+                sway = 24 + 5 * Math.Sin(t * 10); shiftX = 0.08 * Math.Sin(t * 5); la = -40; ra = 30;
+                break;
+            case PresenterAction.Stretch:
+                la = -170; ra = 170; stretch = 1.12; lift += 0.05;
+                break;
+            case PresenterAction.Cheer:
+                la = -110 - 50 * Math.Max(0, Math.Sin(t * 8)); ra = 110 + 50 * Math.Max(0, -Math.Sin(t * 8)); lift += 0.08 * Math.Abs(Math.Sin(t * 8));
+                break;
+            case PresenterAction.LookAround:
+                turn = 35 * Math.Sin(t * 1.6); lookX = 0.045 * Math.Sin(t * 1.6);
+                break;
+            case PresenterAction.TapFoot:
+                rl = 16 * Math.Abs(Math.Sin(t * 8)); la = -25; ra = 25;
+                break;
+            case PresenterAction.Hop:
+                if (t < 0.45) lift += 0.35 * Math.Sin(Math.PI * t / 0.45);
+                la = -45; ra = 45;
+                break;
+            case PresenterAction.Salute:
+                ra = t < 1.8 ? 140 : ra; raf = t < 1.8 ? 35 : 0; pitch = -4;
+                break;
+            case PresenterAction.Present:
+                ra = 65; raf = 25; la = -20; turn = 16;
+                break;
+        }
+
+        // Body.
+        _squash.ScaleY = stretch;
+        _squash.ScaleX = _squash.ScaleZ = 1 / Math.Sqrt(stretch);
+        _pitch.Angle = pitch;
+        _sway.Angle = sway;
+        _turn.Angle = turn;
+        _move.OffsetX = shiftX;
+        _move.OffsetY = lift;
+
+        // Face: emotion, blinking, winking, talking.
+        double open = Math.Max(f.MouthO, speaking * (0.45 + 0.55 * beat));
+        double blink = (time + 0.7) % 3.4 < 0.12 ? 0.1 : 1;
+        _leftEye.ScaleY = Math.Max(0.08, f.EyeOpen * blink);
+        _rightEye.ScaleY = f.Wink ? 0.08 : Math.Max(0.08, f.EyeOpen * blink);
+        _leftEye.ScaleX = _rightEye.ScaleX = 1 + (f.EyeOpen - 1) * 0.3;
+        _pupils.ScaleX = _pupils.ScaleY = f.Pupil;
+        _look.OffsetX = lookX;
+        _look.OffsetY = lookY + (f.EyeOpen - 1) * 0.02;
+        _browsUp.OffsetY = 0.02 + f.BrowY * 0.07 + speaking * 0.04 * Math.Max(0, Math.Sin(time * 2.6)) * e;
+        _leftBrow.Angle = 6 - f.BrowTilt * 22;
+        _rightBrow.Angle = -6 + f.BrowTilt * 22;
+        _mouthOpen.ScaleX = open < 0.05 ? 0.001 : 0.75 + 0.35 * open;
+        _mouthOpen.ScaleY = Math.Max(0.001, open);
+        double curve = Math.Abs(f.Smile) < 0.15 ? 0.15 * Math.Sign(f.Smile == 0 ? 1 : f.Smile) : f.Smile;
+        _smile.ScaleY = open < 0.25 ? curve : 0.001;
+        _smile.ScaleX = open < 0.25 ? 0.75 + 0.35 * Math.Abs(f.Smile) : 0.001;
+        _blush.Color = Color.FromArgb((byte)(200 * Math.Clamp(f.Blush, 0, 1)), 0xFF, 0x7A, 0x90);
+        double sweat = Math.Clamp(f.Sweat, 0, 1);
+        _sweat.ScaleX = _sweat.ScaleY = _sweat.ScaleZ = sweat;
+        _sweat.CenterY = 0.85 - (time % 1.5) * 0.05;
+
+        // Limbs.
+        _leftArm.Angle = la; _leftArmFwd.Angle = laf;
+        _rightArm.Angle = ra; _rightArmFwd.Angle = raf;
+        _leftLeg.Angle = ll; _rightLeg.Angle = rl;
+
+        _viewport.Width = size;
+        _viewport.Height = size;
+        _viewport.Measure(new Size(size, size));
+        _viewport.Arrange(new Rect(0, 0, size, size));
+        _viewport.UpdateLayout();
+        if (_target is null || _target.PixelWidth != size) _target = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        else _target.Clear();
+        _target.Render(_viewport);
+        var copy = new WriteableBitmap(_target);
+        copy.Freeze();
+        return copy;
+    }
+
+    private static GeometryModel3D Brow(double x, AxisAngleRotation3D rotation, Color colour)
+    {
+        var material = Material(colour, 0.2);
+        var t = new Transform3DGroup();
+        t.Children.Add(new ScaleTransform3D(0.2, 0.045, 0.04));
+        t.Children.Add(new RotateTransform3D(rotation));
+        t.Children.Add(new TranslateTransform3D(x, 0.88, 0.4));
+        return new GeometryModel3D(Box(1, 1, 1), material) { BackMaterial = material, Transform = t };
+    }
+
+    /// <summary>An arm or a leg: a thin tube from <paramref name="joint"/> along <paramref name="reach"/>, ending in a glove or a shoe.</summary>
+    private static Model3DGroup Limb(AxisAngleRotation3D raise, AxisAngleRotation3D? forward, Point3D joint, Vector3D reach, Color tube, Color end, bool glove)
+    {
+        var limb = new Model3DGroup();
+        double length = reach.Length;
+        var direction = reach / length;
+        var down = new Vector3D(0, -1, 0);
+        var axis = Vector3D.CrossProduct(down, direction);
+        double angle = Vector3D.AngleBetween(down, direction);
+        var t = new Transform3DGroup();
+        t.Children.Add(new ScaleTransform3D(0.06, length, 0.06));
+        t.Children.Add(new TranslateTransform3D(0, -length / 2, 0));
+        if (axis.Length > 1e-6) t.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(axis, angle)));
+        t.Children.Add(new TranslateTransform3D(joint.X, joint.Y, joint.Z));
+        var material = Material(tube, 0.3);
+        limb.Children.Add(new GeometryModel3D(Cylinder(14), material) { Transform = t, BackMaterial = material });
+        var tip = joint + reach;
+        var endScale = glove ? new Vector3D(0.13, 0.13, 0.13) : new Vector3D(0.17, 0.09, 0.26);
+        var endAt = glove ? new Vector3D(tip.X, tip.Y, tip.Z) : new Vector3D(tip.X, tip.Y, tip.Z + 0.08);
+        limb.Children.Add(Part(Sphere(16, 12), end, 0.5, endScale, endAt));
+        var pose = new Transform3DGroup();
+        if (forward is not null) pose.Children.Add(new RotateTransform3D(forward, joint));
+        pose.Children.Add(new RotateTransform3D(raise, joint));
+        limb.Transform = pose;
+        return limb;
+    }
+
+    private static Color Darker(Color c, double k) => Color.FromRgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
+
+    private static MaterialGroup Material(Color colour, double shine)
+    {
+        var material = new MaterialGroup();
+        material.Children.Add(new DiffuseMaterial(new SolidColorBrush(colour)));
+        if (shine > 0) material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb((byte)(100 * shine), 255, 255, 255)), 35));
+        return material;
+    }
+
+    private static GeometryModel3D Part(MeshGeometry3D mesh, Color colour, double shine, Vector3D scale, Vector3D at)
+    {
+        var material = Material(colour, shine);
+        var transform = new Transform3DGroup();
+        transform.Children.Add(new ScaleTransform3D(scale));
+        transform.Children.Add(new TranslateTransform3D(at));
+        return new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
+    }
+
+    /// <summary>A unit sphere with smooth normals.</summary>
+    private static MeshGeometry3D Sphere(int slices, int stacks)
+    {
+        var mesh = new MeshGeometry3D();
+        for (int i = 0; i <= stacks; i++)
+        {
+            double phi = Math.PI * i / stacks;
+            for (int j = 0; j <= slices; j++)
+            {
+                double theta = 2 * Math.PI * j / slices;
+                var n = new Vector3D(Math.Sin(phi) * Math.Cos(theta), Math.Cos(phi), Math.Sin(phi) * Math.Sin(theta));
+                mesh.Positions.Add(new Point3D(n.X, n.Y, n.Z));
+                mesh.Normals.Add(n);
+            }
+        }
+        for (int i = 0; i < stacks; i++)
+        for (int j = 0; j < slices; j++)
+        {
+            int a = i * (slices + 1) + j, b = a + slices + 1;
+            mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(a + 1); mesh.TriangleIndices.Add(b);
+            mesh.TriangleIndices.Add(b); mesh.TriangleIndices.Add(a + 1); mesh.TriangleIndices.Add(b + 1);
+        }
+        mesh.Freeze();
+        return mesh;
+    }
+
+    /// <summary>A unit cylinder (radius 1, height 1, centred on the origin, along Y) with smooth sides.</summary>
+    private static MeshGeometry3D Cylinder(int slices)
+    {
+        var mesh = new MeshGeometry3D();
+        for (int j = 0; j <= slices; j++)
+        {
+            double theta = 2 * Math.PI * j / slices;
+            var n = new Vector3D(Math.Cos(theta), 0, Math.Sin(theta));
+            mesh.Positions.Add(new Point3D(n.X, 0.5, n.Z)); mesh.Normals.Add(n);
+            mesh.Positions.Add(new Point3D(n.X, -0.5, n.Z)); mesh.Normals.Add(n);
+        }
+        for (int j = 0; j < slices; j++)
+        {
+            int a = j * 2;
+            mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(a + 2); mesh.TriangleIndices.Add(a + 1);
+            mesh.TriangleIndices.Add(a + 1); mesh.TriangleIndices.Add(a + 2); mesh.TriangleIndices.Add(a + 3);
+        }
+        mesh.Freeze();
+        return mesh;
+    }
+
+    /// <summary>A unit cone (base radius 1 at y = +0.5, point at y = −0.5).</summary>
+    private static MeshGeometry3D Cone(int slices)
+    {
+        var mesh = new MeshGeometry3D();
+        for (int j = 0; j <= slices; j++)
+        {
+            double theta = 2 * Math.PI * j / slices;
+            var n = new Vector3D(Math.Cos(theta), -0.7, Math.Sin(theta));
+            n.Normalize();
+            mesh.Positions.Add(new Point3D(Math.Cos(theta), 0.5, Math.Sin(theta))); mesh.Normals.Add(n);
+            mesh.Positions.Add(new Point3D(0, -0.5, 0)); mesh.Normals.Add(n);
+        }
+        for (int j = 0; j < slices; j++)
+        {
+            int a = j * 2;
+            mesh.TriangleIndices.Add(a); mesh.TriangleIndices.Add(a + 2); mesh.TriangleIndices.Add(a + 1);
+        }
+        mesh.Freeze();
+        return mesh;
+    }
+
+    private static MeshGeometry3D Box(double w, double h, double d)
+    {
+        var mesh = new MeshGeometry3D();
+        double x = w / 2, y = h / 2, z = d / 2;
+        var faces = new (Vector3D Normal, Point3D[] Corners)[]
+        {
+            (new(0, 0, 1), new Point3D[] { new(-x, -y, z), new(x, -y, z), new(x, y, z), new(-x, y, z) }),
+            (new(0, 0, -1), new Point3D[] { new(x, -y, -z), new(-x, -y, -z), new(-x, y, -z), new(x, y, -z) }),
+            (new(0, 1, 0), new Point3D[] { new(-x, y, z), new(x, y, z), new(x, y, -z), new(-x, y, -z) }),
+            (new(0, -1, 0), new Point3D[] { new(-x, -y, -z), new(x, -y, -z), new(x, -y, z), new(-x, -y, z) }),
+            (new(1, 0, 0), new Point3D[] { new(x, -y, z), new(x, -y, -z), new(x, y, -z), new(x, y, z) }),
+            (new(-1, 0, 0), new Point3D[] { new(-x, -y, -z), new(-x, -y, z), new(-x, y, z), new(-x, y, -z) }),
+        };
+        foreach (var (normal, c) in faces)
+        {
+            int start = mesh.Positions.Count;
+            foreach (var p in c) { mesh.Positions.Add(p); mesh.Normals.Add(normal); }
+            mesh.TriangleIndices.Add(start); mesh.TriangleIndices.Add(start + 1); mesh.TriangleIndices.Add(start + 2);
+            mesh.TriangleIndices.Add(start); mesh.TriangleIndices.Add(start + 2); mesh.TriangleIndices.Add(start + 3);
+        }
+        mesh.Freeze();
+        return mesh;
+    }
+}

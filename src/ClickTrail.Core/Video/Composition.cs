@@ -30,6 +30,8 @@ public sealed class VideoComposition
     public VoiceLayer Voice { get; set; } = new();
     public BrandLayer Brand { get; set; } = new();
     public MusicLayer? Music { get; set; }
+    /// <summary>A presenter character in a corner who moves with the voice while it speaks.</summary>
+    public PresenterLayer? Presenter { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -103,6 +105,9 @@ public sealed class VideoComposition
         if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
+        if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
+            yield return "\"presenter\" needs \"style\": \"mascot\" (the built-in 3D character) or an \"image\" (a PNG).";
+        if (Presenter?.Shirt is { } shirt && Colour.Parse(shirt) is null) yield return "\"presenter.shirt\" must be a colour like \"#2563EB\".";
         foreach (var (s, i) in Scenes.Select((s, i) => (s, i)))
             if (s.Pace is < 0.5 or > 2) yield return $"Scene {i + 1}: \"pace\" must be between 0.5 and 2.";
         if (Scenes.Count == 0) yield return "Add at least one scene.";
@@ -155,6 +160,8 @@ public sealed class VideoComposition
                 if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur && (o.Width is not > 0 || o.Height is not > 0))
                     yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs x, y, width and height.";
                 if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
+                if (o.Type == OverlayType.Image && (string.IsNullOrWhiteSpace(o.Image) || o.Width is not (> 0 and <= 1)))
+                    yield return $"{at}: an image overlay needs \"image\" (a PNG or JPEG) and \"width\" as a share of the frame (0 to 1).";
                 if (o.Color is { } c && Colour.Parse(c) is null) yield return $"{at}: \"{c}\" is not a colour like \"#F5C23D\".";
             }
         }
@@ -165,6 +172,7 @@ public sealed class VideoComposition
     {
         string? Full(string? p) => string.IsNullOrWhiteSpace(p) || Path.IsPathFullyQualified(p) ? p : Path.GetFullPath(Path.Combine(folder, p));
         Brand.Logo = Full(Brand.Logo);
+        if (Presenter is not null) Presenter.Image = Full(Presenter.Image) ?? "";
         Voice.Recordings = Full(Voice.Recordings);
         Recording = Full(Recording);
         if (Music is { File.Length: > 0 } m) m.File = Full(m.File)!;
@@ -172,6 +180,8 @@ public sealed class VideoComposition
         {
             s.Image = Full(s.Image);
             s.NarrationFile = Full(s.NarrationFile);
+            foreach (var o in s.Overlays) o.Image = Full(o.Image);
+            foreach (var n in s.Nodes) n.Image = Full(n.Image);
         }
     }
 
@@ -237,6 +247,15 @@ public sealed class CanvasLayer
     public bool Shadow { get; set; } = true;
     /// <summary>A thin progress bar along the bottom showing how far the video is.</summary>
     public bool ProgressBar { get; set; } = true;
+    /// <summary>
+    /// The narration as captions in the picture, timed to the voice: large, plain, widely spaced text on a calm band,
+    /// two short lines at most. Helps viewers with dyslexia, viewers watching without sound, and everyone else.
+    /// </summary>
+    public bool Captions { get; set; }
+    /// <summary>A small "you are here" sign at the top: the chapter and how far through the lecture it is.</summary>
+    public bool Signpost { get; set; }
+    /// <summary>A plain, open typeface for captions, banners and signs (easier to read with dyslexia).</summary>
+    public bool ReadableFont { get; set; }
 }
 
 public sealed class VoiceLayer
@@ -298,6 +317,21 @@ public sealed class MusicLayer
     public bool Duck { get; set; } = true;
 }
 
+/// <summary>A presenter character (a PNG with a transparent background) that bounces gently in time with the narration.</summary>
+public sealed class PresenterLayer
+{
+    /// <summary>"mascot": ClickTrail's own 3D character (it turns, nods, blinks and talks); otherwise <see cref="Image"/> is used.</summary>
+    public string? Style { get; set; }
+    /// <summary>The mascot's shirt colour (it defaults to the brand's accent colour).</summary>
+    public string? Shirt { get; set; }
+    public string Image { get; set; } = "";
+    public Corner Corner { get; set; } = Corner.BottomRight;
+    /// <summary>Its height as a share of the frame.</summary>
+    public double Size { get; set; } = 0.2;
+    /// <summary>Also on title cards (off: the presenter shows on code, diagrams and screens only).</summary>
+    public bool OnCards { get; set; }
+}
+
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
 public enum SceneKind { Step, Card, Image, Code, Diagram }
@@ -311,7 +345,7 @@ public enum NodeKind { Class, Interface, Abstract, Object, Note }
 public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates }
 public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe }
 public enum ZoomTarget { Region, Click }
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image }
 public enum TextPlace { Top, Center, Bottom }
 
 public sealed class Scene
@@ -319,6 +353,9 @@ public sealed class Scene
     public SceneKind Kind { get; set; } = SceneKind.Step;
     /// <summary>"intro", "outro" or "section": cards a template styles (and does not add twice).</summary>
     public string? Role { get; set; }
+    /// <summary>The presenter's cues for this scene (walk, act, feel); without them it follows the scene and the narration.</summary>
+    [JsonPropertyName("presenter")]
+    public List<PresenterCue>? PresenterCues { get; set; }
     /// <summary>This card's layout, instead of the canvas's.</summary>
     public CardLayout? Layout { get; set; }
     /// <summary>This card's animation, instead of the canvas's.</summary>
@@ -401,6 +438,11 @@ public sealed class Overlay
     public double? ToX { get; set; }
     public double? ToY { get; set; }
     public string? Text { get; set; }
+    /// <summary>
+    /// The picture of an "image" overlay (PNG or JPEG). Image overlays are placed in shares of the frame: x and y
+    /// are its centre (0.5, 0.5 is the middle) and width its width (0.2 = a fifth of the frame); it pops in and floats gently.
+    /// </summary>
+    public string? Image { get; set; }
     /// <summary>Where a text overlay sits when it has no x, y.</summary>
     public TextPlace Place { get; set; } = TextPlace.Top;
     /// <summary>Defaults to the brand's accent colour.</summary>
@@ -424,6 +466,8 @@ public sealed class DiagramNode
     /// <summary>Seconds into the scene when the box appears.</summary>
     public double Appear { get; set; }
     public string? Color { get; set; }
+    /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
+    public string? Image { get; set; }
 }
 
 /// <summary>An arrow between two diagram boxes, drawn in its relationship's notation.</summary>
@@ -463,6 +507,7 @@ public sealed class CompositionTimeline
     public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null)
     {
         Composition = composition;
+        NarrationSeconds = narrationSeconds ?? new Dictionary<int, double>();
         var starts = new List<double>();
         var lengths = new List<double>();
         double t = 0;
@@ -493,6 +538,34 @@ public sealed class CompositionTimeline
     public IReadOnlyList<double> Lengths { get; }
     public double Duration { get; }
     public int FrameCount { get; }
+    /// <summary>How long each scene's narration lasts (by scene index), when known.</summary>
+    public IReadOnlyDictionary<int, double> NarrationSeconds { get; }
+
+    /// <summary>The caption to show at <paramref name="time"/>: the piece of narration being spoken, or null between them.</summary>
+    public string? CaptionAt(double time)
+    {
+        var (scene, local) = At(time);
+        var s = Composition.Scenes[scene];
+        if (string.IsNullOrWhiteSpace(s.Narration) || !NarrationSeconds.TryGetValue(scene, out var spoken)) return null;
+        var pieces = CaptionPieces(s.Narration.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase));
+        double total = pieces.Sum(p => p.Length + 1.0), at = s.NarrationStart;
+        foreach (var p in pieces)
+        {
+            double length = spoken * (p.Length + 1.0) / total;
+            if (local >= at && local < at + length) return p;
+            at += length;
+        }
+        return null;
+    }
+
+    /// <summary>The chapter showing at <paramref name="time"/> and its number (1-based) of how many.</summary>
+    public (string Label, int Number, int Count)? ChapterAt(double time)
+    {
+        var list = ChapterList();
+        for (int i = list.Count - 1; i >= 0; i--)
+            if (time >= list[i].Start) return (list[i].Label, i + 1, list.Count);
+        return null;
+    }
 
     /// <summary>The scene showing at <paramref name="time"/> and the time inside it.</summary>
     public (int Scene, double Local) At(double time)

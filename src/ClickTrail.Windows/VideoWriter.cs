@@ -111,7 +111,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             foreach (var step in session.Steps)
                 if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
                     clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
-        using var renderer = new CompositionRenderer(timeline, screenshots, clicksAt);
+        using var renderer = new CompositionRenderer(timeline, screenshots, clicksAt, speech: SpeechEnvelope(timeline, narrations));
         EncodeMp4Async(destination, renderer.Width, renderer.Height, composition.Canvas.Fps, timeline.FrameCount, renderer.RenderAsync, sound, progress, ct)
             .GetAwaiter().GetResult();
         return new ComposedVideo(timeline, seconds);
@@ -270,6 +270,30 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         piece.Duration = TimeSpan.FromTicks((long)count * TimeSpan.TicksPerSecond / SoundTrack.SampleRate);
         next += count;
         return piece;
+    }
+
+    /// <summary>How loud the voice is at each frame (0 to 1), smoothed so movement follows words rather than single sounds.</summary>
+    internal static float[] SpeechEnvelope(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations)
+    {
+        int fps = timeline.Composition.Canvas.Fps;
+        var env = new float[timeline.FrameCount + 1];
+        foreach (var (scene, audio) in narrations)
+        {
+            var samples = audio.Samples;
+            int per = Math.Max(1, audio.SampleRate / fps);
+            int first = (int)((timeline.Starts[scene] + timeline.Composition.Scenes[scene].NarrationStart) * fps);
+            for (int f = 0; f * per < samples.Length; f++)
+            {
+                int from = f * per, to = Math.Min(samples.Length, from + per);
+                double sum = 0;
+                for (int k = from; k < to; k++) sum += (double)samples[k] * samples[k];
+                double rms = Math.Sqrt(sum / Math.Max(1, to - from)) / 32768;
+                int frame = first + f;
+                if (frame >= 0 && frame < env.Length) env[frame] = (float)Math.Min(1, rms * 5);
+            }
+        }
+        for (int i = 1; i < env.Length; i++) env[i] = Math.Max(env[i], env[i - 1] * 0.75f);
+        return env;
     }
 
     /// <summary>Reverses the order of the rows in place.</summary>
