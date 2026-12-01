@@ -93,7 +93,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 26. ✅ Copy one step (image + text)
 27. ✅ Title page: title, author, date, logo, summary
 28. ⬜ Export templates / brand colours
-29. ⬜ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
+29. ✅ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
 30. ✅ Plain text / HTML for knowledge bases
 31. ✅ Open the result or its folder after saving
 32. ✅ Recent recordings list (reopen, export again)
@@ -176,12 +176,12 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 93. ⬜ Optional AI: rewrite step text and write a summary — on-device models or your own key; off by default; redaction runs first
 94. ⬜ Translate a guide (local model or own key)
-95. ⬜ Export in formats ready for popular knowledge-base wikis
-96. ⬜ "Send to" e-mail with the ZIP attached (opens the mail client; nothing is uploaded by the app)
-97. ⬜ Watch-folder / scripting hooks after save
+95. ✅ Export ready for wikis and documentation sites (front matter, call-outs) — wiki markup ⬜
+96. ✅ "Send to" e-mail with the ZIP attached (opens the mail client; nothing is uploaded by the app)
+97. ✅ Copy-to-folder and scripting hooks after save
 98. ⬜ Step library: reuse common steps across guides
-99. ⬜ Compare two recordings (what changed in a process)
-100. ⬜ Guide statistics: duration, steps per app, time per step
+99. ✅ Compare two recordings (what changed in a process)
+100. ✅ Guide statistics: duration, steps per app, time per step
 
 ## Batch 9 — Any application: web, desktop, legacy
 

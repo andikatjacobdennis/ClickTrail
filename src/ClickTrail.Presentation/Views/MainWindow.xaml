@@ -116,6 +116,9 @@
                             ToolTip="Copy the whole guide with screenshots, to paste into a document or e-mail (Ctrl+Shift+C)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding OpenSavedCommand}" Content="Open file"
                             ToolTip="Open the file you just saved" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EmailCommand}" Content="E-mail"
+                            ToolTip="Open a new e-mail with the saved file attached; you send it from your mail program"
+                            Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="Show in folder"
                             ToolTip="Show the saved file in its folder" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveScreenVideoCommand}" Content="Save video"
@@ -123,8 +126,8 @@
                             Visibility="{Binding HasScreenVideo, Converter={StaticResource BoolToVisibility}}" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Content="Copy for AI" Click="CopyForAiButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
                             ToolTip="Copy the steps with instructions for an AI assistant: write an SOP, test cases, a bug report, a script..." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Privacy" Click="PrivacyButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
-                            ToolTip="Find and hide private information: e-mail addresses, numbers, keys, your user name..." />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Tools" Click="PrivacyButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ToolTip="Statistics, compare with another recording, and privacy: find and hide e-mail addresses, numbers, keys, your user name..." />
                     <ToggleButton Style="{StaticResource ToolbarToggleStyle}" Content="Thumbnails" IsChecked="{Binding ShowThumbnails}"
                                   ToolTip="Show or hide the step thumbnails (click to go to a step, drag to move it)" />
                     <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="Undo"

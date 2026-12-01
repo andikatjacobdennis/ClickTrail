@@ -42,6 +42,31 @@ public sealed record RecorderSettings
     public string? LogoPath { get; init; }
     /// <summary>Screenshots wider than this are shrunk when saving (0: keep them as they are).</summary>
     public int MaxImageWidth { get; init; }
+    public MarkdownOptions Markdown { get; init; } = MarkdownOptions.Defaults;
+    /// <summary>After each save, also copy the saved file (or folder) here, for example a shared or synced folder.</summary>
+    public string? AfterSaveCopyFolder { get; init; }
+    /// <summary>After each save, run this command; {file} is replaced by the saved file's path.</summary>
+    public string? AfterSaveCommand { get; init; }
+}
+
+/// <summary>How notes look in Markdown.</summary>
+public enum MarkdownNotes
+{
+    /// <summary>A quote: "> **Note:** text" (works everywhere).</summary>
+    Quote,
+    /// <summary>"> [!NOTE]" call-outs, shown as coloured boxes by code-hosting sites and many wikis.</summary>
+    Alert,
+    /// <summary>"!!! note" blocks, used by several static documentation-site generators.</summary>
+    Admonition,
+}
+
+/// <summary>Markdown variants for documentation sites and wikis.</summary>
+public sealed record MarkdownOptions
+{
+    /// <summary>A YAML header (title, author, date, steps) that static site generators read.</summary>
+    public bool FrontMatter { get; init; }
+    public MarkdownNotes Notes { get; init; } = MarkdownNotes.Quote;
+    public static MarkdownOptions Defaults { get; } = new();
 }
 
 public interface ISettingsService
@@ -83,6 +108,9 @@ public static class SettingsValidator
         errors.AddRange((s.Recording ?? RecordingOptions.Defaults).Validate());
         errors.AddRange((s.Privacy ?? PrivacyOptions.Defaults).Validate());
         errors.AddRange((s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults).Validate());
+        if (!string.IsNullOrWhiteSpace(s.AfterSaveCopyFolder) && !Path.IsPathFullyQualified(s.AfterSaveCopyFolder.Trim()))
+            errors.Add("The folder to copy saved files to must be a full path.");
+        if (s.Markdown is { } md && !Enum.IsDefined(md.Notes)) errors.Add("Choose how notes look in Markdown.");
         if (s.MaxImageWidth is < 0 or > 16_384 || s.MaxImageWidth is > 0 and < 320)
             errors.Add("The largest screenshot width must be 0 (keep) or between 320 and 16384 pixels.");
         if (!string.IsNullOrWhiteSpace(s.LogoPath) && (!Path.IsPathFullyQualified(s.LogoPath) || !s.LogoPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))

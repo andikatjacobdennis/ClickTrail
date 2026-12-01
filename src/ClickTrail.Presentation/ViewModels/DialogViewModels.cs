@@ -170,7 +170,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private int _selectedPage;
 
     /// <summary>The page shown: 0 General, 1 Click highlights, 2 Recording.</summary>
-    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 4)); }
+    public int SelectedPage { get => _selectedPage; set => SetProperty(ref _selectedPage, Math.Clamp(value, 0, 5)); }
 
     private async Task PickRegionAsync()
     {
@@ -308,7 +308,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private static readonly (string Words, int Page, string Label)[] SettingIndex =
     {
         ("output location folder file save default path", 0, "Output Location"),
-        ("logo title page brand image width shrink smaller files", 0, "Saved documents"),
+        ("logo title page brand image width shrink smaller files markdown front matter yaml notes callout admonition wiki copy folder command after save script hook", 5, "Saved documents"),
         ("screen capture screenshots on off enable", 0, "Enable screen capture"),
         ("recent screen captures number keep store how many", 0, "Number of recent screen captures"),
         ("preset profile sop bug report tutorial training privacy first import export", 0, "Presets"),
@@ -343,7 +343,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         }
     }
 
-    private static readonly string[] PageNames = { "General", "Click highlights", "Recording", "Privacy", "Video" };
+    private static readonly string[] PageNames = { "General", "Click highlights", "Recording", "Privacy", "Video", "Saving" };
     public string FindResult { get => _findResult; private set => SetProperty(ref _findResult, value); }
 
     // ------------------------------------------------------------ shortcuts
@@ -357,7 +357,20 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
 
     // ------------------------------------------------------------ saved documents
 
-    private string _logoPath = "", _maxImageWidth = "0";
+    private string _logoPath = "", _maxImageWidth = "0", _copyFolder = "", _afterCommand = "";
+    private bool _frontMatter;
+    private MarkdownNotes _notes = MarkdownNotes.Quote;
+    public sealed record NotesOption(MarkdownNotes Value, string Label);
+    public static IReadOnlyList<NotesOption> NotesOptions { get; } = new[]
+    {
+        new NotesOption(MarkdownNotes.Quote, "Quote"),
+        new NotesOption(MarkdownNotes.Alert, "[!NOTE] call-out"),
+        new NotesOption(MarkdownNotes.Admonition, "!!! note"),
+    };
+    public bool FrontMatter { get => _frontMatter; set => SetProperty(ref _frontMatter, value); }
+    public MarkdownNotes MarkdownNotes { get => _notes; set => SetProperty(ref _notes, value); }
+    public string AfterSaveCopyFolder { get => _copyFolder; set => SetProperty(ref _copyFolder, value ?? ""); }
+    public string AfterSaveCommand { get => _afterCommand; set => SetProperty(ref _afterCommand, value ?? ""); }
     public string LogoPath { get => _logoPath; set => SetProperty(ref _logoPath, value ?? ""); }
     public string MaxImageWidth { get => _maxImageWidth; set => SetProperty(ref _maxImageWidth, value ?? ""); }
     public DelegateCommand BrowseLogoCommand => _browseLogo ??= new DelegateCommand(() =>
@@ -551,6 +564,10 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         LoadPrivacy(s.Privacy ?? PrivacyOptions.Defaults);
         LoadVideo(s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults);
         LogoPath = s.LogoPath ?? "";
+        FrontMatter = s.Markdown?.FrontMatter ?? false;
+        MarkdownNotes = s.Markdown?.Notes ?? MarkdownNotes.Quote;
+        AfterSaveCopyFolder = s.AfterSaveCopyFolder ?? "";
+        AfterSaveCommand = s.AfterSaveCommand ?? "";
         MaxImageWidth = s.MaxImageWidth.ToString(CultureInfo.CurrentCulture);
     }
 
@@ -581,6 +598,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             Privacy = BuildPrivacy(),
             Video = video,
             LogoPath = string.IsNullOrWhiteSpace(LogoPath) ? null : LogoPath.Trim(),
+            Markdown = new MarkdownOptions { FrontMatter = FrontMatter, Notes = MarkdownNotes },
+            AfterSaveCopyFolder = string.IsNullOrWhiteSpace(AfterSaveCopyFolder) ? null : AfterSaveCopyFolder.Trim(),
+            AfterSaveCommand = string.IsNullOrWhiteSpace(AfterSaveCommand) ? null : AfterSaveCommand.Trim(),
             MaxImageWidth = maxWidth,
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,

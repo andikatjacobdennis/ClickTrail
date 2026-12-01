@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         viewModel.TourRequested += (_, _) => ShowTour();
         viewModel.WhatsNewRequested += (_, _) => ShowWhatsNew();
         viewModel.ExitRequested += (_, _) => Close();
+        viewModel.ReportRequested += (_, r) => new ReportWindow(r.Title, r.Text) { Owner = this }.ShowDialog();
         viewModel.WindowVisibilityRequested += (_, show) =>
         {
             if (show) { Show(); Activate(); }
@@ -159,6 +160,9 @@ public partial class MainWindow : Window
     {
         if (sender is not System.Windows.Controls.Button button) return;
         var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Guide _statistics", Command = _vm.StatisticsCommand });
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "C_ompare with another recording...", Command = _vm.CompareCommand });
+        menu.Items.Add(new System.Windows.Controls.Separator());
         menu.Items.Add(new System.Windows.Controls.MenuItem
         {
             Header = "_Check for private information...", Command = _vm.CheckPrivacyCommand,

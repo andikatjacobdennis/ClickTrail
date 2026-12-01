@@ -191,6 +191,16 @@ and chapter times placed at the moment each step happened.
 * Step texts name **menu paths** ("File › Export › PDF"), the **list or tab** an item is in, and a **check box's
   state** when it was clicked; the details list them too.
 
+## Fits into how you work
+
+* **Tools → Guide statistics**: duration, average and longest time per step, actions, and time spent in each program.
+* **Tools → Compare with another recording**: what changed since an earlier recording of the same process — steps
+  added, removed or changed (a renamed button, another choice), matched by action, element and program.
+* **E-mail** (after saving) opens a new message in your mail program with the guide attached; you send it.
+* Settings → **Saving**: Markdown **front matter** (YAML) and notes as `> [!NOTE]` call-outs or `!!! note` blocks for
+  documentation sites and wikis; **copy every saved guide to a folder** (shared or synced); **run a command after
+  saving** with `{file}` replaced by the saved file, to publish or upload with your own scripts.
+
 ## Easy to find, easy to set up
 
 * **Ctrl+K command palette**: type part of any command's name; only commands that can run now are shown.

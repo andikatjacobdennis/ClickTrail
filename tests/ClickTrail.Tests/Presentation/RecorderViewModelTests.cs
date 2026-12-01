@@ -165,6 +165,10 @@ internal sealed class NullShell : IShellService
     public List<string> Revealed { get; } = new();
     public void OpenFile(string path) => Opened.Add(path);
     public void ShowInFolder(string path) => Revealed.Add(path);
+    public List<(string Program, string Arguments)> Runs { get; } = new();
+    public List<(string Subject, string Attachment)> Mails { get; } = new();
+    public bool Run(string program, string arguments) { Runs.Add((program, arguments)); return true; }
+    public bool ComposeMail(string subject, string body, string attachment) { Mails.Add((subject, attachment)); return true; }
 }
 
 public class RecorderViewModelTests

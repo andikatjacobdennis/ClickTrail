@@ -182,6 +182,10 @@ public interface IShellService
     void OpenFile(string path) { }
     /// <summary>Shows a file selected in the file manager.</summary>
     void ShowInFolder(string path) { }
+    /// <summary>Opens a new message in the mail program with the file attached. False when there is no mail program.</summary>
+    bool ComposeMail(string subject, string body, string attachment) => false;
+    /// <summary>Runs a program (after-save actions). False when it could not be started.</summary>
+    bool Run(string program, string arguments) => false;
 }
 
 public sealed class ShellService : IShellService
@@ -199,6 +203,38 @@ public sealed class ShellService : IShellService
         if (!File.Exists(path)) return;
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (System.ComponentModel.Win32Exception) { /* no app is associated with this file type */ }
+    }
+
+    public bool ComposeMail(string subject, string body, string attachment)
+    {
+        var result = ClickTrail.Windows.MailHandoff.Compose(subject, body, attachment);
+        if (result != ClickTrail.Windows.MailHandoff.Result.NoMailProgram) return true;
+        // No mail program answers the simple mail interface: open a new message without the attachment and show the file.
+        try
+        {
+            Process.Start(new ProcessStartInfo("mailto:?subject=" + Uri.EscapeDataString(subject) + "&body=" + Uri.EscapeDataString(body))
+            { UseShellExecute = true })?.Dispose();
+            ShowInFolder(attachment);
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    public bool Run(string program, string arguments)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(program, arguments) { UseShellExecute = false, CreateNoWindow = true };
+            Process.Start(psi)?.Dispose();
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            return false;
+        }
     }
 
     public void ShowInFolder(string path)

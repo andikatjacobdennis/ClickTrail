@@ -16,11 +16,26 @@ public static class MarkdownDocumentWriter
     /// <param name="availableScreenshots">Step numbers whose screenshot will exist in the export.</param>
     /// <param name="missingNotes">Explanations for steps whose stored screenshot could not be exported.</param>
     public static string Write(RecordingSession session, IReadOnlySet<int> availableScreenshots,
-        IReadOnlyDictionary<int, string>? missingNotes = null)
+        IReadOnlyDictionary<int, string>? missingNotes = null, Core.Settings.MarkdownOptions? options = null)
     {
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         void Line(string s = "") => sb.Append(s).Append('\n');
+        var style = options ?? Core.Settings.MarkdownOptions.Defaults;
+
+        if (style.FrontMatter)
+        {
+            static string Yaml(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ") + "\"";
+            Line("---");
+            Line("title: " + Yaml(session.DisplayTitle));
+            if (session.Author is { Length: > 0 } a) Line("author: " + Yaml(a));
+            if (session.Summary is { Length: > 0 } d) Line("description: " + Yaml(d.Length > 300 ? d[..300] : d));
+            Line("date: " + session.StartedAt.ToString("yyyy-MM-dd", inv));
+            Line("steps: " + session.Steps.Count.ToString(inv));
+            Line("generator: ClickTrail");
+            Line("---");
+            Line();
+        }
 
         if (availableScreenshots.Contains(0))
         {
@@ -56,10 +71,24 @@ public static class MarkdownDocumentWriter
             if (step.IsNote)
             {
                 var noteLines = MarkdownText.Lines(step.Description);
-                for (int i = 0; i < noteLines.Count; i++)
+                switch (style.Notes)
                 {
-                    var l = noteLines[i];
-                    Line(i == 0 ? "> **Note:** " + l : l.Length == 0 ? ">" : "> " + l);
+                    case Core.Settings.MarkdownNotes.Alert:
+                        Line("> [!NOTE]");
+                        foreach (var l in noteLines) Line(l.Length == 0 ? ">" : "> " + l);
+                        break;
+                    case Core.Settings.MarkdownNotes.Admonition:
+                        Line("!!! note");
+                        Line();
+                        foreach (var l in noteLines) Line(l.Length == 0 ? "" : "    " + l);
+                        break;
+                    default:
+                        for (int i = 0; i < noteLines.Count; i++)
+                        {
+                            var l = noteLines[i];
+                            Line(i == 0 ? "> **Note:** " + l : l.Length == 0 ? ">" : "> " + l);
+                        }
+                        break;
                 }
                 continue;
             }

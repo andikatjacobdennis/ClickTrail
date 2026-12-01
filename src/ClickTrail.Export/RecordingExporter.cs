@@ -80,7 +80,7 @@ public static class ExportFormats
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
-    Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0);
+    Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null);
 
 /// <summary>Shrinks a PNG to a maximum width (keeps its proportions); returns false when it could not.</summary>
 public interface IImageResizer
@@ -130,6 +130,7 @@ public sealed class RecordingExporter : IExportService
     {
         public string? Logo;
         public int MaxWidth;
+        public Core.Settings.MarkdownOptions? Markdown;
         public string? TempFolder;
         public Dictionary<string, string> Resized { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -159,6 +160,7 @@ public sealed class RecordingExporter : IExportService
             Logo = request.Logo is { } logo && File.Exists(logo) && logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                    && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif) ? logo : null,
             MaxWidth = request.Format is ExportFormat.Project ? 0 : request.MaxImageWidth,
+            Markdown = request.Markdown,
         };
         try
         {
@@ -318,7 +320,7 @@ public sealed class RecordingExporter : IExportService
             written[number] = new FileInfo(source).Length;
             progress?.Report(++done);
         }
-        var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes);
+        var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes, _context?.Markdown);
         var mdPath = ExportNaming.EnsureInside(root, Path.Combine(root, name + ".md"));
         WriteAllTextDurable(mdPath, markdown);
         // The same steps as structured data next to the Markdown, for assistants and scripts.

@@ -311,6 +311,9 @@ public sealed class RecorderViewModel : BindableBase
         CopyForAiCommand = new DelegateCommand<object>(p => CopyForAi(p as ClickTrail.Export.Ai.PromptPacks.Pack ?? ClickTrail.Export.Ai.PromptPacks.All[0]),
             _ => State == RecorderState.Review && _recording.Session is not null && !_policy.DisableAiFeatures);
         DiagnosticsCommand = new DelegateCommand(() => SaveDiagnostics(), () => !_busy);
+        StatisticsCommand = new DelegateCommand(ShowStatistics, () => State == RecorderState.Review && _recording.Session is not null);
+        CompareCommand = new DelegateCommand(() => _ = CompareWithAsync(null), () => State == RecorderState.Review && _recording.Session is not null);
+        EmailCommand = new DelegateCommand(() => Email(), () => State == RecorderState.Review && _recording.Session is not null);
         SaveScreenVideoCommand = new DelegateCommand(() => SaveScreenVideo(), () => CanEdit && HasScreenVideo);
         WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
@@ -468,6 +471,9 @@ public sealed class RecorderViewModel : BindableBase
             new("Review", "Save as...", "Ctrl+S", SaveCommand),
             new("Review", "Copy the whole guide", "Ctrl+Shift+C", CopyGuideCommand),
             new("Review", "Save the screen video", "", SaveScreenVideoCommand),
+            new("Review", "Guide statistics", "", StatisticsCommand),
+            new("Review", "Compare with another recording", "", CompareCommand),
+            new("Review", "E-mail the saved file", "", EmailCommand),
             new("Review", "Check for private information", "", CheckPrivacyCommand),
             new("Review", "Replace my user name, computer name and user folder", "", RemoveIdentityCommand),
             new("Review", "Edit title and details", "", EditDetailsCommand),
@@ -495,6 +501,122 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand RemoveIdentityCommand { get; }
     public DelegateCommand<object> CopyForAiCommand { get; }
     public DelegateCommand DiagnosticsCommand { get; }
+    public DelegateCommand StatisticsCommand { get; }
+    public DelegateCommand CompareCommand { get; }
+    public DelegateCommand EmailCommand { get; }
+
+    /// <summary>A text report for the window to show (statistics, comparison): title and text.</summary>
+    public event EventHandler<(string Title, string Text)>? ReportRequested;
+
+    private void ShowStatistics()
+    {
+        if (_recording.Session is { } s)
+            ReportRequested?.Invoke(this, ("Guide statistics", ClickTrail.Core.Text.GuideStats.Of(s.ForExport()).Report()));
+    }
+
+    /// <summary>Compares this recording with another one (a project or an old recording): what was added, removed or changed.</summary>
+    public async Task<string?> CompareWithAsync(string? otherPath)
+    {
+        var current = _recording.Session;
+        if (current is null) return null;
+        otherPath ??= _files.ShowOpenDialog(Win32FileDialogService.OpenFilter);
+        if (otherPath is null) return null;
+        RecordingSession other;
+        try
+        {
+            other = await Task.Run(() =>
+            {
+                if (OldRecorderImport.CanRead(otherPath)) return OldRecorderImport.Read(otherPath).Session;
+                using var doc = ProjectFile.Open(otherPath);
+                return doc.Session;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or TimeoutException)
+        {
+            _messages.ShowError("That recording could not be read.\n\n" + ex.Message);
+            return null;
+        }
+        var report = ClickTrail.Core.Text.GuideCompare.Report(other, current.ForExport());
+        ReportRequested?.Invoke(this, ("Compare recordings", report));
+        return report;
+    }
+
+    /// <summary>Opens a new e-mail with the saved file attached (the user sends it from their mail program).</summary>
+    public bool Email()
+    {
+        var session = _recording.Session;
+        if (session is null) return false;
+        if (_lastSavedPath is not { } path || !File.Exists(path) || path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            _messages.ShowInformation("Save the guide first as a single file (PDF, DOCX, web page, ZIP or project), then select E-mail to attach it.");
+            return false;
+        }
+        var body = session.DisplayTitle + " — " + session.Steps.Count + " steps, recorded " +
+                   session.StartedAt.ToString("d", System.Globalization.CultureInfo.CurrentCulture) + ". The guide is attached.";
+        if (_shell.ComposeMail(session.DisplayTitle, body, path)) return true;
+        _messages.ShowError("No mail program is set up on this computer. The file is at:\n\n" + path);
+        return false;
+    }
+
+    /// <summary>After a save: copy to the chosen folder and run the chosen command (both optional).</summary>
+    private void AfterSave(string output)
+    {
+        var s = _settings.Current;
+        var source = output.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(output)! : output; // Markdown: the whole folder
+        if (s.AfterSaveCopyFolder is { Length: > 0 } folder)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var target = Path.Combine(folder, Path.GetFileName(source));
+                if (Directory.Exists(source)) CopyFolder(source, target);
+                else File.Copy(source, target, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _messages.ShowError("The guide was saved, but copying it to " + folder + " failed.\n\n" + ex.Message);
+            }
+        }
+        if (s.AfterSaveCommand is { Length: > 0 } command)
+        {
+            var (program, arguments) = AfterSaveCommandLine(command, output);
+            if (!_shell.Run(program, arguments))
+                _messages.ShowError("The guide was saved, but the command to run afterwards could not be started:\n\n" + program);
+        }
+    }
+
+    private static void CopyFolder(string source, string target)
+    {
+        foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, dir)));
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(target, Path.GetRelativePath(source, file)), overwrite: true);
+    }
+
+    /// <summary>Splits "program args" (the program may be quoted) and puts the saved file's path, quoted, for {file}.</summary>
+    internal static (string Program, string Arguments) AfterSaveCommandLine(string command, string file)
+    {
+        command = command.Trim();
+        string program, rest;
+        if (command.StartsWith('"'))
+        {
+            int end = command.IndexOf('"', 1);
+            program = end < 0 ? command.Trim('"') : command[1..end];
+            rest = end < 0 ? "" : command[(end + 1)..].Trim();
+        }
+        else
+        {
+            int space = command.IndexOf(' ');
+            program = space < 0 ? command : command[..space];
+            rest = space < 0 ? "" : command[(space + 1)..].Trim();
+        }
+        var quoted = "\"" + file.Replace("\"", "") + "\"";
+        var arguments = rest.Contains("{file}", StringComparison.OrdinalIgnoreCase)
+            ? rest.Replace("\"{file}\"", quoted, StringComparison.OrdinalIgnoreCase).Replace("{file}", quoted, StringComparison.OrdinalIgnoreCase)
+            : (rest + " " + quoted).Trim();
+        return (program, arguments);
+    }
     public DelegateCommand SaveScreenVideoCommand { get; }
     public DelegateCommand WhatsNewCommand { get; }
     public event EventHandler? WhatsNewRequested;
@@ -735,6 +857,9 @@ public sealed class RecorderViewModel : BindableBase
         CopyForAiCommand?.RaiseCanExecuteChanged();
         PaletteCommand?.RaiseCanExecuteChanged();
         DiagnosticsCommand?.RaiseCanExecuteChanged();
+        StatisticsCommand?.RaiseCanExecuteChanged();
+        CompareCommand?.RaiseCanExecuteChanged();
+        EmailCommand?.RaiseCanExecuteChanged();
         SaveScreenVideoCommand?.RaiseCanExecuteChanged();
         RaisePropertyChanged(nameof(HasScreenVideo));
         RefreshTip();
@@ -1697,11 +1822,12 @@ public sealed class RecorderViewModel : BindableBase
                 RaisePropertyChanged(nameof(Title));
             });
             var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
-                _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth), progress, ct);
+                _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth, _settings.Current.Markdown), progress, ct);
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);
             _uiState?.Update(s => s with { LastSavePath = result.OutputPath });
+            AfterSave(result.OutputPath);
             _editor.PurgeRemovedScreenshots(session);
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));
