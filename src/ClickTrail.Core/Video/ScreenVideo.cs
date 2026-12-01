@@ -1,0 +1,57 @@
+using ClickTrail.Core.Model;
+
+namespace ClickTrail.Core.Video;
+
+/// <summary>A pause in a screen video: when it started (recording time) and how long it lasted.</summary>
+public sealed record VideoPause(double StartSeconds, double DurationSeconds);
+
+/// <summary>
+/// Maps a moment of the recording (time since Start, pauses included) to the screen video's own time (pauses
+/// cut out, so the video has no gaps).
+/// </summary>
+public static class VideoTimeline
+{
+    public static double ToVideoTime(double recordingSeconds, IReadOnlyList<VideoPause> pauses)
+    {
+        double cut = 0;
+        foreach (var p in pauses)
+        {
+            if (p.StartSeconds >= recordingSeconds) break;
+            cut += Math.Min(p.DurationSeconds, recordingSeconds - p.StartSeconds);
+        }
+        return Math.Max(0, recordingSeconds - cut);
+    }
+
+    /// <summary>Chapters for a screen video: each step starts where it happened in the video.</summary>
+    public static VideoPlan Plan(RecordingSession session, double videoSeconds, IReadOnlyList<VideoPause> pauses)
+    {
+        var steps = session.Steps.Where(s => !s.ExcludeFromExport && !s.IsNote).ToList();
+        var segments = new List<VideoSegment>();
+        for (int i = 0; i < steps.Count; i++)
+        {
+            double start = Math.Min(videoSeconds, ToVideoTime(steps[i].Elapsed.TotalSeconds, pauses));
+            double end = i + 1 < steps.Count ? Math.Min(videoSeconds, ToVideoTime(steps[i + 1].Elapsed.TotalSeconds, pauses)) : videoSeconds;
+            segments.Add(new VideoSegment(steps[i].Number, i, start, Math.Max(0, end - start), 0, 0, null,
+                Text.StepText.Heading(steps[i]), steps[i].Action == ActionKind.KeyPress ? steps[i].KeyChord : null, false));
+        }
+        return new VideoPlan(segments, VideoOptions.Defaults);
+    }
+}
+
+/// <summary>Records the screen as a video while steps are recorded.</summary>
+public interface IScreenVideoRecorder
+{
+    bool IsRecording { get; }
+    /// <summary>Seconds of video so far (pauses not counted).</summary>
+    double Seconds { get; }
+
+    /// <summary>Starts recording <paramref name="area"/> (screen pixels) into an MP4 at <paramref name="path"/>.</summary>
+    void Start(string path, PixelRect area, VideoOptions options);
+    void Pause();
+    void Resume();
+    /// <summary>Stops and finishes the file. Returns the video's length in seconds.</summary>
+    Task<double> StopAsync();
+
+    /// <summary>Raised when recording the video failed (the steps keep recording).</summary>
+    event EventHandler<Exception>? Failed;
+}

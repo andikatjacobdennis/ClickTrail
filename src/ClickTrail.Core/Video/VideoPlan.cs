@@ -43,6 +43,10 @@ public sealed record VideoOptions
     public bool Fade { get; init; } = true;
     /// <summary>Steps without a screenshot (notes) are shown as a title card.</summary>
     public bool NoteCards { get; init; } = true;
+    /// <summary>Also record a real video of the screen while steps are recorded.</summary>
+    public bool RecordScreen { get; init; }
+    /// <summary>Draw the mouse pointer in the screen video.</summary>
+    public bool ShowCursorInVideo { get; init; } = true;
 
     public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
     public static VideoOptions Defaults { get; } = new();

@@ -29,6 +29,8 @@ public interface IRecordingStore
     void DeleteScreenshot(Guid sessionId, string relativeName);
     /// <summary>Atomically replaces an existing screenshot (written to a temporary file, then moved over the old one).</summary>
     void ReplaceScreenshot(Guid sessionId, string relativeName, Action<Stream> write);
+    /// <summary>The folder of a session, for files that belong with it (a screen video). Null when not on disk.</summary>
+    string? FolderOf(Guid sessionId) => null;
     /// <summary>Deletes all session data. Only called after a verified save or an explicit discard.</summary>
     void Delete(Guid sessionId);
 }
@@ -74,6 +76,7 @@ public sealed class FileRecordingStore : IRecordingStore
     public string Root => _root;
 
     public string SessionFolder(Guid id) => Path.Combine(_root, id.ToString("N"));
+    public string? FolderOf(Guid sessionId) => SessionFolder(sessionId);
 
     public void Create(RecordingSession session)
     {

@@ -65,6 +65,16 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(RecorderViewModel.StatusLine) or nameof(RecorderViewModel.IsRecordingOrPaused)) UpdateTray();
         if (e.PropertyName == nameof(RecorderViewModel.IsRecordingOrPaused) && !_vm.IsRecordingOrPaused && _pill is not null) RestoreFromPill();
         if (e.PropertyName == nameof(RecorderViewModel.GlobalHotkeysEnabled)) RegisterHotkeys();
+        if (e.PropertyName == nameof(RecorderViewModel.IsRecordingVideo))
+        {
+            // The recorder itself stays out of the screen video.
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                if (_vm.IsRecordingVideo) ClickTrail.Windows.OverlayInterop.ExcludeFromCapture(hwnd);
+                else ClickTrail.Windows.OverlayInterop.IncludeInCapture(hwnd);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ tray, global shortcuts, lock, pill

@@ -134,14 +134,14 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 ## Batch 6 — Video & coding tutorials
 
-61. ⬜ Screen video recording (Windows.Graphics.Capture, hardware H.264/HEVC encode)
+61. ✅ Screen video recording alongside the steps (hardware H.264 encode, pointer drawn in, up to 4K live) — capture of one window's content only ⬜
 62. ✅ Output resolution presets: VGA 640×480, XGA 1024×768, SXGA 1280×1024, WXGA 1280×800,
        Full HD 1920×1080, QHD 2560×1440, 4K UHD 3840×2160, 8K UHD 7680×4320 — plus Native and Custom;
        aspect-ratio mismatches are letterboxed, never stretched
 63. ✅ Frame rate 15 / 24 / 30 / 60 fps (bitrate chosen for sharp text) — quality presets ⬜
 64. ✅ Export MP4 and animated GIF (with GIF size optimisation) — WebM ⬜
 65. ✅ Steps become video chapters (WebVTT, video-site chapter timestamps) — chapter markers inside the MP4 ⬜
-66. ⬜ One recording → video + matching Markdown guide
+66. ✅ One recording → video + matching Markdown guide (chapters at each step)
 67. ⬜ Auto-zoom to the clicked element's bounds (UI Automation), smooth pan
 68. ✅ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
 69. ⬜ Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`)
@@ -154,7 +154,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 76. ⬜ Trim start/end and cut sections
 77. ⬜ Speed up long typing / idle stretches automatically
 78. ⬜ Re-take one step and splice it into the video and guide
-79. ⬜ Pause/resume without gaps in the final video
+79. ✅ Pause/resume without gaps in the final video
 80. ⬜ Redaction applied to video frames too (same OCR/secret rules)
 81. ⬜ Opt-in terminal/editor code capture into fenced code blocks (UIA TextPattern), clearly flagged
 

@@ -172,6 +172,12 @@ never stretched. Next to an MP4: chapters (`.chapters.vtt`), captions (`.srt`) a
 description (`.chapters.txt`). GIFs are kept to 960 px and 10 fps and merge identical frames, so they stay small.
 Encoding uses the encoder built into Windows; nothing extra is installed. Settings → **Video** has the options.
 
+**Screen video while recording**: tick *Also record a screen video* (Settings → Video) and ClickTrail records a real
+MP4 of the screen alongside the steps — the area or screen chosen on the Recording page, otherwise the screen with the
+pointer — with the pointer drawn in, at the chosen size (up to 4K live) and frame rate. Pauses leave no gap.
+ClickTrail's own windows are kept out of the video. In the review, **Save video** saves it with chapters, captions
+and chapter times placed at the moment each step happened.
+
 ## Easy to find, easy to set up
 
 * **Ctrl+K command palette**: type part of any command's name; only commands that can run now are shown.

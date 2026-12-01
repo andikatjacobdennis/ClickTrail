@@ -34,6 +34,9 @@ public static class OverlayInterop
     /// </summary>
     public static bool ExcludeFromCapture(IntPtr hwnd) => SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
+    /// <summary>Makes a window capturable again (undoes <see cref="ExcludeFromCapture"/>).</summary>
+    public static bool IncludeInCapture(IntPtr hwnd) => SetWindowDisplayAffinity(hwnd, 0);
+
     public static double GetScale(IntPtr hwnd)
     {
         uint dpi = GetDpiForWindow(hwnd);

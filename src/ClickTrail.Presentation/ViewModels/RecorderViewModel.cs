@@ -44,6 +44,108 @@ public sealed class RecorderViewModel : BindableBase
     private readonly IClipboardService? _clipboard;
     private readonly ICountdownUi? _countdown;
     private readonly OrganizationPolicy _policy;
+    private readonly ClickTrail.Core.Video.IScreenVideoRecorder? _screenVideo;
+    private long _videoStartTimestamp;
+    private long _videoPausedAt;
+    private readonly List<ClickTrail.Core.Video.VideoPause> _videoPauses = new();
+    private string? _videoPath;
+
+    /// <summary>A screen video is being recorded with the steps.</summary>
+    public bool IsRecordingVideo => _screenVideo?.IsRecording == true;
+
+    /// <summary>The review's recording has a screen video that can be saved.</summary>
+    public bool HasScreenVideo => _recording.Session is { ScreenVideoFile: { } f } s && _store.FolderOf(s.Id) is { } folder
+                                  && File.Exists(Path.Combine(folder, f));
+
+    private double SecondsSince(long timestamp) => (_clock.Timestamp - timestamp) / (double)_clock.Frequency;
+
+    /// <summary>Starts the screen video when Settings asks for one; failures never stop the step recording.</summary>
+    private void StartScreenVideo()
+    {
+        var options = _settings.Current.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults;
+        if (_screenVideo is null || !options.RecordScreen || _recording.Session is not { } session || _store.FolderOf(session.Id) is not { } folder) return;
+        try
+        {
+            var area = VideoArea();
+            _videoPath = Path.Combine(folder, "screen.mp4");
+            _videoPauses.Clear();
+            _videoStartTimestamp = _clock.Timestamp;
+            _screenVideo.Start(_videoPath, area, options);
+            RaisePropertyChanged(nameof(IsRecordingVideo));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            _videoPath = null;
+            _messages.ShowError("The screen video could not be started; the steps are recorded as usual.\n\n" + ex.Message);
+        }
+    }
+
+    /// <summary>The area chosen on the Recording page, else the screen the pointer is on.</summary>
+    private PixelRect VideoArea()
+    {
+        var r = _settings.Current.Recording ?? RecordingOptions.Defaults;
+        var monitors = _capture.GetMonitorBounds();
+        if (r.Scope == RecordScope.Region && r.ScopeRegion is { } region) return region;
+        if (r.Scope == RecordScope.Monitor && r.ScopeMonitor < monitors.Count) return monitors[r.ScopeMonitor];
+        var cursor = _capture.GetCursorPosition() ?? default;
+        return monitors.FirstOrDefault(m => m.Contains(cursor), monitors.FirstOrDefault());
+    }
+
+    private async Task StopScreenVideoAsync(RecordingSession? session)
+    {
+        if (_screenVideo is not { IsRecording: true } || _videoPath is null) return;
+        double seconds;
+        try { seconds = await _screenVideo.StopAsync(); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            _messages.ShowError("The screen video could not be finished.\n\n" + ex.Message);
+            return;
+        }
+        finally
+        {
+            RaisePropertyChanged(nameof(IsRecordingVideo));
+        }
+        if (session is null || !File.Exists(_videoPath) || new FileInfo(_videoPath).Length == 0) return;
+        session.ScreenVideoFile = Path.GetFileName(_videoPath);
+        session.ScreenVideoSeconds = seconds;
+        session.VideoPauses = _videoPauses.ToList();
+        try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        RaisePropertyChanged(nameof(HasScreenVideo));
+    }
+
+    /// <summary>Saves the screen video with chapters and captions placed where each step happened.</summary>
+    public bool SaveScreenVideo()
+    {
+        var session = _recording.Session;
+        if (session?.ScreenVideoFile is not { } file || _store.FolderOf(session.Id) is not { } folder) return false;
+        var source = Path.Combine(folder, file);
+        if (!File.Exists(source)) return false;
+        if (!_policy.AllowsFormat("mp4"))
+        {
+            _messages.ShowError("Your organisation does not allow saving videos.");
+            return false;
+        }
+        var target = _files.ShowSaveFileDialog("MP4 video (*.mp4)|*.mp4", ExportNaming.DefaultRecordingName(session.StartedAt) + " - screen.mp4");
+        if (target is null) return false;
+        try
+        {
+            File.Copy(source, target, overwrite: true);
+            var plan = ClickTrail.Core.Video.VideoTimeline.Plan(session, session.ScreenVideoSeconds, session.VideoPauses);
+            var stem = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target));
+            File.WriteAllText(stem + ".chapters.vtt", ClickTrail.Core.Video.VideoText.Chapters(plan));
+            File.WriteAllText(stem + ".srt", ClickTrail.Core.Video.VideoText.Captions(plan));
+            File.WriteAllText(stem + ".chapters.txt", ClickTrail.Core.Video.VideoText.Timestamps(plan));
+            LastSavedPath = target;
+            _recent?.Add(target);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The video could not be saved.\n\n" + ex.Message);
+            return false;
+        }
+    }
 
     /// <summary>The organisation's rules (none for most users).</summary>
     public OrganizationPolicy Policy => _policy;
@@ -92,8 +194,12 @@ public sealed class RecorderViewModel : BindableBase
         UiState? uiState = null,
         ClickTrail.Core.Privacy.ITextRecognizer? textRecognizer = null,
         IPrivacyUi? privacyUi = null,
-        OrganizationPolicy? policy = null)
+        OrganizationPolicy? policy = null,
+        ClickTrail.Core.Video.IScreenVideoRecorder? screenVideo = null)
     {
+        _screenVideo = screenVideo;
+        if (_screenVideo is not null)
+            _screenVideo.Failed += (_, ex) => Post(() => messages.ShowError("The screen video stopped recording; the steps are still being recorded.\n\n" + ex.Message));
         _policy = policy ?? (settings as PolicySettingsService)?.Policy ?? OrganizationPolicy.None;
         _ocr = textRecognizer;
         _privacyUi = privacyUi;
@@ -203,6 +309,7 @@ public sealed class RecorderViewModel : BindableBase
         CopyForAiCommand = new DelegateCommand<object>(p => CopyForAi(p as ClickTrail.Export.Ai.PromptPacks.Pack ?? ClickTrail.Export.Ai.PromptPacks.All[0]),
             _ => State == RecorderState.Review && _recording.Session is not null && !_policy.DisableAiFeatures);
         DiagnosticsCommand = new DelegateCommand(() => SaveDiagnostics(), () => !_busy);
+        SaveScreenVideoCommand = new DelegateCommand(() => SaveScreenVideo(), () => CanEdit && HasScreenVideo);
         WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
@@ -358,6 +465,7 @@ public sealed class RecorderViewModel : BindableBase
             new("Recording", "Add a step with a screenshot now", GlobalShortcuts.CaptureNow, CaptureNowCommand),
             new("Review", "Save as...", "Ctrl+S", SaveCommand),
             new("Review", "Copy the whole guide", "Ctrl+Shift+C", CopyGuideCommand),
+            new("Review", "Save the screen video", "", SaveScreenVideoCommand),
             new("Review", "Check for private information", "", CheckPrivacyCommand),
             new("Review", "Replace my user name, computer name and user folder", "", RemoveIdentityCommand),
             new("Review", "Edit title and details", "", EditDetailsCommand),
@@ -385,6 +493,7 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand RemoveIdentityCommand { get; }
     public DelegateCommand<object> CopyForAiCommand { get; }
     public DelegateCommand DiagnosticsCommand { get; }
+    public DelegateCommand SaveScreenVideoCommand { get; }
     public DelegateCommand WhatsNewCommand { get; }
     public event EventHandler? WhatsNewRequested;
     /// <summary>A launch asked to show (true) or hide (false) the window (/gui 0|1).</summary>
@@ -623,6 +732,8 @@ public sealed class RecorderViewModel : BindableBase
         CopyForAiCommand?.RaiseCanExecuteChanged();
         PaletteCommand?.RaiseCanExecuteChanged();
         DiagnosticsCommand?.RaiseCanExecuteChanged();
+        SaveScreenVideoCommand?.RaiseCanExecuteChanged();
+        RaisePropertyChanged(nameof(HasScreenVideo));
         RefreshTip();
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
@@ -690,6 +801,7 @@ public sealed class RecorderViewModel : BindableBase
             _machine.Fire(RecorderTrigger.Start);
             await _recording.StartAsync();
             StartTimeLimit(++_recordingGeneration);
+            StartScreenVideo();
         }
         catch (Exception ex)
         {
@@ -809,6 +921,11 @@ public sealed class RecorderViewModel : BindableBase
         {
             _machine.Fire(RecorderTrigger.Pause);
             await _recording.PauseAsync();
+            if (IsRecordingVideo)
+            {
+                _screenVideo!.Pause();
+                _videoPausedAt = _clock.Timestamp;
+            }
         }
         catch (Exception ex)
         {
@@ -829,6 +946,12 @@ public sealed class RecorderViewModel : BindableBase
         {
             _machine.Fire(RecorderTrigger.Resume);
             await _recording.ResumeAsync();
+            if (IsRecordingVideo && _videoPausedAt != 0)
+            {
+                _videoPauses.Add(new ClickTrail.Core.Video.VideoPause((_videoPausedAt - _videoStartTimestamp) / (double)_clock.Frequency, SecondsSince(_videoPausedAt)));
+                _videoPausedAt = 0;
+                _screenVideo!.Resume();
+            }
         }
         catch (Exception ex)
         {
@@ -860,6 +983,12 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             var session = await _recording.StopAsync();
+            if (_videoPausedAt != 0)
+            {
+                _videoPauses.Add(new ClickTrail.Core.Video.VideoPause((_videoPausedAt - _videoStartTimestamp) / (double)_clock.Frequency, SecondsSince(_videoPausedAt)));
+                _videoPausedAt = 0;
+            }
+            await StopScreenVideoAsync(session);
             BuildReview(session);
             _machine.Fire(RecorderTrigger.Finalized);
         }

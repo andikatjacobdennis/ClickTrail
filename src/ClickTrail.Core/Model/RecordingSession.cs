@@ -37,6 +37,12 @@ public sealed class RecordingSession
         return copy;
     }
 
+    /// <summary>The screen video recorded with the steps (a file in the session folder), if any.</summary>
+    public string? ScreenVideoFile { get; set; }
+    public double ScreenVideoSeconds { get; set; }
+    /// <summary>Pauses during the screen video, to place each step at its moment in the video.</summary>
+    public List<Video.VideoPause> VideoPauses { get; set; } = new();
+
     public const string DefaultTitle = "Recorded Steps";
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? DefaultTitle : Title.Trim();
 

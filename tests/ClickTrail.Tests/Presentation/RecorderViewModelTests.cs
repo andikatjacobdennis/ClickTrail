@@ -101,6 +101,8 @@ internal sealed class FakeFiles : IFileDialogService
     public string? BrowseOutputLocation(string? current) => null;
     public string? OpenPath;
     public string? ShowOpenDialog(string filter) => OpenPath;
+    public string? SaveFilePath;
+    public string? ShowSaveFileDialog(string filter, string defaultFileName) => SaveFilePath;
 }
 
 internal sealed class FakeCommentUi : ICommentUi

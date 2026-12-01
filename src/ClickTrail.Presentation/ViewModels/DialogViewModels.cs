@@ -370,6 +370,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool KeyOverlay { get => _keys; set => SetProperty(ref _keys, value); }
     public bool ClickRipple { get => _ripple; set => SetProperty(ref _ripple, value); }
     public bool Fade { get => _fade; set => SetProperty(ref _fade, value); }
+    private bool _recordScreen, _cursorInVideo = true;
+    public bool RecordScreen { get => _recordScreen; set => SetProperty(ref _recordScreen, value); }
+    public bool CursorInVideo { get => _cursorInVideo; set => SetProperty(ref _cursorInVideo, value); }
 
     private void LoadVideo(ClickTrail.Core.Video.VideoOptions o)
     {
@@ -377,6 +380,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         FramesPerSecond = o.FramesPerSecond;
         SecondsPerStep = o.SecondsPerStep.ToString(CultureInfo.CurrentCulture);
         (ZoomToClick, StepTitles, KeyOverlay, ClickRipple, Fade) = (o.ZoomToClick, o.StepTitles, o.KeyOverlay, o.ClickRipple, o.Fade);
+        (RecordScreen, CursorInVideo) = (o.RecordScreen, o.ShowCursorInVideo);
     }
 
     private ClickTrail.Core.Video.VideoOptions? BuildVideo() =>
@@ -385,6 +389,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             {
                 Resolution = VideoSize.Name, FramesPerSecond = FramesPerSecond, SecondsPerStep = seconds,
                 ZoomToClick = ZoomToClick, StepTitles = StepTitles, KeyOverlay = KeyOverlay, ClickRipple = ClickRipple, Fade = Fade,
+                RecordScreen = RecordScreen, ShowCursorInVideo = CursorInVideo,
             }
             : null;
 
