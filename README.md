@@ -181,6 +181,50 @@ pointer — with the pointer drawn in, at the chosen size (up to 4K live) and fr
 ClickTrail's own windows are kept out of the video. In the review, **Save video** saves it with chapters, captions
 and chapter times placed at the moment each step happened.
 
+**Sound**: tick *Read each step aloud* and a voice reads each step's title and comment (shortcut names spoken in full);
+a step lasts until its narration has finished, and the chapters and captions follow. *Click sounds* adds a soft
+click with each ripple. Save as **Narration sound track (\*.wav)** for the sound alone. Voices: the ones installed
+with Windows, or **natural voices** — a neural voice model with 31 American, British and Indian English voices that
+is downloaded once (about 330 MB, Settings → Video → Download) and then speaks on this computer with no connection.
+
+## Professional tutorial videos and playlists
+
+ClickTrail can make finished tutorial videos ready for any video site — from a recording, from scratch, or a whole playlist —
+and any AI assistant can write them for it.
+
+* **Tutorial style** (Settings → Video → *Tutorial*): a presenter's video drafted from the recording — a title card,
+  the screen framed on a background with rounded corners and a shadow, the pointer gliding to each click, a ripple
+  and click sound, a smooth zoom in and out, a caption for each step, narration in a **persona**'s words, and a
+  closing card. The composition is saved beside the video (`.video.json`) to change and make again.
+* **Layers**: every video is a composition (schema [`clicktrail.video.v1`](docs/schema/clicktrail.video.v1.json))
+  of scenes, each with a voice-over and timed layers:
+  * scene kinds: recorded **step** (screenshot), **image**, title **card**, **code** (syntax colours, line
+    numbers, highlighted lines, typed in line by line with key sounds and a caret) and animated **diagram** (class,
+    interface, abstract, object and note boxes appearing one by one, with inherits, implements, uses, creates,
+    contains and calls arrows drawing themselves — ideal for design patterns);
+  * camera **zooms** to the click or any region, eased in and out;
+  * overlays: box, highlight, arrow (drawn on), spotlight, blur, text banner, call-out, click ripple, animated
+    pointer, key caps;
+  * transitions: fade, cut, slide, zoom, wipe; caption bar, pill or minimal captions; a progress bar;
+  * brand: accent colour, logo, watermark; background **music** that is lowered automatically under the voice.
+* **Templates** are reusable designs: background, colours, title layout (centred, left, split) and animation (rise,
+  zoom, wipe, typewriter), caption style, transitions, and **opening, closing and section cards** with placeholders
+  ({title}, {series}, {part}, {next}, {channel}…). Built in: Midnight, Studio light, Neon code, Corporate,
+  Classroom, Shorts (vertical 1080 × 1920). **Make your own**: save any video you like as a template
+  (`ClickTrail video template-save my-video.video.json --out my-brand`), write one as JSON, or let an assistant
+  create one; they live in `%APPDATA%\ClickTrail\Templates`.
+* **Personas** set how the narration is written: *Friendly teacher (Indian English)* (warm, analogies, the problem
+  before the solution, real code), *Clear professional*, *Patient guide for beginners*, *Senior engineer deep dive*,
+  *Quick tips*. Add your own as JSON in `%APPDATA%\ClickTrail\Personas`.
+* **Playlists** (schema [`clicktrail.playlist.v1`](docs/schema/clicktrail.playlist.v1.json)): many videos sharing
+  a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
+  the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,
+  and `playlist.md`.
+
+Ask an AI assistant connected to ClickTrail (below) for, say, *"a playlist on design patterns in C#"*: it reads the
+authoring guide, plans the videos, writes the scripts in the chosen persona with code, diagrams and recaps, and
+ClickTrail renders them.
+
 ## More ways in and out
 
 * **Open** also reads recordings saved by the old step recorder that came with Windows (`.zip` or `.mht`): steps,
@@ -233,8 +277,11 @@ and chapter times placed at the moment each step happened.
   { "mcpServers": { "clicktrail": { "command": "%LOCALAPPDATA%\\Programs\\ClickTrail\\ClickTrail.exe", "args": ["mcp"] } } }
   ```
 
-  Tools: `list_recordings` (recent projects, or a folder), `get_recording` (JSON or Markdown), `search_steps` and
-  `get_step_screenshot`. It only reads files. Texts are always masked, and a screenshot is only sent after its text was
+  Tools: `list_recordings` (recent projects, or a folder), `get_recording` (JSON or Markdown), `search_steps`,
+  `get_step_screenshot` and `read_screen_text` (the text in a screenshot, such as code). For videos:
+  `get_video_guide` (the workflow, format, recipes, personas, templates and voices — read first), `list_personas`,
+  `list_templates`, `save_template`, `list_voices`, `draft_video`, `render_video` and `render_playlist`. Recordings
+  are only read; videos are written only where the assistant asks, as .mp4 or .wav, never over a file unless told. Texts are always masked, and a screenshot is only sent after its text was
   read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
   `--allow-unchecked-screenshots` to send screenshots on computers without text recognition).
 * `ClickTrail index <folder>` writes an `llms.txt` listing the guides in a folder (projects, Markdown and JSON
@@ -243,7 +290,12 @@ and chapter times placed at the moment each step happened.
 ## Command line
 
 ```
-ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json] [--out <path>] [--overwrite]
+ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
+ClickTrail video guide|personas|templates|voices
+ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
+ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--overwrite]
+ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
+ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
 ClickTrail index <folder>
 ClickTrail mcp [--allow-unchecked-screenshots]
 ClickTrail help | --version

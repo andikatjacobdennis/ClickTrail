@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clicktrail.playlist.v1",
+  "title": "ClickTrail video playlist",
+  "description": "A series of video compositions. Settings under defaults apply to every video; a video's own settings win. Template cards may use {series}, {part} and {next}, filled from the playlist.",
+  "type": "object",
+  "required": ["schema", "videos"],
+  "properties": {
+    "schema": { "const": "clicktrail.playlist.v1" },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "template": { "type": "string" },
+        "canvas": { "$ref": "clicktrail.video.v1#/$defs/canvas" },
+        "brand": { "$ref": "clicktrail.video.v1#/$defs/brand" },
+        "voice": { "type": "object" },
+        "music": { "type": "object" }
+      }
+    },
+    "videos": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "allOf": [ { "$ref": "clicktrail.video.v1" }, { "required": ["title"] } ] }
+    }
+  }
+}

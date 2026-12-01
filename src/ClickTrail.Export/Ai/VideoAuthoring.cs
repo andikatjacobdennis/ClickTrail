@@ -1,0 +1,176 @@
+using System.Text;
+using ClickTrail.Core.Video;
+
+namespace ClickTrail.Export.Ai;
+
+/// <summary>
+/// The guide an AI assistant reads before it writes a video or a playlist for ClickTrail to render: the workflow, the
+/// format, scene recipes, the persona's style and the quality bar, and a complete example.
+/// </summary>
+public static class VideoAuthoring
+{
+    public static string Guide(IEnumerable<Persona> personas, IReadOnlyList<string> voices, Persona? chosen = null,
+        IEnumerable<VideoTemplate>? templates = null)
+    {
+        var sb = new StringBuilder();
+        sb.Append("""
+            # Writing videos for ClickTrail
+
+            ClickTrail renders professional, narrated, animated tutorial videos from JSON you write. You plan and write;
+            ClickTrail speaks the narration on this computer, animates every layer, and saves an MP4 with chapters,
+            subtitles of the narration, a description with chapter times, and a thumbnail.
+
+            ## Workflow
+
+            1. Understand the topic, the audience and their level. Gather what a real expert would cover: the problem it
+               solves, the core idea, a realistic example, variations, pitfalls and when not to use it. Ask the author
+               when something essential is unknown rather than guessing.
+            2. For a series, plan the playlist first: an ordered list of videos, each teaching one idea and building on
+               the previous ones (for design patterns: an introduction, then one pattern per video, then a comparison).
+               Aim for 4 to 12 minutes per video.
+            3. Write each video as a composition (schema clicktrail.video.v1) and a playlist around them
+               (schema clicktrail.playlist.v1). Put shared settings in the playlist's "defaults".
+            4. Write all narration in the chosen persona's voice (below). The narration is the script: every scene's
+               "narration" is spoken over it, and the scene lasts until it has been said.
+            5. Render with render_video or render_playlist. If ClickTrail reports problems, fix exactly those and render
+               again.
+
+            ## Scene recipes
+
+            - Hook: a card scene with the video's promise ("Stop writing the same class five times").
+            - Problem: a code scene showing the naive version, with "highlightLines" on the painful lines.
+            - Idea: a diagram scene: boxes appear one by one ("appear" seconds), then the arrows. Use kind "interface",
+              "abstract", "class", "object" or "note", and arrow styles "inherits", "implements", "uses", "creates",
+              "contains", "calls". Positions are shares of the frame: x and y from 0 to 1 (0.5, 0.5 is the middle).
+            - Build-up: code scenes with "reveal": true type the code in, with key sounds; split a long example into
+              several scenes that each add a little, and repeat a scene with different "highlightLines" to move the
+              viewer's eye while you explain (use "transition": "cut" between them so the code stays still).
+            - Demo: step scenes show screenshots of a ClickTrail recording ("recording": the .ctrail path, "step":
+              its number) with a zoom to the click, the pointer moving to it, a ripple, boxes, arrows, call-outs,
+              spotlights and blur for anything private.
+            - Recap: a card or text overlays with the three key points, then a closing card with a small practice task.
+
+            ## Timing
+
+            Times are seconds from the start of the scene. A scene lasts at least "seconds" and grows to fit its
+            narration (starting at "narrationStart", 0.35 by default), its overlays, zooms and diagram animations. Let
+            visuals change at least every 6 to 10 seconds: split long explanations into several scenes.
+
+            ## Format (clicktrail.video.v1)
+
+            - title, description, tags: for the video site.
+            - recording: a .ctrail project, needed only for step scenes.
+            - canvas: resolution ("HD", "Full HD", "QHD", "4K UHD", …) or width/height (1080 × 1920 for vertical
+              shorts), fps (15, 24, 30, 60), background and background2 (gradient colours), padding (0 to 0.3),
+              cornerRadius, shadow, progressBar.
+            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds.
+            - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
+            - music: file (16-bit WAV), volume (0 to 1), duck (lower it under the voice).
+            - scenes: kind "card" | "code" | "diagram" | "step" | "image", with title, subtitle, narration,
+              narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
+              "zoom"), and per kind:
+              - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound.
+              - diagram: nodes [{ id, title, kind, lines, x, y, appear, color }], edges [{ from, to, style, label, appear }].
+              - step: step; image: image (PNG/JPEG path).
+              - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
+              - overlays [{ type, start, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
+                "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer" or "keys".
+                Positions are screenshot pixels and follow the camera; "text" with no x, y sits at "place"
+                ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P").
+
+            ## Playlist (clicktrail.playlist.v1)
+
+            { "schema": "clicktrail.playlist.v1", "title": …, "description": …, "tags": […],
+              "defaults": { "canvas": {…}, "voice": {…}, "brand": {…}, "music": {…} },
+              "videos": [ composition, composition, … ] }
+
+            ## Writing narration
+
+            Write for the ear: short sentences, contractions, one idea at a time. Spell out what a voice would stumble
+            on: "C sharp", "angle brackets T", "dot", "equals". Never read code character by character; explain what
+            it does and why. Refer to what is on screen ("this highlighted line", "the arrow from Client").
+
+            """);
+        sb.Append("\n").Append(Personas.QualityBar).Append("\n\n## Personas\n\n");
+        foreach (var p in personas)
+        {
+            sb.Append("### ").Append(p.Name).Append(" (\"").Append(p.Id).Append("\")").Append(p == chosen ? " — chosen" : "").Append("\n\n")
+              .Append(p.Summary).Append("\n\n")
+              .Append("Style: ").Append(p.StyleGuide).Append("\n\n");
+            if (p.Sample.Length > 0) sb.Append("Sounds like: \"").Append(p.Sample).Append("\"\n\n");
+            if (p.Voice is { } v) sb.Append("Voice: ").Append(v).Append(voices.Contains(v) ? "" : " (not installed here; another voice is used)").Append("\n\n");
+        }
+        sb.Append("""
+            ## Templates (designs)
+
+            A template is a reusable design: background, accent colour, card layout ("centered", "left", "split") and
+            animation ("rise", "zoom", "wipe", "typewriter"), caption style ("bar", "pill", "minimal"), the transition
+            between scenes ("fade", "cut", "slide", "zoom", "wipe") and its length, and opening, closing and section
+            cards. Name one with "template": "id" in a composition or in a playlist's "defaults"; whatever the
+            composition sets itself wins. The opening and closing cards are added (or, when the first or last scene has
+            "role": "intro" / "outro", that scene is restyled and keeps its words). Mark chapter dividers with a card
+            scene with "role": "section". Card text in templates may use {title}, {description}, {series}, {part},
+            {next} and {channel}; a line whose value is unknown is left out. New templates can be saved with
+            save_template (JSON with id, name, description, canvas, brand, intro, outro, section, transition).
+
+
+            """);
+        foreach (var t in templates ?? VideoTemplates.BuiltIn)
+            sb.Append("- \"").Append(t.Id).Append("\": ").Append(t.Name).Append(" — ").Append(t.Description).Append('\n');
+        sb.Append("\n## Voices on this computer\n\n");
+        sb.Append(voices.Count == 0 ? "None: narration cannot be spoken until a voice is added (Settings > Video in ClickTrail).\n"
+            : string.Join("\n", voices.Select(v => "- " + v)) + "\n");
+        sb.Append("\n## Example\n\n```json\n").Append(Example().ToJson()).Append("\n```\n");
+        return sb.ToString();
+    }
+
+    /// <summary>A short, complete composition showing every kind of scene except recorded steps.</summary>
+    public static VideoComposition Example() => new()
+    {
+        Title = "Strategy pattern in C#",
+        Description = "Swap an algorithm at run time without if-else chains.",
+        Tags = new() { "designpatterns", "csharp" },
+        Voice = new VoiceLayer { Persona = "friendly-teacher" },
+        Brand = new BrandLayer { Watermark = "Design Patterns · Part 3" },
+        Scenes =
+        {
+            new Scene { Kind = SceneKind.Card, Title = "Strategy pattern", Subtitle = "Design patterns in C sharp", Seconds = 3,
+                        Narration = "Hello friends! Today we learn the strategy pattern. Very simple, and very powerful." },
+            new Scene
+            {
+                Kind = SceneKind.Code, Title = "Checkout.cs", Language = "csharp", HighlightLines = new() { 3, 4, 5 },
+                Code = "public decimal Total(Order order, string method)\n{\n    if (method == \"card\") return order.Amount * 1.02m;\n" +
+                       "    if (method == \"wallet\") return order.Amount;\n    if (method == \"cod\") return order.Amount + 40;\n" +
+                       "    throw new ArgumentException(method);\n}",
+                Narration = "See this method. Every new payment type means one more if. It keeps growing, right?",
+            },
+            new Scene
+            {
+                Kind = SceneKind.Diagram, Title = "The idea", Transition = TransitionKind.Slide, Seconds = 5,
+                Narration = "So we take each rule out into its own class. All of them follow one interface, and Checkout just uses it.",
+                Nodes =
+                {
+                    new DiagramNode { Id = "checkout", Title = "Checkout", X = 0.2, Y = 0.5, Lines = { "- strategy: IPaymentFee" } },
+                    new DiagramNode { Id = "fee", Title = "IPaymentFee", Kind = NodeKind.Interface, X = 0.6, Y = 0.25, Appear = 0.8, Lines = { "+ Apply(amount): decimal" } },
+                    new DiagramNode { Id = "card", Title = "CardFee", X = 0.45, Y = 0.75, Appear = 1.6 },
+                    new DiagramNode { Id = "cod", Title = "CashOnDeliveryFee", X = 0.8, Y = 0.75, Appear = 1.9 },
+                },
+                Edges =
+                {
+                    new DiagramEdge { From = "checkout", To = "fee", Style = EdgeStyle.Uses, Appear = 2.4 },
+                    new DiagramEdge { From = "card", To = "fee", Style = EdgeStyle.Implements, Appear = 2.8 },
+                    new DiagramEdge { From = "cod", To = "fee", Style = EdgeStyle.Implements, Appear = 3.0 },
+                },
+            },
+            new Scene
+            {
+                Kind = SceneKind.Code, Title = "PaymentFees.cs", Language = "csharp", Reveal = true, TypingSeconds = 5,
+                Code = "public interface IPaymentFee\n{\n    decimal Apply(decimal amount);\n}\n\n" +
+                       "public sealed class CardFee : IPaymentFee\n{\n    public decimal Apply(decimal amount) => amount * 1.02m;\n}",
+                Narration = "Now just observe. One interface, with one method. And each fee is a small class of its own.",
+            },
+            new Scene { Kind = SceneKind.Card, Title = "Try it yourself", Subtitle = "Add a WalletFee without touching Checkout",
+                        Narration = "That's it, friends! Now you try. Add a wallet fee, without changing Checkout even once." },
+        },
+    };
+}

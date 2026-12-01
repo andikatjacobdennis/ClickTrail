@@ -24,6 +24,9 @@ public sealed record VideoResolution(string Name, int Width, int Height)
         Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? Presets[5];
 }
 
+/// <summary>The kind of video made from the steps.</summary>
+public enum VideoStyle { Simple, Tutorial }
+
 /// <summary>How a video made from the steps looks.</summary>
 public sealed record VideoOptions
 {
@@ -53,6 +56,12 @@ public sealed record VideoOptions
     public string? Voice { get; init; }
     /// <summary>A soft click sound where each click happens.</summary>
     public bool ClickSounds { get; init; }
+    /// <summary>Simple (the steps one after another) or tutorial (a presenter's video: title card, framed screen, pointer, narration, closing card).</summary>
+    public VideoStyle Style { get; init; } = VideoStyle.Simple;
+    /// <summary>The presenter persona of tutorial videos (its id); null for the default.</summary>
+    public string? Persona { get; init; }
+    /// <summary>The design of tutorial videos (a template id); null for the plain design.</summary>
+    public string? Template { get; init; }
 
     public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
     public static VideoOptions Defaults { get; } = new();
@@ -249,6 +258,22 @@ public static class VideoText
         }
         text = text.Replace("“", "").Replace("”", "").Replace("\"", "");
         return Text.UntrustedText.SingleLine(text, 400) ?? "";
+    }
+
+    /// <summary>
+    /// Text made easier to read aloud: symbols a voice stumbles on are spelled out ("C#" → "C sharp", "&lt;T&gt;" → "of T"),
+    /// and Markdown marks are dropped.
+    /// </summary>
+    public static string ForSpeech(string text)
+    {
+        var t = text.Replace("`", "").Replace("**", "").Replace("__", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])C#", "C sharp");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])F#", "F sharp");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])\.NET\b", "dot net");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"<\s*([A-Z][A-Za-z]*)\s*,\s*([A-Z][A-Za-z]*)\s*>", " of $1 and $2");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"<\s*([A-Z][A-Za-z]*)\s*>", " of $1");
+        t = t.Replace("e.g.", "for example").Replace("i.e.", "that is").Replace("=>", " goes to ");
+        return System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
     }
 
     /// <summary>"Ctrl+Shift+Esc" → "Control Shift Escape" (so the voice does not say "plus" or spell abbreviations).</summary>

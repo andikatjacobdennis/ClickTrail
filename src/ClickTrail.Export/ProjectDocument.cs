@@ -36,5 +36,23 @@ public sealed class ProjectDocument : IDisposable
         }
     }
 
+    /// <summary>A step's screenshot size from its PNG header (without decoding it), or null.</summary>
+    public (int Width, int Height)? ScreenshotSize(int stepNumber)
+    {
+        if (!_images.TryGetValue(stepNumber, out var name)) return null;
+        lock (_gate)
+        {
+            using var source = _zip.GetEntry(name)?.Open();
+            if (source is null) return null;
+            Span<byte> head = stackalloc byte[24];
+            int read = 0;
+            while (read < 24 && source.Read(head[read..]) is var n and > 0) read += n;
+            if (read != 24 || head[0] != 0x89 || head[1] != (byte)'P') return null;
+            int w = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..20]);
+            int h = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[20..24]);
+            return w > 0 && h > 0 ? (w, h) : null;
+        }
+    }
+
     public void Dispose() => _zip.Dispose();
 }

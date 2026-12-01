@@ -58,6 +58,25 @@ Each step's screenshot is shown for a few seconds, zooming in on the click, with
 Chapters and captions are saved next to an MP4. The <b>Video</b> page of Settings sets the size (VGA up to 8K), frames
 per second, seconds per step and the effects.</p>
 
+<h2>Narration and sound</h2>
+<p>On the <b>Video</b> page of Settings, tick <b>Read each step aloud</b> and choose a voice: each step's title and comment
+is read, and the step lasts until the voice has finished. <b>Click sounds</b> adds a soft click with each click. For
+natural-sounding voices (American, British and Indian English), select <b>Download</b> once (about 330 MB); after that
+they speak on this computer with no connection. Save as <b>Narration sound track (*.wav)</b> for the sound alone.</p>
+
+<h2>Tutorial videos, templates and playlists</h2>
+<p>Choose <b>Tutorial</b> on the Video page to make a presenter's video instead of a plain one: a title card, the screen
+framed on a background, the pointer gliding to each click, zooms, captions, narration written in the chosen
+<b>persona</b>'s style (for example the friendly teacher), and a closing card. Pick a <b>template</b> for the design:
+colours, title animation, caption style, transitions, and opening and closing cards. The video's composition is saved
+next to it (<code>.video.json</code>) so it can be changed and made again with <code>ClickTrail video render</code>.</p>
+<p>Your own templates and personas are JSON files in <code>%APPDATA%\ClickTrail\Templates</code> and
+<code>%APPDATA%\ClickTrail\Personas</code>. Save a video you like as a template with
+<code>ClickTrail video template-save</code>.</p>
+<p>An AI assistant connected to ClickTrail (see below) can write whole videos and playlists: code typed in with key
+sounds, animated diagrams, voice-overs, thumbnails and descriptions. Ask it, for example, for a playlist on design
+patterns; it reads ClickTrail's guide, writes the scripts and ClickTrail renders the videos.</p>
+
 <h2>Recording a screen video</h2>
 <p>On the <b>Video</b> page of Settings, tick <b>Also record a screen video while recording steps</b>. While you record,
 ClickTrail also films the screen (or the area chosen on the Recording page), with the pointer. Pausing leaves no gap
@@ -180,7 +199,9 @@ the assistant. Private information is replaced by [hidden], and screenshots are 
 next to the .md file.</li>
 <li>Assistants that support the Model Context Protocol can read your saved projects directly: set them up to run
 <code>ClickTrail.exe mcp</code>. They can list, read and search recordings and ask for screenshots; a screenshot is
-only sent after ClickTrail has checked it for private information on this computer.</li>
+only sent after ClickTrail has checked it for private information on this computer. They can also read the text in
+a screenshot, write narrated videos and playlists, list and save templates, and have ClickTrail render them; videos are
+only saved where the assistant asks, and never over an existing file unless it says so.</li>
 </ul>
 
 <h2>Finding your way</h2>

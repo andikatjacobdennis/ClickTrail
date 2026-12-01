@@ -225,34 +225,54 @@ locally and free. Items already listed in Batch 6 are not repeated.
 
 121. ⬜ Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards
 122. ⬜ Replace, enlarge or hide the cursor after recording
-123. ⬜ Smooth / straighten the cursor path between clicks
-124. ⬜ Cursor spotlight and magnifier lens
+123. 🔨 Smooth / straighten the cursor path between clicks (composed videos: an eased pointer glides to each click) — recorded cursor paths ⬜
+124. 🔨 Spotlight on any region (composed videos) — magnifier lens ⬜
 125. ✅ Optional click sound (made in the app, timed to each click ripple)
 126. ✅ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
         elements, titles from step text (no live video needed)
 127. ✅ Step titles as lower-thirds
-128. ⬜ Arrows, boxes, text and highlights on the video, timed to steps
+128. ✅ Arrows, boxes, text, call-outs, highlights, spotlights, blur and key caps on the video, timed to the second
 129. ✅ Freeze or extend a frame while narration explains it (steps last until their narration ends)
-130. ✅ Transitions between steps (fade) — slide and zoom ⬜
+130. ✅ Transitions between steps: fade, cut, slide, zoom and wipe, with a chosen length
 131. ⬜ Edit the video by editing its transcript (delete words to cut)
 132. ⬜ Remove filler words and long pauses
 133. ⬜ Noise removal for narration (on-device)
-134. 🔨 Loudness normalisation, levelling (every narration brought to the same level) — music ducking ⬜
+134. ✅ Loudness normalisation, levelling (every narration brought to the same level) and music ducked under the voice
 135. ✅ Narration generated from step text (on-device text-to-speech, choice of voice, shortcut names spoken)
 136. ⬜ Animated word-by-word captions
 137. ⬜ Caption translation (on-device)
 138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
 139. ⬜ Record the sound of one application only
-140. ⬜ Layouts: screen focus, camera focus, side by side; padded background, rounded corners, shadow
-141. ⬜ Vertical 9:16 version that follows the cursor or the focused element
+140. 🔨 Padded background, gradient, rounded corners and shadow around the screen — camera layouts ⬜
+141. 🔨 Vertical 9:16 videos (Shorts template, custom canvas sizes) — following the cursor automatically ⬜
 142. ⬜ Webcam background blur or removal (on-device)
 143. ⬜ Interactive web player export: chapter list, searchable transcript, click to jump
 144. ⬜ Clickable hotspots in the web player
 145. ⬜ Quizzes and a training-package (SCORM) export
-146. ⬜ Brand themes: colours, font, logo, intro and outro, shareable as a file
-147. ⬜ Watermark or logo overlay
-148. ⬜ Batch export queue
+146. ✅ Brand themes as video templates: colours, card layout and animation, captions, transitions, logo, intro, outro and section cards, shareable as a file; users make their own
+147. ✅ Watermark or logo overlay (any corner)
+148. 🔨 Batch rendering of whole playlists — a queue for any exports ⬜
 149. ✅ Audio-only export (the narration and click sound track as WAV)
 150. ⬜ Replace one step's image while keeping its edits; open a screenshot in another image editor
 151. ⬜ Import existing videos to add captions, chapters and effects
 152. ✅ PDF with embedded fonts for all scripts (subset, searchable) — shaping for Arabic, Hebrew and Indic scripts ⬜
+
+## Batch 12 — Professional videos written by AI
+
+ClickTrail renders; any AI assistant (or a person) writes. Everything is plain JSON with published schemas.
+
+153. ✅ Natural voices on this computer: a downloadable neural voice model, 31 American, British and Indian English voices
+154. ✅ Narration from step text, click sounds, typing sounds, and the sound track alone as WAV
+155. ✅ Video compositions in layers (schema clicktrail.video.v1): step, image, card, code and diagram scenes
+156. ✅ Code scenes: syntax colours, line numbers, highlighted lines, typed in with a caret and key sounds
+157. ✅ Animated diagrams: class, interface, abstract, object and note boxes; inherits, implements, uses, creates, contains, calls arrows
+158. ✅ Presenter personas (friendly Indian-English teacher, professional, beginner guide, senior engineer, quick tips) and user personas
+159. ✅ Tutorial style for recordings: drafted composition with title and closing cards, framed screen, pointer, zooms, narration
+160. ✅ Video templates: six built in, users save their own from any video or as JSON
+161. ✅ Playlists (schema clicktrail.playlist.v1): shared defaults, numbered videos, thumbnails, descriptions with chapters and tags
+162. ✅ Subtitles of the narration (SRT) and chapter times for video descriptions
+163. ✅ Tools for AI assistants: authoring guide, personas, templates, voices, screen text, draft, render video and playlist
+164. ✅ Command line: `ClickTrail video guide|personas|templates|voices|draft|render|playlist|template-save`
+165. ⬜ AI operates the computer's interface itself (find, click, type, record) to capture demos for its videos — opt-in
+166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
+167. ⬜ Microphone and webcam layers; recorded cursor data

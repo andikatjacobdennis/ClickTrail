@@ -84,8 +84,28 @@ public static class ExportFormats
 
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
+/// <param name="Composition">A composed video to render (MP4 or WAV); when null and the video style is "tutorial", one is drafted.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
-    Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null);
+    Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null,
+    Core.Video.VideoComposition? Composition = null);
+
+/// <summary>A composed video's timeline and how long each scene's narration lasts (by scene index).</summary>
+public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds);
+
+/// <summary>Renders a <see cref="Core.Video.VideoComposition"/> (layers, voice-over, effects) as MP4, or its sound alone as WAV.</summary>
+public interface ICompositionWriter
+{
+    /// <summary>The voices narration can use.</summary>
+    IReadOnlyList<string> Voices { get; }
+
+    /// <param name="session">The recording the step scenes come from (null when there are none).</param>
+    /// <param name="screenshots">Screenshot files by step number.</param>
+    ComposedVideo WriteComposition(Stream destination, Core.Video.VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct);
+
+    /// <summary>A 1280 × 720 PNG thumbnail in the composition's look: a large title (and a smaller line above it).</summary>
+    void WriteThumbnail(Stream png, Core.Video.VideoComposition composition, string title, string? subtitle);
+}
 
 /// <summary>Shrinks a PNG to a maximum width (keeps its proportions); returns false when it could not.</summary>
 public interface IImageResizer
@@ -442,6 +462,9 @@ public sealed class RecordingExporter : IExportService
         if (_video is null) throw new ExportException(ExportError.WriteFailed, "Videos cannot be made here.");
         var options = request.Video ?? Core.Video.VideoOptions.Defaults;
         string ext = request.Format switch { ExportFormat.Gif => ".gif", ExportFormat.Wav => ".wav", _ => ".mp4" };
+        if (_video is ICompositionWriter composer && request.Format is ExportFormat.Mp4 or ExportFormat.Wav
+            && (request.Composition is not null || options.Style == Core.Video.VideoStyle.Tutorial))
+            return ExportComposition(composer, request, options, path, ext, progress, ct);
         Core.Video.VideoPlan? plan = null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
             (stream, sources, _) => plan = _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct);
@@ -453,6 +476,45 @@ public sealed class RecordingExporter : IExportService
                 WriteAllTextDurable(stem + ".chapters.vtt", Core.Video.VideoText.Chapters(plan));
                 WriteAllTextDurable(stem + ".srt", Core.Video.VideoText.Captions(plan));
                 WriteAllTextDurable(stem + ".chapters.txt", Core.Video.VideoText.Timestamps(plan));
+            }
+            catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A composed video: drafted from the steps in the chosen persona when none is given. Beside an MP4: chapters,
+    /// subtitles of what the voice says, chapter times for a video description, and the composition itself
+    /// (.video.json) so it can be changed and made again.
+    /// </summary>
+    private ExportResult ExportComposition(ICompositionWriter composer, ExportRequest request, Core.Video.VideoOptions options, string path, string ext,
+        IProgress<int>? progress, CancellationToken ct)
+    {
+        var composition = request.Composition;
+        if (composition is null)
+        {
+            var (shots, _) = CollectScreenshots(request.Session);
+            var persona = Core.Video.Personas.Find(options.Persona, Core.Video.Personas.Load(Core.Video.Personas.DefaultFolder)) ?? Core.Video.Personas.Default;
+            composition = Core.Video.Composer.Draft(request.Session, s => shots.TryGetValue(s.Number, out var f) ? PngSize(f) : null, persona, options,
+                options.Voice ?? (persona.Voice is { } v && composer.Voices.Contains(v) ? v : null));
+            if (options.Template is { Length: > 0 } template)
+            {
+                try { composition = Core.Video.Composer.WithTemplate(composition, template); }
+                catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
+            }
+        }
+        ComposedVideo? made = null;
+        var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
+            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct), ct);
+        if (request.Format == ExportFormat.Mp4 && made is not null)
+        {
+            var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
+            try
+            {
+                WriteAllTextDurable(stem + ".chapters.vtt", made.Timeline.Chapters());
+                WriteAllTextDurable(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
+                WriteAllTextDurable(stem + ".chapters.txt", made.Timeline.Timestamps());
+                WriteAllTextDurable(stem + ".video.json", composition.ToJson());
             }
             catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
         }

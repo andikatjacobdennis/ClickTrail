@@ -408,6 +408,32 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool KeyOverlay { get => _keys; set => SetProperty(ref _keys, value); }
     public bool ClickRipple { get => _ripple; set => SetProperty(ref _ripple, value); }
     public bool Fade { get => _fade; set => SetProperty(ref _fade, value); }
+    public sealed record Choice(string? Value, string Label);
+
+    public static IReadOnlyList<Choice> VideoStyles { get; } = new[]
+    {
+        new Choice(nameof(ClickTrail.Core.Video.VideoStyle.Simple), "Simple: the steps one after another"),
+        new Choice(nameof(ClickTrail.Core.Video.VideoStyle.Tutorial), "Tutorial: presenter, narration, title and closing cards"),
+    };
+
+    public IReadOnlyList<Choice> PersonaChoices { get; } = ClickTrail.Core.Video.Personas.BuiltIn
+        .Concat(ClickTrail.Core.Video.Personas.Load(ClickTrail.Core.Video.Personas.DefaultFolder))
+        .Select(p => new Choice(p.Id, p.Name)).ToList();
+
+    public IReadOnlyList<Choice> TemplateChoices { get; } = new[] { new Choice(null, "No template (plain)") }
+        .Concat(ClickTrail.Core.Video.VideoTemplates.All().Select(t => new Choice(t.Id, t.Name))).ToList();
+
+    private string _videoStyle = nameof(ClickTrail.Core.Video.VideoStyle.Simple);
+    private string? _persona = ClickTrail.Core.Video.Personas.Default.Id, _template;
+    public string VideoStyle
+    {
+        get => _videoStyle;
+        set { if (SetProperty(ref _videoStyle, value ?? nameof(ClickTrail.Core.Video.VideoStyle.Simple))) RaisePropertyChanged(nameof(IsTutorial)); }
+    }
+    public bool IsTutorial => _videoStyle == nameof(ClickTrail.Core.Video.VideoStyle.Tutorial);
+    public string? Persona { get => _persona; set => SetProperty(ref _persona, value); }
+    public string? Template { get => _template; set => SetProperty(ref _template, value); }
+
     public const string DefaultVoice = "Default voice";
     private readonly ClickTrail.Core.Video.INarrator? _narrator;
     private readonly ClickTrail.Core.Video.IVoiceModel? _voiceModel;
@@ -505,6 +531,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         (ZoomToClick, StepTitles, KeyOverlay, ClickRipple, Fade) = (o.ZoomToClick, o.StepTitles, o.KeyOverlay, o.ClickRipple, o.Fade);
         (RecordScreen, CursorInVideo) = (o.RecordScreen, o.ShowCursorInVideo);
         (Narrate, ClickSounds) = (o.Narrate, o.ClickSounds);
+        VideoStyle = o.Style.ToString();
+        Persona = PersonaChoices.Any(p => p.Value == o.Persona) ? o.Persona : ClickTrail.Core.Video.Personas.Default.Id;
+        Template = TemplateChoices.Any(t => t.Value == o.Template) ? o.Template : null;
         Voice = o.Voice is { Length: > 0 } v && Voices.Contains(v) ? v : DefaultVoice;
     }
 
@@ -516,6 +545,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
                 ZoomToClick = ZoomToClick, StepTitles = StepTitles, KeyOverlay = KeyOverlay, ClickRipple = ClickRipple, Fade = Fade,
                 RecordScreen = RecordScreen, ShowCursorInVideo = CursorInVideo,
                 Narrate = Narrate, ClickSounds = ClickSounds, Voice = Voice == DefaultVoice ? null : Voice,
+                Style = IsTutorial ? ClickTrail.Core.Video.VideoStyle.Tutorial : ClickTrail.Core.Video.VideoStyle.Simple,
+                Persona = Persona, Template = Template,
             }
             : null;
 

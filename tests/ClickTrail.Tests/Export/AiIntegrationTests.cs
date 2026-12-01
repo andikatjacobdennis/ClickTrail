@@ -170,7 +170,7 @@ public sealed class AiIntegrationTests : IDisposable
         Assert.Null(await server.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
 
         var tools = (await Call(server, "tools/list"))["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
-        Assert.Equal(new[] { "list_recordings", "get_recording", "search_steps", "get_step_screenshot" }, tools);
+        Assert.Equal(new[] { "list_recordings", "get_recording", "search_steps", "get_step_screenshot", "read_screen_text" }, tools);
 
         var list = await Call(server, "tools/call", Tool("list_recordings", new JsonObject()));
         var entries = JsonDocument.Parse(list["result"]!["content"]![0]!["text"]!.GetValue<string>()).RootElement;

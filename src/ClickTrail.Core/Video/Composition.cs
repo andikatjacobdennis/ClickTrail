@@ -1,0 +1,582 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ClickTrail.Core.Model;
+
+namespace ClickTrail.Core.Video;
+
+/// <summary>
+/// A video described in layers, the way a video editor holds it: a canvas, then scenes in order. Each scene shows a
+/// recorded step's screenshot, an image, a title card or a code card, with a voice-over, camera zooms, timed overlays
+/// (boxes, arrows, highlights, spotlights, blur, text call-outs, click ripples, an animated pointer, key badges) and a
+/// transition into it; the brand (accent colour, logo, watermark) and background music lie on top and below.
+/// <para>It is plain JSON (schema <see cref="SchemaId"/>), so any program or AI assistant can write one and ClickTrail
+/// renders it. Times are seconds from the start of the scene; positions are screenshot pixels for step scenes.</para>
+/// </summary>
+public sealed class VideoComposition
+{
+    public const string SchemaId = "clicktrail.video.v1";
+
+    [JsonPropertyName("schema")] public string Schema { get; set; } = SchemaId;
+    public string? Title { get; set; }
+    /// <summary>The design applied (a template id); its settings fill in what the composition does not set.</summary>
+    public string? Template { get; set; }
+    /// <summary>The video's description (for the video site); chapter times are added to it when saved.</summary>
+    public string? Description { get; set; }
+    public List<string>? Tags { get; set; }
+    /// <summary>The recording the step scenes come from (a .ctrail path), when rendered on its own.</summary>
+    public string? Recording { get; set; }
+    public CanvasLayer Canvas { get; set; } = new();
+    public VoiceLayer Voice { get; set; } = new();
+    public BrandLayer Brand { get; set; } = new();
+    public MusicLayer? Music { get; set; }
+    public List<Scene> Scenes { get; set; } = new();
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower) },
+    };
+
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+
+    /// <summary>
+    /// Reads a composition and applies its template (built-in, or saved in the user's template folder; see
+    /// <see cref="VideoTemplates"/>). Throws <see cref="InvalidDataException"/> with a readable reason when it is not one.
+    /// </summary>
+    public static VideoComposition FromJson(string json, TemplateContext? context = null, IEnumerable<VideoTemplate>? templates = null)
+    {
+        VideoComposition? c;
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (node is System.Text.Json.Nodes.JsonObject obj && obj["template"]?.GetValue<string>() is { Length: > 0 } id)
+            {
+                var template = VideoTemplates.Find(id, templates ?? VideoTemplates.Load(VideoTemplates.DefaultFolder))
+                               ?? throw new InvalidDataException($"There is no video template \"{id}\". Templates: " +
+                                   string.Join(", ", VideoTemplates.BuiltIn.Select(t => t.Id)) + " and any saved in " + VideoTemplates.DefaultFolder + ".");
+                VideoTemplates.Apply(obj, template, context);
+                json = obj.ToJsonString();
+            }
+            c = JsonSerializer.Deserialize<VideoComposition>(json, Json);
+        }
+        catch (JsonException ex) { throw new InvalidDataException("The video composition is not valid JSON: " + ex.Message, ex); }
+        if (c is null) throw new InvalidDataException("The video composition is empty.");
+        c.Canvas ??= new();
+        c.Voice ??= new();
+        c.Brand ??= new();
+        c.Scenes ??= new();
+        foreach (var s in c.Scenes)
+        {
+            s.Zooms ??= new();
+            s.Overlays ??= new();
+            s.Nodes ??= new();
+            s.Edges ??= new();
+        }
+        return c;
+    }
+
+    /// <summary>Everything wrong with the composition, in words a person (or an assistant) can act on.</summary>
+    public IEnumerable<string> Validate(Func<int, bool>? stepHasScreenshot = null)
+    {
+        if (Schema != SchemaId) yield return $"\"schema\" must be \"{SchemaId}\".";
+        if (Canvas.Width is not null || Canvas.Height is not null)
+        {
+            if (Canvas.Width is not (>= 320 and <= 7680) || Canvas.Height is not (>= 240 and <= 4320))
+                yield return "A custom canvas needs \"width\" 320 to 7680 and \"height\" 240 to 4320.";
+            else if (Canvas.Width % 2 != 0 || Canvas.Height % 2 != 0)
+                yield return "The canvas width and height must be even numbers.";
+        }
+        else if (!VideoResolution.Presets.Any(p => string.Equals(p.Name, Canvas.Resolution, StringComparison.OrdinalIgnoreCase)))
+            yield return "\"canvas.resolution\" must be one of: " + string.Join(", ", VideoResolution.Presets.Select(p => p.Name)) + ".";
+        if (!VideoOptions.FrameRates.Contains(Canvas.Fps)) yield return "\"canvas.fps\" must be 15, 24, 30 or 60.";
+        if (Canvas.Padding is < 0 or > 0.3) yield return "\"canvas.padding\" must be between 0 and 0.3.";
+        if (Canvas.TransitionSeconds is < 0.1 or > 3) yield return "\"canvas.transitionSeconds\" must be between 0.1 and 3.";
+        foreach (var colour in new[] { ("canvas.background", Canvas.Background), ("canvas.background2", Canvas.Background2), ("brand.accent", Brand.Accent) })
+            if (colour.Item2 is { } v && Colour.Parse(v) is null) yield return $"\"{colour.Item1}\" must be a colour like \"#1E293B\".";
+        if (Music is { } m && (m.Volume is < 0 or > 1)) yield return "\"music.volume\" must be between 0 and 1.";
+        if (Scenes.Count == 0) yield return "Add at least one scene.";
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            var s = Scenes[i];
+            string at = $"Scene {i + 1}";
+            if (s.Seconds is < 0.5 or > 600) yield return $"{at}: \"seconds\" must be 0.5 to 600.";
+            switch (s.Kind)
+            {
+                case SceneKind.Step when s.Step is null:
+                    yield return $"{at}: a step scene needs \"step\" (the step number).";
+                    break;
+                case SceneKind.Step when stepHasScreenshot is not null && !stepHasScreenshot(s.Step!.Value):
+                    yield return $"{at}: step {s.Step} has no screenshot (use a card scene instead).";
+                    break;
+                case SceneKind.Image when string.IsNullOrWhiteSpace(s.Image):
+                    yield return $"{at}: an image scene needs \"image\" (a PNG or JPEG path).";
+                    break;
+                case SceneKind.Code when string.IsNullOrWhiteSpace(s.Code):
+                    yield return $"{at}: a code scene needs \"code\".";
+                    break;
+                case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title):
+                    yield return $"{at}: a card scene needs \"title\".";
+                    break;
+                case SceneKind.Diagram when s.Nodes.Count == 0:
+                    yield return $"{at}: a diagram scene needs \"nodes\".";
+                    break;
+            }
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var n in s.Nodes)
+            {
+                if (string.IsNullOrWhiteSpace(n.Id) || !ids.Add(n.Id)) yield return $"{at}: every diagram node needs its own \"id\".";
+                if (n.X is < 0 or > 1 || n.Y is < 0 or > 1) yield return $"{at}: node \"{n.Id}\" needs x and y between 0 and 1 (shares of the frame).";
+            }
+            foreach (var e in s.Edges)
+                if (!ids.Contains(e.From) || !ids.Contains(e.To)) yield return $"{at}: the arrow from \"{e.From}\" to \"{e.To}\" names a node that does not exist.";
+            foreach (var z in s.Zooms)
+            {
+                if (z.Start < 0 || (z.End is { } e && e <= z.Start)) yield return $"{at}: a zoom must start at 0 or later and end after it starts.";
+                if (z.Target != ZoomTarget.Click && (z.Width is not > 0 || z.Height is not > 0))
+                    yield return $"{at}: a zoom needs \"target\": \"click\" or a region (x, y, width, height).";
+                if (z.Scale is < 1 or > 6) yield return $"{at}: a zoom's \"scale\" must be 1 to 6.";
+            }
+            foreach (var o in s.Overlays)
+            {
+                if (o.Start < 0 || (o.End is { } e && e <= o.Start)) yield return $"{at}: an overlay must start at 0 or later and end after it starts.";
+                if (o.Type is OverlayType.Text or OverlayType.Callout or OverlayType.Keys && string.IsNullOrWhiteSpace(o.Text))
+                    yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs \"text\".";
+                if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur && (o.Width is not > 0 || o.Height is not > 0))
+                    yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs x, y, width and height.";
+                if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
+                if (o.Color is { } c && Colour.Parse(c) is null) yield return $"{at}: \"{c}\" is not a colour like \"#F5C23D\".";
+            }
+        }
+    }
+
+    public (int Width, int Height) Size =>
+        Canvas.Width is { } w && Canvas.Height is { } h ? (w, h) : VideoResolution.Find(Canvas.Resolution) is var r ? (r.Width, r.Height) : (1920, 1080);
+}
+
+public sealed class CanvasLayer
+{
+    /// <summary>A size preset ("Full HD", "4K UHD", …); ignored when width and height are given (e.g. 1080 × 1920 for vertical video).</summary>
+    public string Resolution { get; set; } = "Full HD";
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public int Fps { get; set; } = 30;
+    /// <summary>The background behind the screen (a colour, or the top of a gradient).</summary>
+    public string Background { get; set; } = "#1E293B";
+    /// <summary>The bottom of the background gradient; null for a plain colour.</summary>
+    public string? Background2 { get; set; } = "#0F172A";
+    /// <summary>How title, section and closing cards are laid out.</summary>
+    public CardLayout CardLayout { get; set; } = CardLayout.Centered;
+    /// <summary>How a card's text arrives.</summary>
+    public CardAnimation CardAnimation { get; set; } = CardAnimation.Rise;
+    public CaptionStyle CaptionStyle { get; set; } = CaptionStyle.Bar;
+    /// <summary>How long transitions between scenes take.</summary>
+    public double TransitionSeconds { get; set; } = 0.5;
+    /// <summary>Space around the screen as a share of the frame (0 = edge to edge, 0.06 = a framed, "floating" screen).</summary>
+    public double Padding { get; set; } = 0.06;
+    /// <summary>Rounded corners of the screen (pixels at 1080 lines).</summary>
+    public double CornerRadius { get; set; } = 18;
+    public bool Shadow { get; set; } = true;
+    /// <summary>A thin progress bar along the bottom showing how far the video is.</summary>
+    public bool ProgressBar { get; set; } = true;
+}
+
+public sealed class VoiceLayer
+{
+    /// <summary>The voice's name as listed by ClickTrail (list_voices); null for the default voice.</summary>
+    public string? Name { get; set; }
+    /// <summary>The persona the narration was written in (for the record; the text is what is spoken).</summary>
+    public string? Persona { get; set; }
+    /// <summary>Seconds of quiet after each scene's narration before the scene ends.</summary>
+    public double Pause { get; set; } = 0.6;
+    /// <summary>A soft click sound with each click ripple.</summary>
+    public bool ClickSounds { get; set; } = true;
+}
+
+public sealed class BrandLayer
+{
+    /// <summary>The colour of boxes, arrows, the caption bar and the progress bar.</summary>
+    public string Accent { get; set; } = "#F5C23D";
+    /// <summary>A PNG shown small in a corner throughout.</summary>
+    public string? Logo { get; set; }
+    public Corner LogoCorner { get; set; } = Corner.TopRight;
+    /// <summary>Text shown faintly in a corner throughout (a channel or company name).</summary>
+    public string? Watermark { get; set; }
+    public Corner WatermarkCorner { get; set; } = Corner.BottomRight;
+}
+
+public sealed class MusicLayer
+{
+    /// <summary>A WAV file (16-bit) played under the video, repeated as needed.</summary>
+    public string File { get; set; } = "";
+    public double Volume { get; set; } = 0.25;
+    /// <summary>Lower the music while the voice speaks.</summary>
+    public bool Duck { get; set; } = true;
+}
+
+public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+public enum SceneKind { Step, Card, Image, Code, Diagram }
+public enum NodeKind { Class, Interface, Abstract, Object, Note }
+public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls }
+public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe }
+public enum ZoomTarget { Region, Click }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys }
+public enum TextPlace { Top, Center, Bottom }
+
+public sealed class Scene
+{
+    public SceneKind Kind { get; set; } = SceneKind.Step;
+    /// <summary>"intro", "outro" or "section": cards a template styles (and does not add twice).</summary>
+    public string? Role { get; set; }
+    /// <summary>This card's layout, instead of the canvas's.</summary>
+    public CardLayout? Layout { get; set; }
+    /// <summary>This card's animation, instead of the canvas's.</summary>
+    public CardAnimation? Animation { get; set; }
+    /// <summary>The step whose screenshot is shown (step scenes).</summary>
+    public int? Step { get; set; }
+    /// <summary>A PNG or JPEG to show (image scenes).</summary>
+    public string? Image { get; set; }
+    /// <summary>The card's heading, or the code card's file name / heading.</summary>
+    public string? Title { get; set; }
+    public string? Subtitle { get; set; }
+    /// <summary>Source code shown on a code card (keywords, strings, comments and types are coloured).</summary>
+    public string? Code { get; set; }
+    /// <summary>The language of the code ("csharp", "javascript", "python", "sql", …), for colouring.</summary>
+    public string? Language { get; set; }
+    /// <summary>Lines of the code to highlight (1 = first), e.g. while the voice explains them.</summary>
+    public List<int>? HighlightLines { get; set; }
+    /// <summary>Type the code in line by line over the first part of the scene.</summary>
+    public bool Reveal { get; set; }
+    /// <summary>Seconds the typing takes (from 0.3 s in); null for 60% of the scene.</summary>
+    public double? TypingSeconds { get; set; }
+    /// <summary>Key sounds while the code is typed in.</summary>
+    public bool TypingSound { get; set; } = true;
+    /// <summary>The boxes of a diagram scene (classes, interfaces, objects, notes).</summary>
+    public List<DiagramNode> Nodes { get; set; } = new();
+    /// <summary>The arrows between diagram boxes.</summary>
+    public List<DiagramEdge> Edges { get; set; } = new();
+    /// <summary>The words spoken over this scene. The scene lasts until they have been said.</summary>
+    public string? Narration { get; set; }
+    /// <summary>Seconds into the scene when the voice starts.</summary>
+    public double NarrationStart { get; set; } = 0.35;
+    /// <summary>A caption bar along the bottom (the step's title, say); null for none.</summary>
+    public string? Caption { get; set; }
+    /// <summary>The scene's shortest length; it grows to fit its narration.</summary>
+    public double Seconds { get; set; } = 4;
+    /// <summary>How this scene appears after the one before.</summary>
+    public TransitionKind Transition { get; set; } = TransitionKind.Fade;
+    public List<Zoom> Zooms { get; set; } = new();
+    public List<Overlay> Overlays { get; set; } = new();
+}
+
+/// <summary>The camera moves in on a region (or the click) from <see cref="Start"/>, holds, and moves back out at <see cref="End"/>.</summary>
+public sealed class Zoom
+{
+    public double Start { get; set; }
+    /// <summary>When the camera starts moving back out; null to stay in until the scene ends.</summary>
+    public double? End { get; set; }
+    public ZoomTarget Target { get; set; } = ZoomTarget.Region;
+    public double? X { get; set; }
+    public double? Y { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    /// <summary>How close the camera goes when zooming to the click (2 = twice as large).</summary>
+    public double Scale { get; set; } = 1.8;
+    /// <summary>Seconds the camera takes to move in or out.</summary>
+    public double Ease { get; set; } = 0.6;
+}
+
+/// <summary>A timed layer over the scene. Positions are screenshot pixels and follow the camera.</summary>
+public sealed class Overlay
+{
+    public OverlayType Type { get; set; }
+    public double Start { get; set; }
+    /// <summary>When it disappears; null for the end of the scene.</summary>
+    public double? End { get; set; }
+    public double? X { get; set; }
+    public double? Y { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    /// <summary>The arrow's point (x, y is its tail); the pointer's destination.</summary>
+    public double? ToX { get; set; }
+    public double? ToY { get; set; }
+    public string? Text { get; set; }
+    /// <summary>Where a text overlay sits when it has no x, y.</summary>
+    public TextPlace Place { get; set; } = TextPlace.Top;
+    /// <summary>Defaults to the brand's accent colour.</summary>
+    public string? Color { get; set; }
+}
+
+/// <summary>A box in a diagram: positioned by its centre as shares of the frame (0.5, 0.5 is the middle).</summary>
+public sealed class DiagramNode
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public NodeKind Kind { get; set; } = NodeKind.Class;
+    /// <summary>Members or notes, one per line ("+ Execute(): void").</summary>
+    public List<string> Lines { get; set; } = new();
+    public double X { get; set; } = 0.5;
+    public double Y { get; set; } = 0.5;
+    /// <summary>Seconds into the scene when the box appears.</summary>
+    public double Appear { get; set; }
+    public string? Color { get; set; }
+}
+
+/// <summary>An arrow between two diagram boxes, drawn in its relationship's notation.</summary>
+public sealed class DiagramEdge
+{
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    public EdgeStyle Style { get; set; } = EdgeStyle.Uses;
+    public string? Label { get; set; }
+    public double Appear { get; set; }
+}
+
+/// <summary>"#RGB", "#RRGGBB" or "#AARRGGBB" colours.</summary>
+public static class Colour
+{
+    public static (byte A, byte R, byte G, byte B)? Parse(string? value)
+    {
+        var v = value?.Trim().TrimStart('#');
+        if (v is null || v.Any(c => !Uri.IsHexDigit(c))) return null;
+        if (v.Length == 3) v = string.Concat(v.Select(c => new string(c, 2)));
+        if (v.Length == 6) v = "FF" + v;
+        if (v.Length != 8) return null;
+        byte At(int i) => byte.Parse(v.AsSpan(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return (At(0), At(2), At(4), At(6));
+    }
+}
+
+/// <summary>When each scene starts and how long it lasts, once the narration lengths are known.</summary>
+public sealed class CompositionTimeline
+{
+    public const double TransitionSeconds = 0.5;
+
+    public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null)
+    {
+        Composition = composition;
+        var starts = new List<double>();
+        var lengths = new List<double>();
+        double t = 0;
+        for (int i = 0; i < composition.Scenes.Count; i++)
+        {
+            var s = composition.Scenes[i];
+            double length = s.Seconds;
+            if (narrationSeconds?.TryGetValue(i, out var spoken) == true)
+                length = Math.Max(length, s.NarrationStart + spoken + composition.Voice.Pause);
+            // Overlays and zooms that end later keep the scene going too.
+            foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, e);
+            foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, e + z.Ease);
+            if (s.Reveal && s.TypingSeconds is { } typing) length = Math.Max(length, 0.3 + typing + 1);
+            foreach (var n in s.Nodes) length = Math.Max(length, n.Appear + 1.2);
+            foreach (var d in s.Edges) length = Math.Max(length, d.Appear + 1.2);
+            starts.Add(t);
+            lengths.Add(length);
+            t += length;
+        }
+        Starts = starts;
+        Lengths = lengths;
+        Duration = t;
+        FrameCount = (int)Math.Ceiling(Duration * composition.Canvas.Fps);
+    }
+
+    public VideoComposition Composition { get; }
+    public IReadOnlyList<double> Starts { get; }
+    public IReadOnlyList<double> Lengths { get; }
+    public double Duration { get; }
+    public int FrameCount { get; }
+
+    /// <summary>The scene showing at <paramref name="time"/> and the time inside it.</summary>
+    public (int Scene, double Local) At(double time)
+    {
+        time = Math.Clamp(time, 0, Math.Max(0, Duration - 1e-9));
+        for (int i = 0; i < Starts.Count; i++)
+            if (time < Starts[i] + Lengths[i]) return (i, time - Starts[i]);
+        return (Starts.Count - 1, Lengths.Count == 0 ? 0 : Lengths[^1]);
+    }
+
+    /// <summary>How many lines of a code scene are shown at <paramref name="local"/> (fractions: the line being typed).</summary>
+    public double CodeShown(int scene, double local)
+    {
+        var s = Composition.Scenes[scene];
+        int lines = CodeLines(s).Length;
+        if (!s.Reveal) return lines;
+        double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
+        return lines * Math.Clamp((local - 0.3) / span, 0, 1);
+    }
+
+    public static string[] CodeLines(Scene s) => (s.Code ?? "").Replace("\r\n", "\n").Replace("\t", "    ").Split('\n');
+
+    /// <summary>
+    /// When the keys sound while code is typed (seconds into the scene): one per visible character, at most about
+    /// fourteen a second so fast typing still sounds like typing.
+    /// </summary>
+    public IReadOnlyList<double> KeyTimes(int scene)
+    {
+        var s = Composition.Scenes[scene];
+        var times = new List<double>();
+        if (s.Kind != SceneKind.Code || !s.Reveal || !s.TypingSound) return times;
+        var lines = CodeLines(s);
+        double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
+        double last = -1;
+        for (int i = 0; i < lines.Length; i++)
+        for (int c = 0; c < lines[i].Length; c++)
+        {
+            if (char.IsWhiteSpace(lines[i][c])) continue;
+            double at = 0.3 + (i + (c + 1.0) / lines[i].Length) / lines.Length * span;
+            if (at - last < 0.07) continue;
+            times.Add(at);
+            last = at;
+        }
+        return times;
+    }
+
+    /// <summary>How visible an overlay is at <paramref name="local"/>: fades in and out over a fifth of a second.</summary>
+    public double OverlayOpacity(int scene, Overlay o, double local)
+    {
+        double end = o.End ?? Lengths[scene];
+        if (local < o.Start || local > end) return 0;
+        return Math.Clamp((local - o.Start) / 0.2, 0, 1) * Math.Clamp((end - local) / 0.2, 0, 1);
+    }
+
+    /// <summary>
+    /// The part of an image (width × height) the camera shows at <paramref name="local"/>: the whole image, moving in
+    /// smoothly on each zoom's region and back out.
+    /// </summary>
+    public ViewRect Camera(int scene, double local, int width, int height, PixelPoint? click)
+    {
+        var full = new ViewRect(0, 0, Math.Max(1, width), Math.Max(1, height));
+        var s = Composition.Scenes[scene];
+        var view = full;
+        foreach (var z in s.Zooms)
+        {
+            if (Region(z, full, click) is not { } target) continue;
+            double end = z.End ?? Lengths[scene] + z.Ease;
+            double ease = Math.Max(0.05, z.Ease);
+            double amount = local < z.Start ? 0
+                : local < z.Start + ease ? VideoPlan.Ease((local - z.Start) / ease)
+                : local < end ? 1
+                : local < end + ease ? VideoPlan.Ease(1 - (local - end) / ease)
+                : 0;
+            if (amount > 0) view = ViewRect.Lerp(view, target, amount);
+        }
+        return view;
+    }
+
+    /// <summary>A zoom's region, widened to the frame's shape and kept inside the image.</summary>
+    public ViewRect? Region(Zoom z, ViewRect full, PixelPoint? click)
+    {
+        double aspect = full.Width / full.Height;
+        double w, h, cx, cy;
+        if (z.Target == ZoomTarget.Click)
+        {
+            if (click is not { } c) return null;
+            w = full.Width / Math.Max(1, z.Scale);
+            h = full.Height / Math.Max(1, z.Scale);
+            (cx, cy) = (c.X, c.Y);
+        }
+        else
+        {
+            if (z.Width is not > 0 || z.Height is not > 0) return null;
+            (w, h) = (z.Width.Value, z.Height.Value);
+            (cx, cy) = ((z.X ?? 0) + w / 2, (z.Y ?? 0) + h / 2);
+            // Keep the image's shape so nothing is stretched: grow the short side.
+            if (w / h < aspect) w = h * aspect; else h = w / aspect;
+        }
+        w = Math.Min(w, full.Width);
+        h = Math.Min(h, full.Height);
+        return new ViewRect(Math.Clamp(cx - w / 2, 0, full.Width - w), Math.Clamp(cy - h / 2, 0, full.Height - h), w, h);
+    }
+
+    /// <summary>Chapters (WebVTT) with one cue per scene that has a caption or title.</summary>
+    public string Chapters()
+    {
+        var sb = new System.Text.StringBuilder("WEBVTT\n\n");
+        int n = 1;
+        for (int i = 0; i < Starts.Count; i++)
+        {
+            var label = SceneLabel(i);
+            if (label is null) continue;
+            sb.Append("Chapter ").Append(n++).Append('\n').Append(VideoText.Time(Starts[i], true)).Append(" --> ")
+              .Append(VideoText.Time(Starts[i] + Lengths[i], true)).Append('\n').Append(label.Replace("-->", "->")).Append("\n\n");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>"0:00 Title" lines for a video description (the first must be 0:00 for chapters to show).</summary>
+    public string Timestamps()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < Starts.Count; i++)
+        {
+            if (SceneLabel(i) is not { } label) continue;
+            var t = TimeSpan.FromSeconds(Starts[i]);
+            sb.Append(t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}").Append(' ').Append(label).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Subtitles (SubRip) of what the voice says: each scene's narration in sentences, each shown for its share of the
+    /// spoken time, at most about two lines at a time.
+    /// </summary>
+    public string Subtitles(IReadOnlyDictionary<int, double> narrationSeconds)
+    {
+        var sb = new System.Text.StringBuilder();
+        int n = 1;
+        for (int i = 0; i < Starts.Count; i++)
+        {
+            var text = Composition.Scenes[i].Narration;
+            if (string.IsNullOrWhiteSpace(text) || !narrationSeconds.TryGetValue(i, out var spoken)) continue;
+            var pieces = CaptionPieces(text);
+            double total = pieces.Sum(p => p.Length + 1.0);
+            double at = Starts[i] + Composition.Scenes[i].NarrationStart;
+            foreach (var p in pieces)
+            {
+                double len = spoken * (p.Length + 1.0) / total;
+                sb.Append(n++).Append('\n').Append(VideoText.Time(at, false)).Append(" --> ").Append(VideoText.Time(at + len, false))
+                  .Append('\n').Append(p.Replace("-->", "->")).Append("\n\n");
+                at += len;
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Splits narration into caption-sized pieces: sentences, and long sentences at commas or about 84 characters.</summary>
+    public static List<string> CaptionPieces(string text)
+    {
+        var words = text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var pieces = new List<string>();
+        var current = new System.Text.StringBuilder();
+        foreach (var w in words)
+        {
+            if (current.Length > 0 && current.Length + 1 + w.Length > 84)
+            {
+                pieces.Add(current.ToString());
+                current.Clear();
+            }
+            if (current.Length > 0) current.Append(' ');
+            current.Append(w);
+            bool sentenceEnd = w.EndsWith('.') || w.EndsWith('?') || w.EndsWith('!');
+            if (sentenceEnd || (w.EndsWith(',') && current.Length > 50))
+            {
+                pieces.Add(current.ToString());
+                current.Clear();
+            }
+        }
+        if (current.Length > 0) pieces.Add(current.ToString());
+        return pieces;
+    }
+
+    private string? SceneLabel(int i)
+    {
+        var s = Composition.Scenes[i];
+        var label = s.Caption ?? s.Title;
+        return string.IsNullOrWhiteSpace(label) ? null : Text.UntrustedText.SingleLine(label, 100);
+    }
+}

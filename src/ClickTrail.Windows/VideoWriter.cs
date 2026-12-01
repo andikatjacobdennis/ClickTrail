@@ -18,9 +18,87 @@ namespace ClickTrail.Windows;
 /// keys badge, click ripple) and encoded as MP4 with the encoder built into Windows, or as an animated GIF. MP4s can
 /// have a sound track: each step's text read aloud by a voice on this computer, and click sounds.
 /// </summary>
-public sealed class VideoWriter : IVideoWriter
+public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 {
     private readonly INarrator? _narrator;
+
+    public IReadOnlyList<string> Voices => _narrator?.Voices ?? Array.Empty<string>();
+
+    public void WriteThumbnail(Stream png, VideoComposition composition, string title, string? subtitle)
+    {
+        // The video's own design (layout, colours), at thumbnail size and without the progress bar.
+        var canvas = System.Text.Json.JsonSerializer.Deserialize<CanvasLayer>(
+            System.Text.Json.JsonSerializer.Serialize(composition.Canvas, VideoComposition.Json), VideoComposition.Json)!;
+        (canvas.Width, canvas.Height, canvas.Fps, canvas.ProgressBar, canvas.Padding) = (1280, 720, 30, false, 0);
+        var card = new VideoComposition
+        {
+            Canvas = canvas,
+            Brand = composition.Brand,
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = title, Subtitle = subtitle, Seconds = 2 } },
+        };
+        var none = new Dictionary<int, string>();
+        using var renderer = new CompositionRenderer(new CompositionTimeline(card), none, new Dictionary<int, PixelPoint?>(), poster: true);
+        var pixels = renderer.RenderAsync(30).GetAwaiter().GetResult();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1280, 720, 96, 96, PixelFormats.Bgra32, null, pixels, 1280 * 4)));
+        encoder.Save(png);
+    }
+
+    /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
+    public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct)
+    {
+        var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
+        if (problems.Count > 0)
+            throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
+
+        var narrations = new Dictionary<int, PcmAudio>();
+        if (composition.Scenes.Any(s => !string.IsNullOrWhiteSpace(s.Narration)))
+        {
+            if (_narrator is not { IsAvailable: true })
+                throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the narration. Add a voice (Settings > Video), or remove the narration.");
+            var voice = composition.Voice.Name;
+            if (voice is null && Personas.Find(composition.Voice.Persona)?.Voice is { } preferred && _narrator.Voices.Contains(preferred)) voice = preferred;
+            for (int i = 0; i < composition.Scenes.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (composition.Scenes[i].Narration is not { } text || string.IsNullOrWhiteSpace(text)) continue;
+                if (_narrator.SpeakAsync(VideoText.ForSpeech(text), voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                    narrations[i] = speech;
+            }
+        }
+        var seconds = narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
+        var timeline = new CompositionTimeline(composition, seconds);
+
+        PcmAudio? music = null;
+        if (composition.Music is { File.Length: > 0 } m)
+        {
+            try { music = PcmAudio.FromWav(File.ReadAllBytes(m.File)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new ExportException(ExportError.WriteFailed, "The music could not be read (" + ex.Message + "). Use a 16-bit WAV file.");
+            }
+        }
+        bool clicks = composition.Voice.ClickSounds && composition.Scenes.Any(s => s.Overlays.Any(o => o.Type == OverlayType.Ripple));
+        short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music) : null;
+        if (soundOnly)
+        {
+            if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, clicks or music.");
+            destination.Write(new PcmAudio(SoundTrack.SampleRate, sound).ToWav());
+            progress?.Report(timeline.FrameCount);
+            return new ComposedVideo(timeline, seconds);
+        }
+
+        var clicksAt = new Dictionary<int, PixelPoint?>();
+        if (session is not null)
+            foreach (var step in session.Steps)
+                if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
+                    clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
+        using var renderer = new CompositionRenderer(timeline, screenshots, clicksAt);
+        EncodeMp4Async(destination, renderer.Width, renderer.Height, composition.Canvas.Fps, timeline.FrameCount, renderer.RenderAsync, sound, progress, ct)
+            .GetAwaiter().GetResult();
+        return new ComposedVideo(timeline, seconds);
+    }
 
     public VideoWriter(INarrator? narrator = null) => _narrator = narrator;
 
@@ -63,7 +141,8 @@ public sealed class VideoWriter : IVideoWriter
         var resolution = VideoResolution.Find(options.Resolution);
         using var renderer = new FrameRenderer(screenshots);
         if (format == ExportFormat.Gif) WriteGif(destination, plan, renderer, resolution, progress, ct);
-        else WriteMp4Async(destination, plan, renderer, resolution, track, progress, ct).GetAwaiter().GetResult();
+        else EncodeMp4Async(destination, resolution.Width, resolution.Height, plan.Options.FramesPerSecond, plan.FrameCount,
+            i => renderer.RenderAsync(plan, i, resolution.Width, resolution.Height), track, progress, ct).GetAwaiter().GetResult();
         return plan;
     }
 
@@ -84,10 +163,10 @@ public sealed class VideoWriter : IVideoWriter
 
     // ------------------------------------------------------------------ MP4
 
-    private static async Task WriteMp4Async(Stream destination, VideoPlan plan, FrameRenderer renderer, VideoResolution res,
+    /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
+    internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
         short[]? sound, IProgress<int>? progress, CancellationToken ct)
     {
-        int w = res.Width, h = res.Height, fps = plan.Options.FramesPerSecond;
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)w, (uint)h);
         input.FrameRate.Numerator = (uint)fps;
         input.FrameRate.Denominator = 1;
@@ -95,7 +174,7 @@ public sealed class VideoWriter : IVideoWriter
         var audioStream = sound is null ? null : new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, 1, 16));
         var source = audioStream is null ? new MediaStreamSource(videoStream) : new MediaStreamSource(videoStream, audioStream);
         source.BufferTime = TimeSpan.Zero;
-        source.Duration = TimeSpan.FromSeconds(plan.FrameCount / (double)fps);
+        source.Duration = TimeSpan.FromSeconds(frameCount / (double)fps);
         source.CanSeek = false;
         int next = 0, nextSound = 0;
         long frameTicks = TimeSpan.TicksPerSecond / fps;
@@ -106,14 +185,14 @@ public sealed class VideoWriter : IVideoWriter
                 e.Request.Sample = sound is null || ct.IsCancellationRequested ? null : SoundPiece(sound, ref nextSound);
                 return;
             }
-            if (next >= plan.FrameCount || ct.IsCancellationRequested)
+            if (next >= frameCount || ct.IsCancellationRequested)
             {
                 e.Request.Sample = null; // end of stream
                 return;
             }
             var deferral = e.Request.GetDeferral();
             int index = next++;
-            renderer.RenderAsync(plan, index, w, h).ContinueWith(t =>
+            render(index).ContinueWith(t =>
             {
                 try
                 {
@@ -155,7 +234,7 @@ public sealed class VideoWriter : IVideoWriter
         var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile).AsTask(ct).ConfigureAwait(false);
         if (!prepared.CanTranscode)
             throw new ExportException(ExportError.WriteFailed, large
-                ? $"This computer has no video encoder for {res.Width} × {res.Height}. Choose 4K or smaller, or install the HEVC video encoder."
+                ? $"This computer has no video encoder for {w} × {h}. Choose 4K or smaller, or install the HEVC video encoder."
                 : "This computer's video encoder could not be started (" + prepared.FailureReason + ").");
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);

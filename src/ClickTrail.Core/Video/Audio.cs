@@ -133,6 +133,26 @@ public static class SoundTrack
         return output;
     }
 
+    /// <summary>
+    /// A soft keyboard key sound (made here, no sound files): a short filtered noise burst with a low thump, a little
+    /// different each time (<paramref name="variant"/>) so typing does not sound mechanical.
+    /// </summary>
+    public static float[] Key(int variant)
+    {
+        int n = SampleRate * 30 / 1000;
+        var s = new float[n];
+        var random = new Random(9173 + variant * 31);
+        double pitch = 150 + random.NextDouble() * 60, level = 2600 + random.NextDouble() * 1200, prev = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)SampleRate;
+            double noise = random.NextDouble() * 2 - 1;
+            prev = prev * 0.55 + noise * 0.45; // softened clicks, less hiss
+            s[i] = (float)(level * (Math.Exp(-t * 260) * prev + 0.6 * Math.Exp(-t * 120) * Math.Sin(2 * Math.PI * pitch * t)));
+        }
+        return s;
+    }
+
     /// <summary>A soft mouse-click sound: two short decaying tones (made here, no sound files).</summary>
     public static float[] Click()
     {
@@ -158,4 +178,72 @@ public interface IVoiceModel
     /// <summary>Downloads and unpacks the model (progress 0 to 1). Nothing is kept unless it completes.</summary>
     Task DownloadAsync(IProgress<double>? progress, CancellationToken ct);
     void Remove();
+}
+
+/// <summary>The sound of a composed video: voice-over per scene, click sounds with each ripple, and music lowered under the voice.</summary>
+public static class CompositionSound
+{
+    /// <param name="narrations">Each scene's speech by scene index.</param>
+    /// <param name="music">Background music, or null.</param>
+    public static short[] Mix(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music)
+    {
+        int rate = SoundTrack.SampleRate;
+        var c = timeline.Composition;
+        int length = (int)Math.Ceiling(timeline.Duration * rate) + rate / 10;
+        var voice = new float[length];
+        var speaking = new bool[length];
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            double start = timeline.Starts[i];
+            if (narrations.TryGetValue(i, out var speech))
+            {
+                var s = speech.Normalize().Resample(rate).Samples;
+                int at = (int)((start + c.Scenes[i].NarrationStart) * rate);
+                for (int k = 0; k < s.Length && at + k < length; k++)
+                {
+                    voice[at + k] += s[k];
+                    speaking[at + k] = true;
+                }
+            }
+            int keyIndex = 0;
+            foreach (var at0 in timeline.KeyTimes(i))
+            {
+                var key = SoundTrack.Key(keyIndex++);
+                int at = (int)((start + at0) * rate);
+                for (int k = 0; k < key.Length && at + k < length; k++) voice[at + k] += key[k];
+            }
+            if (!c.Voice.ClickSounds) continue;
+            foreach (var o in c.Scenes[i].Overlays.Where(o => o.Type == OverlayType.Ripple))
+            {
+                var tick = SoundTrack.Click();
+                int at = (int)((start + o.Start) * rate);
+                for (int k = 0; k < tick.Length && at + k < length; k++) voice[at + k] += tick[k];
+            }
+        }
+        if (music is { Samples.Length: > 0 } m && c.Music is { } layer)
+        {
+            var tune = m.Resample(rate).Samples;
+            double gain = Math.Clamp(layer.Volume, 0, 1);
+            // The duck level follows the voice smoothly (a quarter second down, half a second back up).
+            double duck = 1, down = 1.0 / (0.25 * rate), up = 1.0 / (0.5 * rate);
+            int fade = rate; // one second in and out
+            for (int k = 0; k < length; k++)
+            {
+                double target = layer.Duck && Speaking(speaking, k, rate) ? 0.3 : 1;
+                duck = duck > target ? Math.Max(target, duck - down) : Math.Min(target, duck + up);
+                double edge = Math.Min(1, Math.Min(k / (double)fade, (length - k) / (double)fade));
+                voice[k] += (float)(tune[k % tune.Length] * gain * duck * edge);
+            }
+        }
+        var output = new short[length];
+        for (int k = 0; k < length; k++) output[k] = (short)Math.Clamp(Math.Round(voice[k]), short.MinValue, short.MaxValue);
+        return output;
+    }
+
+    /// <summary>True when the voice speaks near this sample (within a tenth of a second ahead), so ducking starts before the first word.</summary>
+    private static bool Speaking(bool[] speaking, int k, int rate)
+    {
+        int ahead = Math.Min(speaking.Length - 1, k + rate / 10);
+        return speaking[k] || speaking[ahead];
+    }
 }
