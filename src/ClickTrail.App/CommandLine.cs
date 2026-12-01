@@ -74,6 +74,10 @@ internal static class CommandLine
           ClickTrail video guide [--persona <id>] | personas | voices | templates
               How to write videos for ClickTrail (format, recipes, personas), the personas, the voices here,
               the video templates (designs with opening, closing, section cards and transitions).
+          ClickTrail video script <composition.json> [--out <file.md>]
+              What to read for each scene when you narrate the video yourself (scene-01.m4a, scene-02.m4a, …).
+          ClickTrail video match-voice <your-recording.m4a>
+              The built-in voices closest to your own voice (measured on this computer).
           ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
               Saves your own template (from a video you like, or a template file) for every later video.
           ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
@@ -133,6 +137,32 @@ internal static class CommandLine
                     return Print(VideoAuthoring.Guide(personas, VideoWriter().Voices, chosen, Core.Video.VideoTemplates.All()));
                 case "personas":
                     return Print(string.Join("\n", personas.Select(p => $"{p.Id,-20} {p.Name} — {p.Summary}")));
+                case "match-voice":
+                {
+                    // Which built-in voice sits closest to the user's own (by typical pitch). Nothing leaves the computer.
+                    if (input is null || !File.Exists(input)) return Print("Name a recording of your voice (.m4a, .wav or .mp3).", Usage);
+                    var mine = Windows.AudioFiles.ReadAsync(input).GetAwaiter().GetResult();
+                    if (Core.Video.VoiceAnalysis.MedianPitch(mine) is not { } pitch) return Print("Not enough speech was found in the recording.", Failed);
+                    var writer = new Windows.NaturalVoices();
+                    if (!writer.IsAvailable) return Print($"Your voice sits around {pitch:0} Hz. Download the natural voices (Settings > Video) to compare.");
+                    const string sample = "Hello everyone, and welcome. Today we are going to learn something really useful, step by step.";
+                    var ranked = new List<(string Voice, double Hz, double Distance)>();
+                    foreach (var v in writer.Voices)
+                    {
+                        if (writer.SpeakAsync(sample, v).GetAwaiter().GetResult() is { } speech && Core.Video.VoiceAnalysis.MedianPitch(speech) is { } hz)
+                            ranked.Add((v, hz, Core.Video.VoiceAnalysis.Semitones(pitch, hz)));
+                    }
+                    var lines = ranked.OrderBy(r => r.Distance).Take(6).Select(r => $"  {r.Voice,-36} {r.Hz,5:0} Hz   {r.Distance,4:0.0} semitones away");
+                    return Print($"Your voice sits around {pitch:0} Hz. Closest built-in voices:\n" + string.Join("\n", lines));
+                }
+                case "script":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name a composition (.json) to write the narration script for.", Usage);
+                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    if (output is null) return Print(c.RecordingScript());
+                    File.WriteAllText(output, c.RecordingScript(), new UTF8Encoding(false));
+                    return Print("Saved " + Path.GetFullPath(output));
+                }
                 case "templates":
                     return Print(string.Join("\n", Core.Video.VideoTemplates.All().Select(t => $"{t.Id,-20} {t.Name} — {t.Description}")) +
                                  "\n\nYour own templates: " + Core.Video.VideoTemplates.DefaultFolder);
@@ -180,6 +210,7 @@ internal static class CommandLine
                     if (!policy.AllowsFormat(Path.GetExtension(output).TrimStart('.').ToLowerInvariant()))
                         return Print("Your organisation does not allow saving this type.", Failed);
                     var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The composition has problems:\n• " + string.Join("\n• ", problems), Failed);
                     var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite).GetAwaiter().GetResult();

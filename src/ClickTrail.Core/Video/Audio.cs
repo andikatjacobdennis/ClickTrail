@@ -95,6 +95,9 @@ public interface INarrator
     IReadOnlyList<string> Voices { get; }
     /// <summary>The spoken text as sound; null when it could not be spoken.</summary>
     Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default);
+
+    /// <summary>The same, at a pace (1 = natural, 0.85 slower, 1.1 faster) where the voice supports it.</summary>
+    Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct) => SpeakAsync(text, voice, ct);
 }
 
 /// <summary>
@@ -235,6 +238,7 @@ public static class CompositionSound
                 voice[k] += (float)(tune[k % tune.Length] * gain * duck * edge);
             }
         }
+        if (c.Voice.Loudness) Loudness.Even(voice, speaking);
         var output = new short[length];
         for (int k = 0; k < length; k++) output[k] = (short)Math.Clamp(Math.Round(voice[k]), short.MinValue, short.MaxValue);
         return output;
@@ -259,15 +263,23 @@ public static class SpeechPhrasing
     private static readonly System.Text.RegularExpressions.Regex Boundary =
         new(@"(?<=[.!?:])\s+(?=[\p{Lu}\p{N}""'(])", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /// <summary>A deliberate pause written into narration as [pause] (to let a point land).</summary>
+    public const double MarkedPause = 0.8;
+
     public static IReadOnlyList<(string Text, double PauseAfter)> Phrases(string text)
     {
         var list = new List<(string, double)>();
-        foreach (var raw in Boundary.Split(text.Trim()))
+        var parts = System.Text.RegularExpressions.Regex.Split(text.Trim(), @"\s*\[pause\]\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        for (int p = 0; p < parts.Length; p++)
         {
-            var phrase = raw.Trim();
-            if (phrase.Length == 0) continue;
-            double pause = phrase[^1] switch { '?' => QuestionPause, ':' => ColonPause, _ => SentencePause };
-            list.Add((phrase, pause));
+            foreach (var raw in Boundary.Split(parts[p].Trim()))
+            {
+                var phrase = raw.Trim();
+                if (phrase.Length == 0) continue;
+                double pause = phrase[^1] switch { '?' => QuestionPause, ':' => ColonPause, _ => SentencePause };
+                list.Add((phrase, pause));
+            }
+            if (p < parts.Length - 1 && list.Count > 0) list[^1] = (list[^1].Item1, Math.Max(list[^1].Item2, MarkedPause));
         }
         return list;
     }
@@ -295,4 +307,140 @@ public static class SpeechPhrasing
         }
         return result;
     }
+}
+/// <summary>
+/// Makes a finished sound track as loud as video sites expect: the speech (where the voice talks) brought to about
+/// −16 dBFS RMS — close to the −14 LUFS sites play at — and peaks rounded off softly below −1 dBFS so nothing clips.
+/// </summary>
+public static class Loudness
+{
+    public const double TargetSpeechRms = 0.158 * 32767; // −16 dBFS
+    public const double Ceiling = 0.89 * 32767;          // −1 dBFS
+
+    /// <param name="samples">The mixed sound (16-bit range, as floats), changed in place.</param>
+    /// <param name="speaking">Where the voice talks; null to measure everything above near-silence.</param>
+    public static void Even(float[] samples, bool[]? speaking)
+    {
+        double sum = 0;
+        long count = 0;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            bool counted = speaking is null ? Math.Abs(samples[i]) > 300 : speaking[i];
+            if (!counted) continue;
+            sum += (double)samples[i] * samples[i];
+            count++;
+        }
+        if (count < 1000) return;
+        double rms = Math.Sqrt(sum / count);
+        if (rms < 1) return;
+        double gain = Math.Clamp(TargetSpeechRms / rms, 0.25, 6);
+        double knee = Ceiling * 0.85, room = Ceiling - knee;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double v = samples[i] * gain, a = Math.Abs(v);
+            if (a > knee) v = Math.Sign(v) * (knee + room * Math.Tanh((a - knee) / room));
+            samples[i] = (float)v;
+        }
+    }
+}
+
+/// <summary>
+/// Background music made by ClickTrail itself (no files, nothing to license): a warm four-chord progression with a
+/// soft bass, and for "bright" a light arpeggio on top. It repeats seamlessly and sits under the voice.
+/// </summary>
+public static class MusicBed
+{
+    public static readonly string[] Styles = { "calm", "bright" };
+
+    // C – G – Am – F, one chord every 3 seconds (80 beats a minute, four beats a chord).
+    private static readonly double[][] Chords =
+    {
+        new[] { 261.63, 329.63, 392.00 },
+        new[] { 246.94, 293.66, 392.00 },
+        new[] { 220.00, 261.63, 329.63 },
+        new[] { 220.00, 261.63, 349.23 },
+    };
+    private static readonly double[] Bass = { 65.41, 98.00, 110.00, 87.31 };
+    private const double ChordSeconds = 3.0;
+
+    public static PcmAudio Generate(string style, double seconds, int rate = 48_000)
+    {
+        bool bright = string.Equals(style, "bright", StringComparison.OrdinalIgnoreCase);
+        int n = (int)Math.Ceiling(Math.Max(1, seconds) * rate);
+        var mix = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)rate;
+            int chord = (int)(t / ChordSeconds) % Chords.Length;
+            double within = t % ChordSeconds;
+            // Each chord swells in and overlaps the next a little, so changes are smooth.
+            double env = Math.Min(1, within / 0.6) * Math.Min(1, (ChordSeconds - within) / 0.5 + 0.35);
+            double v = 0;
+            foreach (var f in Chords[chord])
+                v += Math.Sin(2 * Math.PI * f * t) * 0.6 + Math.Sin(2 * Math.PI * f * 1.003 * t) * 0.4 + 0.12 * Math.Sin(4 * Math.PI * f * t);
+            v *= 0.18 * env;
+            v += 0.32 * env * Math.Sin(2 * Math.PI * Bass[chord] * t);
+            if (bright)
+            {
+                // Eighth notes (0.375 s) up and down the chord, an octave higher, each one plucked and fading.
+                int step = (int)(within / 0.375);
+                double since = within - step * 0.375;
+                var notes = Chords[chord];
+                double f = notes[new[] { 0, 1, 2, 1 }[step % 4]] * 2;
+                v += 0.16 * Math.Exp(-since * 7) * Math.Sin(2 * Math.PI * f * t);
+            }
+            mix[i] = (float)v;
+        }
+        // Gentle low-pass for warmth.
+        float prev = 0;
+        for (int i = 0; i < n; i++) prev = mix[i] = prev + 0.35f * (mix[i] - prev);
+        float peak = mix.Max(x => Math.Abs(x));
+        var samples = new short[n];
+        for (int i = 0; i < n; i++) samples[i] = (short)(mix[i] / Math.Max(1e-6f, peak) * 14000);
+        return new PcmAudio(rate, samples);
+    }
+}
+/// <summary>Measures a voice: how high it sits (its typical pitch), to find the built-in voice closest to someone's own.</summary>
+public static class VoiceAnalysis
+{
+    /// <summary>
+    /// The median pitch in hertz of the voiced parts (autocorrelation over 40 ms frames, 70–400 Hz), or null when
+    /// too little of the sound is voice.
+    /// </summary>
+    public static double? MedianPitch(PcmAudio audio)
+    {
+        var a = audio.Resample(16_000).Samples;
+        int rate = 16_000, frame = rate * 40 / 1000, hop = frame / 2;
+        int minLag = rate / 400, maxLag = rate / 70;
+        double level = a.Length == 0 ? 0 : Math.Sqrt(a.Average(s => (double)s * s));
+        var pitches = new List<double>();
+        for (int start = 0; start + frame + maxLag < a.Length; start += hop)
+        {
+            double energy = 0;
+            for (int i = 0; i < frame; i++) energy += (double)a[start + i] * a[start + i];
+            if (Math.Sqrt(energy / frame) < level * 0.6) continue; // quiet: not speech
+            double best = 0;
+            int bestLag = 0;
+            for (int lag = minLag; lag <= maxLag; lag++)
+            {
+                double sum = 0, e1 = 0, e2 = 0;
+                for (int i = 0; i < frame; i++)
+                {
+                    double x = a[start + i], y = a[start + i + lag];
+                    sum += x * y;
+                    e1 += x * x;
+                    e2 += y * y;
+                }
+                double r = sum / Math.Sqrt(e1 * e2 + 1e-9);
+                if (r > best) { best = r; bestLag = lag; }
+            }
+            if (best > 0.55 && bestLag > 0) pitches.Add(rate / (double)bestLag);
+        }
+        if (pitches.Count < 10) return null;
+        pitches.Sort();
+        return pitches[pitches.Count / 2];
+    }
+
+    /// <summary>How far apart two pitches sound (in semitones).</summary>
+    public static double Semitones(double a, double b) => Math.Abs(12 * Math.Log2(a / b));
 }

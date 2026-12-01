@@ -36,6 +36,8 @@ public sealed class SystemNarrator : INarrator
             // No pauses added at the start and end: the video's timing places the speech.
             synth.Options.AppendedSilence = SpeechAppendedSilence.Min;
             synth.Options.PunctuationSilence = SpeechPunctuationSilence.Min;
+            // [pause] marks a deliberate pause; these voices pause at a comma.
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*\[pause\]\s*", ", ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             using var stream = await synth.SynthesizeTextToStreamAsync(text).AsTask(ct).ConfigureAwait(false);
             using var reader = stream.AsStreamForRead();
             using var ms = new MemoryStream();

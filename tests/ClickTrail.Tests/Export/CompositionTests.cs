@@ -308,7 +308,7 @@ public sealed partial class VideoTests
         var c = new VideoComposition
         {
             Music = new MusicLayer { File = "x.wav", Volume = 0.5, Duck = true },
-            Voice = new VoiceLayer { ClickSounds = false },
+            Voice = new VoiceLayer { ClickSounds = false, Loudness = false },   // measure the ducking alone
             Scenes = { new Scene { Kind = SceneKind.Card, Title = "A", Seconds = 6, Narration = "x" } },
         };
         var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 2 });

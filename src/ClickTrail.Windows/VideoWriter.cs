@@ -52,18 +52,31 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         if (problems.Count > 0)
             throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
 
+        // Narration: your own recording when a scene has one, otherwise the computer's voice at the scene's pace.
         var narrations = new Dictionary<int, PcmAudio>();
-        if (composition.Scenes.Any(s => !string.IsNullOrWhiteSpace(s.Narration)))
+        for (int i = 0; i < composition.Scenes.Count; i++)
+        {
+            if (composition.RecordingFor(i) is not { } file) continue;
+            try { narrations[i] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new ExportException(ExportError.WriteFailed, $"The recording for scene {i + 1} could not be read ({ex.Message}).");
+            }
+        }
+        var toSpeak = Enumerable.Range(0, composition.Scenes.Count)
+            .Where(i => !narrations.ContainsKey(i) && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
+        if (toSpeak.Count > 0)
         {
             if (_narrator is not { IsAvailable: true })
-                throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the narration. Add a voice (Settings > Video), or remove the narration.");
+                throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the narration. Add a voice (Settings > Video), record the narration yourself, or remove it.");
             var voice = composition.Voice.Name;
             if (voice is null && Personas.Find(composition.Voice.Persona)?.Voice is { } preferred && _narrator.Voices.Contains(preferred)) voice = preferred;
-            for (int i = 0; i < composition.Scenes.Count; i++)
+            foreach (var i in toSpeak)
             {
                 ct.ThrowIfCancellationRequested();
-                if (composition.Scenes[i].Narration is not { } text || string.IsNullOrWhiteSpace(text)) continue;
-                if (_narrator.SpeakAsync(VideoText.ForSpeech(composition.Voice.Spoken(text)), voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                var scene = composition.Scenes[i];
+                double pace = scene.Pace ?? composition.Voice.Pace;
+                if (_narrator.SpeakAsync(VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!)), voice, pace, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
                     narrations[i] = speech;
             }
         }
@@ -78,6 +91,10 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             {
                 throw new ExportException(ExportError.WriteFailed, "The music could not be read (" + ex.Message + "). Use a 16-bit WAV file.");
             }
+        }
+        else if (composition.Music is { Style: { Length: > 0 } style })
+        {
+            music = MusicBed.Generate(style, timeline.Duration + 1);
         }
         bool clicks = composition.Voice.ClickSounds && composition.Scenes.Any(s => s.Overlays.Any(o => o.Type == OverlayType.Ripple));
         short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music) : null;

@@ -582,64 +582,148 @@ public sealed partial class CompositionRenderer : IDisposable
     private static readonly Color CodeNumber = Color.FromRgb(0xF2, 0xCC, 0x60);
     private static readonly Color CodeMethod = Color.FromRgb(0xD2, 0xA8, 0xFF);
 
+    private static readonly Typeface PlainCode = new(new FontFamily("Consolas, Cascadia Mono, Courier New"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+
+    /// <summary>
+    /// A code window in a Windows look: a title bar with the file name and the minimise, maximise and close buttons.
+    /// "Dark": a dark editor with line numbers and syntax colours. "Plain": the light plain-text editor look — menu bar
+    /// (File, Edit, View), black text on white, no colours, and a status bar with the caret's line and column.
+    /// Code is typed in line by line when revealing, with a blinking caret.
+    /// </summary>
     private void DrawCode(DrawingContext dc, int index, Scene s, double local)
     {
         var lines = CompositionTimeline.CodeLines(s);
+        bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
+        bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var area = ContentArea();
-        double chrome = 52 * U;
-        int longest = Math.Max(20, lines.Max(l => l.Length) + 5);
-        double size = Math.Min(34 * U, Math.Min((area.Height - chrome - 40 * U) / (lines.Length * 1.5), (area.Width - 60 * U) / (longest * 0.6)));
+        double titleBar = 44 * U, menuBar = plain ? 36 * U : 0, statusBar = plain ? 32 * U : 0;
+        double chrome = titleBar + menuBar;
+        int longest = Math.Max(24, lines.Max(l => l.Length) + (plain ? 3 : 5));
+        double size = Math.Min(34 * U, Math.Min((area.Height - chrome - statusBar - 40 * U) / (lines.Length * 1.5), (area.Width - 60 * U) / (longest * 0.6)));
         size = Math.Max(10 * U, size);
         double lineHeight = size * 1.5;
-        double panelW = Math.Min(area.Width, longest * size * 0.6 + 60 * U + 40 * U);
-        double panelH = Math.Min(area.Height, chrome + lines.Length * lineHeight + 40 * U);
+        double panelW = Math.Min(area.Width, longest * size * 0.6 + (plain ? 50 : 100) * U);
+        double panelH = Math.Min(area.Height, chrome + lines.Length * lineHeight + 40 * U + statusBar);
         var panel = new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH);
+        double corner = 8 * U;
 
         for (int i = 1; i <= 8; i++)
         {
             var r = panel;
             r.Inflate(i * 3 * U, i * 3 * U);
             r.Offset(0, i * 1.5 * U);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, 18 * U + i * 3 * U, 18 * U + i * 3 * U);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, corner + i * 3 * U, corner + i * 3 * U);
         }
-        dc.DrawRoundedRectangle(new SolidColorBrush(CodeBack), new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.5 * U), panel, 18 * U, 18 * U);
-        // Window bar: three dots and the file name.
-        var dots = new[] { Color.FromRgb(0xFF, 0x5F, 0x57), Color.FromRgb(0xFE, 0xBC, 0x2E), Color.FromRgb(0x28, 0xC8, 0x40) };
-        for (int i = 0; i < 3; i++) dc.DrawEllipse(new SolidColorBrush(dots[i]), null, new Point(panel.X + 28 * U + i * 24 * U, panel.Y + chrome / 2), 7 * U, 7 * U);
-        if (s.Title is { Length: > 0 } name)
-        {
-            var t = Text(name, 22 * U, new SolidColorBrush(CodeComment), SemiBold, panel.Width * 0.6, 1);
-            dc.DrawText(t, new Point(panel.X + (panel.Width - t.Width) / 2, panel.Y + (chrome - t.Height) / 2));
-        }
-        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), 1 * U), new Point(panel.X, panel.Y + chrome), new Point(panel.Right, panel.Y + chrome));
+        var frameColour = plain ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1F, 0x1F, 0x1F);
+        var editorColour = plain ? Colors.White : CodeBack;
+        var chromeText = plain ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xE8, 0xE8, 0xE8);
+        dc.PushClip(new RectangleGeometry(panel, corner, corner));
+        dc.DrawRectangle(new SolidColorBrush(frameColour), null, panel);
+        var editor = new Rect(panel.X, panel.Y + chrome, panel.Width, panel.Height - chrome - statusBar);
+        dc.DrawRectangle(new SolidColorBrush(editorColour), null, editor);
 
-        // Typed in line by line when revealing, with a caret at the end of the line being typed.
+        // Title bar: a document icon and the file name on the left, window buttons on the right.
+        double iconX = panel.X + 18 * U, iconY = panel.Y + (titleBar - 20 * U) / 2;
+        var page = new StreamGeometry();
+        using (var g = page.Open())
+        {
+            g.BeginFigure(new Point(iconX, iconY), true, true);
+            g.LineTo(new Point(iconX + 11 * U, iconY), true, true);
+            g.LineTo(new Point(iconX + 16 * U, iconY + 5 * U), true, true);
+            g.LineTo(new Point(iconX + 16 * U, iconY + 20 * U), true, true);
+            g.LineTo(new Point(iconX, iconY + 20 * U), true, true);
+        }
+        dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), null, page);
+        for (int i = 0; i < 3; i++)
+            dc.DrawRectangle(Brushes.White, null, new Rect(iconX + 3 * U, iconY + 8 * U + i * 4 * U, 10 * U, 1.6 * U));
+        var title = Text(s.Title is { Length: > 0 } n ? n : console ? "Terminal" : "Untitled", 20 * U, new SolidColorBrush(chromeText), Regular, panel.Width * 0.6, 1);
+        dc.DrawText(title, new Point(iconX + 28 * U, panel.Y + (titleBar - title.Height) / 2));
+        var glyph = new Pen(new SolidColorBrush(chromeText), 1.4 * U);
+        double bw = 46 * U, cy = panel.Y + titleBar / 2, right = panel.Right;
+        double bx = right - bw * 3 + bw / 2;
+        dc.DrawLine(glyph, new Point(bx - 6 * U, cy), new Point(bx + 6 * U, cy));                                   // minimise
+        bx += bw;
+        dc.DrawRectangle(null, glyph, new Rect(bx - 6 * U, cy - 6 * U, 12 * U, 12 * U));                           // maximise
+        bx += bw;
+        dc.DrawLine(glyph, new Point(bx - 6 * U, cy - 6 * U), new Point(bx + 6 * U, cy + 6 * U));                  // close
+        dc.DrawLine(glyph, new Point(bx - 6 * U, cy + 6 * U), new Point(bx + 6 * U, cy - 6 * U));
+
+        if (plain)
+        {
+            double mx = panel.X + 18 * U;
+            foreach (var item in new[] { "File", "Edit", "View" })
+            {
+                var m = Text(item, 18 * U, new SolidColorBrush(chromeText), Regular, 200 * U, 1);
+                dc.DrawText(m, new Point(mx, panel.Y + titleBar + (menuBar - m.Height) / 2));
+                mx += m.Width + 26 * U;
+            }
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), new Point(panel.X, editor.Y), new Point(panel.Right, editor.Y));
+        }
+
+        // The text, typed in when revealing.
         double shown = _timeline.CodeShown(index, local);
-        double top = panel.Y + chrome + 20 * U;
-        double gutter = panel.X + 20 * U;
-        double codeX = gutter + size * 0.6 * 4;
+        double top = editor.Y + 20 * U;
+        double codeX = plain ? panel.X + 22 * U : panel.X + 20 * U + size * 0.6 * 4;
         var highlight = s.HighlightLines ?? new List<int>();
         var keywords = Keywords(s.Language);
-        dc.PushClip(new RectangleGeometry(panel, 18 * U, 18 * U));
+        int caretLine = 1, caretCol = 1;
         for (int i = 0; i < lines.Length; i++)
         {
             double y = top + i * lineHeight;
             if (highlight.Contains(i + 1))
             {
-                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B)), null, new Rect(panel.X, y - size * 0.15, panel.Width, lineHeight));
+                var band = plain ? Color.FromRgb(0xFF, 0xF1, 0xB8) : Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B);
+                dc.DrawRectangle(new SolidColorBrush(band), null, new Rect(panel.X, y - size * 0.15, panel.Width, lineHeight));
                 dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(panel.X, y - size * 0.15, 5 * U, lineHeight));
             }
             if (i >= Math.Ceiling(shown)) continue;
-            var number = Text((i + 1).ToString(CultureInfo.InvariantCulture), size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1);
-            dc.DrawText(number, new Point(codeX - number.Width - size, y));
+            if (!plain)
+            {
+                var number = Text((i + 1).ToString(CultureInfo.InvariantCulture), size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1);
+                dc.DrawText(number, new Point(codeX - number.Width - size, y));
+            }
             var line = lines[i];
             int visible = i < Math.Floor(shown) ? line.Length : (int)(line.Length * (shown - Math.Floor(shown)));
-            double endX = DrawCodeLine(dc, line[..Math.Clamp(visible, 0, line.Length)], new Point(codeX, y), size, keywords);
+            var part = line[..Math.Clamp(visible, 0, line.Length)];
+            double endX = plain ? DrawPlainLine(dc, part, new Point(codeX, y), size) : DrawCodeLine(dc, part, new Point(codeX, y), size, keywords);
             bool typing = s.Reveal && shown < lines.Length && i == (int)Math.Floor(shown);
-            if (typing && (int)(local * 2.5) % 2 == 0)
-                dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(endX + 1 * U, y + size * 0.05, 2.5 * U, size * 1.2));
+            if (typing)
+            {
+                (caretLine, caretCol) = (i + 1, part.Length + 1);
+                if ((int)(local * 2.5) % 2 == 0)
+                    dc.DrawRectangle(plain ? new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)) : new SolidColorBrush(Accent), null,
+                        new Rect(endX + 1 * U, y + size * 0.05, (plain ? 1.6 : 2.5) * U, size * 1.2));
+            }
+            else if (i == lines.Length - 1) (caretLine, caretCol) = (i + 1, part.Length + 1);
+        }
+
+        if (plain)
+        {
+            var bar = new Rect(panel.X, panel.Bottom - statusBar, panel.Width, statusBar);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), bar.TopLeft, bar.TopRight);
+            var status = Text($"Ln {caretLine}, Col {caretCol}        100%        Windows (CRLF)        UTF-8", 16 * U,
+                new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A)), Regular, panel.Width, 1);
+            dc.DrawText(status, new Point(bar.Right - status.Width - 20 * U, bar.Y + (statusBar - status.Height) / 2));
         }
         dc.Pop();
+        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
+    }
+
+    /// <summary>Plain-editor text: one colour, no highlighting. Returns where the line ends (for the caret).</summary>
+    private double DrawPlainLine(DrawingContext dc, string line, Point at, double size)
+    {
+        if (line.Length == 0) return at.X;
+        var t = Text(line, size, new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)), PlainCode, 10000, 1);
+        t.Trimming = TextTrimming.None;
+        dc.DrawText(t, at);
+        return at.X + t.WidthIncludingTrailingWhitespace;
+    }
+
+    /// <summary>A prompt line: "> …", "$ …", "C:\folder> …" or "PS C:\folder> …".</summary>
+    internal static bool IsPrompt(string line)
+    {
+        var t = line.TrimStart();
+        return t.StartsWith('>') || t.StartsWith('$') || Regex.IsMatch(t, @"^(PS )?[A-Za-z]:\\[^>]*>");
     }
 
     /// <returns>Where the line ends (for the caret).</returns>
@@ -648,7 +732,7 @@ public sealed partial class CompositionRenderer : IDisposable
         double x = at.X;
         // Console output: plain terminal text, the prompt line ("> …" or "$ …") in the accent colour.
         var pieces = ReferenceEquals(keywords, ConsoleWords)
-            ? new[] { (line, line.TrimStart().StartsWith('>') || line.TrimStart().StartsWith('$') ? Accent : CodeConsole) }
+            ? new[] { (line, IsPrompt(line) ? Accent : CodeConsole) }
             : Tokens(line, keywords);
         foreach (var (text, colour) in pieces)
         {
@@ -669,9 +753,12 @@ public sealed partial class CompositionRenderer : IDisposable
     private static readonly Color NodeNote = Color.FromRgb(0xFD, 0xE6, 0x8A);
 
     /// <summary>
-    /// Boxes appear one by one (fade and grow), then arrows draw themselves from box to box in their relationship's
-    /// notation: a hollow triangle for inherits (dashed for implements), an open arrow for uses and calls (dashed for
-    /// creates), a diamond at the owner for contains.
+    /// A class diagram in UML 2 notation, animated: classes appear one by one (fade and grow), then the relationships
+    /// draw themselves. Classes have a name compartment («interface» above interface names, abstract names and
+    /// operations in italics, object names underlined) and, when given, attribute and operation compartments. Arrows:
+    /// generalization (solid, hollow triangle), realization (dashed, hollow triangle), association (solid, open arrow),
+    /// dependency and «create» (dashed, open arrow), composition (filled diamond) and aggregation (hollow diamond) at the
+    /// owner, with multiplicities near the ends. Notes have a folded corner.
     /// </summary>
     private void DrawDiagram(DrawingContext dc, Scene s, double local)
     {
@@ -682,7 +769,8 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         var area = ContentArea();
         var boxes = new Dictionary<string, Rect>(StringComparer.Ordinal);
-        var drawn = new List<(DiagramNode Node, Rect Box, FormattedText Title, List<FormattedText> Lines, Color Colour)>();
+        var drawn = new List<(DiagramNode Node, Rect Box, FormattedText Title, List<List<FormattedText>> Compartments, Color Colour)>();
+        var dark = new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27));
         foreach (var n in s.Nodes)
         {
             var colour = ColourOf(n.Color, n.Kind switch
@@ -693,21 +781,38 @@ public sealed partial class CompositionRenderer : IDisposable
                 NodeKind.Note => NodeNote,
                 _ => Accent,
             });
-            var title = Text(n.Title, 28 * U, n.Kind == NodeKind.Note ? new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27)) : Brushes.White,
-                n.Kind is NodeKind.Interface or NodeKind.Abstract ? new Typeface(Ui, FontStyles.Italic, FontWeights.Bold, FontStretches.Normal) : Bold,
-                _width * 0.3, 2);
-            var lines = n.Lines.Select(l => Text(l, 21 * U, n.Kind == NodeKind.Note ? new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)) : new SolidColorBrush(CodeText),
-                n.Kind == NodeKind.Note ? Regular : Code, _width * 0.3, 2)).ToList();
-            double pad = 16 * U;
-            double stereotype = n.Kind is NodeKind.Interface or NodeKind.Abstract ? 22 * U : 0;
-            double w = Math.Max(200 * U, Math.Max(title.Width, lines.Count == 0 ? 0 : lines.Max(l => l.Width)) + pad * 2);
-            double h = pad + stereotype + title.Height + pad + (lines.Count == 0 ? 0 : 8 * U + lines.Sum(l => l.Height + 4 * U) + pad * 0.6);
+            bool note = n.Kind == NodeKind.Note;
+            var titleFace = n.Kind == NodeKind.Abstract ? new Typeface(Ui, FontStyles.Italic, FontWeights.Bold, FontStretches.Normal) : Bold;
+            var title = Text(n.Title, 28 * U, note ? dark : Brushes.White, titleFace, _width * 0.3, 2);
+            if (n.Kind == NodeKind.Object) title.SetTextDecorations(TextDecorations.Underline);
+
+            FormattedText Member(string text)
+            {
+                bool isAbstract = text.TrimEnd().EndsWith("{abstract}", StringComparison.OrdinalIgnoreCase);
+                var shown = isAbstract ? text.TrimEnd()[..^"{abstract}".Length].TrimEnd() : text;
+                var face = note ? Regular : isAbstract ? new Typeface(Mono, FontStyles.Italic, FontWeights.Normal, FontStretches.Normal) : Code;
+                return Text(shown, 21 * U, note ? new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)) : new SolidColorBrush(CodeText), face, _width * 0.32, 2);
+            }
+            var compartments = new List<List<FormattedText>>();
+            if (n.Attributes is not null || n.Operations is not null)
+            {
+                compartments.Add((n.Attributes ?? new List<string>()).Select(Member).ToList());
+                compartments.Add((n.Operations ?? new List<string>()).Select(Member).ToList());
+            }
+            else if (n.Lines.Count > 0) compartments.Add(n.Lines.Select(Member).ToList());
+
+            double pad = 14 * U;
+            double stereotype = n.Kind == NodeKind.Interface ? 22 * U : 0;
+            double widest = compartments.SelectMany(c => c).Select(l => l.Width).DefaultIfEmpty(0).Max();
+            double w = Math.Max(190 * U, Math.Max(title.Width, widest) + pad * 2);
+            double h = pad + stereotype + title.Height + pad + compartments.Sum(c => Math.Max(c.Sum(l => l.Height + 3 * U), 10 * U) + pad);
             var box = new Rect(area.X + area.Width * n.X - w / 2, area.Y + area.Height * n.Y - h / 2, w, h);
             boxes[n.Id] = box;
-            drawn.Add((n, box, title, lines, colour));
+            drawn.Add((n, box, title, compartments, colour));
         }
 
-        // Arrows under the boxes.
+        // Relationships under the classes.
+        var line = Color.FromRgb(0xCB, 0xD5, 0xE1);
         foreach (var e in s.Edges)
         {
             if (!boxes.TryGetValue(e.From, out var from) || !boxes.TryGetValue(e.To, out var to)) continue;
@@ -715,62 +820,71 @@ public sealed partial class CompositionRenderer : IDisposable
             if (grow <= 0) continue;
             var a = Edge(from, Centre(to));
             var b = Edge(to, Centre(from));
-            var tip = new Point(a.X + (b.X - a.X) * grow, a.Y + (b.Y - a.Y) * grow);
-            bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates;
-            var colour = Color.FromRgb(0xCB, 0xD5, 0xE1);
-            var pen = new Pen(new SolidColorBrush(colour), 3 * U) { DashStyle = dashed ? new DashStyle(new double[] { 3, 2 }, 0) : DashStyles.Solid };
             var d = b - a;
             if (d.Length < 1) continue;
             d.Normalize();
             var side = new Vector(-d.Y, d.X);
             double head = 20 * U;
+            bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
             bool triangle = e.Style is EdgeStyle.Inherits or EdgeStyle.Implements;
+            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates;
+            var pen = new Pen(new SolidColorBrush(line), 2.5 * U) { DashStyle = dashed ? new DashStyle(new double[] { 4, 3 }, 0) : DashStyles.Solid };
+            var tip = new Point(a.X + (b.X - a.X) * grow, a.Y + (b.Y - a.Y) * grow);
             var lineEnd = grow >= 1 && triangle ? b - d * head : tip;
-            var lineStart = e.Style == EdgeStyle.Contains ? a + d * head * 1.6 : a;
+            var lineStart = diamond ? a + d * head * 1.6 : a;
             dc.DrawLine(pen, lineStart, lineEnd);
-            if (e.Style == EdgeStyle.Contains)
+            if (diamond)
             {
-                var diamond = new StreamGeometry();
-                using (var g = diamond.Open())
+                var g = new StreamGeometry();
+                using (var c = g.Open())
                 {
-                    g.BeginFigure(a, true, true);
-                    g.LineTo(a + d * head * 0.8 + side * head * 0.45, true, true);
-                    g.LineTo(a + d * head * 1.6, true, true);
-                    g.LineTo(a + d * head * 0.8 - side * head * 0.45, true, true);
+                    c.BeginFigure(a, true, true);
+                    c.LineTo(a + d * head * 0.8 + side * head * 0.45, true, true);
+                    c.LineTo(a + d * head * 1.6, true, true);
+                    c.LineTo(a + d * head * 0.8 - side * head * 0.45, true, true);
                 }
-                dc.DrawGeometry(new SolidColorBrush(colour), null, diamond);
+                dc.DrawGeometry(e.Style == EdgeStyle.Contains ? new SolidColorBrush(line) : new SolidColorBrush(NodeBack), new Pen(new SolidColorBrush(line), 2.5 * U), g);
             }
-            if (grow >= 1)
+            if (grow < 1) continue;
+            var arrow = new StreamGeometry();
+            using (var c = arrow.Open())
             {
-                var geometry = new StreamGeometry();
-                using (var g = geometry.Open())
+                if (triangle)
                 {
-                    if (triangle)
-                    {
-                        g.BeginFigure(b, true, true);
-                        g.LineTo(b - d * head + side * head * 0.6, true, true);
-                        g.LineTo(b - d * head - side * head * 0.6, true, true);
-                    }
-                    else
-                    {
-                        g.BeginFigure(b - d * head + side * head * 0.55, false, false);
-                        g.LineTo(b, true, true);
-                        g.LineTo(b - d * head - side * head * 0.55, true, true);
-                    }
+                    c.BeginFigure(b, true, true);
+                    c.LineTo(b - d * head + side * head * 0.6, true, true);
+                    c.LineTo(b - d * head - side * head * 0.6, true, true);
                 }
-                dc.DrawGeometry(triangle ? new SolidColorBrush(NodeBack) : null, new Pen(new SolidColorBrush(colour), 3 * U) { LineJoin = PenLineJoin.Round }, geometry);
-                if (e.Label is { Length: > 0 } label)
+                else if (!diamond)
                 {
-                    var t = Text(label, 20 * U, new SolidColorBrush(colour), SemiBold, _width * 0.25, 1);
-                    var mid = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
-                    var tag = new Rect(mid.X - t.Width / 2 - 8 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 16 * U, t.Height + 6 * U);
-                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, tag, 6 * U, 6 * U);
-                    dc.DrawText(t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
+                    c.BeginFigure(b - d * head + side * head * 0.55, false, false);
+                    c.LineTo(b, true, true);
+                    c.LineTo(b - d * head - side * head * 0.55, true, true);
                 }
             }
+            dc.DrawGeometry(triangle ? new SolidColorBrush(NodeBack) : null, new Pen(new SolidColorBrush(line), 2.5 * U) { LineJoin = PenLineJoin.Miter }, arrow);
+
+            var label = e.Label ?? (e.Style == EdgeStyle.Creates ? "«create»" : null);
+            if (label is { Length: > 0 })
+            {
+                var t = Text(label, 20 * U, new SolidColorBrush(line), SemiBold, _width * 0.25, 1);
+                var mid = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                var tag = new Rect(mid.X - t.Width / 2 - 8 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 16 * U, t.Height + 6 * U);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, tag, 6 * U, 6 * U);
+                dc.DrawText(t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
+            }
+            void Multiplicity(string? text, Point end, Vector inward)
+            {
+                if (text is not { Length: > 0 }) return;
+                var m = Text(text, 19 * U, new SolidColorBrush(line), SemiBold, 200 * U, 1);
+                var at = end + inward * 26 * U + side * 16 * U;
+                dc.DrawText(m, new Point(at.X - m.Width / 2, at.Y - m.Height / 2));
+            }
+            Multiplicity(e.FromMultiplicity, a, d);
+            Multiplicity(e.ToMultiplicity, b, -d);
         }
 
-        foreach (var (n, box, title, lines, colour) in drawn)
+        foreach (var (n, box, title, compartments, colour) in drawn)
         {
             double appear = VideoPlan.Ease(Math.Clamp((local - n.Appear) / 0.45, 0, 1));
             if (appear <= 0) continue;
@@ -779,27 +893,55 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.PushOpacity(appear);
             var shadow = box;
             shadow.Offset(0, 6 * U);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), null, shadow, 14 * U, 14 * U);
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), null, shadow);
             bool note = n.Kind == NodeKind.Note;
-            dc.DrawRoundedRectangle(new SolidColorBrush(note ? colour : NodeBack), new Pen(new SolidColorBrush(colour), 2.5 * U), box, 14 * U, 14 * U);
-            double pad = 16 * U, y = box.Y + pad;
-            if (n.Kind is NodeKind.Interface or NodeKind.Abstract)
+            var border = new Pen(new SolidColorBrush(colour), 2.5 * U) { LineJoin = PenLineJoin.Miter };
+            if (note)
             {
-                var st = Text(n.Kind == NodeKind.Interface ? "«interface»" : "«abstract»", 18 * U, new SolidColorBrush(colour), Regular, box.Width, 1);
+                // A UML note: a rectangle with its top-right corner folded down.
+                double fold = 18 * U;
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(box.TopLeft, true, true);
+                    c.LineTo(new Point(box.Right - fold, box.Top), true, true);
+                    c.LineTo(new Point(box.Right, box.Top + fold), true, true);
+                    c.LineTo(box.BottomRight, true, true);
+                    c.LineTo(box.BottomLeft, true, true);
+                }
+                dc.DrawGeometry(new SolidColorBrush(colour), null, g);
+                var corner = new StreamGeometry();
+                using (var c = corner.Open())
+                {
+                    c.BeginFigure(new Point(box.Right - fold, box.Top), true, true);
+                    c.LineTo(new Point(box.Right - fold, box.Top + fold), true, true);
+                    c.LineTo(new Point(box.Right, box.Top + fold), true, true);
+                }
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x40, 0, 0, 0)), null, corner);
+            }
+            else dc.DrawRectangle(new SolidColorBrush(NodeBack), border, box);
+
+            double pad = 14 * U, y = box.Y + pad;
+            if (n.Kind == NodeKind.Interface)
+            {
+                var st = Text("«interface»", 18 * U, new SolidColorBrush(colour), Regular, box.Width, 1);
                 dc.DrawText(st, new Point(box.X + (box.Width - st.Width) / 2, y));
                 y += 22 * U;
             }
-            dc.DrawText(title, new Point(box.X + (box.Width - title.Width) / 2, y));
+            bool left = note;
+            dc.DrawText(title, new Point(left ? box.X + pad : box.X + (box.Width - title.Width) / 2, y));
             y += title.Height + pad;
-            if (lines.Count > 0)
+            foreach (var compartment in compartments)
             {
-                if (!note) dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x80, colour.R, colour.G, colour.B)), 1.5 * U), new Point(box.X, y - pad / 2), new Point(box.Right, y - pad / 2));
-                y += 8 * U - pad / 2;
-                foreach (var l in lines)
+                if (!note) dc.DrawLine(new Pen(new SolidColorBrush(colour), 1.5 * U), new Point(box.X, y - pad / 2), new Point(box.Right, y - pad / 2));
+                y += pad / 2 - 2 * U;
+                foreach (var l in compartment)
                 {
                     dc.DrawText(l, new Point(box.X + pad, y));
-                    y += l.Height + 4 * U;
+                    y += l.Height + 3 * U;
                 }
+                if (compartment.Count == 0) y += 10 * U;
+                y += pad / 2 + 2 * U;
             }
             dc.Pop();
             dc.Pop();

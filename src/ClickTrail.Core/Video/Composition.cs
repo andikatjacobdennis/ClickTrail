@@ -100,6 +100,11 @@ public sealed class VideoComposition
         foreach (var colour in new[] { ("canvas.background", Canvas.Background), ("canvas.background2", Canvas.Background2), ("brand.accent", Brand.Accent) })
             if (colour.Item2 is { } v && Colour.Parse(v) is null) yield return $"\"{colour.Item1}\" must be a colour like \"#1E293B\".";
         if (Music is { } m && (m.Volume is < 0 or > 1)) yield return "\"music.volume\" must be between 0 and 1.";
+        if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
+            yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
+        if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
+        foreach (var (s, i) in Scenes.Select((s, i) => (s, i)))
+            if (s.Pace is < 0.5 or > 2) yield return $"Scene {i + 1}: \"pace\" must be between 0.5 and 2.";
         if (Scenes.Count == 0) yield return "Add at least one scene.";
         for (int i = 0; i < Scenes.Count; i++)
         {
@@ -155,6 +160,52 @@ public sealed class VideoComposition
         }
     }
 
+    /// <summary>Makes file paths in the composition (images, recordings, music, logo) relative to <paramref name="folder"/> absolute.</summary>
+    public void ResolvePaths(string folder)
+    {
+        string? Full(string? p) => string.IsNullOrWhiteSpace(p) || Path.IsPathFullyQualified(p) ? p : Path.GetFullPath(Path.Combine(folder, p));
+        Brand.Logo = Full(Brand.Logo);
+        Voice.Recordings = Full(Voice.Recordings);
+        Recording = Full(Recording);
+        if (Music is { File.Length: > 0 } m) m.File = Full(m.File)!;
+        foreach (var s in Scenes)
+        {
+            s.Image = Full(s.Image);
+            s.NarrationFile = Full(s.NarrationFile);
+        }
+    }
+
+    /// <summary>Your own recording for scene <paramref name="index"/> (0-based): its narrationFile, or scene-NN.wav in the recordings folder.</summary>
+    public string? RecordingFor(int index)
+    {
+        var s = Scenes[index];
+        if (s.NarrationFile is { Length: > 0 } f && System.IO.File.Exists(f)) return f;
+        if (Voice.Recordings is { Length: > 0 } folder)
+            foreach (var ext in new[] { ".wav", ".m4a", ".mp3", ".wma", ".aac" })
+            {
+                var path = Path.Combine(folder, $"scene-{index + 1:00}{ext}");
+                if (System.IO.File.Exists(path)) return path;
+            }
+        return null;
+    }
+
+    /// <summary>What to read for each recording when you narrate the video yourself.</summary>
+    public string RecordingScript()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("# Narration script: ").Append(Title ?? "video").Append("\n\n")
+          .Append("Record each part as its own file (.m4a from the sound recorder, .wav or .mp3), named as shown, in one folder; then set \"voice\": { \"recordings\": \"that folder\" }.\n")
+          .Append("Pause briefly where you see [pause]. Scenes you do not record are spoken by the computer's voice.\n\n");
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(Scenes[i].Narration)) continue;
+            sb.Append("## scene-").Append((i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture)).Append(".wav");
+            if ((Scenes[i].Chapter ?? Scenes[i].Title) is { Length: > 0 } t) sb.Append(" — ").Append(t);
+            sb.Append("\n\n").Append(Scenes[i].Narration!.Trim()).Append("\n\n");
+        }
+        return sb.ToString();
+    }
+
     public (int Width, int Height) Size =>
         Canvas.Width is { } w && Canvas.Height is { } h ? (w, h) : VideoResolution.Find(Canvas.Resolution) is var r ? (r.Width, r.Height) : (1920, 1080);
 }
@@ -170,6 +221,8 @@ public sealed class CanvasLayer
     public string Background { get; set; } = "#1E293B";
     /// <summary>The bottom of the background gradient; null for a plain colour.</summary>
     public string? Background2 { get; set; } = "#0F172A";
+    /// <summary>How code windows look: "dark" (an editor with line numbers and colours) or "plain" (the light plain-text editor look).</summary>
+    public CodeWindow CodeWindow { get; set; } = CodeWindow.Dark;
     /// <summary>How title, section and closing cards are laid out.</summary>
     public CardLayout CardLayout { get; set; } = CardLayout.Centered;
     /// <summary>How a card's text arrives.</summary>
@@ -194,6 +247,15 @@ public sealed class VoiceLayer
     public string? Persona { get; set; }
     /// <summary>Seconds of quiet after each scene's narration before the scene ends.</summary>
     public double Pause { get; set; } = 0.6;
+    /// <summary>How fast the voice speaks (1 = its natural pace; 0.85 slower, 1.1 faster). Scenes can set their own.</summary>
+    public double Pace { get; set; } = 1;
+    /// <summary>
+    /// A folder of your own recordings: scene-01.m4a (or .wav, .mp3), scene-02.m4a, … (numbered by scene). A scene with a recording
+    /// uses it instead of the computer's voice; "ClickTrail video script" lists what to read for each file.
+    /// </summary>
+    public string? Recordings { get; set; }
+    /// <summary>Make the finished sound as loud as video sites expect (speech about −16 dBFS, peaks kept below clipping).</summary>
+    public bool Loudness { get; set; } = true;
     /// <summary>A soft click sound with each click ripple.</summary>
     public bool ClickSounds { get; set; } = true;
     /// <summary>
@@ -229,15 +291,24 @@ public sealed class MusicLayer
 {
     /// <summary>A WAV file (16-bit) played under the video, repeated as needed.</summary>
     public string File { get; set; } = "";
+    /// <summary>Music made by ClickTrail when there is no file: "calm" (soft chords) or "bright" (chords with a light arpeggio).</summary>
+    public string? Style { get; set; }
     public double Volume { get; set; } = 0.25;
     /// <summary>Lower the music while the voice speaks.</summary>
     public bool Duck { get; set; } = true;
 }
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+public enum CodeWindow { Dark, Plain }
 public enum SceneKind { Step, Card, Image, Code, Diagram }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
-public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls }
+/// <summary>
+/// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
+/// (generalization: solid line, hollow triangle), implements (realization: dashed line, hollow triangle), creates
+/// (dependency labelled «create»), depends (dependency: dashed line, open arrow), contains (composition: filled
+/// diamond at the owner), aggregates (aggregation: hollow diamond at the owner), calls (dashed open arrow).
+/// </summary>
+public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates }
 public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe }
 public enum ZoomTarget { Region, Click }
 public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys }
@@ -277,6 +348,10 @@ public sealed class Scene
     public List<DiagramEdge> Edges { get; set; } = new();
     /// <summary>The words spoken over this scene. The scene lasts until they have been said.</summary>
     public string? Narration { get; set; }
+    /// <summary>Your own recording of this scene's narration (a WAV file); used instead of the computer's voice.</summary>
+    public string? NarrationFile { get; set; }
+    /// <summary>This scene's speaking pace, instead of the voice's (slower for key points, a little faster for asides).</summary>
+    public double? Pace { get; set; }
     /// <summary>Seconds into the scene when the voice starts.</summary>
     public double NarrationStart { get; set; } = 0.35;
     /// <summary>
@@ -338,8 +413,12 @@ public sealed class DiagramNode
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public NodeKind Kind { get; set; } = NodeKind.Class;
-    /// <summary>Members or notes, one per line ("+ Execute(): void").</summary>
+    /// <summary>Members or notes, one per line ("+ Execute(): void"), in one compartment.</summary>
     public List<string> Lines { get; set; } = new();
+    /// <summary>UML attribute compartment ("- name: string"). With attributes or operations, the box has UML's three compartments.</summary>
+    public List<string>? Attributes { get; set; }
+    /// <summary>UML operation compartment ("+ CreateHerbivore(): Herbivore"); one ending in "{abstract}" is drawn in italics.</summary>
+    public List<string>? Operations { get; set; }
     public double X { get; set; } = 0.5;
     public double Y { get; set; } = 0.5;
     /// <summary>Seconds into the scene when the box appears.</summary>
@@ -353,7 +432,11 @@ public sealed class DiagramEdge
     public string From { get; set; } = "";
     public string To { get; set; } = "";
     public EdgeStyle Style { get; set; } = EdgeStyle.Uses;
+    /// <summary>The relationship's name; "creates" arrows are labelled «create» when they have none.</summary>
     public string? Label { get; set; }
+    /// <summary>Multiplicity at the source and target ends ("1", "0..1", "*").</summary>
+    public string? FromMultiplicity { get; set; }
+    public string? ToMultiplicity { get; set; }
     public double Appear { get; set; }
 }
 
@@ -546,7 +629,7 @@ public sealed class CompositionTimeline
         int n = 1;
         for (int i = 0; i < Starts.Count; i++)
         {
-            var text = Composition.Scenes[i].Narration;
+            var text = Composition.Scenes[i].Narration?.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(text) || !narrationSeconds.TryGetValue(i, out var spoken)) continue;
             var pieces = CaptionPieces(text);
             double total = pieces.Sum(p => p.Length + 1.0);

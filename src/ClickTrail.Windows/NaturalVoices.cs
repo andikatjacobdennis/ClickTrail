@@ -68,9 +68,12 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     public static NaturalVoice? Find(string? display) =>
         display is null ? null : All.FirstOrDefault(v => string.Equals(v.Display, display, StringComparison.OrdinalIgnoreCase));
 
-    public async Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default)
+    public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default) => SpeakAsync(text, voice, 1, ct);
+
+    public async Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(text) || !IsAvailable) return null;
+        float speed = (float)Math.Clamp(Pace * pace, 0.5, 2.0);
         var chosen = Find(voice) ?? All.First(v => v.Name == DefaultVoiceName);
         return await Task.Run(async () =>
         {
@@ -85,7 +88,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                 foreach (var (phrase, pause) in SpeechPhrasing.Phrases(text))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var audio = engine.Generate(phrase, Pace, chosen.Speaker);
+                    var audio = engine.Generate(phrase, speed, chosen.Speaker);
                     float[] samples;
                     try
                     {
@@ -259,9 +262,11 @@ public sealed class ComputerVoices : INarrator
     public bool IsAvailable => _natural.IsAvailable || _system.IsAvailable;
     public IReadOnlyList<string> Voices => _natural.Voices.Concat(_system.Voices).ToList();
 
-    public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default)
+    public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default) => SpeakAsync(text, voice, 1, ct);
+
+    public Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
     {
         bool natural = NaturalVoices.Find(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
-        return natural && _natural.IsAvailable ? _natural.SpeakAsync(text, voice, ct) : _system.SpeakAsync(text, natural ? null : voice, ct);
+        return natural && _natural.IsAvailable ? _natural.SpeakAsync(text, voice, pace, ct) : _system.SpeakAsync(text, natural ? null : voice, ct);
     }
 }
