@@ -12,8 +12,12 @@ public static class StepText
     {
         string? app = Context(s);
         string inApp = app is null ? "" : " in " + app;
-        string? target = s.TargetName is null ? null : "“" + s.TargetName + "”";
-        string Verb(string verb) => target is null ? $"User {verb}{inApp}" : $"User {verb} {target}{inApp}";
+        string? target = s.TargetName is null ? null
+            // A menu or tree path names the whole way there ("File › Save As"); a list or tab is added after the name.
+            : s.TargetPath is { Length: > 0 } path && path.Contains('›') ? "“" + path + "”"
+            : "“" + s.TargetName + "”" + (s.TargetPath is { Length: > 0 } where ? " " + where : "");
+        string state = s.TargetState is { Length: > 0 } st ? $" (it was {st})" : "";
+        string Verb(string verb) => target is null ? $"User {verb}{inApp}" : $"User {verb} {target}{state}{inApp}";
 
         return s.Action switch
         {

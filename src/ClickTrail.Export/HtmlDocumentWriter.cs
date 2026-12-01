@@ -24,6 +24,7 @@ public static class HtmlDocumentWriter
           .Append("<meta name=\"generator\" content=\"ClickTrail\">\n")
           .Append($"<title>{H(session.DisplayTitle)}</title>\n<style>\n").Append(Css).Append("</style>\n</head>\n<body>\n<main>\n");
 
+        if (imageSources.TryGetValue(0, out var logo)) sb.Append($"<p class=\"logo\"><img src=\"{H(logo)}\" alt=\"Logo\"></p>\n");
         sb.Append($"<h1>{H(session.DisplayTitle)}</h1>\n");
         if (session.Author is { Length: > 0 }) sb.Append($"<p class=\"byline\">By {H(session.Author)}</p>\n");
         if (session.Summary is { Length: > 0 }) sb.Append($"<p class=\"intro\">{H(session.Summary)}</p>\n");

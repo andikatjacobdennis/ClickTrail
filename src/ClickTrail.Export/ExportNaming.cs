@@ -21,7 +21,7 @@ public static class ExportNaming
     /// <summary>Screenshot path relative to the Markdown file, always with forward slashes.</summary>
     public static string ScreenshotRelativePath(int stepNumber) => $"{ScreenshotFolder}/{ScreenshotFileName(stepNumber)}";
 
-    public static string ScreenshotFileName(int stepNumber) => $"step-{stepNumber:D4}.png";
+    public static string ScreenshotFileName(int stepNumber) => stepNumber == 0 ? "logo.png" : $"step-{stepNumber:D4}.png";
 
     /// <summary>
     /// Produces a file-system-safe name: no path separators, invalid or control characters, reserved device names,

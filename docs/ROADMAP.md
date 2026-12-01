@@ -79,7 +79,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 15. ✅ Crop a screenshot
 16. ✅ Annotate: arrow, rectangle, ellipse, highlight, text callout, numbered badge
 17. ✅ Blur / pixelate as well as black-box redaction (blur clearly labelled as weaker)
-18. ✅ Replace a screenshot (picture file or clipboard) and revert image edits — re-take ⬜
+18. ✅ Replace a screenshot (picture file or clipboard), re-take it, and revert image edits
 19. ✅ Zoomed close-up of the clicked area (or any chosen area), placed in the opposite corner
 20. ✅ Keyboard shortcuts in the review (Ctrl+Z, Ctrl+Y, Ctrl+F, Ctrl+S, Esc clears search)
 21. ✅ Step thumbnails sidebar for fast navigation
@@ -91,16 +91,16 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 24. ✅ DOCX document
 25. ✅ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
 26. ✅ Copy one step (image + text)
-27. ⬜ Title page: title, author, date, logo, summary
+27. ✅ Title page: title, author, date, logo, summary
 28. ⬜ Export templates / brand colours
 29. ⬜ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
 30. ✅ Plain text / HTML for knowledge bases
 31. ✅ Open the result or its folder after saving
 32. ✅ Recent recordings list (reopen, export again)
 33. ✅ Save / open a project file (`.ctrail`) to keep editing later
-34. ⬜ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
+34. ✅ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
 35. ✅ Choose which steps to export (selection)
-36. ⬜ Image format and quality (PNG / JPEG / WebP, max width)
+36. ✅ Smaller screenshots in exports (maximum width) — JPEG / WebP ⬜
 
 ## Batch 4 — Recording power
 
@@ -117,7 +117,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 47. ✅ Minimise to a small floating recording pill
 48. ✅ Ignore list: apps whose input is never recorded
 49. ✅ Exclude-from-capture list: windows blacked out automatically (password managers, mail, chat)
-50. ⬜ Richer step text from UI Automation: menu paths, tab names, list item text, checkbox state
+50. ✅ Richer step text from UI Automation: menu paths, the list or tab an item is in, checkbox state
 51. ✅ Remember toolbar position and last save folder and type
 
 ## Batch 5 — Privacy & automatic redaction (offline)

@@ -26,6 +26,8 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     private GdiFrameGrabber? _grabber;
     private int _fps;
     private long _frames;
+    private bool _finalSent;
+    private TimeSpan _stoppedAt;
 
     public bool IsRecording => _transcode is { IsCompleted: false };
     public double Seconds => _active.Elapsed.TotalSeconds;
@@ -40,6 +42,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
             res = VideoResolution.Presets.Single(p => p.Name == "4K UHD"); // live 8K is beyond real-time encoding
         _fps = options.FramesPerSecond;
         _frames = 0;
+        _finalSent = false;
         _stopping = false;
         _running.Set();
         _grabber = new GdiFrameGrabber(area, res.Width, res.Height, options.ShowCursorInVideo);
@@ -73,15 +76,21 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     }
 
     /// <summary>The encoder asks for the next frame: wait for its moment on the active clock, then copy the screen.</summary>
+    /// <remarks>
+    /// The video follows the active clock: when capturing or encoding falls behind (a busy computer), frames are
+    /// skipped rather than played late, so the video always lasts as long as the recording. On stop, one last frame
+    /// at the stop moment closes the video at the right length.
+    /// </remarks>
     private void OnSampleRequested(MediaStreamSource sender, MediaStreamSourceSampleRequestedEventArgs e)
     {
         var deferral = e.Request.GetDeferral();
-        long index = _frames++;
         Task.Run(async () =>
         {
             try
             {
-                var due = TimeSpan.FromTicks(index * TimeSpan.TicksPerSecond / _fps);
+                long frameTicks = TimeSpan.TicksPerSecond / _fps;
+                long index = _frames;
+                var due = TimeSpan.FromTicks(index * frameTicks);
                 while (!_stopping && (!_running.IsSet || _active.Elapsed < due))
                 {
                     var wait = due - _active.Elapsed;
@@ -89,13 +98,27 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 }
                 if (_stopping)
                 {
-                    e.Request.Sample = null; // end of the video
-                    return;
+                    // Close the video at the stop moment with one last frame, then end the stream.
+                    var end = TimeSpan.FromTicks(Math.Max(index * frameTicks, _stoppedAt.Ticks - frameTicks));
+                    if (_finalSent || _grabber is null || end.Ticks < (index - 1) * frameTicks)
+                    {
+                        e.Request.Sample = null;
+                        return;
+                    }
+                    _finalSent = true;
+                    due = end;
                 }
+                else if (_active.Elapsed - due > TimeSpan.FromTicks(frameTicks * 2))
+                {
+                    // Behind: jump to the current moment (the frames in between are dropped).
+                    index = _active.Elapsed.Ticks / frameTicks;
+                    due = TimeSpan.FromTicks(index * frameTicks);
+                }
+                _frames = index + 1;
                 byte[] pixels;
                 lock (_gate) pixels = _grabber!.Grab();
                 var sample = MediaStreamSample.CreateFromBuffer(pixels.AsBuffer(), due);
-                sample.Duration = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / _fps);
+                sample.Duration = TimeSpan.FromTicks(frameTicks);
                 sample.KeyFrame = index % (_fps * 2) == 0;
                 e.Request.Sample = sample;
             }
@@ -126,6 +149,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     public async Task<double> StopAsync()
     {
         double seconds = _active.Elapsed.TotalSeconds;
+        _stoppedAt = _active.Elapsed;
         _stopping = true;
         _running.Set();
         _active.Stop();

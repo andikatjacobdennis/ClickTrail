@@ -274,6 +274,8 @@ public sealed class RecorderViewModel : BindableBase
             p => CanEdit && p is StepViewModel { HasScreenshot: true });
         ReplaceScreenshotCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) Post(() => ReplaceScreenshotFromFile(s)); },
             p => CanEdit && p is StepViewModel { IsNote: false });
+        RetakeScreenshotCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) _ = RetakeScreenshotAsync(s); },
+            p => CanEdit && p is StepViewModel { IsNote: false });
         PasteScreenshotCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) PasteScreenshot(s); },
             p => CanEdit && p is StepViewModel { IsNote: false });
         RevertImageCommand = new DelegateCommand<object>(p => { if (p is StepViewModel s) _ = RevertImageAsync(s); },
@@ -618,6 +620,7 @@ public sealed class RecorderViewModel : BindableBase
     public UiState? UiState => _uiState;
     public DelegateCommand<object> ReplaceScreenshotCommand { get; }
     public DelegateCommand<object> PasteScreenshotCommand { get; }
+    public DelegateCommand<object> RetakeScreenshotCommand { get; }
     public DelegateCommand<object> RevertImageCommand { get; }
     public DelegateCommand<object> MergeWithNextCommand { get; }
     public DelegateCommand<object> SplitStepCommand { get; }
@@ -738,6 +741,7 @@ public sealed class RecorderViewModel : BindableBase
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
         PasteScreenshotCommand?.RaiseCanExecuteChanged();
+        RetakeScreenshotCommand?.RaiseCanExecuteChanged();
         RevertImageCommand?.RaiseCanExecuteChanged();
         MergeWithNextCommand?.RaiseCanExecuteChanged();
         SplitStepCommand?.RaiseCanExecuteChanged();
@@ -1571,6 +1575,76 @@ public sealed class RecorderViewModel : BindableBase
         return changed;
     }
 
+    /// <summary>
+    /// A recording from the old step recorder becomes a new, unsaved ClickTrail recording: steps, times and texts as
+    /// they were, JPEG screenshots stored as PNG.
+    /// </summary>
+    private RecordingSession ImportOldRecording(string path)
+    {
+        var imported = OldRecorderImport.Read(path);
+        var session = imported.Session;
+        _store.Create(session);
+        try
+        {
+            foreach (var (number, jpeg) in imported.Images)
+            {
+                ClickTrail.Core.Imaging.CapturedFrame frame;
+                try
+                {
+                    var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(jpeg),
+                        System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                    frame = ImageImport.FromBitmap(decoder.Frames[0]);
+                }
+                catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidDataException or ArgumentException
+                                               or System.Runtime.InteropServices.COMException)
+                {
+                    var step = session.Steps.First(s => s.Number == number);
+                    step.ScreenshotStatus = ScreenshotStatus.Failed;
+                    step.ScreenshotNote = "the screenshot in the imported file could not be read";
+                    continue;
+                }
+                using (frame)
+                {
+                    var bounds = session.Steps.First(s => s.Number == number).ScreenshotBounds;
+                    _editor.ReplaceScreenshot(session, number, frame);
+                    session.Steps.First(s => s.Number == number).ScreenshotBounds = bounds; // keep the click position usable
+                }
+            }
+            session.FailedCaptures = session.Steps.Count(s => s.ScreenshotStatus is ScreenshotStatus.Failed);
+            session.IsSaved = false;
+            _store.Save(session);
+            return session;
+        }
+        catch
+        {
+            try { _store.Delete(session.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    /// <summary>Takes a new screenshot for a step: ClickTrail hides, counts down 3 seconds, captures the screen with the pointer.</summary>
+    public async Task<bool> RetakeScreenshotAsync(StepViewModel step)
+    {
+        if (!CanEdit || _recording.Session is null || step.Step.IsNote) return false;
+        WindowVisibilityRequested?.Invoke(this, false);
+        try
+        {
+            if (_countdown is not null && !await _countdown.RunAsync(3)) return false;
+            await Task.Delay(250); // let the windows underneath repaint
+            var result = _capture.CaptureMonitorAt(_capture.GetCursorPosition() ?? default);
+            if (result.Frame is null)
+            {
+                _messages.ShowError("The screen could not be captured" + (result.FailureReason is { } r ? ": " + r : "."));
+                return false;
+            }
+            return ReplaceScreenshot(step, result.Frame);
+        }
+        finally
+        {
+            WindowVisibilityRequested?.Invoke(this, true);
+        }
+    }
+
     /// <summary>Runs the Save flow. Returns true when the recording was saved and verified.</summary>
     public async Task<bool> SaveAsync(SaveChoice? preset = null)
     {
@@ -1623,7 +1697,7 @@ public sealed class RecorderViewModel : BindableBase
                 RaisePropertyChanged(nameof(Title));
             });
             var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
-                _settings.Current.Video), progress, ct);
+                _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth), progress, ct);
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);
@@ -1785,10 +1859,12 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             SetBusy(true);
-            session = await Task.Run(() => ProjectFile.Import(path, _store));
+            session = OldRecorderImport.CanRead(path)
+                ? await Task.Run(() => ImportOldRecording(path))
+                : await Task.Run(() => ProjectFile.Import(path, _store));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                                       or System.Text.Json.JsonException or NotSupportedException)
+                                       or System.Text.Json.JsonException or NotSupportedException or TimeoutException)
         {
             _messages.ShowError("The project could not be opened.\n\n" + ex.Message);
             return false;

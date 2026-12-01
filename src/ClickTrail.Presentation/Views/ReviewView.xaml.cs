@@ -83,6 +83,7 @@ public partial class ReviewView : UserControl
         menu.Items.Add(new Separator());
         Add("Replace screenshot with a _picture...", vm.ReplaceScreenshotCommand, "Use a picture file as this step's screenshot");
         Add("_Paste screenshot from the clipboard", vm.PasteScreenshotCommand, "Use a copied picture or screen clip");
+        Add("Re_take the screenshot (3-second countdown)", vm.RetakeScreenshotCommand, "ClickTrail hides, counts down, and captures the screen the pointer is on");
         Add("_Revert image", vm.RevertImageCommand, "Put back the screenshot as it was before the last change");
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem

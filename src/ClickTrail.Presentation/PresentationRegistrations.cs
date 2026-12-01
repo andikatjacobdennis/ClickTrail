@@ -43,6 +43,7 @@ public static class PresentationRegistrations
 
         // Export
         r.RegisterSingleton<IVideoWriter, VideoWriter>();
+        r.RegisterSingleton<IImageResizer, ImageResizer>();
         r.RegisterSingleton<ClickTrail.Core.Video.IScreenVideoRecorder, ScreenVideoRecorder>();
         r.RegisterSingleton<IExportService, RecordingExporter>();
 

@@ -308,6 +308,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private static readonly (string Words, int Page, string Label)[] SettingIndex =
     {
         ("output location folder file save default path", 0, "Output Location"),
+        ("logo title page brand image width shrink smaller files", 0, "Saved documents"),
         ("screen capture screenshots on off enable", 0, "Enable screen capture"),
         ("recent screen captures number keep store how many", 0, "Number of recent screen captures"),
         ("preset profile sop bug report tutorial training privacy first import export", 0, "Presets"),
@@ -353,6 +354,17 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public string KeyStop { get => _keyStop; set => SetProperty(ref _keyStop, value ?? ""); }
     public string KeyComment { get => _keyComment; set => SetProperty(ref _keyComment, value ?? ""); }
     public string KeyCapture { get => _keyCapture; set => SetProperty(ref _keyCapture, value ?? ""); }
+
+    // ------------------------------------------------------------ saved documents
+
+    private string _logoPath = "", _maxImageWidth = "0";
+    public string LogoPath { get => _logoPath; set => SetProperty(ref _logoPath, value ?? ""); }
+    public string MaxImageWidth { get => _maxImageWidth; set => SetProperty(ref _maxImageWidth, value ?? ""); }
+    public DelegateCommand BrowseLogoCommand => _browseLogo ??= new DelegateCommand(() =>
+    {
+        if (_files.ShowOpenDialog("PNG picture (*.png)|*.png") is { } path) LogoPath = path;
+    });
+    private DelegateCommand? _browseLogo;
 
     // ------------------------------------------------------------ video
 
@@ -538,6 +550,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         LoadRecording(s.Recording ?? RecordingOptions.Defaults);
         LoadPrivacy(s.Privacy ?? PrivacyOptions.Defaults);
         LoadVideo(s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults);
+        LogoPath = s.LogoPath ?? "";
+        MaxImageWidth = s.MaxImageWidth.ToString(CultureInfo.CurrentCulture);
     }
 
     private void Browse()
@@ -559,11 +573,15 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         if (recording is null) return new[] { recordingError! };
         var video = BuildVideo();
         if (video is null) return new[] { "The time per step must be a number of seconds, for example 3 or 2.5." };
+        if (!int.TryParse(string.IsNullOrWhiteSpace(MaxImageWidth) ? "0" : MaxImageWidth.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out int maxWidth))
+            return new[] { "The largest screenshot width must be a whole number of pixels (0 to keep screenshots as they are)." };
         settings = _settings.Current with
         {
             Recording = recording,
             Privacy = BuildPrivacy(),
             Video = video,
+            LogoPath = string.IsNullOrWhiteSpace(LogoPath) ? null : LogoPath.Trim(),
+            MaxImageWidth = maxWidth,
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,

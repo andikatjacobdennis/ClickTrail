@@ -50,7 +50,9 @@
           "properties": {
             "name": { "type": "string", "description": "Accessible name of the clicked element." },
             "type": { "type": "string", "description": "Localized control type, for example \"button\"." },
-            "bounds": { "$ref": "#/$defs/rect" }
+            "bounds": { "$ref": "#/$defs/rect" },
+            "path": { "type": "string", "description": "Menu or tree path (\"File › Save As\"), or the list or tab the element is in." },
+            "state": { "type": "string", "description": "A check box's state when it was clicked (\"checked\", \"not checked\")." }
           }
         },
         "keys": { "type": "string", "description": "Keyboard shortcut, for example \"Ctrl+S\". Typed text is never recorded." },

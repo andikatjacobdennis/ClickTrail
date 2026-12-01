@@ -178,6 +178,16 @@ pointer — with the pointer drawn in, at the chosen size (up to 4K live) and fr
 ClickTrail's own windows are kept out of the video. In the review, **Save video** saves it with chapters, captions
 and chapter times placed at the moment each step happened.
 
+## More ways in and out
+
+* **Open** also reads recordings saved by the old step recorder that came with Windows (`.zip` or `.mht`): steps,
+  times, programs and screenshots come in as a new recording to edit and save in any format.
+* **More... → Retake the screenshot** hides ClickTrail, counts down 3 seconds and captures the screen again.
+* Settings → General → **Saved documents**: a PNG **logo** above the title of DOCX, PDF, web pages and Markdown, and
+  **shrink screenshots wider than** a width you choose (smaller files; projects keep the originals).
+* Step texts name **menu paths** ("File › Export › PDF"), the **list or tab** an item is in, and a **check box's
+  state** when it was clicked; the details list them too.
+
 ## Easy to find, easy to set up
 
 * **Ctrl+K command palette**: type part of any command's name; only commands that can run now are shown.

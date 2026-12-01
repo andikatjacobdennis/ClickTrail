@@ -157,9 +157,10 @@ internal static class CommandLine
         {
             var store = new FileRecordingStore(work);
             var session = ProjectFile.Import(project, store);
-            var video = (new JsonFileSettingsService().Current.Video) ?? Core.Video.VideoOptions.Defaults;
-            var result = new RecordingExporter(store, new Windows.VideoWriter())
-                .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, video)).GetAwaiter().GetResult();
+            var userSettings = new JsonFileSettingsService().Current;
+            var result = new RecordingExporter(store, new Windows.VideoWriter(), new Windows.ImageResizer())
+                .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
+                    userSettings.LogoPath, userSettings.MaxImageWidth)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException

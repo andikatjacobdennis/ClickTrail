@@ -30,6 +30,8 @@ public static class StepDetails
             var element = s.TargetName is null ? "(no name)" : "“" + s.TargetName + "”";
             Add("UI element", s.TargetControlType is null ? element : element + " (" + s.TargetControlType + ")");
         }
+        Add("Path", s.TargetPath);
+        Add("State", s.TargetState);
         Add("Keys", s.KeyChord);
         if (s.Action == ActionKind.Drag && s.Pointer is { } from && s.DragEndPoint is { } to)
         {

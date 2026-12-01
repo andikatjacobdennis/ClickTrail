@@ -80,7 +80,13 @@ public static class ExportFormats
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
-    Core.Video.VideoOptions? Video = null);
+    Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0);
+
+/// <summary>Shrinks a PNG to a maximum width (keeps its proportions); returns false when it could not.</summary>
+public interface IImageResizer
+{
+    bool Resize(string sourcePng, int maxWidth, string targetPng);
+}
 
 /// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
 public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot);
@@ -108,12 +114,25 @@ public sealed class RecordingExporter : IExportService
     private readonly IRecordingStore _store;
 
     private readonly IVideoWriter? _video;
+    private readonly IImageResizer? _resizer;
 
-    public RecordingExporter(IRecordingStore store, IVideoWriter? video = null)
+    public RecordingExporter(IRecordingStore store, IVideoWriter? video = null, IImageResizer? resizer = null)
     {
         _store = store;
         _video = video;
+        _resizer = resizer;
     }
+
+    /// <summary>Per export: the logo, the width limit and a folder for shrunk copies (one export runs on one thread).</summary>
+    private sealed class ExportContext
+    {
+        public string? Logo;
+        public int MaxWidth;
+        public string? TempFolder;
+        public Dictionary<string, string> Resized { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    [ThreadStatic] private static ExportContext? _context;
 
     /// <summary>Test hook: called after staging is complete and before commit.</summary>
     internal Action<string>? BeforeCommit { get; set; }
@@ -132,6 +151,41 @@ public sealed class RecordingExporter : IExportService
     }
 
     private ExportResult Export(ExportRequest request, IProgress<int>? progress, CancellationToken ct)
+    {
+        _context = new ExportContext
+        {
+            Logo = request.Logo is { } logo && File.Exists(logo) && logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                   && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif) ? logo : null,
+            MaxWidth = request.Format is ExportFormat.Project ? 0 : request.MaxImageWidth,
+        };
+        try
+        {
+            return ExportCore(request, progress, ct);
+        }
+        finally
+        {
+            if (_context.TempFolder is { } t)
+            {
+                try { Directory.Delete(t, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            _context = null;
+        }
+    }
+
+    /// <summary>A copy no wider than the limit, made once per export; the original when no shrinking is needed or possible.</summary>
+    private string Shrunk(string path, int maxWidth)
+    {
+        var ctx = _context;
+        if (ctx is null || maxWidth <= 0 || _resizer is null || PngSize(path) is not { } size || size.Width <= maxWidth) return path;
+        if (ctx.Resized.TryGetValue(path, out var done)) return done;
+        ctx.TempFolder ??= Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ClickTrail-export-" + Guid.NewGuid().ToString("N"))).FullName;
+        var target = Path.Combine(ctx.TempFolder, ctx.Resized.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".png");
+        var result = _resizer.Resize(path, maxWidth, target) ? target : path;
+        ctx.Resized[path] = result;
+        return result;
+    }
+
+    private ExportResult ExportCore(ExportRequest request, IProgress<int>? progress, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         string full;
@@ -201,10 +255,12 @@ public sealed class RecordingExporter : IExportService
             if (!s.HasScreenshot) continue;
             var path = _store.ResolveScreenshot(session.Id, s.ScreenshotFile);
             if (path is not null && new FileInfo(path).Length > 0)
-                files[s.Number] = path;
+                files[s.Number] = Shrunk(path, _context?.MaxWidth ?? 0);
             else
                 missing[s.Number] = "The screenshot file was missing from the recorder's session store when the recording was saved.";
         }
+        // The logo travels as image 0: writers that have a title page put it above the title.
+        if (_context?.Logo is { } logo) files[0] = Shrunk(logo, 600);
         return (files, missing);
     }
 

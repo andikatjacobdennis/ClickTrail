@@ -78,7 +78,8 @@ public sealed class Win32FileDialogService : IFileDialogService
         "Animated GIF made from the steps (*.gif)|*.gif";
 
     /// <summary>Filter for opening saved projects.</summary>
-    public const string OpenFilter = "ClickTrail project (*.ctrail)|*.ctrail";
+    public const string OpenFilter = "ClickTrail project or older recording (*.ctrail;*.zip;*.mht)|*.ctrail;*.zip;*.mht|" +
+        "ClickTrail project (*.ctrail)|*.ctrail|Recording from the old step recorder (*.zip;*.mht)|*.zip;*.mht";
 
     public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath)
     {

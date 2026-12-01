@@ -27,6 +27,24 @@ public static class DocxDocumentWriter
         var rels = new StringBuilder();
         int imageIndex = 0, done = 0;
 
+        if (screenshots.TryGetValue(0, out var logoPath))
+        {
+            try
+            {
+                var logoBytes = File.ReadAllBytes(logoPath);
+                var (lw, lh) = PngSize(logoBytes);
+                long cx = lw * EmuPerPixel, cy = lh * EmuPerPixel;
+                double scale = Math.Min(1.0, Math.Min(MaxImageWidthEmu / 3.0 / cx, 600_000.0 / cy)); // at most ⅓ of the width, about 1.7 cm high
+                cx = (long)(cx * scale);
+                cy = (long)(cy * scale);
+                imageIndex++;
+                var entry = zip.CreateEntry($"word/media/image{imageIndex}.png", CompressionLevel.NoCompression);
+                using (var es = entry.Open()) es.Write(logoBytes);
+                rels.Append($"<Relationship Id=\"rIdImg{imageIndex}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{imageIndex}.png\"/>");
+                body.Append("<w:p><w:r>").Append(Drawing("rIdImg" + imageIndex, imageIndex, "Logo", cx, cy)).Append("</w:r></w:p>");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
+        }
         Para(body, session.DisplayTitle, style: "Title");
         if (session.Author is { Length: > 0 } author) Para(body, "By " + author, style: "Subtitle");
         if (session.Summary is { Length: > 0 } summary) foreach (var line in summary.Split('\n')) Para(body, line);

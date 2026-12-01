@@ -115,7 +115,54 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
         if (!r.IsEmpty && !double.IsInfinity(r.Width) && !double.IsInfinity(r.Height) && r.Width > 0 && r.Height > 0)
             bounds = new PixelRect((int)Math.Round(r.X), (int)Math.Round(r.Y), (int)Math.Round(r.Width), (int)Math.Round(r.Height));
 
-        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password);
+        string? path = null, state = null;
+        if (kind == TargetKind.Other && name is not null)
+        {
+            try { (path, state) = Context(element, controlType, name); }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+        }
+        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password, path, state);
+    }
+
+    /// <summary>
+    /// Where the element is and what state it was in: the chain of menu items or tree items above it
+    /// ("File › Export › PDF"), otherwise the named list, tab or group it is in, and a check box's state.
+    /// </summary>
+    private static (string? Path, string? State) Context(AutomationElement element, ControlType? type, string name)
+    {
+        string? state = null;
+        if (element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle) && toggle is TogglePattern t)
+            state = t.Current.ToggleState switch { ToggleState.On => "checked", ToggleState.Off => "not checked", _ => "partly checked" };
+        else if (type == ControlType.RadioButton && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var sel) && sel is SelectionItemPattern s)
+            state = s.Current.IsSelected ? "selected" : "not selected";
+
+        var walker = TreeWalker.ControlViewWalker;
+        var chain = new List<string>();
+        string? container = null;
+        var current = walker.GetParent(element);
+        for (int depth = 0; current is not null && depth < 8; depth++, current = walker.GetParent(current))
+        {
+            var ct = current.Current.ControlType;
+            var n = current.Current.Name;
+            if ((type == ControlType.MenuItem && ct == ControlType.MenuItem) || (type == ControlType.TreeItem && ct == ControlType.TreeItem))
+            {
+                if (!string.IsNullOrWhiteSpace(n)) chain.Insert(0, n.Trim());
+                continue;
+            }
+            if (type is not null && (type == ControlType.MenuItem || type == ControlType.TreeItem) && (ct == ControlType.Menu || ct == ControlType.MenuBar))
+                continue;
+            if (container is null && !string.IsNullOrWhiteSpace(n) && n.Trim() != name.Trim()
+                && (ct == ControlType.List || ct == ControlType.Tree || ct == ControlType.DataGrid || ct == ControlType.Tab
+                    || ct == ControlType.TabItem || ct == ControlType.Group || ct == ControlType.ToolBar || ct == ControlType.Table))
+                container = n.Trim();
+            if (ct == ControlType.Window || ct == ControlType.Pane && depth > 2) break;
+        }
+        if (chain.Count > 0)
+        {
+            chain.Add(name.Trim());
+            return (string.Join(" › ", chain), state);
+        }
+        return (container is null ? null : "in “" + container + "”", state);
     }
 
     private static CacheRequest CreateCacheRequest()

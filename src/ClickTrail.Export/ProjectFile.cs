@@ -219,6 +219,8 @@ public static class ProjectFile
         TargetName = UntrustedText.SingleLine(s.TargetName, 100),
         TargetControlType = UntrustedText.SingleLine(s.TargetControlType, 40),
         TargetBounds = s.TargetBounds,
+        TargetPath = UntrustedText.SingleLine(s.TargetPath, 200),
+        TargetState = UntrustedText.SingleLine(s.TargetState, 30),
         Pointer = s.Pointer,
         DragEndPoint = s.DragEndPoint,
         DropTargetName = UntrustedText.SingleLine(s.DropTargetName, 100),

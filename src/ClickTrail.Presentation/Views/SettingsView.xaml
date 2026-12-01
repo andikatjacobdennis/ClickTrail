@@ -71,6 +71,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                 <Label Grid.Row="0" Grid.Column="0" Content="_Output Location:" Target="{Binding ElementName=OutputBox}"
                        Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -110,6 +111,30 @@
                                   IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" />
                     </Grid>
                 </GroupBox>
+
+                    <GroupBox Grid.Row="5" Grid.ColumnSpan="2" Header="Saved documents" Margin="0,16,0,0" Padding="8,6,8,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Label Content="_Logo (PNG):" Target="{Binding ElementName=LogoBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <DockPanel Grid.Column="1">
+                                <Button DockPanel.Dock="Right" Content="Bro_wse..." Margin="6,0,0,0" Padding="10,1" Command="{Binding BrowseLogoCommand}" />
+                                <TextBox x:Name="LogoBox" Text="{Binding LogoPath, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Shown above the title of saved DOCX, PDF, web pages and Markdown" AutomationProperties.Name="Logo for title pages" />
+                            </DockPanel>
+                            <Label Grid.Row="1" Content="Shrink screenshots _wider than:" Target="{Binding ElementName=WidthBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBox x:Name="WidthBox" Width="64" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Largest screenshot width in pixels" />
+                                <TextBlock Text="pixels (0 = keep them as they are; smaller files)" Margin="6,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </GroupBox>
 
                     <GroupBox Grid.Row="4" Grid.ColumnSpan="2" Header="Presets" Margin="0,16,0,0" Padding="8,6,8,8">
                         <StackPanel>

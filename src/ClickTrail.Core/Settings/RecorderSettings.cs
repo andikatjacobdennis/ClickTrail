@@ -38,6 +38,10 @@ public sealed record RecorderSettings
     public RecordingOptions Recording { get; init; } = RecordingOptions.Defaults;
     public PrivacyOptions Privacy { get; init; } = PrivacyOptions.Defaults;
     public Video.VideoOptions Video { get; init; } = ClickTrail.Core.Video.VideoOptions.Defaults;
+    /// <summary>A PNG shown above the title in saved documents (DOCX, PDF, web page, Markdown).</summary>
+    public string? LogoPath { get; init; }
+    /// <summary>Screenshots wider than this are shrunk when saving (0: keep them as they are).</summary>
+    public int MaxImageWidth { get; init; }
 }
 
 public interface ISettingsService
@@ -79,6 +83,10 @@ public static class SettingsValidator
         errors.AddRange((s.Recording ?? RecordingOptions.Defaults).Validate());
         errors.AddRange((s.Privacy ?? PrivacyOptions.Defaults).Validate());
         errors.AddRange((s.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults).Validate());
+        if (s.MaxImageWidth is < 0 or > 16_384 || s.MaxImageWidth is > 0 and < 320)
+            errors.Add("The largest screenshot width must be 0 (keep) or between 320 and 16384 pixels.");
+        if (!string.IsNullOrWhiteSpace(s.LogoPath) && (!Path.IsPathFullyQualified(s.LogoPath) || !s.LogoPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))
+            errors.Add("The logo must be a PNG file, given with its full path.");
         if (s.RecentScreenCaptureCount is < RecorderSettings.MinRecentScreenCaptureCount or > RecorderSettings.MaxRecentScreenCaptureCount)
             errors.Add($"The number of recent screen captures to store must be between {RecorderSettings.MinRecentScreenCaptureCount} and {RecorderSettings.MaxRecentScreenCaptureCount}.");
 

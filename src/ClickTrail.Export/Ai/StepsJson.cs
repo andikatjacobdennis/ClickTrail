@@ -49,12 +49,14 @@ public static class StepsJson
                 WriteOptional(w, "process", s.ProcessName);
                 WriteOptional(w, "programVersion", s.ProgramVersion);
                 WriteOptional(w, "window", T(s.WindowTitle));
-                if (s.TargetName is not null || s.TargetControlType is not null || s.TargetBounds is not null)
+                if (s.TargetName is not null || s.TargetControlType is not null || s.TargetBounds is not null || s.TargetPath is not null)
                 {
                     w.WriteStartObject("element");
                     WriteOptional(w, "name", T(s.TargetName));
                     WriteOptional(w, "type", s.TargetControlType);
                     if (s.TargetBounds is { } b) WriteRect(w, "bounds", b);
+                    WriteOptional(w, "path", T(s.TargetPath));
+                    WriteOptional(w, "state", s.TargetState);
                     w.WriteEndObject();
                 }
                 WriteOptional(w, "keys", s.KeyChord);

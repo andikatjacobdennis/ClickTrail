@@ -33,6 +33,11 @@ public static class PdfDocumentWriter
         var muted = (0.36, 0.36, 0.36);
         var black = (0.1, 0.1, 0.1);
 
+        if (screenshots.TryGetValue(0, out var logoPath))
+        {
+            try { layout.Logo(RgbImage.FromPng(File.ReadAllBytes(logoPath))); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException) { }
+        }
         layout.Text(session.DisplayTitle, Font.Bold, 22, accent, after: 4);
         if (session.Author is { Length: > 0 } a) layout.Text("By " + a, Font.Regular, 10.5, muted, after: 6);
         if (session.Summary is { Length: > 0 } summary) layout.Text(summary, Font.Regular, 10.5, black, after: 8);
@@ -246,6 +251,19 @@ public static class PdfDocumentWriter
             _y += 5;
             Text(text, Font.Regular, size, (0.1, 0.1, 0.1), after: 0, indent: 12);
             _y += 9;
+        }
+
+        /// <summary>A small logo above the title: at most 48 points high and a third of the page wide.</summary>
+        public void Logo(RgbImage image)
+        {
+            double w = image.Width * 0.75, h = image.Height * 0.75;
+            double scale = Math.Min(1.0, Math.Min(Width / 3 / w, 48 / h));
+            w *= scale;
+            h *= scale;
+            int id = _pdf.AddImage(image);
+            _pageImages[^1].Add(id);
+            _content.Append($"q {N(w)} 0 0 {N(h)} {N(Margin)} {N(PageHeight - _y - h)} cm /Im{id} Do Q\n");
+            _y += h + 10;
         }
 
         public void Image(RgbImage image)

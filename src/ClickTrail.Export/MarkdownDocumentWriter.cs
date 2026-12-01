@@ -22,6 +22,11 @@ public static class MarkdownDocumentWriter
         var sb = new StringBuilder();
         void Line(string s = "") => sb.Append(s).Append('\n');
 
+        if (availableScreenshots.Contains(0))
+        {
+            Line($"![Logo]({ExportNaming.ScreenshotRelativePath(0)})");
+            Line();
+        }
         Line("# " + MarkdownText.Inline(session.DisplayTitle));
         Line();
         if (session.Summary is { Length: > 0 } summary)

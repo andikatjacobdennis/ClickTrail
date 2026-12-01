@@ -27,6 +27,10 @@ public sealed class RecordedStep
     public string? TargetName { get; set; }
     public string? TargetControlType { get; set; }
     public PixelRect? TargetBounds { get; set; }
+    /// <summary>Menu or tree path to the clicked element ("File › Save As"), or the list or tab it is in.</summary>
+    public string? TargetPath { get; set; }
+    /// <summary>A check box's or toggle's state when it was clicked.</summary>
+    public string? TargetState { get; set; }
     public PixelPoint? Pointer { get; set; }
     /// <summary>For drags: where the button was released (physical virtual-desktop pixels).</summary>
     public PixelPoint? DragEndPoint { get; set; }

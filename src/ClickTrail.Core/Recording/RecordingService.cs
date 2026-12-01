@@ -643,6 +643,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.TargetName = UntrustedText.SingleLine(info.Name, 100);
             step.TargetControlType = UntrustedText.SingleLine(info.ControlType, 40);
             step.TargetBounds = info.Bounds;
+            step.TargetPath = UntrustedText.SingleLine(info.Path, 200);
+            step.TargetState = UntrustedText.SingleLine(info.State, 30);
             step.InspectionNote = info.Note;
             // A clicked password field is blacked out in the screenshot (its dots still give away the length).
             if (info.IsPassword && info.Bounds is { } pw && ctx.Frame is { } pf && (_settings.Current.Privacy ?? PrivacyOptions.Defaults).HidePasswordFields)

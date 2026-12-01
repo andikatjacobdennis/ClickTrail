@@ -58,7 +58,10 @@ public interface IWindowInfoService
 }
 
 /// <summary>UI Automation details for an action target. <see cref="Note"/> explains fallbacks.</summary>
-public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null, bool IsPassword = false)
+/// <param name="Path">Where the element sits: a menu or tree path ("File › Save As") or its list or tab ("in “Files”").</param>
+/// <param name="State">A check box's or toggle's state when it was clicked ("checked", "not checked").</param>
+public sealed record UiElementInfo(string? Name, string? ControlType, PixelRect? Bounds, string? Note = null, bool IsPassword = false,
+    string? Path = null, string? State = null)
 {
     public static UiElementInfo Unavailable(string note) => new(null, null, null, note);
 }
