@@ -150,7 +150,7 @@ public sealed partial class CompositionRenderer : IDisposable
             if (pose is { } effects) DrawEffects(dc, effects, time);
             DrawBrand(dc);
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
-            if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption);
+            if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
             if (C.Canvas.ProgressBar && _timeline.Duration > 0)
             {
                 double bar = 6 * U;
@@ -273,6 +273,39 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.Pop();
     }
 
+    private readonly Dictionary<int, (double Left, double Right)?> _presenterSpans = new();
+
+    /// <summary>
+    /// Where across the frame the presenter stands at any moment of a scene (it may walk), when it stands at the
+    /// bottom: the captions keep clear of it. The same for the whole scene, so captions do not slide as it walks.
+    /// </summary>
+    private (double Left, double Right)? PresenterSpan(int index)
+    {
+        if (_presenterSpans.TryGetValue(index, out var known)) return known;
+        (double Left, double Right)? span = null;
+        var scene = C.Scenes[index];
+        if (C.Presenter is { } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && (scene.Kind != SceneKind.Card || p.OnCards))
+        {
+            double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
+            if (IsMascot)
+            {
+                _director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds);
+                double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
+                var xs = new List<double> { _director.At(start).X };
+                xs.AddRange(_director.Cues.Where(c => c.At >= start && c.At < end && c.Cue.X is not null).Select(c => c.Cue.X!.Value));
+                double reach = h * 0.34; // the pen with its arms out
+                span = (Math.Max(0, xs.Min() * _width - reach), Math.Min(_width, xs.Max() * _width + reach));
+            }
+            else if (Image(p.Image) is { } picture)
+            {
+                double w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight), margin = 26 * U;
+                span = p.Corner == Corner.BottomLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
+            }
+        }
+        _presenterSpans[index] = span;
+        return span;
+    }
+
     private Mascot3D? _mascot;
     private PresenterDirector? _director;
     private bool IsMascot => string.Equals(C.Presenter?.Style, "mascot", StringComparison.OrdinalIgnoreCase);
@@ -389,18 +422,31 @@ public sealed partial class CompositionRenderer : IDisposable
     /// The narration as a caption in the picture: large, plain, widely spaced text, off-white on a calm dark band, at
     /// most two short lines, centred above the progress bar.
     /// </summary>
-    private void DrawSubtitle(DrawingContext dc, string caption)
+    private void DrawSubtitle(DrawingContext dc, string caption, (double Left, double Right)? presenter)
     {
+        // Keep clear of the presenter and the watermark: the caption is centred where it fits, beside them.
+        double padX = 26 * U, padY = 12 * U;
+        double left = 26 * U, right = _width - 26 * U;
+        if (C.Brand.Watermark is { Length: > 0 } mark && C.Brand.WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
+        {
+            double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
+            if (C.Brand.WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
+        }
+        if (presenter is { } span)
+        {
+            if ((span.Left + span.Right) / 2 < _width / 2) left = Math.Max(left, span.Right + 16 * U);
+            else right = Math.Min(right, span.Left - 16 * U);
+        }
         var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal) : Regular;
         var t = new FormattedText(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, 34 * U,
             new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE)), 1.0)
         {
-            MaxTextWidth = _width * 0.66, MaxLineCount = 2, Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center,
-            LineHeight = 34 * U * 1.5,
+            MaxTextWidth = Math.Max(_width * 0.3, Math.Min(_width * 0.66, right - left - padX * 2)), MaxLineCount = 2,
+            Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = 34 * U * 1.5,
         };
-        double padX = 26 * U, padY = 12 * U;
         double w = t.Width + padX * 2, h = t.Height + padY * 2;
-        var box = new Rect((_width - w) / 2, _height - h - 26 * U, w, h);
+        double x = Math.Max(left, Math.Min((_width - w) / 2, right - w));
+        var box = new Rect(x, _height - h - 26 * U, w, h);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD9, 0x14, 0x17, 0x1F)), null, box, 12 * U, 12 * U);
         dc.DrawText(t, new Point(box.X + padX + (t.Width - t.Width) / 2 - (t.MaxTextWidth - t.Width) / 2, box.Y + padY));
     }
@@ -604,7 +650,7 @@ public sealed partial class CompositionRenderer : IDisposable
         double y = o.Place switch
         {
             TextPlace.Center => (_height - h) / 2,
-            TextPlace.Bottom => _height - h - 140 * U,
+            TextPlace.Bottom => _height - h - (C.Canvas.Captions ? 175 : 140) * U, // above two lines of captions
             _ => 48 * U,
         };
         if (at is { } p) (x, y) = (p.X, p.Y);
@@ -643,7 +689,7 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             var p = Text(caption, 32 * U, Brushes.White, SemiBold, _width * 0.8, 2);
             double padX = 30 * U, padY = 14 * U;
-            var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, _height - p.Height - padY * 2 - 50 * U, p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
+            var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, _height - p.Height - padY * 2 - (C.Canvas.Captions ? 175 : 50) * U, p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), new Pen(new SolidColorBrush(Accent), 2 * U), pill, pill.Height / 2, pill.Height / 2);
             dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(pill.X + padX * 0.7, pill.Y + pill.Height / 2), 6 * U, 6 * U);
             dc.DrawText(p, new Point(pill.X + padX + 12 * U, pill.Y + padY));
@@ -652,7 +698,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (C.Canvas.CaptionStyle == CaptionStyle.Minimal)
         {
             var m = Text(caption, 36 * U, Brushes.White, Bold, _width * 0.8, 2);
-            var at = new Point(_width * 0.06, _height - m.Height - 64 * U);
+            var at = new Point(_width * 0.06, _height - m.Height - (C.Canvas.Captions ? 185 : 64) * U);
             var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, _width * 0.8, 2);
             dc.DrawText(shade, new Point(at.X + 2 * U, at.Y + 3 * U));
             dc.DrawText(m, at);
@@ -661,7 +707,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         var t = Text(caption, 34 * U, Brushes.White, SemiBold, _width * 0.8, 2);
         double pad = 22 * U;
-        var bar = new Rect(_width * 0.06, _height - t.Height - pad * 1.4 - 54 * U, Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
+        var bar = new Rect(_width * 0.06, _height - t.Height - pad * 1.4 - (C.Canvas.Captions ? 175 : 54) * U,Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE0, 0x0B, 0x11, 0x1C)), null, bar, 12 * U, 12 * U);
         dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(bar.X, bar.Y, 7 * U, bar.Height));
         dc.DrawText(t, new Point(bar.X + pad + 10 * U, bar.Y + pad * 0.7));

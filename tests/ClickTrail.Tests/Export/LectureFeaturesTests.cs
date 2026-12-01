@@ -159,6 +159,30 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public async Task Captions_keep_clear_of_the_presenter()
+    {
+        var green = Png("green.png", 20, 200, 20);
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, Captions = true, ProgressBar = false },
+            Presenter = new PresenterLayer { Image = green, Corner = Corner.BottomLeft, Size = 0.4, OnCards = true },
+            Scenes =
+            {
+                new Scene { Kind = SceneKind.Card, Title = "Captions", Seconds = 4,
+                            Narration = "A long sentence that fills two whole lines of captions, so it would reach far across the bottom of the picture if it could." },
+            },
+        };
+        var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 4 });
+        using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
+            speech: new float[t.FrameCount + 1]);
+        var frame = await r.RenderAsync(30);
+        var presenter = Px(frame, 250, 690);
+        Assert.True(presenter.G > 150 && presenter.R < 80, $"presenter {presenter}");   // not hidden behind the caption band
+        var band = Px(frame, 335, 700);
+        Assert.True(band.B < 45, $"caption band {band}");                               // the band starts just right of it
+    }
+
+    [Fact]
     public async Task Arrows_to_itself_loop_and_arrows_between_the_same_classes_sit_side_by_side()
     {
         var c = new VideoComposition
