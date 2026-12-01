@@ -22,11 +22,16 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private readonly IDialogService? _dialogs;
 
     public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null,
-        IRegionPicker? regionPicker = null, PresetStore? presets = null, ClickTrail.Core.Video.INarrator? narrator = null)
+        IRegionPicker? regionPicker = null, PresetStore? presets = null, ClickTrail.Core.Video.INarrator? narrator = null,
+        ClickTrail.Core.Video.IVoiceModel? voiceModel = null)
     {
         _presets = presets ?? new PresetStore();
-        Voices = new[] { DefaultVoice }.Concat(narrator?.Voices ?? Array.Empty<string>()).ToList();
-        NarrationAvailable = narrator?.IsAvailable == true;
+        _narrator = narrator;
+        _voiceModel = voiceModel;
+        _voices = ListVoices();
+        DownloadVoicesCommand = new DelegateCommand(() => _ = DownloadVoicesAsync(), () => _voiceModel is { IsInstalled: false } && _download is null);
+        RemoveVoicesCommand = new DelegateCommand(RemoveVoices, () => _voiceModel is { IsInstalled: true } && _download is null);
+        CancelVoicesDownloadCommand = new DelegateCommand(() => _download?.Cancel(), () => _download is not null);
         ApplyPresetCommand = new DelegateCommand(ApplyPreset, () => SelectedPreset is not null);
         SavePresetCommand = new DelegateCommand(SavePreset, () => !string.IsNullOrWhiteSpace(NewPresetName));
         ImportPresetCommand = new DelegateCommand(ImportPreset);
@@ -404,8 +409,85 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool ClickRipple { get => _ripple; set => SetProperty(ref _ripple, value); }
     public bool Fade { get => _fade; set => SetProperty(ref _fade, value); }
     public const string DefaultVoice = "Default voice";
-    public IReadOnlyList<string> Voices { get; }
-    public bool NarrationAvailable { get; }
+    private readonly ClickTrail.Core.Video.INarrator? _narrator;
+    private readonly ClickTrail.Core.Video.IVoiceModel? _voiceModel;
+    private IReadOnlyList<string> _voices;
+    private CancellationTokenSource? _download;
+    private string _voiceModelStatus = "";
+    public IReadOnlyList<string> Voices { get => _voices; private set => SetProperty(ref _voices, value); }
+    public bool NarrationAvailable => _narrator?.IsAvailable == true;
+    public bool CanManageVoiceModel => _voiceModel is not null;
+    public DelegateCommand DownloadVoicesCommand { get; }
+    public DelegateCommand RemoveVoicesCommand { get; }
+    public DelegateCommand CancelVoicesDownloadCommand { get; }
+
+    /// <summary>"Natural voices: not downloaded (330 MB)", "Downloading… 42%", "installed".</summary>
+    public string VoiceModelStatus
+    {
+        get => _voiceModelStatus.Length > 0 ? _voiceModelStatus
+            : _voiceModel is null ? "" : _voiceModel.IsInstalled ? "Natural voices are installed." : $"Natural voices: not downloaded ({_voiceModel.SizeText}, once).";
+        private set => SetProperty(ref _voiceModelStatus, value);
+    }
+
+    private IReadOnlyList<string> ListVoices() => new[] { DefaultVoice }.Concat(_narrator?.Voices ?? Array.Empty<string>()).ToList();
+
+    private void RefreshVoices()
+    {
+        var keep = Voice;
+        Voices = ListVoices();
+        Voice = Voices.Contains(keep) ? keep : DefaultVoice;
+        RaisePropertyChanged(nameof(NarrationAvailable));
+        VoiceModelStatus = "";
+        RaisePropertyChanged(nameof(VoiceModelStatus));
+        DownloadVoicesCommand.RaiseCanExecuteChanged();
+        RemoveVoicesCommand.RaiseCanExecuteChanged();
+        CancelVoicesDownloadCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>Downloads the natural voices (on request only; the user is told the size first).</summary>
+    public async Task DownloadVoicesAsync()
+    {
+        if (_voiceModel is null || _download is not null) return;
+        _download = new CancellationTokenSource();
+        DownloadVoicesCommand.RaiseCanExecuteChanged();
+        RemoveVoicesCommand.RaiseCanExecuteChanged();
+        CancelVoicesDownloadCommand.RaiseCanExecuteChanged();
+        VoiceModelStatus = "Downloading natural voices…";
+        try
+        {
+            var progress = new Progress<double>(p => VoiceModelStatus = $"Downloading natural voices… {p:P0}");
+            await _voiceModel.DownloadAsync(progress, _download.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            _messages.ShowInformation("The download was stopped. Nothing was kept.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or InvalidDataException)
+        {
+            _messages.ShowError("The natural voices could not be downloaded: " + ex.Message);
+        }
+        finally
+        {
+            _download.Dispose();
+            _download = null;
+            RefreshVoices();
+        }
+    }
+
+    private void RemoveVoices()
+    {
+        if (_voiceModel is null) return;
+        try
+        {
+            _voiceModel.Remove();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.ShowError("The natural voices could not be removed: " + ex.Message);
+        }
+        RefreshVoices();
+    }
+
     private bool _narrate, _clickSounds;
     private string _voice = DefaultVoice;
     public bool Narrate { get => _narrate; set => SetProperty(ref _narrate, value); }

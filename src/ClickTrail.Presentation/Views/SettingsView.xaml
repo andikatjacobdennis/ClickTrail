@@ -355,6 +355,13 @@
                                   AutomationProperties.Name="Voice" />
                         <CheckBox Content="Click so_unds" IsChecked="{Binding ClickSounds}" VerticalAlignment="Center" Margin="0,0,0,4"
                                   ToolTip="A soft click where each click happens. Save as &quot;Narration sound track (*.wav)&quot; for the sound alone." />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Width="560" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding VoiceModelStatus}" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" MaxWidth="330" />
+                            <Button Content="_Download" Padding="10,1" Margin="0,0,6,0" Command="{Binding DownloadVoicesCommand}"
+                                    ToolTip="Natural-sounding voices that run on this computer. Downloaded once; after that nothing is sent anywhere." />
+                            <Button Content="Stop" Padding="10,1" Margin="0,0,6,0" Command="{Binding CancelVoicesDownloadCommand}" />
+                            <Button Content="Re_move" Padding="10,1" Command="{Binding RemoveVoicesCommand}" />
+                        </StackPanel>
                     </WrapPanel>
                     <TextBlock Grid.Row="6" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
                                Text="Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small." />

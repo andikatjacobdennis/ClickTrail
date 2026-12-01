@@ -148,3 +148,14 @@ public static class SoundTrack
         return s;
     }
 }
+
+/// <summary>A voice model that is downloaded once and then speaks on this computer.</summary>
+public interface IVoiceModel
+{
+    bool IsInstalled { get; }
+    /// <summary>The download's size for people ("330 MB").</summary>
+    string SizeText { get; }
+    /// <summary>Downloads and unpacks the model (progress 0 to 1). Nothing is kept unless it completes.</summary>
+    Task DownloadAsync(IProgress<double>? progress, CancellationToken ct);
+    void Remove();
+}

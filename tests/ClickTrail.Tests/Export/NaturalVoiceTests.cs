@@ -1,0 +1,89 @@
+using System.Formats.Tar;
+using ClickTrail.Core.Video;
+using ClickTrail.Windows;
+using ICSharpCode.SharpZipLib.BZip2;
+using Xunit;
+
+namespace ClickTrail.Tests.Export;
+
+/// <summary>The natural voices: listing, levelling, unpacking safely, and real speech when the model is present.</summary>
+public sealed class NaturalVoiceTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    public void Dispose() => _dir.Dispose();
+
+    [Fact]
+    public void Without_the_model_there_are_no_natural_voices_and_the_computer_voices_take_over()
+    {
+        var natural = new NaturalVoices(Path.Combine(_dir.Path, "none"));
+        Assert.False(natural.IsInstalled);
+        Assert.Empty(natural.Voices);
+        Assert.EndsWith("MB", natural.SizeText);
+        var all = new ComputerVoices(natural, new SystemNarrator());
+        Assert.Equal(new SystemNarrator().Voices, all.Voices);
+        Assert.Equal("Heart (natural, American, female)", NaturalVoices.All.Single(v => v.Name == "Heart").Display);
+        Assert.Equal("George", NaturalVoices.Find("george (natural, british, male)")?.Name);
+    }
+
+    [Fact]
+    public void Speech_is_brought_to_an_even_level_without_clipping()
+    {
+        var quiet = Enumerable.Range(0, 1000).Select(i => (float)(0.02 * Math.Sin(i / 5.0))).ToArray();
+        var levelled = NaturalVoices.Level(quiet);
+        Assert.InRange(levelled.Max(s => Math.Abs((int)s)), 4000, 32767 * 0.9);
+        var loud = Enumerable.Repeat(3f, 10).ToArray();
+        Assert.All(NaturalVoices.Level(loud), s => Assert.True(s <= short.MaxValue));
+    }
+
+    [Fact]
+    public void Unpacking_drops_the_top_folder_and_never_writes_outside()
+    {
+        var archive = Path.Combine(_dir.Path, "model.tar.bz2");
+        using (var fs = File.Create(archive))
+        using (var bz = new BZip2OutputStream(fs))
+        using (var tar = new TarWriter(bz, TarEntryFormat.Pax))
+        {
+            void Add(string name, string text)
+            {
+                var e = new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)) };
+                tar.WriteEntry(e);
+            }
+            Add("model-v1/tokens.txt", "a 1");
+            Add("model-v1/data/x.txt", "x");
+            Add("model-v1/../../escape.txt", "no");
+        }
+        var folder = Path.Combine(_dir.Path, "out");
+        double last = 0;
+        NaturalVoices.Unpack(archive, folder, p => last = p, CancellationToken.None);
+        Assert.Equal(1, last);
+        Assert.Equal("a 1", File.ReadAllText(Path.Combine(folder, "tokens.txt")));
+        Assert.True(File.Exists(Path.Combine(folder, "data", "x.txt")));
+        Assert.False(File.Exists(Path.Combine(_dir.Path, "escape.txt")));
+    }
+
+    /// <summary>Runs where the model has been downloaded (ClickTrail's own folder, or CT_NATURAL_VOICES pointing at a copy).</summary>
+    [Fact]
+    public async Task A_natural_voice_speaks_when_the_model_is_present()
+    {
+        var folder = Environment.GetEnvironmentVariable("CT_NATURAL_VOICES");
+        var natural = new NaturalVoices(string.IsNullOrEmpty(folder) ? null : folder);
+        if (!natural.IsAvailable) return;
+        using (natural)
+        {
+            var speech = await natural.SpeakAsync("Click Save to keep your changes.", "Heart (natural, American, female)");
+            Assert.NotNull(speech);
+            Assert.InRange(speech!.Seconds, 1, 6);
+            Assert.True(speech.Peak > 5000);
+            var british = await natural.SpeakAsync("Open the File menu.", "George (natural, British, male)");
+            Assert.NotNull(british);
+            var indian = await natural.SpeakAsync("Hello friends! Today we will learn generics in C sharp.", "Omega (natural, Indian, male)");
+            Assert.NotNull(indian);
+            Assert.InRange(indian!.Seconds, 1.5, 10);
+            if (Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR") is { Length: > 0 } dir)
+            {
+                File.WriteAllBytes(Path.Combine(dir, "natural-voice.wav"), speech.ToWav());
+                File.WriteAllBytes(Path.Combine(dir, "natural-voice-indian.wav"), indian.ToWav());
+            }
+        }
+    }
+}

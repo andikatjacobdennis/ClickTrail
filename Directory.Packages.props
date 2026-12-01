@@ -4,6 +4,19 @@
     <!-- Prism 8.1.97 is the last MIT-licensed Prism release. Prism 9.x is dual licensed (community/commercial). -->
     <PackageVersion Include="Prism.Wpf" Version="8.1.97" />
     <PackageVersion Include="Prism.DryIoc" Version="8.1.97" />
+    <!-- Natural voices: the speech engine (Apache-2.0) that runs the downloaded voice model on this computer, and the
+         unpacker for the model's .tar.bz2 (MIT). See docs/DEPENDENCIES.md. -->
+    <PackageVersion Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.win-x86" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.win-arm64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.linux-arm64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.osx-x64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.osx-arm64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.android-x64" Version="1.13.8" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx.runtime.android-arm64" Version="1.13.8" />
+    <PackageVersion Include="SharpZipLib" Version="1.4.2" />
     <!-- Tests -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />

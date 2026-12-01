@@ -42,7 +42,9 @@ public static class PresentationRegistrations
         r.RegisterManySingleton<WpfClickAnnotationRenderer>(typeof(ClickTrail.Core.Imaging.IClickAnnotationRenderer), typeof(ClickTrail.Core.Editing.IImageAnnotator));
 
         // Export
-        r.RegisterSingleton<ClickTrail.Core.Video.INarrator, SystemNarrator>();
+        r.RegisterSingleton<SystemNarrator>();
+        r.RegisterManySingleton<NaturalVoices>(typeof(NaturalVoices), typeof(ClickTrail.Core.Video.IVoiceModel));
+        r.RegisterSingleton<ClickTrail.Core.Video.INarrator, ComputerVoices>();
         r.RegisterSingleton<IVideoWriter, VideoWriter>();
         r.RegisterSingleton<IImageResizer, ImageResizer>();
         r.RegisterSingleton<IPdfFontProvider, SystemPdfFonts>();
