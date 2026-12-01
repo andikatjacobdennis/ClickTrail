@@ -15,23 +15,56 @@ namespace ClickTrail.Windows;
 
 /// <summary>
 /// Makes a video from the steps: frames are drawn with WPF on one STA thread (screenshot, camera move, fade, title bar,
-/// keys badge, click ripple) and encoded as MP4 with the encoder built into Windows, or as an animated GIF.
+/// keys badge, click ripple) and encoded as MP4 with the encoder built into Windows, or as an animated GIF. MP4s can
+/// have a sound track: each step's text read aloud by a voice on this computer, and click sounds.
 /// </summary>
 public sealed class VideoWriter : IVideoWriter
 {
-    public void Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
+    private readonly INarrator? _narrator;
+
+    public VideoWriter(INarrator? narrator = null) => _narrator = narrator;
+
+    public VideoPlan Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
         VideoOptions options, IProgress<int>? progress, CancellationToken ct)
     {
         var sizes = new Dictionary<int, (int, int)>();
         foreach (var (step, path) in screenshots)
             if (ImageSize(path) is { } s) sizes[step] = s;
-        var plan = VideoPlan.Build(session, options, s => sizes.TryGetValue(s.Number, out var z) ? z : null);
+
+        // Narration first: a step lasts at least as long as its narration.
+        var narrations = new Dictionary<int, PcmAudio>();
+        bool sound = format is ExportFormat.Mp4 or ExportFormat.Wav;
+        if (sound && options.Narrate)
+        {
+            if (_narrator is not { IsAvailable: true })
+                throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the steps aloud. Turn narration off in Settings > Video, or add a voice in the Windows speech settings.");
+            foreach (var step in session.Steps.Where(s => !s.ExcludeFromExport))
+            {
+                ct.ThrowIfCancellationRequested();
+                var text = VideoText.Narration(step);
+                if (text.Length > 0 && _narrator.SpeakAsync(text, options.Voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                    narrations[step.Number] = speech;
+            }
+        }
+        var plan = VideoPlan.Build(session, options, s => sizes.TryGetValue(s.Number, out var z) ? z : null,
+            narrations.Count == 0 ? null : s => SoundTrack.MinimumSeconds(narrations.GetValueOrDefault(s.Number)));
         if (plan.Segments.Count == 0) throw new ExportException(ExportError.WriteFailed, "There are no steps to put in a video.");
+        short[]? track = sound && (narrations.Count > 0 || options.ClickSounds) ? SoundTrack.Mix(plan, narrations, options.ClickSounds) : null;
+
+        if (format == ExportFormat.Wav)
+        {
+            if (track is null)
+                throw new ExportException(ExportError.WriteFailed, "The sound track is empty. Turn on narration or click sounds in Settings > Video.");
+            destination.Write(new PcmAudio(SoundTrack.SampleRate, track).ToWav());
+            progress?.Report(plan.FrameCount);
+            return plan;
+        }
 
         var resolution = VideoResolution.Find(options.Resolution);
         using var renderer = new FrameRenderer(screenshots);
         if (format == ExportFormat.Gif) WriteGif(destination, plan, renderer, resolution, progress, ct);
-        else WriteMp4Async(destination, plan, renderer, resolution, progress, ct).GetAwaiter().GetResult();
+        else WriteMp4Async(destination, plan, renderer, resolution, track, progress, ct).GetAwaiter().GetResult();
+        return plan;
     }
 
     /// <summary>Reads a PNG's pixel size without decoding the pixels.</summary>
@@ -52,22 +85,27 @@ public sealed class VideoWriter : IVideoWriter
     // ------------------------------------------------------------------ MP4
 
     private static async Task WriteMp4Async(Stream destination, VideoPlan plan, FrameRenderer renderer, VideoResolution res,
-        IProgress<int>? progress, CancellationToken ct)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct)
     {
         int w = res.Width, h = res.Height, fps = plan.Options.FramesPerSecond;
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)w, (uint)h);
         input.FrameRate.Numerator = (uint)fps;
         input.FrameRate.Denominator = 1;
-        var source = new MediaStreamSource(new VideoStreamDescriptor(input))
-        {
-            BufferTime = TimeSpan.Zero,
-            Duration = TimeSpan.FromSeconds(plan.FrameCount / (double)fps),
-            CanSeek = false,
-        };
-        int next = 0;
+        var videoStream = new VideoStreamDescriptor(input);
+        var audioStream = sound is null ? null : new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, 1, 16));
+        var source = audioStream is null ? new MediaStreamSource(videoStream) : new MediaStreamSource(videoStream, audioStream);
+        source.BufferTime = TimeSpan.Zero;
+        source.Duration = TimeSpan.FromSeconds(plan.FrameCount / (double)fps);
+        source.CanSeek = false;
+        int next = 0, nextSound = 0;
         long frameTicks = TimeSpan.TicksPerSecond / fps;
         source.SampleRequested += (_, e) =>
         {
+            if (e.Request.StreamDescriptor is AudioStreamDescriptor)
+            {
+                e.Request.Sample = sound is null || ct.IsCancellationRequested ? null : SoundPiece(sound, ref nextSound);
+                return;
+            }
             if (next >= plan.FrameCount || ct.IsCancellationRequested)
             {
                 e.Request.Sample = null; // end of stream
@@ -103,7 +141,7 @@ public sealed class VideoWriter : IVideoWriter
         // H.264 encoders stop around 4096 × 2304; larger sizes (8K) need the HEVC encoder when it is installed.
         bool large = (long)w * h > 4096L * 2304;
         var profile = large ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
-        profile.Audio = null;
+        profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, 1, 128_000);
         profile.Video.Width = (uint)w;
         profile.Video.Height = (uint)h;
         profile.Video.FrameRate.Numerator = (uint)fps;
@@ -122,6 +160,20 @@ public sealed class VideoWriter : IVideoWriter
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>The next tenth of a second of sound (16-bit mono PCM), timed by sample count; null at the end.</summary>
+    internal static MediaStreamSample? SoundPiece(short[] sound, ref int next)
+    {
+        const int chunk = SoundTrack.SampleRate / 10;
+        if (next >= sound.Length) return null;
+        int count = Math.Min(chunk, sound.Length - next);
+        var bytes = new byte[count * 2];
+        Buffer.BlockCopy(sound, next * 2, bytes, 0, bytes.Length);
+        var piece = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks((long)next * TimeSpan.TicksPerSecond / SoundTrack.SampleRate));
+        piece.Duration = TimeSpan.FromTicks((long)count * TimeSpan.TicksPerSecond / SoundTrack.SampleRate);
+        next += count;
+        return piece;
     }
 
     /// <summary>Reverses the order of the rows in place.</summary>

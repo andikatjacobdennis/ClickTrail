@@ -320,6 +320,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,0,0,12"
                                Text="Save as &quot;Video made from the steps (*.mp4)&quot; or &quot;Animated GIF&quot; to turn a recording into a video. Chapters (.chapters.vtt), captions (.srt) and chapter times (.chapters.txt) are saved next to an MP4." />
@@ -347,7 +348,15 @@
                         <CheckBox Content="Show the _pointer in the screen video" IsChecked="{Binding CursorInVideo}" Margin="22,6,0,0"
                                   IsEnabled="{Binding RecordScreen}" />
                     </StackPanel>
-                    <TextBlock Grid.Row="5" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                    <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                        <CheckBox Content="_Read each step aloud" IsChecked="{Binding Narrate}" IsEnabled="{Binding NarrationAvailable}" VerticalAlignment="Center" Margin="0,0,8,4"
+                                  ToolTip="A voice on this computer reads each step's title and comment; steps last until it has finished. Nothing leaves this computer." />
+                        <ComboBox MinWidth="190" ItemsSource="{Binding Voices}" SelectedItem="{Binding Voice}" IsEnabled="{Binding Narrate}" Margin="0,0,16,4"
+                                  AutomationProperties.Name="Voice" />
+                        <CheckBox Content="Click so_unds" IsChecked="{Binding ClickSounds}" VerticalAlignment="Center" Margin="0,0,0,4"
+                                  ToolTip="A soft click where each click happens. Save as &quot;Narration sound track (*.wav)&quot; for the sound alone." />
+                    </WrapPanel>
+                    <TextBlock Grid.Row="6" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
                                Text="Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small." />
                 </Grid>
             </TabItem>

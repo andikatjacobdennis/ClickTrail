@@ -22,9 +22,11 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     private readonly IDialogService? _dialogs;
 
     public SettingsViewModel(ISettingsService settings, IFileDialogService files, IMessageService messages, IDialogService? dialogs = null,
-        IRegionPicker? regionPicker = null, PresetStore? presets = null)
+        IRegionPicker? regionPicker = null, PresetStore? presets = null, ClickTrail.Core.Video.INarrator? narrator = null)
     {
         _presets = presets ?? new PresetStore();
+        Voices = new[] { DefaultVoice }.Concat(narrator?.Voices ?? Array.Empty<string>()).ToList();
+        NarrationAvailable = narrator?.IsAvailable == true;
         ApplyPresetCommand = new DelegateCommand(ApplyPreset, () => SelectedPreset is not null);
         SavePresetCommand = new DelegateCommand(SavePreset, () => !string.IsNullOrWhiteSpace(NewPresetName));
         ImportPresetCommand = new DelegateCommand(ImportPreset);
@@ -330,6 +332,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         ("password fields black out", 3, "Password fields"),
         ("words patterns custom terms names customers regex", 3, "Words to always find"),
         ("video mp4 gif resolution size 4k 8k vga full hd frame rate fps zoom title ripple fade", 4, "Video"),
+        ("voice narration narrate speech read aloud sound audio click wav", 4, "Narration and sound"),
     };
 
     public string FindText
@@ -400,6 +403,14 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public bool KeyOverlay { get => _keys; set => SetProperty(ref _keys, value); }
     public bool ClickRipple { get => _ripple; set => SetProperty(ref _ripple, value); }
     public bool Fade { get => _fade; set => SetProperty(ref _fade, value); }
+    public const string DefaultVoice = "Default voice";
+    public IReadOnlyList<string> Voices { get; }
+    public bool NarrationAvailable { get; }
+    private bool _narrate, _clickSounds;
+    private string _voice = DefaultVoice;
+    public bool Narrate { get => _narrate; set => SetProperty(ref _narrate, value); }
+    public bool ClickSounds { get => _clickSounds; set => SetProperty(ref _clickSounds, value); }
+    public string Voice { get => _voice; set => SetProperty(ref _voice, string.IsNullOrEmpty(value) ? DefaultVoice : value); }
     private bool _recordScreen, _cursorInVideo = true;
     public bool RecordScreen { get => _recordScreen; set => SetProperty(ref _recordScreen, value); }
     public bool CursorInVideo { get => _cursorInVideo; set => SetProperty(ref _cursorInVideo, value); }
@@ -411,6 +422,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         SecondsPerStep = o.SecondsPerStep.ToString(CultureInfo.CurrentCulture);
         (ZoomToClick, StepTitles, KeyOverlay, ClickRipple, Fade) = (o.ZoomToClick, o.StepTitles, o.KeyOverlay, o.ClickRipple, o.Fade);
         (RecordScreen, CursorInVideo) = (o.RecordScreen, o.ShowCursorInVideo);
+        (Narrate, ClickSounds) = (o.Narrate, o.ClickSounds);
+        Voice = o.Voice is { Length: > 0 } v && Voices.Contains(v) ? v : DefaultVoice;
     }
 
     private ClickTrail.Core.Video.VideoOptions? BuildVideo() =>
@@ -420,6 +433,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
                 Resolution = VideoSize.Name, FramesPerSecond = FramesPerSecond, SecondsPerStep = seconds,
                 ZoomToClick = ZoomToClick, StepTitles = StepTitles, KeyOverlay = KeyOverlay, ClickRipple = ClickRipple, Fade = Fade,
                 RecordScreen = RecordScreen, ShowCursorInVideo = CursorInVideo,
+                Narrate = Narrate, ClickSounds = ClickSounds, Voice = Voice == DefaultVoice ? null : Voice,
             }
             : null;
 

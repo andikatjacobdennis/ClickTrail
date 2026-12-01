@@ -58,7 +58,7 @@ internal static class CommandLine
               Tools: list_recordings, get_recording, search_steps, get_step_screenshot.
               Private information is masked; screenshots are only sent after a privacy check on this computer.
 
-          ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif] [--out <path>] [--overwrite]
+          ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
               Saves a project in another format without opening the window (default: md next to the project).
 
           ClickTrail index <folder>
@@ -121,6 +121,7 @@ internal static class CommandLine
         ["json"] = (ExportFormat.Json, ".json"),
         ["mp4"] = (ExportFormat.Mp4, ".mp4"),
         ["gif"] = (ExportFormat.Gif, ".gif"),
+        ["wav"] = (ExportFormat.Wav, ".wav"),
     };
 
     internal static int Export(string[] args)
@@ -158,7 +159,7 @@ internal static class CommandLine
             var store = new FileRecordingStore(work);
             var session = ProjectFile.Import(project, store);
             var userSettings = new JsonFileSettingsService().Current;
-            var result = new RecordingExporter(store, new Windows.VideoWriter(), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
+            var result = new RecordingExporter(store, new Windows.VideoWriter(new Windows.SystemNarrator()), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
                 .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
                     userSettings.LogoPath, userSettings.MaxImageWidth)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");

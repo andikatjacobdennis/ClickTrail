@@ -75,7 +75,8 @@ public sealed class Win32FileDialogService : IFileDialogService
         "ClickTrail project, to edit later (*.ctrail)|*.ctrail|" +
         "Steps as JSON for AI tools and scripts (*.json)|*.json|" +
         "Video made from the steps (*.mp4)|*.mp4|" +
-        "Animated GIF made from the steps (*.gif)|*.gif";
+        "Animated GIF made from the steps (*.gif)|*.gif|" +
+        "Narration sound track (*.wav)|*.wav";
 
     /// <summary>Filter for opening saved projects.</summary>
     public const string OpenFilter = "ClickTrail project or older recording (*.ctrail;*.zip;*.mht)|*.ctrail;*.zip;*.mht|" +
@@ -124,6 +125,7 @@ public sealed class Win32FileDialogService : IFileDialogService
             ".json" => ExportFormat.Json,
             ".mp4" => ExportFormat.Mp4,
             ".gif" => ExportFormat.Gif,
+            ".wav" => ExportFormat.Wav,
             _ => filterIndex switch
             {
                 3 => ExportFormat.MarkdownZip,
@@ -144,6 +146,7 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".json" => 10,
         ".mp4" => 11,
         ".gif" => 12,
+        ".wav" => 13,
         _ => 1,
     };
 

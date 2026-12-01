@@ -19,7 +19,8 @@ public class FileDialogServiceTests
     public void Save_filter_keeps_zip_first_and_adds_markdown_types()
     {
         var parts = Win32FileDialogService.SaveFilter.Split('|');
-        Assert.Equal(24, parts.Length);
+        Assert.Equal(26, parts.Length);
+        Assert.Equal("*.wav", parts[25]);
         Assert.Equal("*.json", parts[19]);
         Assert.Equal("*.mp4", parts[21]);
         Assert.Equal("*.gif", parts[23]);

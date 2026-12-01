@@ -31,12 +31,15 @@ public enum ExportFormat
     Mp4,
     /// <summary>An animated GIF made from the steps.</summary>
     Gif,
+    /// <summary>The sound track of the video made from the steps (narration and click sounds) as a WAV file.</summary>
+    Wav,
 }
 
 /// <summary>Makes a video or animated GIF from the steps (needs drawing and an encoder, so it lives in the Windows layer).</summary>
 public interface IVideoWriter
 {
-    void Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
+    /// <summary>Writes the video, GIF or sound track; returns the timeline used (steps last longer when narration needs it).</summary>
+    Core.Video.VideoPlan Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
         Core.Video.VideoOptions options, IProgress<int>? progress, CancellationToken ct);
 }
 
@@ -57,6 +60,7 @@ public static class ExportFormats
         ExportFormat.Json => "json",
         ExportFormat.Mp4 => "mp4",
         ExportFormat.Gif => "gif",
+        ExportFormat.Wav => "wav",
         _ => f.ToString().ToLowerInvariant(),
     };
 
@@ -73,6 +77,7 @@ public static class ExportFormats
         ".ctrail" => ExportFormat.Project,
         ".mp4" => ExportFormat.Mp4,
         ".gif" => ExportFormat.Gif,
+        ".wav" => ExportFormat.Wav,
         _ => null,
     };
 }
@@ -158,7 +163,7 @@ public sealed class RecordingExporter : IExportService
         _context = new ExportContext
         {
             Logo = request.Logo is { } logo && File.Exists(logo) && logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
-                   && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif) ? logo : null,
+                   && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav) ? logo : null,
             MaxWidth = request.Format is ExportFormat.Project ? 0 : request.MaxImageWidth,
             Markdown = request.Markdown,
         };
@@ -222,7 +227,7 @@ public sealed class RecordingExporter : IExportService
                     (stream, sources, notes) => WriteSelfContainedHtml(stream, request.Session, sources, notes, ct, progress), ct),
                 ExportFormat.Text => ExportSingleFile(request.Session, full, ".txt", request.OverwriteConfirmed,
                     (stream, _, _) => stream.Write(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(PlainTextDocumentWriter.Write(request.Session))).ToArray()), ct),
-                ExportFormat.Mp4 or ExportFormat.Gif => ExportVideo(request, full, progress, ct),
+                ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav => ExportVideo(request, full, progress, ct),
                 ExportFormat.Json => ExportSingleFile(request.Session, full, ".json", request.OverwriteConfirmed,
                     (stream, _, _) => stream.Write(Encoding.UTF8.GetBytes(Ai.StepsJson.Write(request.Session))), ct),
                 ExportFormat.Project => ExportSingleFile(request.Session, full, ProjectFile.Extension, request.OverwriteConfirmed,
@@ -431,18 +436,17 @@ public sealed class RecordingExporter : IExportService
     /// Writes one output file through a hidden temporary file next to the destination, verifies it, and commits it with
     /// a single rename — the same guarantees as the other formats: nothing half-written is ever left at the destination.
     /// </summary>
-    /// <summary>The video (or GIF), plus for MP4: chapters (.chapters.vtt), captions (.srt) and chapter timestamps (.chapters.txt).</summary>
+    /// <summary>The video (or GIF, or sound track), plus for MP4: chapters (.chapters.vtt), captions (.srt) and chapter timestamps (.chapters.txt).</summary>
     private ExportResult ExportVideo(ExportRequest request, string path, IProgress<int>? progress, CancellationToken ct)
     {
         if (_video is null) throw new ExportException(ExportError.WriteFailed, "Videos cannot be made here.");
         var options = request.Video ?? Core.Video.VideoOptions.Defaults;
-        string ext = request.Format == ExportFormat.Gif ? ".gif" : ".mp4";
+        string ext = request.Format switch { ExportFormat.Gif => ".gif", ExportFormat.Wav => ".wav", _ => ".mp4" };
+        Core.Video.VideoPlan? plan = null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
-            (stream, sources, _) => _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct);
-        if (request.Format == ExportFormat.Mp4)
+            (stream, sources, _) => plan = _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct);
+        if (request.Format == ExportFormat.Mp4 && plan is not null)
         {
-            var (sources, _) = CollectScreenshots(request.Session);
-            var plan = Core.Video.VideoPlan.Build(request.Session, options, s => sources.TryGetValue(s.Number, out var f) ? PngSize(f) : null);
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
             try
             {

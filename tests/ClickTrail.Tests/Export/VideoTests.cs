@@ -10,7 +10,7 @@ using Xunit;
 namespace ClickTrail.Tests.Export;
 
 /// <summary>Videos made from the steps: the timeline, chapters, and real MP4 and GIF files.</summary>
-public sealed class VideoTests : IDisposable
+public sealed partial class VideoTests : IDisposable
 {
     private readonly TempDir _dir = new();
     private readonly FileRecordingStore _store;

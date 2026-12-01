@@ -227,18 +227,18 @@ locally and free. Items already listed in Batch 6 are not repeated.
 122. ⬜ Replace, enlarge or hide the cursor after recording
 123. ⬜ Smooth / straighten the cursor path between clicks
 124. ⬜ Cursor spotlight and magnifier lens
-125. ⬜ Optional click sound
+125. ✅ Optional click sound (made in the app, timed to each click ripple)
 126. ✅ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
         elements, titles from step text (no live video needed)
 127. ✅ Step titles as lower-thirds
 128. ⬜ Arrows, boxes, text and highlights on the video, timed to steps
-129. ⬜ Freeze or extend a frame while narration explains it
+129. ✅ Freeze or extend a frame while narration explains it (steps last until their narration ends)
 130. ✅ Transitions between steps (fade) — slide and zoom ⬜
 131. ⬜ Edit the video by editing its transcript (delete words to cut)
 132. ⬜ Remove filler words and long pauses
 133. ⬜ Noise removal for narration (on-device)
-134. ⬜ Loudness normalisation, levelling and music ducking
-135. ⬜ Narration generated from step text (on-device text-to-speech)
+134. 🔨 Loudness normalisation, levelling (every narration brought to the same level) — music ducking ⬜
+135. ✅ Narration generated from step text (on-device text-to-speech, choice of voice, shortcut names spoken)
 136. ⬜ Animated word-by-word captions
 137. ⬜ Caption translation (on-device)
 138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
@@ -252,7 +252,7 @@ locally and free. Items already listed in Batch 6 are not repeated.
 146. ⬜ Brand themes: colours, font, logo, intro and outro, shareable as a file
 147. ⬜ Watermark or logo overlay
 148. ⬜ Batch export queue
-149. ⬜ Audio-only export
+149. ✅ Audio-only export (the narration and click sound track as WAV)
 150. ⬜ Replace one step's image while keeping its edits; open a screenshot in another image editor
 151. ⬜ Import existing videos to add captions, chapters and effects
 152. ✅ PDF with embedded fonts for all scripts (subset, searchable) — shaping for Arabic, Hebrew and Indic scripts ⬜

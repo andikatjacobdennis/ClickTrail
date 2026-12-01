@@ -47,6 +47,12 @@ public sealed record VideoOptions
     public bool RecordScreen { get; init; }
     /// <summary>Draw the mouse pointer in the screen video.</summary>
     public bool ShowCursorInVideo { get; init; } = true;
+    /// <summary>A voice reads each step's text in videos made from the steps (spoken on this computer).</summary>
+    public bool Narrate { get; init; }
+    /// <summary>The voice to read with (its name as shown in Settings); null for the default voice.</summary>
+    public string? Voice { get; init; }
+    /// <summary>A soft click sound where each click happens.</summary>
+    public bool ClickSounds { get; init; }
 
     public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
     public static VideoOptions Defaults { get; } = new();
@@ -99,7 +105,9 @@ public sealed class VideoPlan
 
     /// <summary>The steps of a recording that appear in its video (left-out steps never do).</summary>
     /// <param name="imageSize">The pixel size of a step's screenshot, or null when it has none.</param>
-    public static VideoPlan Build(RecordingSession session, VideoOptions options, Func<RecordedStep, (int Width, int Height)?> imageSize)
+    /// <param name="minimumSeconds">How long a step must at least last (so its narration fits), or null.</param>
+    public static VideoPlan Build(RecordingSession session, VideoOptions options, Func<RecordedStep, (int Width, int Height)?> imageSize,
+        Func<RecordedStep, double>? minimumSeconds = null)
     {
         var list = new List<VideoSegment>();
         double t = 0;
@@ -110,6 +118,7 @@ public sealed class VideoPlan
             if (card && !options.NoteCards) continue;
             var title = Text.StepText.Heading(s);
             double duration = card ? Math.Min(options.SecondsPerStep, 2.5) : options.SecondsPerStep;
+            if (minimumSeconds is not null) duration = Math.Max(duration, minimumSeconds(s));
             var click = size is { } z ? Editing.ImageOps.ClickInImage(s, z.Width, z.Height) : null;
             list.Add(new VideoSegment(s.Number, list.Count, t, duration, size?.Width ?? 0, size?.Height ?? 0, click,
                 title, s.Action == ActionKind.KeyPress ? s.KeyChord : null, card));
@@ -225,6 +234,37 @@ public static class VideoText
         }
         return sb.ToString();
     }
+
+    /// <summary>What the voice says for a step: its title (shortcut names spelled out) and its first line of comment.</summary>
+    public static string Narration(RecordedStep s)
+    {
+        var text = Text.StepText.Heading(s);
+        if (s.Action == ActionKind.KeyPress && s.KeyChord is { Length: > 0 } chord && !s.DescriptionEdited)
+            text = "Press " + SpokenKeys(chord);
+        if (s.Comment is { Length: > 0 } comment)
+        {
+            var line = comment.Trim().Split('\n')[0].Trim();
+            // A comment step is its comment; other steps add their comment after the action.
+            if (line.Length > 0) text = s.Action == ActionKind.Comment && !s.DescriptionEdited ? line : text + ". " + line;
+        }
+        text = text.Replace("“", "").Replace("”", "").Replace("\"", "");
+        return Text.UntrustedText.SingleLine(text, 400) ?? "";
+    }
+
+    /// <summary>"Ctrl+Shift+Esc" → "Control Shift Escape" (so the voice does not say "plus" or spell abbreviations).</summary>
+    public static string SpokenKeys(string chord) => string.Join(" ", chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(k => k switch
+        {
+            "Ctrl" => "Control",
+            "Esc" => "Escape",
+            "Del" => "Delete",
+            "Ins" => "Insert",
+            "PgUp" => "Page Up",
+            "PgDn" => "Page Down",
+            "Win" => "Windows key",
+            "Bksp" or "Backspace" => "Backspace",
+            _ => k,
+        }));
 
     private static string Cue(VideoSegment s) => (s.Title + (s.Keys is { Length: > 0 } k && !s.Title.Contains(k, StringComparison.Ordinal) ? " (" + k + ")" : ""))
         .Replace("-->", "->").Replace("\n", " ");
