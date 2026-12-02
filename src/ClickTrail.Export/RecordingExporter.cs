@@ -467,7 +467,8 @@ public sealed class RecordingExporter : IExportService
             return ExportComposition(composer, request, options, path, ext, progress, ct);
         Core.Video.VideoPlan? plan = null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
-            (stream, sources, _) => plan = _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct);
+            (stream, sources, _) => plan = _video.Write(stream, request.Session, sources, request.Format, options, progress, ct), ct,
+            temp => { if (request.Format == ExportFormat.Mp4 && plan is not null) AddCaptionTrack(temp, Core.Video.VideoText.Captions(plan), showByDefault: false); });
         if (request.Format == ExportFormat.Mp4 && plan is not null)
         {
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
@@ -505,7 +506,12 @@ public sealed class RecordingExporter : IExportService
         }
         ComposedVideo? made = null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
-            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct), ct);
+            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct), ct,
+            temp =>
+            {
+                if (request.Format == ExportFormat.Mp4 && made is not null)
+                    AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
+            });
         if (request.Format == ExportFormat.Mp4 && made is not null)
         {
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
@@ -519,6 +525,16 @@ public sealed class RecordingExporter : IExportService
             catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Adds the captions to the video as a track viewers can turn on, off or resize; shown at first only when the picture
+    /// has no captions of its own. A video that can't take the track is still saved without it.
+    /// </summary>
+    private static void AddCaptionTrack(string mp4, string srt, bool showByDefault)
+    {
+        try { Core.Video.Mp4Captions.Embed(mp4, Core.Video.Mp4Captions.ParseSrt(srt), showByDefault); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Width and height from a PNG header (bytes 16-23), without decoding.</summary>
@@ -540,7 +556,8 @@ public sealed class RecordingExporter : IExportService
     }
 
     private ExportResult ExportSingleFile(RecordingSession session, string path, string extension, bool overwriteConfirmed,
-        Action<Stream, IReadOnlyDictionary<int, string>, IReadOnlyDictionary<int, string>> write, CancellationToken ct)
+        Action<Stream, IReadOnlyDictionary<int, string>, IReadOnlyDictionary<int, string>> write, CancellationToken ct,
+        Action<string>? finish = null)
     {
         if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) path += extension;
         if (Directory.Exists(path))
@@ -568,6 +585,7 @@ public sealed class RecordingExporter : IExportService
                 using var check = ZipFile.OpenRead(temp);
                 if (check.Entries.Count == 0) throw new ExportException(ExportError.WriteFailed, "The file could not be verified after writing.");
             }
+            finish?.Invoke(temp);
             BeforeCommit?.Invoke(temp);
             ct.ThrowIfCancellationRequested();
             if (File.Exists(path) && !overwriteConfirmed)

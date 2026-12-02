@@ -172,7 +172,8 @@ the step title appears in a bar along the bottom, keyboard shortcuts appear as a
 become title cards. Sizes: VGA 640×480, XGA 1024×768, WXGA 1280×800, SXGA 1280×1024, HD 1280×720, Full HD,
 QHD, 4K UHD and 8K UHD (8K needs the HEVC encoder); 15, 24, 30 or 60 frames per second. Screenshots are letterboxed,
 never stretched. Next to an MP4: chapters (`.chapters.vtt`), captions (`.srt`) and chapter times for a video
-description (`.chapters.txt`). GIFs are kept to 960 px and 10 fps and merge identical frames, so they stay small.
+description (`.chapters.txt`). The captions are also inside the MP4 as a subtitle track viewers can turn on, off or
+resize in their player (off at first when captions are already drawn into the picture). GIFs are kept to 960 px and 10 fps and merge identical frames, so they stay small.
 Encoding uses the encoder built into Windows; nothing extra is installed. Settings → **Video** has the options.
 
 **Screen video while recording**: tick *Also record a screen video* (Settings → Video) and ClickTrail records a real
