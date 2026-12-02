@@ -208,10 +208,15 @@ and any AI assistant can write them for it.
   * transitions: fade, cut, slide, zoom, wipe; caption bar, pill or minimal captions; a progress bar;
   * brand: accent colour, logo, watermark; background **music** (your own file, or calm or bright music made in
     the app) that is lowered automatically under the voice;
-  * **pictures** that pop in and float, beside cards, diagrams and code;
+  * **pictures** (PNG, JPEG, or **SVG** drawn sharp at the video's size, so each video can carry pictures made for
+    it) that pop in and float, beside cards, diagrams and code;
+  * **picture cards** (`"layout": "picture"`): a small heading, the title and its **points**, which appear one at a
+    time in step with the narration (the latest bright, earlier ones dimmed), beside the scene's picture;
   * a **presenter**: your own picture, or the built-in 3D pen (`"style": "mascot"`) with arms and legs that walks
     between spots, with 40 emotions and 30 actions (waving, pointing, thinking, writing, celebrating with confetti…)
-    chosen from the scene and the words, or cued scene by scene;
+    chosen from the scene and the words, or cued scene by scene. With `"appears": "key-moments"` it pops in only
+    for the welcome, the problem, reviews, a quiz and the goodbye, and stays calm (or choose per scene with
+    `"showPresenter"`);
   * **UML class diagrams**: attribute and operation compartments, abstract members in italics, «interface»,
     underlined objects, notes, multiplicities, aggregation, composition and dependency, arrows to the class itself
     and side-by-side arrows;

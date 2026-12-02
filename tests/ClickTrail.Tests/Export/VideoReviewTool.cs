@@ -33,4 +33,49 @@ public sealed class VideoReviewTool
             enc.Save(fs);
         }
     }
+
+    /// <summary>
+    /// With CT_PREVIEW_JSON set to a composition and CT_SNAPSHOT_DIR to a folder, saves a frame from the middle and
+    /// the end of every scene (narration timed at about 2.3 words a second), before any voice is made; with
+    /// CT_PREVIEW_SVG set to a folder, saves each SVG picture in it as a PNG.
+    /// </summary>
+    [Fact]
+    public async Task Frames_of_a_composition_and_pictures_before_rendering()
+    {
+        var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
+        if (string.IsNullOrEmpty(dir)) return;
+        if (Environment.GetEnvironmentVariable("CT_PREVIEW_SVG") is { Length: > 0 } pictures && Directory.Exists(pictures))
+            foreach (var svg in Directory.GetFiles(pictures, "*.svg"))
+            {
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(ClickTrail.Windows.SvgPicture.Load(svg, 800)));
+                using var fs = File.Create(Path.Combine(dir, Path.GetFileNameWithoutExtension(svg) + ".png"));
+                enc.Save(fs);
+            }
+        if (Environment.GetEnvironmentVariable("CT_PREVIEW_JSON") is not { Length: > 0 } json || !File.Exists(json)) return;
+        var c = ClickTrail.Core.Video.VideoComposition.FromJson(File.ReadAllText(json));
+        c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(json))!);
+        c.Canvas.Resolution = "HD";
+        c.Canvas.Width = null;
+        c.Canvas.Height = null;
+        var spoken = new Dictionary<int, double>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+            if (c.Scenes[i].Narration is { Length: > 0 } n)
+                spoken[i] = n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length / 2.3 + 0.8 * System.Text.RegularExpressions.Regex.Matches(n, @"\[pause\]").Count;
+        var timeline = new ClickTrail.Core.Video.CompositionTimeline(c, spoken);
+        File.WriteAllText(Path.Combine(dir, "preview-duration.txt"), timeline.Duration.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+        using var r = new ClickTrail.Windows.CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
+            speech: new float[timeline.FrameCount + 1]);
+        var (w, h) = c.Size;
+        for (int i = 0; i < c.Scenes.Count; i++)
+            foreach (var (name, at) in new[] { ("a", 0.5), ("b", 0.95) })
+            {
+                double time = timeline.Starts[i] + timeline.Lengths[i] * at;
+                var px = await r.RenderAsync((int)(time * c.Canvas.Fps));
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4)));
+                using var fs = File.Create(Path.Combine(dir, $"scene-{i + 1:00}{name}.png"));
+                enc.Save(fs);
+            }
+    }
 }
