@@ -4,7 +4,11 @@ using System.Text.Json.Nodes;
 namespace ClickTrail.Core.Video;
 
 /// <summary>How title, section and closing cards are laid out.</summary>
-public enum CardLayout { Centered, Left, Split }
+/// <summary>
+/// How a title card is laid out. Picture: the title and its points on the left, appearing one by one, beside the
+/// scene's picture (its "image") on the right.
+/// </summary>
+public enum CardLayout { Centered, Left, Split, Picture }
 
 /// <summary>How a card's text arrives.</summary>
 public enum CardAnimation { Rise, Zoom, Wipe, Typewriter }

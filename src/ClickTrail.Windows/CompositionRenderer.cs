@@ -146,8 +146,12 @@ public sealed partial class CompositionRenderer : IDisposable
                 DrawScene(dc, scene, local);
             }
             if (shaking) dc.Pop();
-            DrawPresenter(dc, s, time, local, pose);
-            if (pose is { } effects) DrawEffects(dc, effects, time);
+            double presence = PresenterPresence(scene, local);
+            if (presence > 0)
+            {
+                DrawPresenter(dc, s, time, local, pose, presence);
+                if (pose is { } effects) DrawEffects(dc, effects, time);
+            }
             DrawBrand(dc);
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
             if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
@@ -180,6 +184,9 @@ public sealed partial class CompositionRenderer : IDisposable
         var s = C.Scenes[index];
         switch (s.Kind)
         {
+            case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
+                DrawPictureCard(dc, index, s, local);
+                break;
             case SceneKind.Card:
                 DrawCard(dc, s, local);
                 break;
@@ -238,21 +245,35 @@ public sealed partial class CompositionRenderer : IDisposable
     /// syllable-like rhythm and tilts while the voice speaks, and breathes and sways gently while it listens. Its
     /// shadow shrinks as it rises.
     /// </summary>
-    private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose)
+    /// <summary>
+    /// How much of the presenter is in the picture (0 to 1): it pops in when a scene it belongs to begins after one
+    /// without it, and shrinks away before a scene without it.
+    /// </summary>
+    private double PresenterPresence(int index, double local)
+    {
+        if (C.Presenter is null || !PresenterDirector.Shows(C, C.Scenes[index])) return 0;
+        double length = _timeline.Lengths[index];
+        bool before = index > 0 && PresenterDirector.Shows(C, C.Scenes[index - 1]);
+        bool after = index < C.Scenes.Count - 1 && PresenterDirector.Shows(C, C.Scenes[index + 1]);
+        double enter = before ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.5, 0, 1));
+        double leave = after ? 1 : VideoPlan.Ease(Math.Clamp((length - local) / 0.4, 0, 1));
+        return Math.Min(enter, leave);
+    }
+
+    private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose, double presence)
     {
         if (C.Presenter is not { } p) return;
-        if (scene.Kind == SceneKind.Card && !p.OnCards) return;
         int frame = (int)(time * C.Canvas.Fps);
         double speaking = _speech is { Length: > 0 } s ? s[Math.Clamp(frame, 0, s.Length - 1)] : 0;
         if (string.Equals(p.Style, "mascot", StringComparison.OrdinalIgnoreCase))
         {
-            DrawMascot(dc, p, time, local, speaking, pose ?? default);
+            DrawMascot(dc, p, time, local, speaking, pose ?? default, presence);
             return;
         }
         if (Image(p.Image) is not { } picture) return;
         double h = _height * Math.Clamp(p.Size, 0.05, 0.5), w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight);
 
-        double entrance = time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1;                       // pops in at the start
+        double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;          // pops in at the start
         double hop = local < 0.45 && time > 0.6 ? Math.Sin(Math.PI * local / 0.45) * 16 * U : 0; // a little hop on each new scene
         double talk = speaking * Math.Abs(Math.Sin(time * 9.5)) * 9 * U;                        // bounces with the syllables
         double breathe = Math.Sin(time * 2.1) * 2.5 * U;
@@ -284,7 +305,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (_presenterSpans.TryGetValue(index, out var known)) return known;
         (double Left, double Right)? span = null;
         var scene = C.Scenes[index];
-        if (C.Presenter is { } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && (scene.Kind != SceneKind.Card || p.OnCards))
+        if (C.Presenter is { } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && PresenterDirector.Shows(C, scene))
         {
             double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
             if (IsMascot)
@@ -314,12 +335,12 @@ public sealed partial class CompositionRenderer : IDisposable
     /// The built-in 3D presenter: rendered in 3D each frame. The director decides where it stands (it walks between
     /// spots), what it does and how it feels; the model adds talking, blinking and breathing.
     /// </summary>
-    private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose)
+    private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence)
     {
         _mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent);
         double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
-        double entrance = time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1;
+        double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
         double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
         var frame = _mascot.Render(pixels, time, speaking, hop, pose);
         double w = h;
@@ -817,6 +838,77 @@ public sealed partial class CompositionRenderer : IDisposable
         double lineX = layout == CardLayout.Centered ? (_width - line) / 2 : x0;
         dc.DrawRoundedRectangle(split ? onPanel : new SolidColorBrush(Accent), null, new Rect(lineX, y, line, 7 * U), 3.5 * U, 3.5 * U);
         if (animation == CardAnimation.Wipe && !_poster) dc.Pop();
+        dc.Pop();
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// A card in two columns: a small heading, the title and its points on the left, the points appearing one at a
+    /// time (the latest bright, earlier ones dimmed so the eye knows where to look); the scene's picture on the
+    /// right, popping in on a soft glow and floating gently. Without a picture the text takes the width.
+    /// </summary>
+    private void DrawPictureCard(DrawingContext dc, int index, Scene s, double local)
+    {
+        var picture = Image(s.Image);
+        double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
+        double left = _width * 0.07, column = _width * (picture is null ? 0.78 : 0.43);
+        var accent = new SolidColorBrush(Accent);
+        var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, accent, Bold, column, 2) : null;
+        var title = Text(s.Title is { Length: > 0 } t ? t : " ", 62 * U, CardText, Bold, column, 3);
+        var points = s.Points.Select(p => Text(p.Text, 34 * U, CardText, SemiBold, column - 64 * U, 3)).ToList();
+
+        double gap = 20 * U, pointGap = 26 * U;
+        double total = (eyebrow is null ? 0 : eyebrow.Height + gap) + title.Height + 40 * U + points.Sum(p => p.Height + pointGap);
+        double top = C.Canvas.Captions ? 120 * U : 90 * U, bottom = _height - (C.Canvas.Captions ? 150 * U : 90 * U);
+        double y = Math.Max(top, top + (bottom - top - total) / 2);
+
+        dc.PushOpacity(appear);
+        dc.PushTransform(new TranslateTransform(0, (1 - appear) * 24 * U));
+        if (eyebrow is not null)
+        {
+            dc.DrawRoundedRectangle(accent, null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
+            dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+            y += eyebrow.Height + gap;
+        }
+        dc.DrawText(title, new Point(left, y));
+        y += title.Height + 18 * U;
+        dc.DrawRoundedRectangle(accent, null, new Rect(left, y, 120 * U * appear, 6 * U), 3 * U, 3 * U);
+        y += 40 * U;
+        dc.Pop();
+        dc.Pop();
+
+        int latest = -1;
+        for (int i = 0; i < points.Count; i++) if (_poster || local >= _timeline.PointStart(index, i)) latest = i;
+        for (int i = 0; i < points.Count; i++)
+        {
+            double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - _timeline.PointStart(index, i)) / 0.45, 0, 1));
+            if (a > 0)
+            {
+                double focus = i == latest || _poster ? 1 : 0.5;
+                double x = left + (1 - a) * 36 * U;
+                dc.PushOpacity(a * focus);
+                double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
+                dc.DrawEllipse(accent, null, new Point(x + r, cy), r, r);
+                var number = Text((i + 1).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
+                dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
+                dc.DrawText(points[i], new Point(x + 64 * U, y));
+                dc.Pop();
+            }
+            y += points[i].Height + pointGap;
+        }
+
+        if (picture is null) return;
+        var area = new Rect(_width * 0.53, top, _width * 0.41, bottom - top);
+        double scale = Math.Min(area.Width / picture.PixelWidth, area.Height / picture.PixelHeight);
+        double w = picture.PixelWidth * scale, h = picture.PixelHeight * scale;
+        double pop = _poster ? 1 : Math.Clamp((local - 0.15) / 0.6, 0, 1);
+        double grow = pop < 1 ? 0.9 + 0.1 * (1 + 2.2 * Math.Pow(pop - 1, 3) + 1.2 * Math.Pow(pop - 1, 2)) : 1; // eases out with a little overshoot
+        double cx = area.X + area.Width / 2, cyPic = area.Y + area.Height / 2 + (_poster ? 0 : Math.Sin(local * 1.4) * 5 * U);
+        var glow = new RadialGradientBrush(Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B), Color.FromArgb(0, Accent.R, Accent.G, Accent.B));
+        dc.PushOpacity(Math.Min(1, pop * 1.5));
+        dc.DrawEllipse(glow, null, new Point(cx, cyPic), w * 0.62, h * 0.62);
+        dc.PushTransform(new ScaleTransform(grow, grow, cx, cyPic));
+        dc.DrawImage(picture, new Rect(cx - w / 2, cyPic - h / 2, w, h));
         dc.Pop();
         dc.Pop();
     }
@@ -1362,7 +1454,11 @@ public sealed partial class CompositionRenderer : IDisposable
         BitmapSource? bmp = null;
         try
         {
-            if (File.Exists(path))
+            if (File.Exists(path) && path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            {
+                bmp = SvgPicture.Load(path, Math.Max(_width, _height));   // drawn sharp at the video's size
+            }
+            else if (File.Exists(path))
             {
                 var b = new BitmapImage();
                 b.BeginInit();
@@ -1374,7 +1470,8 @@ public sealed partial class CompositionRenderer : IDisposable
                 bmp = b;
             }
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException
+                                       or System.Xml.XmlException or FormatException) { }
         if (_images.Count > 8) _images.Clear();
         _images[path] = bmp;
         return bmp;

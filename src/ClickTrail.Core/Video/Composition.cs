@@ -330,6 +330,20 @@ public sealed class PresenterLayer
     public double Size { get; set; } = 0.2;
     /// <summary>Also on title cards (off: the presenter shows on code, diagrams and screens only).</summary>
     public bool OnCards { get; set; }
+    /// <summary>
+    /// Always, or only at key moments (the welcome, the problem, reviews and summaries, a quiz, the goodbye): it
+    /// pops in for those scenes, stays in its corner, reacts only to what matters, and leaves the rest to the content.
+    /// </summary>
+    public PresenterAppearance Appears { get; set; } = PresenterAppearance.Always;
+}
+
+public enum PresenterAppearance { Always, KeyMoments }
+
+/// <summary>One point on a card: its words and, optionally, when it appears (seconds into the scene).</summary>
+public sealed class CardPoint
+{
+    public string Text { get; set; } = "";
+    public double? Start { get; set; }
 }
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
@@ -356,6 +370,13 @@ public sealed class Scene
     /// <summary>The presenter's cues for this scene (walk, act, feel); without them it follows the scene and the narration.</summary>
     [JsonPropertyName("presenter")]
     public List<PresenterCue>? PresenterCues { get; set; }
+    /// <summary>Show (true) or hide (false) the presenter in this scene, whatever the presenter's own setting.</summary>
+    public bool? ShowPresenter { get; set; }
+    /// <summary>
+    /// A card's points, shown one at a time under its title (the latest bright, earlier ones dimmed). Without a
+    /// start, they appear in step with the narration, evenly spread over it.
+    /// </summary>
+    public List<CardPoint> Points { get; set; } = new();
     /// <summary>This card's layout, instead of the canvas's.</summary>
     public CardLayout? Layout { get; set; }
     /// <summary>This card's animation, instead of the canvas's.</summary>
@@ -523,6 +544,7 @@ public sealed class CompositionTimeline
             if (s.Reveal && s.TypingSeconds is { } typing) length = Math.Max(length, 0.3 + typing + 1);
             foreach (var n in s.Nodes) length = Math.Max(length, n.Appear + 1.2);
             foreach (var d in s.Edges) length = Math.Max(length, d.Appear + 1.2);
+            foreach (var p in s.Points) if (p.Start is { } at) length = Math.Max(length, at + 1.5);
             starts.Add(t);
             lengths.Add(length);
             t += length;
@@ -540,6 +562,15 @@ public sealed class CompositionTimeline
     public int FrameCount { get; }
     /// <summary>How long each scene's narration lasts (by scene index), when known.</summary>
     public IReadOnlyDictionary<int, double> NarrationSeconds { get; }
+
+    /// <summary>When a card's point appears: its own start, or in step with the narration, evenly spread over it.</summary>
+    public double PointStart(int scene, int point)
+    {
+        var s = Composition.Scenes[scene];
+        if (s.Points[point].Start is { } own) return own;
+        double spoken = NarrationSeconds.TryGetValue(scene, out var n) ? n : Math.Max(1, Lengths[scene] - s.NarrationStart - 1);
+        return s.NarrationStart + 0.4 + spoken * point / Math.Max(1, s.Points.Count);
+    }
 
     /// <summary>The caption to show at <paramref name="time"/>: the piece of narration being spoken, or null between them.</summary>
     public string? CaptionAt(double time)

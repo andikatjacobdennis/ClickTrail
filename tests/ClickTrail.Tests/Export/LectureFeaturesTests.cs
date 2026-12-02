@@ -159,6 +159,90 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public async Task At_key_moments_only_the_pen_pops_in_for_the_scenes_that_need_it_and_stays_calm()
+    {
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false, CodeWindow = CodeWindow.Plain },
+            Brand = new BrandLayer { Accent = "#6E7FF3" },
+            Presenter = new PresenterLayer { Style = "mascot", Corner = Corner.BottomLeft, Size = 0.3, OnCards = true, Appears = PresenterAppearance.KeyMoments },
+            Scenes =
+            {
+                new Scene { Kind = SceneKind.Card, Role = "intro", Title = "Welcome", Seconds = 3 },
+                new Scene { Kind = SceneKind.Code, Title = "A.cs", Code = "class A { }", Seconds = 3 },
+                new Scene { Kind = SceneKind.Card, Title = "Why it hurts", Seconds = 3, ShowPresenter = true },
+                new Scene { Kind = SceneKind.Card, Title = "Quick quiz", Seconds = 3 },
+            },
+        };
+        Assert.True(PresenterDirector.Shows(c, c.Scenes[0]));
+        Assert.False(PresenterDirector.Shows(c, c.Scenes[1]));   // the code speaks for itself
+        Assert.True(PresenterDirector.Shows(c, c.Scenes[2]));    // the scene asks for it
+        Assert.True(PresenterDirector.Shows(c, c.Scenes[3]));
+        c.Scenes[3].ShowPresenter = false;
+        Assert.False(PresenterDirector.Shows(c, c.Scenes[3]));
+        var calm = PresenterDirector.Auto(new Scene { Kind = SceneKind.Card, Title = "x", Narration = "One: a thing. Two: another. Three: more. Is it clear? Yes!" }, 0, 10, calm: true);
+        Assert.All(calm.Where(q => q.X is not null), q => Assert.Equal(PresenterDirector.Home, q.X));   // no walking about
+        Assert.Equal(2, calm.Count);                                                                   // only the opening gesture
+
+        var t = new CompositionTimeline(c);
+        using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
+            speech: new float[t.FrameCount + 1]);
+        bool Drawn(byte[] f)
+        {
+            for (int y = 720 - 200; y < 720 - 20; y += 3)
+            for (int x = 0; x < 260; x += 3)
+            {
+                var (b, g, rr) = Px(f, x, y);
+                if (Math.Abs(b - g) > 40 && b > 120) return true;     // the pen's blue body
+            }
+            return false;
+        }
+        Assert.True(Drawn(await r.RenderAsync((int)(1.5 * 15))));
+        Assert.False(Drawn(await r.RenderAsync((int)(4.5 * 15))));
+    }
+
+    [Fact]
+    public async Task A_picture_card_shows_its_points_one_by_one_beside_its_own_drawing()
+    {
+        var svg = Path.Combine(_dir.Path, "drawing.svg");
+        File.WriteAllText(svg, """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="12" fill="#22C55E"/></svg>""");
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false, Captions = true },
+            Brand = new BrandLayer { Accent = "#6E7FF3" },
+            Scenes =
+            {
+                new Scene
+                {
+                    Kind = SceneKind.Card, Layout = CardLayout.Picture, Image = svg, Subtitle = "Why it hurts", Title = "Every new theme touches every screen",
+                    Seconds = 6, Points = { new CardPoint { Text = "Buttons and text boxes must match", Start = 1 }, new CardPoint { Text = "One mix-up and the screen looks broken", Start = 3 } },
+                },
+            },
+        };
+        Assert.Empty(c.Validate());
+        var t = new CompositionTimeline(c);
+        Assert.Equal(3, t.PointStart(0, 1));
+        using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
+            speech: new float[t.FrameCount + 1]);
+        var early = await r.RenderAsync((int)(2.0 * 15));
+        var late = await r.RenderAsync((int)(5.0 * 15));
+        if (Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR") is { Length: > 0 } dir)
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1280, 720, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, late, 1280 * 4)));
+            using var fs = File.Create(Path.Combine(dir, "picture-card.png"));
+            enc.Save(fs);
+        }
+        var drawing = Px(late, (int)(1280 * 0.735), 330);
+        Assert.True(drawing.G > 150 && drawing.R < 90, $"the drawing on the right {drawing}");
+
+        // The numbered bullets are drawn in the accent colour: one at 2 s, both by 5 s.
+        int Bullets(byte[] f) { int n = 0; for (int y = 150; y < 620; y += 2) for (int x = 85; x < 120; x += 2) { var (b, g, rr) = Px(f, x, y); if (b - rr > 50 && b > 110) n++; } return n; }
+        Assert.True(Bullets(early) > 20, $"the first point {Bullets(early)}");
+        Assert.True(Bullets(late) > Bullets(early) + 20, $"the second point has appeared {Bullets(early)} → {Bullets(late)}");
+    }
+
+    [Fact]
     public async Task Captions_keep_clear_of_the_presenter()
     {
         var green = Png("green.png", 20, 200, 20);

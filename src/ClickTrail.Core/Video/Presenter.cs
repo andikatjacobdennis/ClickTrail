@@ -102,10 +102,11 @@ public sealed class PresenterDirector
     {
         _timeline = timeline;
         var c = timeline.Composition;
+        bool calm = c.Presenter?.Appears == PresenterAppearance.KeyMoments;
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var scene = c.Scenes[i];
-            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, narrationSeconds?.GetValueOrDefault(i));
+            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, narrationSeconds?.GetValueOrDefault(i), calm);
             foreach (var cue in cues.OrderBy(q => q.Start)) _cues.Add((timeline.Starts[i] + cue.Start, cue));
         }
         _cues.Sort((a, b) => a.At.CompareTo(b.At));
@@ -147,8 +148,28 @@ public sealed class PresenterDirector
         return new PresenterPose(position, walking, phase, facing, walking ? PresenterAction.Walk : action, Math.Max(0, time - actionStart), emotion, Face.For(emotion));
     }
 
-    /// <summary>Cues chosen from the scene and its narration, when the scene has none of its own.</summary>
-    public static List<PresenterCue> Auto(Scene scene, int index, double? spokenSeconds)
+    /// <summary>
+    /// Whether the presenter is in this scene: the scene's own choice first; then not on title cards unless allowed;
+    /// then, at key moments only, just the welcome, the problem, reviews and summaries, a quiz and the goodbye.
+    /// </summary>
+    public static bool Shows(VideoComposition c, Scene scene)
+    {
+        if (c.Presenter is not { } p) return false;
+        if (scene.ShowPresenter is { } own) return own;
+        if (scene.Kind == SceneKind.Card && !p.OnCards) return false;
+        if (p.Appears == PresenterAppearance.Always) return true;
+        if (scene.Role is "intro" or "outro") return true;
+        string what = ((scene.Chapter ?? "") + " " + (scene.Title ?? "")).ToLowerInvariant();
+        return KeyMoments.Any(what.Contains);
+    }
+
+    private static readonly string[] KeyMoments = { "welcome", "problem", "review", "summary", "quiz", "goodbye", "thank you" };
+
+    /// <summary>
+    /// Cues chosen from the scene and its narration, when the scene has none of its own. Calm (key moments only): it
+    /// stays in its corner and reacts only to words that matter, not to every other sentence.
+    /// </summary>
+    public static List<PresenterCue> Auto(Scene scene, int index, double? spokenSeconds, bool calm = false)
     {
         var cues = new List<PresenterCue>();
         string what = ((scene.Chapter ?? "") + " " + (scene.Title ?? "") + " " + (scene.Role ?? "")).ToLowerInvariant();
@@ -176,7 +197,7 @@ public sealed class PresenterDirector
         };
         // Walk to where it stands for this scene, so the picture keeps moving: out towards the middle on title cards
         // (their lower part is free), back to its corner on code, diagrams and screens so it never covers them.
-        double stand = scene.Kind == SceneKind.Card ? (index % 2 == 0 ? 0.24 : 0.2) : Home;
+        double stand = scene.Kind == SceneKind.Card && !calm ? (index % 2 == 0 ? 0.24 : 0.2) : Home;
         cues.Add(new PresenterCue { Start = 0, X = stand, Emotion = opening.Emotion });
         cues.Add(new PresenterCue { Start = 0.1, Action = opening.Action, Emotion = opening.Emotion });
         if (scene.Role == "outro") cues.Add(new PresenterCue { Start = 3.5, Action = PresenterAction.Bow, Emotion = Emotion.Grateful });
@@ -200,6 +221,7 @@ public sealed class PresenterDirector
                 else if (lower.Contains("think") || lower.Contains("pause the video")) (cue.Action, cue.Emotion) = (PresenterAction.Think, Emotion.Thinking);
                 else if (lower.Contains("great") || lower.Contains("perfect") || lower.Contains("got it")) (cue.Action, cue.Emotion) = (PresenterAction.ThumbsUp, Emotion.Happy);
                 else if (lower.Contains("subscribe") || lower.Contains("thank")) (cue.Action, cue.Emotion) = (PresenterAction.Salute, Emotion.Grateful);
+                else if (calm) continue;
                 else if (lower.Contains("one:") || lower.Contains("first")) (cue.Action, cue.Emotion) = (PresenterAction.PointUp, Emotion.Confident);
                 else if (text.EndsWith('?')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Shrug : PresenterAction.LeanIn, Emotion.Curious);
                 else if (text.EndsWith('!')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Cheer : PresenterAction.Hop, Emotion.Excited);

@@ -27,13 +27,24 @@ public static class VideoAuthoring
                when something essential is unknown rather than guessing.
             2. For a series, plan the playlist first: an ordered list of videos, each teaching one idea and building on
                the previous ones (for design patterns: an introduction, then one pattern per video, then a comparison).
-               Aim for 4 to 12 minutes per video.
+               Aim for 3 to 5 minutes per video: one idea, taught through why it matters. Say each thing once, in the
+               place it is needed; no lists of objectives, no repeated summaries.
             3. Write each video as a composition (schema clicktrail.video.v1) and a playlist around them
                (schema clicktrail.playlist.v1). Put shared settings in the playlist's "defaults".
             4. Write all narration in the chosen persona's voice (below). The narration is the script: every scene's
                "narration" is spoken over it, and the scene lasts until it has been said.
             5. Render with render_video or render_playlist. If ClickTrail reports problems, fix exactly those and render
                again.
+
+            ## A shape that teaches why
+
+            1. The pain: real code that hurts, and the change request that makes it hurt.
+            2. Why it hurts: name the force (what varies, what is tied together), and show the ripple of one change.
+            3. The idea: the one-sentence insight, with a picture made for this video (an SVG you draw is best).
+            4. The refactor: the code after, typed in, with the lines that matter highlighted; the UML if it helps.
+            5. What you gained: make the same change again; now it is one new class.
+            6. The cost: when not to use it, and what it costs.
+            7. One thing to remember, and a question to think about.
 
             ## Scene recipes
 
@@ -89,7 +100,16 @@ public static class VideoAuthoring
               - overlays [{ type, start, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
                 "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer" or "keys".
                 Positions are screenshot pixels and follow the camera; "text" with no x, y sits at "place"
-                ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P").
+                ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P"); "image" places a
+                picture (PNG, JPEG or SVG; x, y its centre and width its width as shares of the frame) that pops in.
+              - narrationFile: your own recording for the scene; showPresenter: true or false for this scene.
+            - canvas also: codeWindow ("dark" or "plain"), captions (narration burned in), signpost (chapter and
+              progress at the top), readableFont.
+            - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; corner, size, onCards, and
+              "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
+              goodbye. Use it sparingly: the content is the star.
+            - Pictures: draw your own SVG for each video (simple shapes, the brand colours, one idea per picture)
+              rather than generic icons; a picture should show this video's example, not decorate it.
 
             ## Playlist (clicktrail.playlist.v1)
 
