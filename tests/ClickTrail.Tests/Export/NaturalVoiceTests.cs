@@ -50,6 +50,28 @@ public sealed class NaturalVoiceTests : IDisposable
     }
 
     [Fact]
+    public void The_voice_is_given_whole_stretches_with_a_beat_only_where_the_narration_asks()
+    {
+        // No markers: one stretch, so the voice keeps its own breaks between sentences.
+        var plain = SpeechPhrasing.Paragraphs("Look at the dark branch. The button is dark, but the text box is light.");
+        Assert.Equal(new[] { "Look at the dark branch. The button is dark, but the text box is light." }, plain.Select(p => p.Text).ToArray());
+
+        // A [pause] ends a stretch with a deliberate beat; further markers add more thinking time.
+        var beat = SpeechPhrasing.Paragraphs("Why does that compile? [pause] Both text boxes implement the same interface. C# checks the type.");
+        Assert.Equal(new[] { "Why does that compile?", "Both text boxes implement the same interface. C# checks the type." }, beat.Select(p => p.Text).ToArray());
+        Assert.Equal(SpeechPhrasing.MarkedPause, beat[0].PauseAfter, 6);
+        Assert.Equal(3 * SpeechPhrasing.MarkedPause, SpeechPhrasing.Paragraphs("Think about it. [pause] [pause] [pause] None.")[0].PauseAfter, 6);
+
+        // A very long stretch is split between sentences, never inside one, with a short join.
+        string sentence = "This sentence is here to make the stretch long enough to need splitting. ";
+        var parts = SpeechPhrasing.Paragraphs(string.Concat(Enumerable.Repeat(sentence, 20)));
+        Assert.True(parts.Count > 1);
+        Assert.All(parts, p => Assert.True(p.Text.Length <= SpeechPhrasing.MaxPartLength && p.Text.EndsWith('.')));
+        Assert.Equal(SpeechPhrasing.JoinPause, parts[0].PauseAfter);
+        Assert.Equal(20, parts.Sum(p => p.Text.Split("This sentence").Length - 1));
+    }
+
+    [Fact]
     public void Speech_is_brought_to_an_even_level_without_clipping()
     {
         var quiet = Enumerable.Range(0, 1000).Select(i => (float)(0.02 * Math.Sin(i / 5.0))).ToArray();

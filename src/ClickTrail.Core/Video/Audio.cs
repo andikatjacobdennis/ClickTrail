@@ -300,8 +300,10 @@ public static class CompositionSound
 }
 
 /// <summary>
-/// How narration is phrased when it is spoken: split into phrases at sentence ends and colons, each followed by a
-/// pause a person would make, and the silence at a phrase's edges trimmed so the pauses are what is heard.
+/// How narration is phrased: <see cref="Paragraphs"/> is what the voice is given (whole stretches, a beat at each
+/// [pause]); <see cref="Phrases"/> splits it into phrases at sentence ends and colons, for timing things to the
+/// moment each phrase is said (the presenter's gestures). The silence at a stretch's edges is trimmed so the pauses
+/// are what is heard.
 /// </summary>
 public static class SpeechPhrasing
 {
@@ -339,6 +341,60 @@ public static class SpeechPhrasing
             }
         }
         return list;
+    }
+
+    /// <summary>Quiet between two parts of one very long stretch: about the voice's own break between sentences.</summary>
+    public const double JoinPause = 0.2;
+
+    /// <summary>The most text the voice is given at once; a longer stretch is split between sentences.</summary>
+    public const int MaxPartLength = 450;
+
+    /// <summary>
+    /// Narration as the voice speaks it: each stretch between [pause] marks in one go, so the voice phrases it as one
+    /// thought and keeps its own short, varied breaks between sentences (the same gap after every sentence sounds like
+    /// reading captions one at a time). A [pause] is a deliberate beat where the viewer has something to do: look at a
+    /// line, predict an output, answer a question; each further [pause] adds another. A very long stretch is split
+    /// between sentences, never inside one.
+    /// </summary>
+    public static IReadOnlyList<(string Text, double PauseAfter)> Paragraphs(string text)
+    {
+        var list = new List<(string Text, double PauseAfter)>();
+        var parts = System.Text.RegularExpressions.Regex.Split(text.Trim(), @"\s*\[pause\]\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        int markersSinceText = 0;
+        for (int p = 0; p < parts.Length; p++)
+        {
+            var part = parts[p].Trim();
+            if (part.Length > 0)
+            {
+                foreach (var piece in Pieces(part)) list.Add((piece, JoinPause));
+                markersSinceText = 0;
+            }
+            if (p < parts.Length - 1 && list.Count > 0)
+            {
+                var (said, pause) = list[^1];
+                list[^1] = (said, markersSinceText == 0 ? MarkedPause : pause + MarkedPause);
+                markersSinceText++;
+            }
+        }
+        return list;
+    }
+
+    // Whole sentences, gathered into pieces of at most MaxPartLength characters (a longer sentence stays whole).
+    private static IEnumerable<string> Pieces(string text)
+    {
+        if (text.Length <= MaxPartLength) { yield return text; yield break; }
+        var piece = new System.Text.StringBuilder();
+        foreach (var sentence in System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?])\s+"))
+        {
+            if (piece.Length > 0 && piece.Length + 1 + sentence.Length > MaxPartLength)
+            {
+                yield return piece.ToString();
+                piece.Clear();
+            }
+            if (piece.Length > 0) piece.Append(' ');
+            piece.Append(sentence);
+        }
+        if (piece.Length > 0) yield return piece.ToString();
     }
 
     /// <summary>The samples without the near-silence at their start and end (a few milliseconds kept, faded, so nothing clicks).</summary>
