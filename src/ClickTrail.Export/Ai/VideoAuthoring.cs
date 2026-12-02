@@ -103,9 +103,16 @@ public static class VideoAuthoring
                 ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P"); "image" places a
                 picture (PNG, JPEG or SVG; x, y its centre and width its width as shares of the frame) that pops in.
               - narrationFile: your own recording for the scene; showPresenter: true or false for this scene.
-            - canvas also: codeWindow ("dark" or "plain"), captions (narration burned in), signpost (chapter and
-              progress at the top), readableFont.
-            - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; corner, size, onCards, and
+              - pauseAfter: the silence after the words. Give a full beat (1 s or more) when viewers must spot,
+                compare or absorb something; keep it short when the next scene goes on with the same thought.
+              - countdown: thinking time in seconds after a question card's words: a ring ticks down with a soft
+                tick each second and a chime, then the next scene gives the answer. Good for interview practice.
+              - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
+              - diagrams: scale draws few boxes larger; a node's highlights [{ start, end, text }] glow the box or
+                mark the members containing text, timed to the words ("look at the return types").
+            - canvas also: codeWindow ("dark" or "plain"), codeMenus, captions (narration burned in), signpost (the
+              chapter's name at the top), readableFont.
+            - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star.
             - Pictures: draw your own SVG for each video (simple shapes, the brand colours, one idea per picture)

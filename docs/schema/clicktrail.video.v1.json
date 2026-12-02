@@ -34,6 +34,7 @@
         "style": { "enum": ["mascot"] },
         "image": { "type": "string" },
         "shirt": { "$ref": "#/$defs/colour" },
+        "label": { "type": "string", "description": "A short word printed on the mascot's barrel, such as the channel's name." },
         "corner": { "$ref": "#/$defs/corner" },
         "size": { "type": "number", "minimum": 0.05, "maximum": 0.5, "default": 0.2 },
         "onCards": { "type": "boolean", "default": false },
@@ -73,8 +74,9 @@
         "progressBar": { "type": "boolean", "default": true },
         "codeWindow": { "enum": ["dark", "plain"], "default": "dark", "description": "plain: a light editor page with a menu and status bar, no colours." },
         "captions": { "type": "boolean", "default": false, "description": "Burn the narration into the picture as captions." },
-        "signpost": { "type": "boolean", "default": false, "description": "\"3 of 12 · Chapter\" with progress dots at the top left." },
-        "readableFont": { "type": "boolean", "default": false }
+        "signpost": { "type": "boolean", "default": false, "description": "The chapter's name at the top left." },
+        "readableFont": { "type": "boolean", "default": false },
+        "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." }
       }
     },
     "brand": {
@@ -110,6 +112,10 @@
         "pace": { "type": "number", "minimum": 0.5, "maximum": 2 },
         "narrationStart": { "type": "number", "minimum": 0, "default": 0.35 },
         "showPresenter": { "type": "boolean", "description": "Show or hide the presenter in this scene." },
+        "pauseAfter": { "type": "number", "minimum": 0, "description": "Silence after this scene's narration, instead of the voice's pause: longer to let a point land, shorter when the next scene continues the thought." },
+        "scale": { "type": "number", "minimum": 0.5, "maximum": 2, "description": "Diagrams: boxes and text this much larger." },
+        "countdown": { "type": "number", "minimum": 0, "description": "Cards: thinking time in seconds after the words; a ring ticks down (a tick each second, a chime at the end) before the next scene answers." },
+        "imageAt": { "type": "number", "minimum": 0, "description": "Code scenes: seconds into the scene when the picture beside the code (image) pops in; default 0.4." },
         "presenter": {
           "type": "array",
           "description": "The presenter's cues in this scene; without them it follows the scene and the words.",
@@ -172,6 +178,7 @@
               "attributes": { "type": "array", "items": { "type": "string" }, "description": "UML attributes compartment (\"- name: string\")." },
               "operations": { "type": "array", "items": { "type": "string" }, "description": "UML operations compartment (\"+ Create(): IButton {abstract}\" is shown in italics)." },
               "image": { "type": "string" },
+              "highlights": { "type": "array", "description": "Moments that draw the eye, timed to the words: the whole box glows, or (with text) the members containing it are marked.", "items": { "type": "object", "required": ["start"], "properties": { "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "text": { "type": "string" } } } },
               "x": { "type": "number", "minimum": 0, "maximum": 1 },
               "y": { "type": "number", "minimum": 0, "maximum": 1 },
               "appear": { "type": "number", "minimum": 0 },

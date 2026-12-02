@@ -233,6 +233,8 @@ public sealed class CanvasLayer
     public string? Background2 { get; set; } = "#0F172A";
     /// <summary>How code windows look: "dark" (an editor with line numbers and colours) or "plain" (the light plain-text editor look).</summary>
     public CodeWindow CodeWindow { get; set; } = CodeWindow.Dark;
+    /// <summary>The plain editor's menu and status bars; off gives their room to larger code.</summary>
+    public bool CodeMenus { get; set; } = true;
     /// <summary>How title, section and closing cards are laid out.</summary>
     public CardLayout CardLayout { get; set; } = CardLayout.Centered;
     /// <summary>How a card's text arrives.</summary>
@@ -324,6 +326,8 @@ public sealed class PresenterLayer
     public string? Style { get; set; }
     /// <summary>The mascot's shirt colour (it defaults to the brand's accent colour).</summary>
     public string? Shirt { get; set; }
+    /// <summary>A short word printed down the mascot's barrel, such as the channel's name.</summary>
+    public string? Label { get; set; }
     public string Image { get; set; } = "";
     public Corner Corner { get; set; } = Corner.BottomRight;
     /// <summary>Its height as a share of the frame.</summary>
@@ -377,14 +381,25 @@ public sealed class Scene
     /// start, they appear in step with the narration, evenly spread over it.
     /// </summary>
     public List<CardPoint> Points { get; set; } = new();
+    /// <summary>The silence after this scene's narration, instead of the voice's: longer to let a point land, shorter when the next scene goes on with the same thought.</summary>
+    public double? PauseAfter { get; set; }
+    /// <summary>
+    /// Thinking time, in seconds, after the narration (a question): a countdown ring ticks down on the card, with a
+    /// soft tick each second, before the next scene gives the answer.
+    /// </summary>
+    public double? Countdown { get; set; }
+    /// <summary>Diagrams: text and boxes this much larger (1.3 = 30% larger), for diagrams with few classes.</summary>
+    public double? Scale { get; set; }
     /// <summary>This card's layout, instead of the canvas's.</summary>
     public CardLayout? Layout { get; set; }
     /// <summary>This card's animation, instead of the canvas's.</summary>
     public CardAnimation? Animation { get; set; }
     /// <summary>The step whose screenshot is shown (step scenes).</summary>
     public int? Step { get; set; }
-    /// <summary>A PNG or JPEG to show (image scenes).</summary>
+    /// <summary>A PNG, JPEG or SVG to show: image scenes; on cards, the picture; on code scenes, a picture beside the code.</summary>
     public string? Image { get; set; }
+    /// <summary>Code scenes: seconds into the scene when the picture beside the code pops in (default 0.4).</summary>
+    public double? ImageAt { get; set; }
     /// <summary>The card's heading, or the code card's file name / heading.</summary>
     public string? Title { get; set; }
     public string? Subtitle { get; set; }
@@ -489,6 +504,19 @@ public sealed class DiagramNode
     public string? Color { get; set; }
     /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
     public string? Image { get; set; }
+    /// <summary>
+    /// Moments to draw the eye, timed to the words: from "start" the box glows (no "text"), or the members containing
+    /// "text" are marked, until "end" if given.
+    /// </summary>
+    public List<NodeHighlight> Highlights { get; set; } = new();
+}
+
+public sealed class NodeHighlight
+{
+    public double Start { get; set; }
+    public double? End { get; set; }
+    /// <summary>Mark only the members (lines) that contain this text; without it, the whole box glows.</summary>
+    public string? Text { get; set; }
 }
 
 /// <summary>An arrow between two diagram boxes, drawn in its relationship's notation.</summary>
@@ -537,7 +565,10 @@ public sealed class CompositionTimeline
             var s = composition.Scenes[i];
             double length = s.Seconds;
             if (narrationSeconds?.TryGetValue(i, out var spoken) == true)
-                length = Math.Max(length, s.NarrationStart + spoken + composition.Voice.Pause);
+                length = Math.Max(length, s.NarrationStart + spoken + (s.PauseAfter ?? composition.Voice.Pause));
+            // Thinking time after the question: the countdown runs after the words, then the scene's pause.
+            if (s.Countdown is > 0 and var count)
+                length = Math.Max(length, CountdownAt(s, i, narrationSeconds) + count + (s.PauseAfter ?? composition.Voice.Pause));
             // Overlays and zooms that end later keep the scene going too.
             foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, e);
             foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, e + z.Ease);
@@ -562,6 +593,25 @@ public sealed class CompositionTimeline
     public int FrameCount { get; }
     /// <summary>How long each scene's narration lasts (by scene index), when known.</summary>
     public IReadOnlyDictionary<int, double> NarrationSeconds { get; }
+
+    /// <summary>When a scene's countdown starts (seconds into the scene): just after its words end.</summary>
+    public double CountdownStart(int scene) => CountdownAt(Composition.Scenes[scene], scene, NarrationSeconds);
+
+    private static double CountdownAt(Scene s, int index, IReadOnlyDictionary<int, double>? spoken) =>
+        s.NarrationStart + (spoken?.TryGetValue(index, out var n) == true ? n + 0.3 : 0);
+
+    /// <summary>
+    /// The countdown at <paramref name="time"/>: the scene, its whole seconds left and how far through the current
+    /// second it is (0 to 1), or null when no countdown is running.
+    /// </summary>
+    public (int Scene, int Left, double Fraction, double Elapsed)? CountdownAt(double time)
+    {
+        var (scene, local) = At(time);
+        if (Composition.Scenes[scene].Countdown is not (> 0 and var total)) return null;
+        double elapsed = local - CountdownStart(scene);
+        if (elapsed < 0 || elapsed >= total) return null;
+        return (scene, (int)Math.Ceiling(total - elapsed), elapsed - Math.Floor(elapsed), elapsed);
+    }
 
     /// <summary>When a card's point appears: its own start, or in step with the narration, evenly spread over it.</summary>
     public double PointStart(int scene, int point)
@@ -749,30 +799,58 @@ public sealed class CompositionTimeline
         return sb.ToString();
     }
 
-    /// <summary>Splits narration into caption-sized pieces: sentences, and long sentences at commas or about 84 characters.</summary>
+    /// <summary>
+    /// Splits narration into caption-sized pieces that follow the idea: a sentence each; a long sentence into pieces
+    /// of about equal length, broken after a comma, colon or semicolon where one is near, never leaving a word or two
+    /// on its own ("box." or "one.").
+    /// </summary>
     public static List<string> CaptionPieces(string text)
     {
+        const int Max = 84;
         var words = text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var pieces = new List<string>();
-        var current = new System.Text.StringBuilder();
+        var sentence = new List<string>();
         foreach (var w in words)
         {
-            if (current.Length > 0 && current.Length + 1 + w.Length > 84)
+            sentence.Add(w);
+            if (w.EndsWith('.') || w.EndsWith('?') || w.EndsWith('!'))
             {
-                pieces.Add(current.ToString());
-                current.Clear();
-            }
-            if (current.Length > 0) current.Append(' ');
-            current.Append(w);
-            bool sentenceEnd = w.EndsWith('.') || w.EndsWith('?') || w.EndsWith('!');
-            if (sentenceEnd || (w.EndsWith(',') && current.Length > 50))
-            {
-                pieces.Add(current.ToString());
-                current.Clear();
+                Split(sentence);
+                sentence.Clear();
             }
         }
-        if (current.Length > 0) pieces.Add(current.ToString());
+        if (sentence.Count > 0) Split(sentence);
         return pieces;
+
+        void Split(List<string> s)
+        {
+            int length = s.Sum(w => w.Length) + s.Count - 1;
+            if (length <= Max) { pieces.Add(string.Join(' ', s)); return; }
+            int parts = (int)Math.Ceiling(length / (double)Max);
+            int start = 0;
+            for (int p = 1; p < parts && start < s.Count; p++)
+            {
+                // The ideal break: an equal share of what is left. Prefer a clause end near it.
+                int left = s.Skip(start).Sum(w => w.Length + 1);
+                double target = left / (double)(parts - p + 1);
+                int best = -1;
+                double bestScore = double.MaxValue;
+                int run = 0;
+                for (int i = start; i < s.Count - 1; i++)
+                {
+                    run += s[i].Length + 1;
+                    if (run > Max) break;
+                    double score = Math.Abs(run - target);
+                    if (s[i].EndsWith(',') || s[i].EndsWith(':') || s[i].EndsWith(';')) score -= 18;
+                    if (i + 1 >= s.Count - 2) score += 60;   // keep at least three words for the last piece
+                    if (score < bestScore) (bestScore, best) = (score, i);
+                }
+                if (best < 0) best = Math.Min(s.Count - 2, start);
+                pieces.Add(string.Join(' ', s.Skip(start).Take(best - start + 1)));
+                start = best + 1;
+            }
+            if (start < s.Count) pieces.Add(string.Join(' ', s.Skip(start)));
+        }
     }
 
     /// <summary>

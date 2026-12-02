@@ -215,6 +215,20 @@ public static class CompositionSound
                 int at = (int)((start + at0) * rate);
                 for (int k = 0; k < key.Length && at + k < length; k++) voice[at + k] += key[k];
             }
+            // A countdown ticks once a second, like a clock, and a soft chime says time is up.
+            if (c.Scenes[i].Countdown is > 0 and var count)
+            {
+                double from = start + timeline.CountdownStart(i);
+                for (int second = 0; second < (int)Math.Ceiling(count); second++)
+                {
+                    var tick = Tick(rate, second % 2 == 0);
+                    int at = (int)((from + second) * rate);
+                    for (int k = 0; k < tick.Length && at + k < length; k++) voice[at + k] += tick[k];
+                }
+                var chime = Chime(rate);
+                int end = (int)((from + count) * rate);
+                for (int k = 0; k < chime.Length && end + k < length; k++) voice[end + k] += chime[k];
+            }
             if (!c.Voice.ClickSounds) continue;
             foreach (var o in c.Scenes[i].Overlays.Where(o => o.Type == OverlayType.Ripple))
             {
@@ -242,6 +256,39 @@ public static class CompositionSound
         var output = new short[length];
         for (int k = 0; k < length; k++) output[k] = (short)Math.Clamp(Math.Round(voice[k]), short.MinValue, short.MaxValue);
         return output;
+    }
+
+    /// <summary>A clock's tick (higher) or tock (lower): a short woody knock that dies away in about 40 ms.</summary>
+    public static float[] Tick(int rate, bool high)
+    {
+        int n = (int)(rate * 0.06);
+        var samples = new float[n];
+        double pitch = high ? 2600 : 1900;
+        var random = new Random(high ? 11 : 17);
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate, decay = Math.Exp(-t * 110);
+            double knock = Math.Sin(2 * Math.PI * pitch * t) * 0.7 + Math.Sin(2 * Math.PI * pitch * 2.3 * t) * 0.2 + (random.NextDouble() - 0.5) * 0.3 * Math.Exp(-t * 400);
+            samples[k] = (float)(knock * decay * 5200);
+        }
+        return samples;
+    }
+
+    /// <summary>A soft two-note chime (a rising fifth) that says the thinking time is over.</summary>
+    public static float[] Chime(int rate)
+    {
+        int n = (int)(rate * 0.9);
+        var samples = new float[n];
+        foreach (var (pitch, delay) in new[] { (880.0, 0.0), (1318.5, 0.12) })
+        {
+            for (int k = (int)(delay * rate); k < n; k++)
+            {
+                double t = k / (double)rate - delay;
+                double attack = Math.Min(1, t / 0.008), decay = Math.Exp(-t * 4.5);
+                samples[k] += (float)((Math.Sin(2 * Math.PI * pitch * t) + 0.25 * Math.Sin(2 * Math.PI * pitch * 2 * t)) * attack * decay * 3200);
+            }
+        }
+        return samples;
     }
 
     /// <summary>True when the voice speaks near this sample (within a tenth of a second ahead), so ducking starts before the first word.</summary>

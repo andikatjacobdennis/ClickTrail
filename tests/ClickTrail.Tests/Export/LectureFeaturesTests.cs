@@ -243,6 +243,134 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_code_scene_shows_its_picture_beside_the_code_once_its_moment_comes()
+    {
+        var green = Png("screen.png", 20, 200, 20);
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false, TransitionSeconds = 0 },
+            Scenes = { new Scene { Kind = SceneKind.Code, Title = "Program.cs", Code = "var x = 1;\nConsole.WriteLine(x);", Seconds = 4, Image = green, ImageAt = 1.5 } },
+        };
+        using var r = new CompositionRenderer(new CompositionTimeline(c), new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>());
+        var before = Px(await r.RenderAsync(10), 1000, 360);   // 0.7 s: not yet
+        var after = Px(await r.RenderAsync(40), 1000, 360);    // 2.7 s: beside the code
+        Assert.False(before.G > 150 && before.R < 80, $"before {before}");
+        Assert.True(after.G > 150 && after.R < 80, $"after {after}");
+    }
+
+    [Fact]
+    public async Task A_diagram_marks_the_members_the_words_point_at_and_can_be_drawn_larger()
+    {
+        Scene Diagram(double? scale) => new()
+        {
+            Kind = SceneKind.Diagram, Seconds = 4, Scale = scale,
+            Nodes =
+            {
+                new DiagramNode { Id = "f", Title = "IThemeFactory", Kind = NodeKind.Interface, X = 0.5, Y = 0.5,
+                                  Operations = new() { "+ CreateButton(): IButton", "+ CreateTextBox(): ITextBox" },
+                                  Highlights = { new NodeHighlight { Start = 2, Text = ": IButton" } } },
+            },
+        };
+        static int Yellow(byte[] p) { int n = 0; for (int i = 0; i < p.Length; i += 4) if (p[i + 2] > 230 && p[i + 1] > 170 && p[i] < 80) n++; return n; }
+        var c = new VideoComposition { Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false, TransitionSeconds = 0 }, Scenes = { Diagram(null), Diagram(1.5) } };
+        using var r = new CompositionRenderer(new CompositionTimeline(c), new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>());
+        var t = new CompositionTimeline(c);
+        Assert.Equal(0, Yellow(await r.RenderAsync(15)));                // 1 s: not yet
+        var marked = await r.RenderAsync(45);                           // 3 s: the IButton line is marked
+        Assert.True(Yellow(marked) > 20, $"marked {Yellow(marked)}");
+        static int Width(byte[] p) { int lo = 1280, hi = 0; for (int x = 0; x < 1280; x++) { int i = (360 * 1280 + x) * 4; if (p[i] + p[i + 1] + p[i + 2] > 400) { lo = Math.Min(lo, x); hi = Math.Max(hi, x); } } return hi - lo; }
+        int larger = (int)(t.Starts[1] * 15) + 45;
+        Assert.True(Width(await r.RenderAsync(larger)) > Width(marked) * 1.3, "scale 1.5 draws a wider box");
+    }
+
+    [Fact]
+    public void A_scene_can_hold_a_longer_or_shorter_silence_after_its_words()
+    {
+        var c = new VideoComposition
+        {
+            Voice = new VoiceLayer { Pause = 0.6 },
+            Scenes = { new Scene { Kind = SceneKind.Card, Narration = "One.", Seconds = 1 }, new Scene { Kind = SceneKind.Card, Narration = "Two.", Seconds = 1, PauseAfter = 2.6 } },
+        };
+        var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 3, [1] = 3 });
+        Assert.Equal(2.0, t.Lengths[1] - t.Lengths[0], 2);
+    }
+
+    [Fact]
+    public void Long_captions_break_into_balanced_pieces_without_a_lonely_last_word()
+    {
+        var pieces = CompositionTimeline.CaptionPieces(
+            "It could still return the wrong control by mistake, but that choice now lives in one small class, not in every screen of the app.");
+        Assert.True(pieces.Count >= 2);
+        Assert.All(pieces, p => Assert.True(p.Split(' ').Length >= 3, $"\"{p}\""));
+    }
+
+    [Fact]
+    public async Task A_question_gives_thinking_time_with_a_ticking_countdown()
+    {
+        var c = new VideoComposition
+        {
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 10, ProgressBar = false, TransitionSeconds = 0, CardLayout = CardLayout.Picture },
+            Voice = new VoiceLayer { Pause = 0.5 },
+            Brand = new BrandLayer { Accent = "#6E7FF3" },
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = "What does it solve?", Subtitle = "Question 1", Narration = "Question one.", Seconds = 1, Countdown = 5 } },
+        };
+        var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 2 });
+        double start = t.CountdownStart(0);
+        Assert.Equal(c.Scenes[0].NarrationStart + 2.3, start, 3);
+        Assert.Equal(start + 5 + 0.5, t.Lengths[0], 3);
+        Assert.Null(t.CountdownAt(start - 0.1));
+        Assert.Equal(5, t.CountdownAt(start + 0.2)!.Value.Left);
+        Assert.Equal(1, t.CountdownAt(start + 4.5)!.Value.Left);
+        Assert.Null(t.CountdownAt(start + 5.1));
+
+        // A tick each second, and a chime at the end.
+        var sound = CompositionSound.Mix(t, new Dictionary<int, PcmAudio>(), null);
+        int rate = SoundTrack.SampleRate;
+        for (int second = 0; second < 5; second++)
+        {
+            int at = (int)((start + second) * rate);
+            Assert.True(sound.Skip(at).Take(rate / 50).Max(v => Math.Abs((int)v)) > 1500, $"tick {second}");
+            Assert.True(sound.Skip(at + rate / 2).Take(rate / 10).Max(v => Math.Abs((int)v)) < 200, $"quiet after tick {second}");
+        }
+        Assert.True(sound.Skip((int)((start + 5.05) * rate)).Take(rate / 10).Max(v => Math.Abs((int)v)) > 1000, "chime");
+
+        // The ring empties: amber in the last seconds.
+        using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>());
+        static int Amber(byte[] p) { int n = 0; for (int i = 0; i < p.Length; i += 4) if (p[i + 2] > 230 && p[i + 1] > 170 && p[i + 1] < 210 && p[i] < 80) n++; return n; }
+        Assert.True(Amber(await r.RenderAsync((int)((start + 3.5) * 10))) > 200, "amber ring near the end");
+        var early = await r.RenderAsync((int)((start + 0.5) * 10));
+        if (Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR") is { Length: > 0 } dir)
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1280, 720, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, early, 1280 * 4)));
+            using var fs = File.Create(Path.Combine(dir, "countdown-early.png"));
+            enc.Save(fs);
+        }
+        Assert.True(Amber(early) < 50, $"accent ring at the start ({Amber(early)})");
+    }
+
+    [Fact]
+    public async Task The_pen_can_wear_a_label()
+    {
+        async Task<int> Light(string? label)
+        {
+            var c = new VideoComposition
+            {
+                Canvas = new CanvasLayer { Resolution = "HD", Fps = 15, ProgressBar = false },
+                Presenter = new PresenterLayer { Style = "mascot", Label = label, Corner = Corner.BottomLeft, Size = 0.6, OnCards = true },
+                Scenes = { new Scene { Kind = SceneKind.Card, Title = "", Seconds = 2 } },
+            };
+            var t = new CompositionTimeline(c);
+            using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(), speech: new float[t.FrameCount + 1]);
+            var p = await r.RenderAsync(20);
+            int n = 0;
+            for (int y = 260; y < 700; y++) for (int x = 0; x < 500; x++) { int i = (y * 1280 + x) * 4; if (p[i] > 235 && p[i + 1] > 235 && p[i + 2] > 235) n++; }
+            return n;
+        }
+        Assert.True(await Light("Ajdcode") > await Light(null) + 60);
+    }
+
+    [Fact]
     public async Task Captions_keep_clear_of_the_presenter()
     {
         var green = Png("green.png", 20, 200, 20);

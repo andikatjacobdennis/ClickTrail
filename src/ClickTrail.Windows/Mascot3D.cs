@@ -43,7 +43,7 @@ internal sealed class Mascot3D
 
     private const double Radius = 0.42, ShoulderY = -0.15, HipY = -1.0;
 
-    public Mascot3D(Color barrel, Color accent)
+    public Mascot3D(Color barrel, Color accent, string? label = null)
     {
         var dark = Color.FromRgb(0x1F, 0x22, 0x2A);
         var metal = Color.FromRgb(0xC9, 0xCF, 0xD8);
@@ -59,6 +59,7 @@ internal sealed class Mascot3D
         pen.Children.Add(Part(Cone(32), metal, 0.9, new Vector3D(Radius * 1.04, 0.55, Radius * 1.04), new Vector3D(0, -1.28, 0)));
         pen.Children.Add(Part(Sphere(12, 8), dark, 1.0, new Vector3D(0.05, 0.05, 0.05), new Vector3D(0, -1.56, 0)));
         pen.Children.Add(Part(Cylinder(32), accent, 0.4, new Vector3D(Radius * 1.02, 0.06, Radius * 1.02), new Vector3D(0, 0.98, 0)));
+
 
         // Eyes (each can blink or wink), pupils that look around and grow or shrink.
         var pupils = new Model3DGroup();
@@ -109,6 +110,8 @@ internal sealed class Mascot3D
         pen.Children.Add(Limb(_rightArm, _rightArmFwd, new Point3D(Radius, ShoulderY, 0), new Vector3D(0.55, -0.55, 0.12), barrel, Colors.White, glove: true));
         pen.Children.Add(Limb(_leftLeg, null, new Point3D(-0.2, HipY, 0), new Vector3D(-0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
         pen.Children.Add(Limb(_rightLeg, null, new Point3D(0.2, HipY, 0), new Vector3D(0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
+        // Last, so its see-through parts never hide what is behind them.
+        if (Label(label) is { } printed) pen.Children.Add(printed);
 
         var whole = new Transform3DGroup();
         whole.Children.Add(_squash);
@@ -377,6 +380,62 @@ internal sealed class Mascot3D
         }
         mesh.Freeze();
         return mesh;
+    }
+
+    /// <summary>
+    /// A word printed round the front of the barrel, between the mouth and the grip: white letters with a thin dark
+    /// edge, drawn on a strip that follows the barrel's curve.
+    /// </summary>
+    private static GeometryModel3D? Label(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        const double top = -0.04, bottom = -0.5, sweep = 1.25; // radians either side of the front
+        double r = Radius * 1.006;
+        int pw = 640, ph = (int)(pw * (top - bottom) / (2 * sweep * r));
+        var face = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            double size = ph * 0.62;
+            FormattedText Fit()
+            {
+                var t = new FormattedText(text.Trim(), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, Brushes.White, 1.0);
+                return t;
+            }
+            var t = Fit();
+            // Keep the word on the part of the barrel that faces the viewer (the middle 70% of the strip).
+            while (t.Width > pw * 0.7 && size > 8) { size *= 0.92; t = Fit(); }
+            var at = new Point((pw - t.Width) / 2, (ph - t.Height) / 2);
+            var outline = t.BuildGeometry(at);
+            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0x10, 0x14, 0x2A)), size * 0.09) { LineJoin = PenLineJoin.Round }, outline);
+            dc.DrawGeometry(Brushes.White, null, outline);
+        }
+        var bitmap = new RenderTargetBitmap(pw, Math.Max(16, ph), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+
+        var mesh = new MeshGeometry3D();
+        const int slices = 24;
+        for (int j = 0; j <= slices; j++)
+        {
+            double a = -sweep + 2 * sweep * j / slices;
+            var n = new Vector3D(Math.Sin(a), 0, Math.Cos(a));
+            mesh.Positions.Add(new Point3D(n.X * r, top, n.Z * r)); mesh.Normals.Add(n); mesh.TextureCoordinates.Add(new Point(j / (double)slices, 0));
+            mesh.Positions.Add(new Point3D(n.X * r, bottom, n.Z * r)); mesh.Normals.Add(n); mesh.TextureCoordinates.Add(new Point(j / (double)slices, 1));
+        }
+        for (int j = 0; j < slices; j++)
+        {
+            int k = j * 2;
+            mesh.TriangleIndices.Add(k); mesh.TriangleIndices.Add(k + 1); mesh.TriangleIndices.Add(k + 2);
+            mesh.TriangleIndices.Add(k + 1); mesh.TriangleIndices.Add(k + 3); mesh.TriangleIndices.Add(k + 2);
+        }
+        mesh.Freeze();
+        var brush = new ImageBrush(bitmap);
+        brush.Freeze();
+        var material = new MaterialGroup();
+        material.Children.Add(new DiffuseMaterial(brush));
+        material.Children.Add(new EmissiveMaterial(new ImageBrush(bitmap) { Opacity = 0.35 }));
+        return new GeometryModel3D(mesh, material);
     }
 
     /// <summary>A unit cylinder (radius 1, height 1, centred on the origin, along Y) with smooth sides.</summary>

@@ -337,7 +337,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence)
     {
-        _mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent);
+        _mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label);
         double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
@@ -418,25 +418,16 @@ public sealed partial class CompositionRenderer : IDisposable
 
     private Typeface SignFace => C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal) : SemiBold;
 
-    /// <summary>"Part 3 of 12 · Step 1: The abstract products" at the top left, with dots for the parts done and to come.</summary>
+    /// <summary>The chapter's name at the top left, large and calm, with a short accent bar before it.</summary>
     private void DrawSignpost(DrawingContext dc, double time)
     {
         if (_timeline.ChapterAt(time) is not { } chapter) return;
-        var text = Text($"{chapter.Number} of {chapter.Count}  ·  {chapter.Label}", 22 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
-        double pad = 14 * U;
-        var box = new Rect(24 * U, 22 * U, text.Width + pad * 2, text.Height + pad * 1.2 + 12 * U);
+        var text = Text(chapter.Label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
+        double pad = 16 * U, bar = 6 * U;
+        var box = new Rect(24 * U, 22 * U, text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
-        dc.DrawText(text, new Point(box.X + pad, box.Y + pad * 0.5));
-        // Progress dots: done, current, to come.
-        double dot = 5 * U, gap = 6 * U, dx = box.X + pad, dy = box.Bottom - pad * 0.6 - dot;
-        int shown = Math.Min(chapter.Count, (int)((box.Width - pad * 2) / (dot * 2 + gap)));
-        for (int i = 1; i <= shown; i++)
-        {
-            int index = chapter.Count <= shown ? i : (int)Math.Round(i * chapter.Count / (double)shown);
-            var colour = index < chapter.Number ? Accent : index == chapter.Number ? Colors.White : Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF);
-            dc.DrawEllipse(new SolidColorBrush(colour), null, new Point(dx + dot, dy + dot), dot, dot);
-            dx += dot * 2 + gap;
-        }
+        dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X + pad, box.Y + pad * 0.6, bar, box.Height - pad * 1.2), bar / 2, bar / 2);
+        dc.DrawText(text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
     }
 
     /// <summary>
@@ -459,12 +450,25 @@ public sealed partial class CompositionRenderer : IDisposable
             else right = Math.Min(right, span.Left - 16 * U);
         }
         var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal) : Regular;
-        var t = new FormattedText(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, 34 * U,
+        double widest = Math.Max(_width * 0.3, Math.Min(_width * 0.66, right - left - padX * 2));
+        FormattedText Caption(double width, int lines) => new(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, 34 * U,
             new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE)), 1.0)
         {
-            MaxTextWidth = Math.Max(_width * 0.3, Math.Min(_width * 0.66, right - left - padX * 2)), MaxLineCount = 2,
+            MaxTextWidth = width, MaxLineCount = lines,
             Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = 34 * U * 1.5,
         };
+        var t = Caption(widest, 2);
+        // Two lines of about the same length read better than a full line and a lonely word: narrow the caption until
+        // just before a third line would be needed.
+        double single = Caption(100_000, 1).Width;
+        if (single > widest)
+        {
+            for (double width = Math.Max(_width * 0.25, single * 0.52); width < widest; width += 12 * U)
+            {
+                var tryIt = Caption(width, int.MaxValue);
+                if (tryIt.Height <= 34 * U * 1.5 * 2 + 1) { t = Caption(width, 2); break; }
+            }
+        }
         double w = t.Width + padX * 2, h = t.Height + padY * 2;
         double x = Math.Max(left, Math.Min((_width - w) / 2, right - w));
         var box = new Rect(x, _height - h - 26 * U, w, h);
@@ -474,10 +478,13 @@ public sealed partial class CompositionRenderer : IDisposable
 
     // ------------------------------------------------------------------ the framed screen
 
+    /// <summary>Where screens, code and diagrams go: inside the padding and, with captions, above their strip.</summary>
     private Rect ContentArea()
     {
         double pad = Math.Clamp(C.Canvas.Padding, 0, 0.3);
-        return new Rect(_width * pad, _height * pad, _width * (1 - 2 * pad), _height * (1 - 2 * pad));
+        var area = new Rect(_width * pad, _height * pad, _width * (1 - 2 * pad), _height * (1 - 2 * pad));
+        if (C.Canvas.Captions) area.Height = Math.Max(_height * 0.4, Math.Min(area.Height, _height - 140 * U - area.Y));
+        return area;
     }
 
     private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local)
@@ -851,7 +858,8 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         var picture = Image(s.Image);
         double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
-        double left = _width * 0.07, column = _width * (picture is null ? 0.78 : 0.43);
+        bool countdown = s.Countdown is > 0;
+        double left = _width * 0.07, column = _width * (picture is null && !countdown ? 0.78 : 0.43);
         var accent = new SolidColorBrush(Accent);
         var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, accent, Bold, column, 2) : null;
         var title = Text(s.Title is { Length: > 0 } t ? t : " ", 62 * U, CardText, Bold, column, 3);
@@ -897,6 +905,11 @@ public sealed partial class CompositionRenderer : IDisposable
             y += points[i].Height + pointGap;
         }
 
+        if (countdown)
+        {
+            DrawCountdown(dc, index, s, local, new Rect(_width * 0.53, top, _width * 0.41, bottom - top));
+            return;
+        }
         if (picture is null) return;
         var area = new Rect(_width * 0.53, top, _width * 0.41, bottom - top);
         double scale = Math.Min(area.Width / picture.PixelWidth, area.Height / picture.PixelHeight);
@@ -910,6 +923,61 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.PushTransform(new ScaleTransform(grow, grow, cx, cyPic));
         dc.DrawImage(picture, new Rect(cx - w / 2, cyPic - h / 2, w, h));
         dc.Pop();
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// Thinking time on a question card: a ring that empties as the seconds tick down, the seconds left in the middle
+    /// (a small pulse on each tick, amber for the last three). While the question is asked it shows a question mark;
+    /// when time is up, a prompt that the answer is next.
+    /// </summary>
+    private void DrawCountdown(DrawingContext dc, int index, Scene s, double local, Rect area)
+    {
+        double total = s.Countdown ?? 0;
+        double elapsed = local - _timeline.CountdownStart(index);
+        if (_poster) elapsed = -1;
+        double r = Math.Min(area.Width, area.Height) * 0.32;
+        var centre = new Point(area.X + area.Width / 2, area.Y + area.Height / 2 - 20 * U);
+        double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - 0.2) / 0.6, 0, 1));
+        var amber = Color.FromRgb(0xFB, 0xBF, 0x24);
+        double left = Math.Clamp(1 - elapsed / total, 0, 1);
+        bool running = elapsed >= 0 && elapsed < total;
+        int seconds = running ? (int)Math.Ceiling(total - elapsed) : elapsed < 0 ? (int)Math.Ceiling(total) : 0;
+        var colour = running && seconds <= 3 ? amber : Accent;
+        double into = running ? elapsed - Math.Floor(elapsed) : 1;
+        double pulse = running ? 1 + 0.07 * Math.Pow(1 - Math.Min(1, into / 0.35), 2) : 1;
+
+        dc.PushOpacity(appear);
+        dc.PushTransform(new ScaleTransform(pulse * (0.9 + 0.1 * appear), pulse * (0.9 + 0.1 * appear), centre.X, centre.Y));
+        var glow = new RadialGradientBrush(Color.FromArgb(0x40, colour.R, colour.G, colour.B), Color.FromArgb(0, colour.R, colour.G, colour.B));
+        dc.DrawEllipse(glow, null, centre, r * 1.55, r * 1.55);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0xE0, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), 18 * U), centre, r, r);
+        if (left > 0.001)
+        {
+            var pen = new Pen(new SolidColorBrush(colour), 18 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            if (left >= 0.999) dc.DrawEllipse(null, pen, centre, r, r);
+            else
+            {
+                // From twelve o'clock, clockwise, as much of the ring as there is time left.
+                double angle = 2 * Math.PI * left;
+                var start = new Point(centre.X, centre.Y - r);
+                var end = new Point(centre.X + r * Math.Sin(angle), centre.Y - r * Math.Cos(angle));
+                var arc = new StreamGeometry();
+                using (var g = arc.Open())
+                {
+                    g.BeginFigure(start, false, false);
+                    g.ArcTo(end, new Size(r, r), 0, angle > Math.PI, SweepDirection.Clockwise, true, true);
+                }
+                dc.DrawGeometry(null, pen, arc);
+            }
+        }
+        string middle = elapsed < 0 ? "?" : running ? seconds.ToString(CultureInfo.InvariantCulture) : "0";
+        var number = Text(middle, r * 0.9, new SolidColorBrush(Colors.White), Bold, r * 2, 1);
+        dc.DrawText(number, new Point(centre.X - number.Width / 2, centre.Y - number.Height / 2));
+        dc.Pop();
+        string label = elapsed < 0 ? "Get ready to think" : running ? "Think it through" : "Answer next";
+        var caption = Text(label, 30 * U, new SolidColorBrush(running ? colour : Color.FromRgb(0xCB, 0xD5, 0xE1)), SemiBold, area.Width, 1);
+        dc.DrawText(caption, new Point(centre.X - caption.Width / 2, centre.Y + r * 1.25));
         dc.Pop();
     }
 
@@ -936,10 +1004,20 @@ public sealed partial class CompositionRenderer : IDisposable
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var area = ContentArea();
-        double titleBar = 44 * U, menuBar = plain ? 36 * U : 0, statusBar = plain ? 32 * U : 0;
+        // A picture beside the code (the screen the code makes, say): the code takes the left, the picture the right.
+        var picture = Image(s.Image);
+        Rect pictureArea = default;
+        if (picture is not null)
+        {
+            double gap = 30 * U, share = 0.36;
+            pictureArea = new Rect(area.Right - area.Width * share, area.Y, area.Width * share, area.Height);
+            area = new Rect(area.X, area.Y, area.Width * (1 - share) - gap, area.Height);
+        }
+        bool menus = plain && C.Canvas.CodeMenus;
+        double titleBar = 44 * U, menuBar = menus ? 36 * U : 0, statusBar = menus ? 32 * U : 0;
         double chrome = titleBar + menuBar;
         int longest = Math.Max(24, lines.Max(l => l.Length) + (plain ? 3 : 5));
-        double size = Math.Min(34 * U, Math.Min((area.Height - chrome - statusBar - 40 * U) / (lines.Length * 1.5), (area.Width - 60 * U) / (longest * 0.6)));
+        double size = Math.Min(46 * U, Math.Min((area.Height - chrome - statusBar - 40 * U) / (lines.Length * 1.5), (area.Width - 60 * U) / (longest * 0.6)));
         size = Math.Max(10 * U, size);
         double lineHeight = size * 1.5;
         double panelW = Math.Min(area.Width, longest * size * 0.6 + (plain ? 50 : 100) * U);
@@ -988,7 +1066,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawLine(glyph, new Point(bx - 6 * U, cy - 6 * U), new Point(bx + 6 * U, cy + 6 * U));                  // close
         dc.DrawLine(glyph, new Point(bx - 6 * U, cy + 6 * U), new Point(bx + 6 * U, cy - 6 * U));
 
-        if (plain)
+        if (menus)
         {
             double mx = panel.X + 18 * U;
             foreach (var item in new[] { "File", "Edit", "View" })
@@ -1012,9 +1090,9 @@ public sealed partial class CompositionRenderer : IDisposable
             double y = top + i * lineHeight;
             if (highlight.Contains(i + 1))
             {
-                var band = plain ? Color.FromRgb(0xFF, 0xF1, 0xB8) : Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B);
+                var band = plain ? Color.FromRgb(0xFF, 0xF1, 0xB8) : Color.FromArgb(0x40, 0xFB, 0xBF, 0x24);
                 dc.DrawRectangle(new SolidColorBrush(band), null, new Rect(panel.X, y - size * 0.15, panel.Width, lineHeight));
-                dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(panel.X, y - size * 0.15, 5 * U, lineHeight));
+                dc.DrawRectangle(new SolidColorBrush(plain ? Accent : Color.FromRgb(0xFB, 0xBF, 0x24)), null, new Rect(panel.X, y - size * 0.15, 6 * U, lineHeight));
             }
             if (i >= Math.Ceiling(shown)) continue;
             if (!plain)
@@ -1037,7 +1115,7 @@ public sealed partial class CompositionRenderer : IDisposable
             else if (i == lines.Length - 1) (caretLine, caretCol) = (i + 1, part.Length + 1);
         }
 
-        if (plain)
+        if (menus)
         {
             var bar = new Rect(panel.X, panel.Bottom - statusBar, panel.Width, statusBar);
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), bar.TopLeft, bar.TopRight);
@@ -1047,6 +1125,23 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         dc.Pop();
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
+        if (picture is not null) DrawSidePicture(dc, picture, pictureArea, local - (s.ImageAt ?? 0.4));
+    }
+
+    /// <summary>A picture beside code or a diagram: it pops in with a soft glow once <paramref name="since"/> passes 0.</summary>
+    private void DrawSidePicture(DrawingContext dc, BitmapSource picture, Rect box, double since)
+    {
+        if (since < 0 && !_poster) return;
+        double pop = _poster ? 1 : Math.Clamp(since / 0.5, 0, 1);
+        double grow = pop < 1 ? 0.9 + 0.1 * (1 + 2.2 * Math.Pow(pop - 1, 3) + 1.2 * Math.Pow(pop - 1, 2)) : 1;
+        double aspect = picture.PixelWidth / (double)Math.Max(1, picture.PixelHeight);
+        double w = Math.Min(box.Width, box.Height * aspect) * grow, h = w / aspect;
+        double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
+        var glow = new RadialGradientBrush(Color.FromArgb(0x30, Accent.R, Accent.G, Accent.B), Color.FromArgb(0, Accent.R, Accent.G, Accent.B));
+        dc.PushOpacity(Math.Min(1, pop * 1.5));
+        dc.DrawEllipse(glow, null, new Point(cx, cy), w * 0.62, h * 0.62);
+        dc.DrawImage(picture, new Rect(cx - w / 2, cy - h / 2, w, h));
+        dc.Pop();
     }
 
     /// <summary>Plain-editor text: one colour, no highlighting. Returns where the line ends (for the caret).</summary>
@@ -1104,9 +1199,11 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(heading, 40 * U, CardText, Bold, _width * 0.8, 1);
-            dc.DrawText(t, new Point((_width - t.Width) / 2, 40 * U));
+            var t = Text(heading, 40 * this.U, CardText, Bold, _width * 0.8, 1);
+            dc.DrawText(t, new Point((_width - t.Width) / 2, 40 * this.U));
         }
+        // A diagram with few classes can be drawn larger: every size below grows with it.
+        double U = this.U * Math.Clamp(s.Scale ?? 1, 0.5, 2);
         var area = ContentArea();
         var boxes = new Dictionary<string, Rect>(StringComparer.Ordinal);
         var drawn = new List<(DiagramNode Node, Rect Box, FormattedText Title, List<List<FormattedText>> Compartments, Color Colour)>();
@@ -1155,10 +1252,20 @@ public sealed partial class CompositionRenderer : IDisposable
 
         // Relationships under the classes.
         var line = Color.FromRgb(0xCB, 0xD5, 0xE1);
-        // Arrows between the same two classes are drawn side by side, not on top of each other.
+        // UML connectors, drawn neatly: right-angled lines that meet the boxes squarely. Generalisations and
+        // realisations into the same class share one trunk and one hollow triangle; relationships between the same
+        // two classes run side by side.
         var pairs = s.Edges.Where(e => e.From != e.To)
             .GroupBy(e => string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From))
             .ToDictionary(g => g.Key, g => g.ToList());
+        static bool General(DiagramEdge e) => e.Style is EdgeStyle.Inherits or EdgeStyle.Implements;
+        var trunks = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var g in s.Edges.Where(e => General(e) && e.From != e.To && boxes.ContainsKey(e.From) && boxes.ContainsKey(e.To)).GroupBy(e => e.To))
+        {
+            var parent = boxes[g.Key];
+            var below = g.Select(e => boxes[e.From]).Where(b => b.Top > parent.Bottom + 30 * U).ToList();
+            if (below.Count > 0) trunks[g.Key] = parent.Bottom + (below.Min(b => b.Top) - parent.Bottom) / 2;
+        }
         foreach (var e in s.Edges)
         {
             if (!boxes.TryGetValue(e.From, out var from) || !boxes.TryGetValue(e.To, out var to)) continue;
@@ -1171,68 +1278,87 @@ public sealed partial class CompositionRenderer : IDisposable
             }
             var key = string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From);
             var siblings = pairs[key];
-            var shift = new Vector();
-            double labelAt = 0.5;
-            if (siblings.Count > 1)
-            {
-                var across = Centre(boxes[key.Item2]) - Centre(boxes[key.Item1]);
-                across.Normalize();
-                double slot = siblings.IndexOf(e) - (siblings.Count - 1) / 2.0;
-                double offset = slot * 28 * U;
-                labelAt = 0.5 + slot * 0.3;   // labels of side-by-side arrows sit at different points along them
-                shift = new Vector(-across.Y, across.X) * offset;
-            }
-            var a = Edge(from, Centre(to) + shift) + shift;
-            var b = Edge(to, Centre(from) + shift) + shift;
-            var d = b - a;
-            if (d.Length < 1) continue;
-            d.Normalize();
-            var side = new Vector(-d.Y, d.X);
-            double head = 20 * U;
+            double slot = siblings.Count > 1 ? siblings.IndexOf(e) - (siblings.Count - 1) / 2.0 : 0;
+            var path = Route(from, to, General(e) && trunks.TryGetValue(e.To, out var trunk) ? trunk : null, slot * 30 * U);
+            if (path.Count < 2) continue;
+
+            double head = 22 * U;
             bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
-            bool triangle = e.Style is EdgeStyle.Inherits or EdgeStyle.Implements;
+            bool triangle = General(e);
             bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates;
-            var pen = new Pen(new SolidColorBrush(line), 2.5 * U) { DashStyle = dashed ? new DashStyle(new double[] { 4, 3 }, 0) : DashStyles.Solid };
-            var tip = new Point(a.X + (b.X - a.X) * grow, a.Y + (b.Y - a.Y) * grow);
-            var lineEnd = grow >= 1 && triangle ? b - d * head : tip;
-            var lineStart = diamond ? a + d * head * 1.6 : a;
-            dc.DrawLine(pen, lineStart, lineEnd);
+            var brush = new SolidColorBrush(line);
+            var pen = new Pen(brush, 2.2 * U)
+            {
+                DashStyle = dashed ? new DashStyle(new double[] { 3.2, 2.4 }, 0) : DashStyles.Solid,
+                LineJoin = PenLineJoin.Miter, StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat,
+            };
+            var a = path[0];
+            var b = path[^1];
+            var dEnd = b - path[^2]; dEnd.Normalize();
+            var dStart = path[1] - a; dStart.Normalize();
+            // The line stops where the arrowhead's base starts, and starts after a diamond.
+            var trimmed = new List<Point>(path);
+            if (triangle) trimmed[^1] = b - dEnd * head;
+            if (diamond) trimmed[0] = a + dStart * head * 1.6;
+            var shown = Along(trimmed, grow);
+            // Drawn from the arrowhead back, so dashes on a shared trunk line up exactly.
+            var geometry = new StreamGeometry();
+            using (var c = geometry.Open())
+            {
+                c.BeginFigure(shown[^1], false, false);
+                for (int i = shown.Count - 2; i >= 0; i--) c.LineTo(shown[i], true, false);
+            }
+            if (grow >= 1)
+            {
+                geometry = new StreamGeometry();
+                using var c = geometry.Open();
+                c.BeginFigure(trimmed[^1], false, false);
+                for (int i = trimmed.Count - 2; i >= 0; i--) c.LineTo(trimmed[i], true, false);
+            }
+            dc.DrawGeometry(null, pen, geometry);
+
+            var solid = new Pen(brush, 2.2 * U) { LineJoin = PenLineJoin.Miter };
             if (diamond)
             {
+                var side0 = new Vector(-dStart.Y, dStart.X);
                 var g = new StreamGeometry();
                 using (var c = g.Open())
                 {
                     c.BeginFigure(a, true, true);
-                    c.LineTo(a + d * head * 0.8 + side * head * 0.45, true, true);
-                    c.LineTo(a + d * head * 1.6, true, true);
-                    c.LineTo(a + d * head * 0.8 - side * head * 0.45, true, true);
+                    c.LineTo(a + dStart * head * 0.8 + side0 * head * 0.42, true, true);
+                    c.LineTo(a + dStart * head * 1.6, true, true);
+                    c.LineTo(a + dStart * head * 0.8 - side0 * head * 0.42, true, true);
                 }
-                dc.DrawGeometry(e.Style == EdgeStyle.Contains ? new SolidColorBrush(line) : new SolidColorBrush(NodeBack), new Pen(new SolidColorBrush(line), 2.5 * U), g);
+                dc.DrawGeometry(e.Style == EdgeStyle.Contains ? brush : new SolidColorBrush(NodeBack), solid, g);
             }
             if (grow < 1) continue;
+            var side = new Vector(-dEnd.Y, dEnd.X);
             var arrow = new StreamGeometry();
             using (var c = arrow.Open())
             {
                 if (triangle)
                 {
                     c.BeginFigure(b, true, true);
-                    c.LineTo(b - d * head + side * head * 0.6, true, true);
-                    c.LineTo(b - d * head - side * head * 0.6, true, true);
+                    c.LineTo(b - dEnd * head + side * head * 0.58, true, true);
+                    c.LineTo(b - dEnd * head - side * head * 0.58, true, true);
                 }
                 else if (!diamond)
                 {
-                    c.BeginFigure(b - d * head + side * head * 0.55, false, false);
-                    c.LineTo(b, true, true);
-                    c.LineTo(b - d * head - side * head * 0.55, true, true);
+                    c.BeginFigure(b - dEnd * head * 0.9 + side * head * 0.5, false, false);
+                    c.LineTo(b, true, false);
+                    c.LineTo(b - dEnd * head * 0.9 - side * head * 0.5, true, false);
                 }
             }
-            dc.DrawGeometry(triangle ? new SolidColorBrush(NodeBack) : null, new Pen(new SolidColorBrush(line), 2.5 * U) { LineJoin = PenLineJoin.Miter }, arrow);
+            dc.DrawGeometry(triangle ? new SolidColorBrush(NodeBack) : null, solid, arrow);
 
             var label = e.Label ?? (e.Style == EdgeStyle.Creates ? "«create»" : null);
             if (label is { Length: > 0 })
             {
-                var t = Text(label, 20 * U, new SolidColorBrush(line), SemiBold, _width * 0.25, 1);
-                var mid = new Point(a.X + (b.X - a.X) * labelAt, a.Y + (b.Y - a.Y) * labelAt);
+                // On the middle of the longest straight run, clear of the corners.
+                int longest = 0;
+                for (int i = 1; i < path.Count - 1; i++) if ((path[i + 1] - path[i]).Length > (path[longest + 1] - path[longest]).Length) longest = i;
+                var mid = path[longest] + (path[longest + 1] - path[longest]) * 0.5;
+                var t = Text(label, 20 * U, brush, SemiBold, _width * 0.25, 1);
                 var tag = new Rect(mid.X - t.Width / 2 - 8 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 16 * U, t.Height + 6 * U);
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, tag, 6 * U, 6 * U);
                 dc.DrawText(t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
@@ -1240,21 +1366,35 @@ public sealed partial class CompositionRenderer : IDisposable
             void Multiplicity(string? text, Point end, Vector inward)
             {
                 if (text is not { Length: > 0 }) return;
-                var m = Text(text, 19 * U, new SolidColorBrush(line), SemiBold, 200 * U, 1);
-                var at = end + inward * 26 * U + side * 16 * U;
+                var m = Text(text, 19 * U, brush, SemiBold, 200 * U, 1);
+                var across = new Vector(-inward.Y, inward.X);
+                var at = end + inward * 22 * U + across * 16 * U;
                 dc.DrawText(m, new Point(at.X - m.Width / 2, at.Y - m.Height / 2));
             }
-            Multiplicity(e.FromMultiplicity, a, d);
-            Multiplicity(e.ToMultiplicity, b, -d);
+            Multiplicity(e.FromMultiplicity, a, dStart);
+            Multiplicity(e.ToMultiplicity, b, -dEnd);
         }
 
         foreach (var (n, box, title, compartments, colour) in drawn)
         {
             double appear = VideoPlan.Ease(Math.Clamp((local - n.Appear) / 0.45, 0, 1));
             if (appear <= 0) continue;
-            double k = 0.85 + 0.15 * appear;
+            // Highlights timed to the words: the whole box glows and grows a little, or some members are marked.
+            double Lit(NodeHighlight h) => local < h.Start || (h.End is { } end && local >= end) ? 0 : Math.Clamp((local - h.Start) / 0.3, 0, 1);
+            double boxLit = n.Highlights.Where(h => h.Text is null).Select(Lit).DefaultIfEmpty(0).Max();
+            var marked = n.Highlights.Where(h => h.Text is { Length: > 0 } && Lit(h) > 0).ToList();
+            double k = (0.85 + 0.15 * appear) * (1 + 0.05 * boxLit);
             dc.PushTransform(new ScaleTransform(k, k, box.X + box.Width / 2, box.Y + box.Height / 2));
             dc.PushOpacity(appear);
+            if (boxLit > 0)
+            {
+                for (int i = 1; i <= 6; i++)
+                {
+                    var g = box;
+                    g.Inflate(i * 4 * U, i * 4 * U);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(34 * boxLit), 0xFB, 0xBF, 0x24)), null, g, i * 4 * U, i * 4 * U);
+                }
+            }
             var shadow = box;
             shadow.Offset(0, 6 * U);
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), null, shadow);
@@ -1308,12 +1448,25 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.DrawText(title, new Point(left ? box.X + pad : box.X + (box.Width - title.Width) / 2, y));
                 y += title.Height + pad;
             }
-            foreach (var compartment in compartments)
+            var sources = n.Attributes is not null || n.Operations is not null
+                ? new List<List<string>> { n.Attributes ?? new(), n.Operations ?? new() }
+                : new List<List<string>> { n.Lines };
+            for (int ci = 0; ci < compartments.Count; ci++)
             {
+                var compartment = compartments[ci];
                 if (!note) dc.DrawLine(new Pen(new SolidColorBrush(colour), 1.5 * U), new Point(box.X, y - pad / 2), new Point(box.Right, y - pad / 2));
                 y += pad / 2 - 2 * U;
-                foreach (var l in compartment)
+                for (int li = 0; li < compartment.Count; li++)
                 {
+                    var l = compartment[li];
+                    string source = ci < sources.Count && li < sources[ci].Count ? sources[ci][li] : "";
+                    double mark = marked.Where(h => source.Contains(h.Text!, StringComparison.Ordinal)).Select(Lit).DefaultIfEmpty(0).Max();
+                    if (mark > 0)
+                    {
+                        var band = new Rect(box.X + 4 * U, y - 2 * U, box.Width - 8 * U, l.Height + 4 * U);
+                        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(0x55 * mark), 0xFB, 0xBF, 0x24)), null, band, 4 * U, 4 * U);
+                        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * mark), 0xFB, 0xBF, 0x24)), null, new Rect(band.X, band.Y, 4 * U, band.Height));
+                    }
                     dc.DrawText(l, new Point(box.X + pad, y));
                     y += l.Height + 3 * U;
                 }
@@ -1370,6 +1523,72 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     private static Point Centre(Rect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+
+    /// <summary>
+    /// A right-angled route from one box to another, leaving and arriving square to the edges: straight across or
+    /// up and down when the boxes face each other, through a shared trunk when one is given (children to a parent),
+    /// otherwise one bend. <paramref name="offset"/> spaces out relationships between the same two boxes.
+    /// </summary>
+    internal static List<Point> Route(Rect from, Rect to, double? trunk, double offset)
+    {
+        var f = Centre(from);
+        var t = Centre(to);
+        if (trunk is { } y && from.Top > to.Bottom)
+        {
+            double x = f.X + offset;
+            return x == t.X
+                ? new List<Point> { new(x, from.Top), new(t.X, to.Bottom) }
+                : new List<Point> { new(x, from.Top), new(x, y), new(t.X, y), new(t.X, to.Bottom) };
+        }
+        double overlapTop = Math.Max(from.Top, to.Top), overlapBottom = Math.Min(from.Bottom, to.Bottom);
+        if (overlapBottom - overlapTop > 20)
+        {
+            // Side by side: one straight horizontal line through the middle of what they share.
+            double y0 = Math.Clamp((overlapTop + overlapBottom) / 2 + offset, overlapTop + 8, overlapBottom - 8);
+            return t.X > f.X
+                ? new List<Point> { new(from.Right, y0), new(to.Left, y0) }
+                : new List<Point> { new(from.Left, y0), new(to.Right, y0) };
+        }
+        double overlapLeft = Math.Max(from.Left, to.Left), overlapRight = Math.Min(from.Right, to.Right);
+        if (overlapRight - overlapLeft > 20)
+        {
+            // One above the other: one straight vertical line.
+            double x0 = Math.Clamp((overlapLeft + overlapRight) / 2 + offset, overlapLeft + 8, overlapRight - 8);
+            return t.Y > f.Y
+                ? new List<Point> { new(x0, from.Bottom), new(x0, to.Top) }
+                : new List<Point> { new(x0, from.Top), new(x0, to.Bottom) };
+        }
+        if (Math.Abs(t.Y - f.Y) > Math.Abs(t.X - f.X))
+        {
+            // Mostly above or below: down (or up), across at half way, then into the other box.
+            double x0 = f.X + offset, x1 = t.X + offset;
+            double y0 = t.Y > f.Y ? from.Bottom : from.Top, y1 = t.Y > f.Y ? to.Top : to.Bottom;
+            double mid = (y0 + y1) / 2;
+            return new List<Point> { new(x0, y0), new(x0, mid), new(x1, mid), new(x1, y1) };
+        }
+        // Mostly beside: out of the side, then turn once into the top or bottom of the other box.
+        double yStart = f.Y + offset;
+        double xStart = t.X > f.X ? from.Right : from.Left;
+        double xEnd = Math.Clamp(t.X + offset, to.Left + 8, to.Right - 8);
+        return new List<Point> { new(xStart, yStart), new(xEnd, yStart), new(xEnd, t.Y > f.Y ? to.Top : to.Bottom) };
+    }
+
+    /// <summary>The first <paramref name="fraction"/> of a polyline (for arrows that grow).</summary>
+    private static List<Point> Along(List<Point> path, double fraction)
+    {
+        double total = 0;
+        for (int i = 1; i < path.Count; i++) total += (path[i] - path[i - 1]).Length;
+        double left = total * Math.Clamp(fraction, 0, 1);
+        var shown = new List<Point> { path[0] };
+        for (int i = 1; i < path.Count && left > 0; i++)
+        {
+            var step = path[i] - path[i - 1];
+            if (step.Length <= left) { shown.Add(path[i]); left -= step.Length; }
+            else { shown.Add(path[i - 1] + step * (left / step.Length)); left = 0; }
+        }
+        if (shown.Count == 1) shown.Add(path[0]);
+        return shown;
+    }
 
     /// <summary>Where the line from the box's centre towards <paramref name="toward"/> leaves the box.</summary>
     private Point Edge(Rect box, Point toward)
