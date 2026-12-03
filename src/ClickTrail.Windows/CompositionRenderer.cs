@@ -897,7 +897,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.PushOpacity(a * focus);
                 double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
                 dc.DrawEllipse(accent, null, new Point(x + r, cy), r, r);
-                var number = Text((i + 1).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
+                var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
                 dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
                 dc.DrawText(points[i], new Point(x + 64 * U, y));
                 dc.Pop();
@@ -1097,7 +1097,7 @@ public sealed partial class CompositionRenderer : IDisposable
             if (i >= Math.Ceiling(shown)) continue;
             if (!plain)
             {
-                var number = Text((i + 1).ToString(CultureInfo.InvariantCulture), size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1);
+                var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1);
                 dc.DrawText(number, new Point(codeX - number.Width - size, y));
             }
             var line = lines[i];
@@ -1265,6 +1265,18 @@ public sealed partial class CompositionRenderer : IDisposable
             var parent = boxes[g.Key];
             var below = g.Select(e => boxes[e.From]).Where(b => b.Top > parent.Bottom + 30 * U).ToList();
             if (below.Count > 0) trunks[g.Key] = parent.Bottom + (below.Min(b => b.Top) - parent.Bottom) / 2;
+            // A parent drawn below its children gets its trunk above it.
+            var above = g.Select(e => boxes[e.From]).Where(b => b.Bottom < parent.Top - 30 * U).ToList();
+            if (below.Count == 0 && above.Count > 0) trunks[g.Key] = parent.Top - (parent.Top - above.Max(b => b.Bottom)) / 2;
+        }
+        // One box reaching several boxes below it (a subject and its observers, say): the lines share one trunk too.
+        var fans = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var g in s.Edges.Where(e => !General(e) && e.From != e.To && boxes.ContainsKey(e.From) && boxes.ContainsKey(e.To)).GroupBy(e => e.From))
+        {
+            var source = boxes[g.Key];
+            var targets = g.Select(e => boxes[e.To]).Distinct().ToList();
+            if (targets.Count >= 2 && targets.All(b => b.Top > source.Bottom + 30 * U))
+                fans[g.Key] = source.Bottom + (targets.Min(b => b.Top) - source.Bottom) / 2;
         }
         foreach (var e in s.Edges)
         {
@@ -1279,7 +1291,8 @@ public sealed partial class CompositionRenderer : IDisposable
             var key = string.CompareOrdinal(e.From, e.To) < 0 ? (e.From, e.To) : (e.To, e.From);
             var siblings = pairs[key];
             double slot = siblings.Count > 1 ? siblings.IndexOf(e) - (siblings.Count - 1) / 2.0 : 0;
-            var path = Route(from, to, General(e) && trunks.TryGetValue(e.To, out var trunk) ? trunk : null, slot * 30 * U);
+            double? shared = General(e) ? (trunks.TryGetValue(e.To, out var trunk) ? trunk : null) : (fans.TryGetValue(e.From, out var fan) ? fan : null);
+            var path = Route(from, to, shared, slot * 30 * U);
             if (path.Count < 2) continue;
 
             double head = 22 * U;
@@ -1540,6 +1553,13 @@ public sealed partial class CompositionRenderer : IDisposable
                 ? new List<Point> { new(x, from.Top), new(t.X, to.Bottom) }
                 : new List<Point> { new(x, from.Top), new(x, y), new(t.X, y), new(t.X, to.Bottom) };
         }
+        if (trunk is { } y2 && from.Bottom < to.Top)
+        {
+            double x = f.X + offset;
+            return x == t.X
+                ? new List<Point> { new(x, from.Bottom), new(t.X, to.Top) }
+                : new List<Point> { new(x, from.Bottom), new(x, y2), new(t.X, y2), new(t.X, to.Top) };
+        }
         double overlapTop = Math.Max(from.Top, to.Top), overlapBottom = Math.Min(from.Bottom, to.Bottom);
         if (overlapBottom - overlapTop > 20)
         {
@@ -1566,11 +1586,14 @@ public sealed partial class CompositionRenderer : IDisposable
             double mid = (y0 + y1) / 2;
             return new List<Point> { new(x0, y0), new(x0, mid), new(x1, mid), new(x1, y1) };
         }
-        // Mostly beside: out of the side, then turn once into the top or bottom of the other box.
-        double yStart = f.Y + offset;
+        // Mostly beside: out of the side, across to half way, up or down, then into the side of the other box. Lines to
+        // a column of boxes share the same upright, like a bus, and never cut through a box in the column.
+        double yStart = Math.Clamp(f.Y + offset, from.Top + 8, from.Bottom - 8);
+        double yEnd = Math.Clamp(t.Y + offset, to.Top + 8, to.Bottom - 8);
         double xStart = t.X > f.X ? from.Right : from.Left;
-        double xEnd = Math.Clamp(t.X + offset, to.Left + 8, to.Right - 8);
-        return new List<Point> { new(xStart, yStart), new(xEnd, yStart), new(xEnd, t.Y > f.Y ? to.Top : to.Bottom) };
+        double xEnd = t.X > f.X ? to.Left : to.Right;
+        double midX = (xStart + xEnd) / 2;
+        return new List<Point> { new(xStart, yStart), new(midX, yStart), new(midX, yEnd), new(xEnd, yEnd) };
     }
 
     /// <summary>The first <paramref name="fraction"/> of a polyline (for arrows that grow).</summary>

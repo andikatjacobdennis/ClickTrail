@@ -409,6 +409,8 @@ public sealed class Scene
     public string? Language { get; set; }
     /// <summary>Lines of the code to highlight (1 = first), e.g. while the voice explains them.</summary>
     public List<int>? HighlightLines { get; set; }
+    /// <summary>Code scenes: the number shown beside the first line (default 1), when the code is a part of a longer file.</summary>
+    public int? FirstLineNumber { get; set; }
     /// <summary>Type the code in line by line over the first part of the scene.</summary>
     public bool Reveal { get; set; }
     /// <summary>Seconds the typing takes (from 0.3 s in); null for 60% of the scene.</summary>
