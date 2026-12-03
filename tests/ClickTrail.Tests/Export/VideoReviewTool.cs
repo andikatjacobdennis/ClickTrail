@@ -55,7 +55,7 @@ public sealed class VideoReviewTool
         if (Environment.GetEnvironmentVariable("CT_PREVIEW_JSON") is not { Length: > 0 } json || !File.Exists(json)) return;
         var c = ClickTrail.Core.Video.VideoComposition.FromJson(File.ReadAllText(json));
         c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(json))!);
-        c.Canvas.Resolution = "HD";
+        c.Canvas.Resolution = Environment.GetEnvironmentVariable("CT_PREVIEW_RESOLUTION") is { Length: > 0 } size ? size : "HD";
         c.Canvas.Width = null;
         c.Canvas.Height = null;
         var spoken = new Dictionary<int, double>();

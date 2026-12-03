@@ -101,7 +101,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         if (soundOnly)
         {
             if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, clicks or music.");
-            destination.Write(new PcmAudio(SoundTrack.SampleRate, sound).ToWav());
+            destination.Write(new PcmAudio(SoundTrack.SampleRate, CleanEnd(sound, SoundTrack.SampleRate)).ToWav());
             progress?.Report(timeline.FrameCount);
             return new ComposedVideo(timeline, seconds);
         }
@@ -161,6 +161,25 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         else EncodeMp4Async(destination, resolution.Width, resolution.Height, plan.Options.FramesPerSecond, plan.FrameCount,
             i => renderer.RenderAsync(plan, i, resolution.Width, resolution.Height), track, progress, ct).GetAwaiter().GetResult();
         return plan;
+    }
+
+    /// <summary>
+    /// A sound track that stops soon after its last sound: the quiet after it cut to <paramref name="tail"/> seconds,
+    /// the last tenth of a second faded out so the end is clean. A track with no quiet at its end is left as it is.
+    /// </summary>
+    internal static short[] CleanEnd(short[] sound, int rate, double tail = 0.4)
+    {
+        const int quiet = 400; // about −38 dBFS
+        int last = sound.Length - 1;
+        while (last >= 0 && Math.Abs((int)sound[last]) < quiet) last--;
+        if (last < 0) return sound;
+        int length = Math.Min(sound.Length, last + 1 + (int)(tail * rate));
+        if (length == sound.Length) return sound;
+        var kept = sound[..length];
+        int fade = Math.Min(length, rate / 10);
+        for (int i = 0; i < fade; i++)
+            kept[length - 1 - i] = (short)(kept[length - 1 - i] * (i / (double)fade));
+        return kept;
     }
 
     /// <summary>Reads a PNG's pixel size without decoding the pixels.</summary>

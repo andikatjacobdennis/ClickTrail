@@ -4,3 +4,5 @@ obj/
 *.user
 TestResults/
 artifacts/
+# Local secrets (keys for outside services)
+/.env

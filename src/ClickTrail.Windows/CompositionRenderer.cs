@@ -487,10 +487,22 @@ public sealed partial class CompositionRenderer : IDisposable
         return area;
     }
 
+    /// <summary>The most a screenshot is enlarged (at 1080p) before its text starts to look soft.</summary>
+    public const double MaxEnlarge = 1.25;
+
     private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local)
     {
         var area = ContentArea();
         var (x, y, w, h) = VideoPlan.Letterbox(image.PixelWidth, image.PixelHeight, (int)area.Width, (int)area.Height);
+        // A small screenshot (a console window cropped to its text) is not blown up to fill the frame: stretched to
+        // more than MaxEnlarge times its own pixels (at 1080p) its text turns soft, so it sits smaller and stays sharp.
+        double most = image.PixelWidth * MaxEnlarge * U;
+        if (w > most)
+        {
+            double k = most / w;
+            x += (w - w * k) / 2; y += (h - h * k) / 2;
+            w *= k; h *= k;
+        }
         var screen = new Rect(area.X + x, area.Y + y, w, h);
         double radius = C.Canvas.Padding > 0 ? C.Canvas.CornerRadius * U : 0;
         if (C.Canvas.Shadow && C.Canvas.Padding > 0)

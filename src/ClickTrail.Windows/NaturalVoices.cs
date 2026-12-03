@@ -80,13 +80,13 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                // Spoken like a person explaining: each stretch between [pause] marks in one go, so the voice keeps its
-                // own varied breaks between sentences; the dead air at each stretch's edges trimmed, and a deliberate
-                // beat wherever the narration asks for one.
+                // Spoken one complete thought at a time, so the voice carries through to its important word; the dead
+                // air at each thought's edges trimmed, then a pause that suits what comes next: short when the next
+                // thought carries on, longer after a question or before a new point, a real beat at each [pause].
                 var engine = Engine(chosen.BritishWords);
                 var speech = new List<float>();
                 int rate = 24_000;
-                foreach (var (phrase, pause) in SpeechPhrasing.Paragraphs(text))
+                foreach (var (phrase, pause) in SpeechPhrasing.Thoughts(text))
                 {
                     ct.ThrowIfCancellationRequested();
                     var audio = engine.Generate(phrase, speed, chosen.Speaker);

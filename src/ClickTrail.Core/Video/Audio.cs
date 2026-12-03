@@ -300,10 +300,10 @@ public static class CompositionSound
 }
 
 /// <summary>
-/// How narration is phrased: <see cref="Paragraphs"/> is what the voice is given (whole stretches, a beat at each
-/// [pause]); <see cref="Phrases"/> splits it into phrases at sentence ends and colons, for timing things to the
-/// moment each phrase is said (the presenter's gestures). The silence at a stretch's edges is trimmed so the pauses
-/// are what is heard.
+/// How narration is phrased: <see cref="Thoughts"/> is what the voice is given (one complete thought at a time, with
+/// pauses chosen by what is said); <see cref="Phrases"/> splits it into phrases at sentence ends and colons, for
+/// timing things to the moment each phrase is said (the presenter's gestures). The silence at each piece's edges is
+/// trimmed so the pauses are what is heard.
 /// </summary>
 public static class SpeechPhrasing
 {
@@ -343,59 +343,96 @@ public static class SpeechPhrasing
         return list;
     }
 
-    /// <summary>Quiet between two parts of one very long stretch: about the voice's own break between sentences.</summary>
-    public const double JoinPause = 0.2;
+    /// <summary>Quiet after a finished thought, when the next one carries on with the same subject.</summary>
+    public const double ThoughtPause = 0.45;
+    /// <summary>Quiet after a question the speaker asks, so it lands before the answer.</summary>
+    public const double AskedPause = 0.7;
+    /// <summary>Quiet before the speaker moves on to something new ("So…", "Now…", "First…", "Here's…").</summary>
+    public const double TopicPause = 0.8;
+    /// <summary>A [pause] mark: a beat for the viewer to look or think; each further mark adds a second.</summary>
+    public const double BeatPause = 0.95, ExtraBeat = 1.0;
 
-    /// <summary>The most text the voice is given at once; a longer stretch is split between sentences.</summary>
-    public const int MaxPartLength = 450;
+    /// <summary>The most text spoken in one go.</summary>
+    public const int MaxThoughtLength = 400;
+
+    // Words that start a sentence finishing the thought before it, so the two are spoken together.
+    private static readonly System.Text.RegularExpressions.Regex Continues =
+        new(@"^(And|But|Or|Because|Not|Then|Which|Otherwise|Instead|Even|Only|Too|Also|That's why|So that)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // Words that start something new: the speaker turns to a fresh point.
+    private static readonly System.Text.RegularExpressions.Regex Turns =
+        new(@"^(So|Now|Here's|Here is|Let's|First|Second|Third|Finally|Next|One last|One more|One warning|Question|Hi|Today|Think|Remember|In \.NET|To be honest|Notice)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Narration as the voice speaks it: each stretch between [pause] marks in one go, so the voice phrases it as one
-    /// thought and keeps its own short, varied breaks between sentences (the same gap after every sentence sounds like
-    /// reading captions one at a time). A [pause] is a deliberate beat where the viewer has something to do: look at a
-    /// line, predict an output, answer a question; each further [pause] adds another. A very long stretch is split
-    /// between sentences, never inside one.
+    /// Narration as the voice speaks it, paced like someone explaining in conversation. Each complete thought is
+    /// spoken in one go, so the voice carries its pitch and emphasis through to the important word: a sentence is
+    /// never split at a colon or a dash, a very short sentence ("Three reasons.") leads straight into the next, and a
+    /// sentence that finishes the same idea ("And…", "But…", "Because…") joins the one before. The quiet between
+    /// thoughts follows what is said: short when the next thought carries on, longer after a question or before a new
+    /// point, and a real beat at each [pause] mark.
     /// </summary>
-    public static IReadOnlyList<(string Text, double PauseAfter)> Paragraphs(string text)
+    public static IReadOnlyList<(string Text, double PauseAfter)> Thoughts(string text)
     {
         var list = new List<(string Text, double PauseAfter)>();
         var parts = System.Text.RegularExpressions.Regex.Split(text.Trim(), @"\s*\[pause\]\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        int markersSinceText = 0;
+        // Each stretch of text with the number of [pause] marks after it.
+        var segments = new List<(string Text, int Beats)>();
         for (int p = 0; p < parts.Length; p++)
         {
-            var part = parts[p].Trim();
-            if (part.Length > 0)
+            int marks = p < parts.Length - 1 ? 1 : 0;
+            if (parts[p].Trim().Length > 0) segments.Add((parts[p].Trim(), marks));
+            else if (segments.Count > 0) segments[^1] = (segments[^1].Text, segments[^1].Beats + marks);
+        }
+
+        for (int s = 0; s < segments.Count; s++)
+        {
+            var sentences = System.Text.RegularExpressions.Regex.Split(segments[s].Text, @"(?<=[.!?])\s+(?=[\p{Lu}""'(\d])")
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            var thoughts = new List<string>();
+            foreach (var sentence in sentences)
             {
-                foreach (var piece in Pieces(part)) list.Add((piece, JoinPause));
-                markersSinceText = 0;
+                if (thoughts.Count > 0)
+                {
+                    var last = thoughts[^1];
+                    bool shortLead = Words(LastSentence(last)) <= 4 && !last.EndsWith('?') && !Turns.IsMatch(sentence);
+                    bool carriesOn = Continues.IsMatch(sentence) && !last.EndsWith('?');
+                    if ((shortLead || carriesOn) && last.Length + 1 + sentence.Length <= MaxThoughtLength)
+                    {
+                        thoughts[^1] = last + " " + sentence;
+                        continue;
+                    }
+                }
+                thoughts.Add(sentence);
             }
-            if (p < parts.Length - 1 && list.Count > 0)
+            for (int k = 0; k < thoughts.Count; k++)
             {
-                var (said, pause) = list[^1];
-                list[^1] = (said, markersSinceText == 0 ? MarkedPause : pause + MarkedPause);
-                markersSinceText++;
+                string? next = k + 1 < thoughts.Count ? thoughts[k + 1]
+                    : s + 1 < segments.Count ? segments[s + 1].Text : null;
+                double pause;
+                if (k + 1 < thoughts.Count) pause = Gap(thoughts[k], next!);
+                else if (next is null) pause = 0;
+                else
+                {
+                    // A [pause] mark: longer still when it closes a question or comes before a new point.
+                    int beats = Math.Max(1, segments[s].Beats);
+                    pause = Math.Max(BeatPause, Gap(thoughts[k], next)) + (beats - 1) * ExtraBeat;
+                }
+                list.Add((thoughts[k], pause));
             }
         }
         return list;
     }
 
-    // Whole sentences, gathered into pieces of at most MaxPartLength characters (a longer sentence stays whole).
-    private static IEnumerable<string> Pieces(string text)
+    private static double Gap(string said, string next) =>
+        Turns.IsMatch(next) ? TopicPause : said.EndsWith('?') ? AskedPause : ThoughtPause;
+
+    private static string LastSentence(string thought)
     {
-        if (text.Length <= MaxPartLength) { yield return text; yield break; }
-        var piece = new System.Text.StringBuilder();
-        foreach (var sentence in System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?])\s+"))
-        {
-            if (piece.Length > 0 && piece.Length + 1 + sentence.Length > MaxPartLength)
-            {
-                yield return piece.ToString();
-                piece.Clear();
-            }
-            if (piece.Length > 0) piece.Append(' ');
-            piece.Append(sentence);
-        }
-        if (piece.Length > 0) yield return piece.ToString();
+        var all = System.Text.RegularExpressions.Regex.Split(thought, @"(?<=[.!?])\s+");
+        return all[^1];
     }
+
+    private static int Words(string sentence) => sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>The samples without the near-silence at their start and end (a few milliseconds kept, faded, so nothing clicks).</summary>
     public static float[] Trim(float[] samples, int rate)

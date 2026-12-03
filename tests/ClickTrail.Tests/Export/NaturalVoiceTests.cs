@@ -50,25 +50,53 @@ public sealed class NaturalVoiceTests : IDisposable
     }
 
     [Fact]
-    public void The_voice_is_given_whole_stretches_with_a_beat_only_where_the_narration_asks()
+    public void The_voice_is_given_whole_thoughts_with_pauses_chosen_by_what_is_said()
     {
-        // No markers: one stretch, so the voice keeps its own breaks between sentences.
-        var plain = SpeechPhrasing.Paragraphs("Look at the dark branch. The button is dark, but the text box is light.");
-        Assert.Equal(new[] { "Look at the dark branch. The button is dark, but the text box is light." }, plain.Select(p => p.Text).ToArray());
+        // A sentence is never split at its colon; "And…" finishes the thought before it, so the two go together.
+        var story = SpeechPhrasing.Thoughts("Two developers look at a huge switch statement. One of them says: let's use a strategy here. "
+            + "And the other one knows exactly what to do. [pause] Hi, I'm Dennis, and this is the channel. That one word is what patterns are about.");
+        Assert.Equal(new[]
+        {
+            "Two developers look at a huge switch statement.",
+            "One of them says: let's use a strategy here. And the other one knows exactly what to do.",
+            "Hi, I'm Dennis, and this is the channel.",
+            "That one word is what patterns are about.",
+        }, story.Select(p => p.Text).ToArray());
+        Assert.Equal(new[] { SpeechPhrasing.ThoughtPause, SpeechPhrasing.BeatPause, SpeechPhrasing.ThoughtPause, 0 }, story.Select(p => p.PauseAfter).ToArray());
 
-        // A [pause] ends a stretch with a deliberate beat; further markers add more thinking time.
-        var beat = SpeechPhrasing.Paragraphs("Why does that compile? [pause] Both text boxes implement the same interface. C# checks the type.");
-        Assert.Equal(new[] { "Why does that compile?", "Both text boxes implement the same interface. C# checks the type." }, beat.Select(p => p.Text).ToArray());
-        Assert.Equal(SpeechPhrasing.MarkedPause, beat[0].PauseAfter, 6);
-        Assert.Equal(3 * SpeechPhrasing.MarkedPause, SpeechPhrasing.Paragraphs("Think about it. [pause] [pause] [pause] None.")[0].PauseAfter, 6);
+        // A question lands before its answer; a new point gets more room; a very short sentence leads straight on.
+        var talk = SpeechPhrasing.Thoughts("Why should you care? Three reasons. First, vocabulary. It's a shape. So what does it cost?");
+        Assert.Equal(new[] { "Why should you care?", "Three reasons.", "First, vocabulary. It's a shape.", "So what does it cost?" }, talk.Select(p => p.Text).ToArray());
+        Assert.Equal(new[] { SpeechPhrasing.AskedPause, SpeechPhrasing.TopicPause, SpeechPhrasing.TopicPause, 0 }, talk.Select(p => p.PauseAfter).ToArray());
 
-        // A very long stretch is split between sentences, never inside one, with a short join.
-        string sentence = "This sentence is here to make the stretch long enough to need splitting. ";
-        var parts = SpeechPhrasing.Paragraphs(string.Concat(Enumerable.Repeat(sentence, 20)));
+        // Each further [pause] adds thinking time.
+        Assert.Equal(SpeechPhrasing.BeatPause + 2 * SpeechPhrasing.ExtraBeat, SpeechPhrasing.Thoughts("Think about it. [pause] [pause] [pause] None.")[0].PauseAfter, 6);
+
+        // However much carries on, one go stays short enough to say well, and splits only between sentences.
+        string sentence = "And this sentence carries on the thought before it, again and again. ";
+        var parts = SpeechPhrasing.Thoughts("It starts here. " + string.Concat(Enumerable.Repeat(sentence, 20)));
         Assert.True(parts.Count > 1);
-        Assert.All(parts, p => Assert.True(p.Text.Length <= SpeechPhrasing.MaxPartLength && p.Text.EndsWith('.')));
-        Assert.Equal(SpeechPhrasing.JoinPause, parts[0].PauseAfter);
-        Assert.Equal(20, parts.Sum(p => p.Text.Split("This sentence").Length - 1));
+        Assert.All(parts, p => Assert.True(p.Text.Length <= SpeechPhrasing.MaxThoughtLength && p.Text.EndsWith('.')));
+        Assert.Equal(20, parts.Sum(p => p.Text.Split("And this sentence").Length - 1));
+    }
+
+    [Fact]
+    public void A_sound_track_ends_soon_after_its_last_sound_with_a_clean_fade()
+    {
+        // One second of sound, then three seconds of quiet: 0.4 s of the quiet is kept, the very end faded to nothing.
+        var sound = new short[4 * 1000];
+        for (int i = 0; i < 1000; i++) sound[i] = 8000;
+        for (int i = 1000; i < sound.Length; i++) sound[i] = 50;
+        var ended = VideoWriter.CleanEnd(sound, 1000);
+        Assert.Equal(1000 + 400, ended.Length);
+        Assert.Equal(0, ended[^1]);
+        Assert.Equal(8000, ended[999]);
+
+        // Sound right to the end, or nothing but quiet: left as it is.
+        var full = Enumerable.Repeat((short)8000, 500).ToArray();
+        Assert.Same(full, VideoWriter.CleanEnd(full, 1000));
+        var quiet = new short[500];
+        Assert.Same(quiet, VideoWriter.CleanEnd(quiet, 1000));
     }
 
     [Fact]
