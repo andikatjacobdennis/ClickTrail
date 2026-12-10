@@ -60,6 +60,9 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
         _folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClickTrail", "Voices", "natural-1.0");
 
     public string Folder => _folder;
+
+    /// <summary>How many processor threads one voice engine uses: half the processors, at most four.</summary>
+    internal int Threads { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
     public bool IsInstalled => File.Exists(Path.Combine(_folder, InstalledMark)) && File.Exists(Path.Combine(_folder, "voices.bin"));
     public string SizeText => $"{Bytes / 1024.0 / 1024:0} MB";
     public bool IsAvailable => IsInstalled && Environment.Is64BitProcess;
@@ -149,7 +152,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
         config.Model.Kokoro.Tokens = Need("tokens.txt");
         config.Model.Kokoro.DataDir = Path.Combine(_folder, "espeak-ng-data");
         config.Model.Kokoro.Lexicon = File.Exists(lexicon) ? lexicon : "";
-        config.Model.NumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+        config.Model.NumThreads = Threads;
         config.Model.Provider = "cpu";
         config.Model.Debug = 0;
         config.MaxNumSentences = 1;

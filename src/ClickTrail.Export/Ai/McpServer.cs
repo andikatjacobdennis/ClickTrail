@@ -466,7 +466,7 @@ public sealed class McpServer
         var problems = playlist.Validate().ToList();
         if (problems.Count > 0) return ToolError("Fix these and render again:\n• " + string.Join("\n• ", problems));
         if (!Path.IsPathFullyQualified(folder)) throw new ArgumentException("\"folder\" must be a full path.");
-        var made = await Studio.RenderPlaylistAsync(playlist, folder, overwrite, null, ct).ConfigureAwait(false);
+        var made = await Studio.RenderPlaylistAsync(playlist, folder, overwrite, null, ct: ct).ConfigureAwait(false);
         return Text($"Saved {made.Count} videos in {Path.GetFullPath(folder)}:\n" +
                     string.Join("\n", made.Select(v => $"{v.Number}. {v.Title}: {v.Video}")) + "\n" + Path.Combine(Path.GetFullPath(folder), "playlist.md"));
     }

@@ -71,13 +71,17 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the narration. Add a voice (Settings > Video), record the narration yourself, or remove it.");
             var voice = composition.Voice.Name;
             if (voice is null && Personas.Find(composition.Voice.Persona)?.Voice is { } preferred && _narrator.Voices.Contains(preferred)) voice = preferred;
+            var steps = progress as IRenderProgress;
+            steps?.Begin("voice", "scenes", toSpeak.Count);
+            int spoken = 0;
             foreach (var i in toSpeak)
             {
                 ct.ThrowIfCancellationRequested();
                 var scene = composition.Scenes[i];
                 double pace = scene.Pace ?? composition.Voice.Pace;
-                if (_narrator.SpeakAsync(VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!)), voice, pace, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!)), voice, pace, ct) is { Samples.Length: > 0 } speech)
                     narrations[i] = speech;
+                steps?.Report(++spoken);
             }
         }
         var seconds = narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
@@ -111,8 +115,11 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             foreach (var step in session.Steps)
                 if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
                     clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
+        // One drawer sees every frame in order, so a frame that repeats the one before is copied, not drawn again; it
+        // works a few frames ahead of the encoder.
         using var renderer = new CompositionRenderer(timeline, screenshots, clicksAt, speech: SpeechEnvelope(timeline, narrations));
-        EncodeMp4Async(destination, renderer.Width, renderer.Height, composition.Canvas.Fps, timeline.FrameCount, renderer.RenderAsync, sound, progress, ct)
+        (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
+        EncodeMp4Async(destination, renderer.Width, renderer.Height, composition.Canvas.Fps, timeline.FrameCount, renderer.RenderAsync, sound, progress, ct, ahead: 3)
             .GetAwaiter().GetResult();
         return new ComposedVideo(timeline, seconds);
     }
@@ -157,6 +164,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
         var resolution = VideoResolution.Find(options.Resolution);
         using var renderer = new FrameRenderer(screenshots);
+        (progress as IRenderProgress)?.Begin("frames", "frames", plan.FrameCount);
         if (format == ExportFormat.Gif) WriteGif(destination, plan, renderer, resolution, progress, ct);
         else EncodeMp4Async(destination, resolution.Width, resolution.Height, plan.Options.FramesPerSecond, plan.FrameCount,
             i => renderer.RenderAsync(plan, i, resolution.Width, resolution.Height), track, progress, ct).GetAwaiter().GetResult();
@@ -201,8 +209,21 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0)
     {
+        // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing
+        // goes on while the encoder takes each finished frame.
+        var pending = new Dictionary<int, Task<byte[]>>();
+        int started = -1;
+        Task<byte[]> Frame(int index)
+        {
+            lock (pending)
+            {
+                while (started < Math.Min(frameCount - 1, index + ahead)) { started++; pending[started] = render(started); }
+                pending.Remove(index, out var task);
+                return task ?? render(index);
+            }
+        }
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)w, (uint)h);
         input.FrameRate.Numerator = (uint)fps;
         input.FrameRate.Denominator = 1;
@@ -228,7 +249,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             }
             var deferral = e.Request.GetDeferral();
             int index = next++;
-            render(index).ContinueWith(t =>
+            Frame(index).ContinueWith(t =>
             {
                 try
                 {

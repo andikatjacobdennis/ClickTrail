@@ -1,0 +1,79 @@
+using System.Security.Cryptography;
+using System.Text;
+using ClickTrail.Core.Video;
+
+namespace ClickTrail.Windows;
+
+/// <summary>
+/// Keeps the spoken narration of rendered videos, so a video made again speaks only the scenes whose words changed.
+/// A saved clip is used only for the same words, voice, pace and the same build of the voice code; any change there
+/// speaks the words afresh. Clips live in %LOCALAPPDATA%\ClickTrail\Cache\Speech and are removed after 30 days unused.
+/// </summary>
+internal static class SpeechCache
+{
+    private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
+    private static int _tidied;
+
+    /// <summary>Where clips are kept; tests point it at a folder of their own, or null to turn the cache off.</summary>
+    internal static string? Folder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClickTrail", "Cache", "Speech");
+
+    /// <summary>Tests: keep clips from any narrator, not just this computer's voices.</summary>
+    internal static bool AnyNarrator { get; set; }
+
+    public static PcmAudio? Speak(INarrator narrator, string text, string? voice, double pace, CancellationToken ct)
+    {
+        // Only this computer's own voices are kept: other narrators (such as test ones) may not say the same words the same way.
+        var folder = narrator.GetType().Assembly == typeof(SpeechCache).Assembly || AnyNarrator ? Folder : null;
+        if (folder is null) return narrator.SpeakAsync(text, voice, pace, ct).GetAwaiter().GetResult();
+        Tidy(folder);
+        var file = Path.Combine(folder, Key(narrator, text, voice, pace) + ".wav");
+        try
+        {
+            if (File.Exists(file))
+            {
+                var saved = PcmAudio.FromWav(File.ReadAllBytes(file));
+                File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+                return saved;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { } // speak it again
+
+        var speech = narrator.SpeakAsync(text, voice, pace, ct).GetAwaiter().GetResult();
+        if (speech is { Samples.Length: > 0 })
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllBytes(temp, speech.ToWav());
+                File.Move(temp, file, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // only a cache
+        }
+        return speech;
+    }
+
+    /// <summary>
+    /// The clip's name: a hash of the words, voice, pace and the builds of the code that turns words into speech
+    /// (a rebuilt voice or phrasing step changes the build, so old clips are not used).
+    /// </summary>
+    internal static string Key(INarrator narrator, string text, string? voice, double pace)
+    {
+        var builds = string.Join(",", new[] { narrator.GetType().Assembly, typeof(PcmAudio).Assembly }.Distinct().Select(a => a.ManifestModule.ModuleVersionId));
+        var all = string.Join("\n", narrator.GetType().FullName, builds, voice ?? "", pace.ToString("R", System.Globalization.CultureInfo.InvariantCulture), text);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all)))[..32].ToLowerInvariant();
+    }
+
+    /// <summary>Once per run: removes clips not used for 30 days.</summary>
+    private static void Tidy(string folder)
+    {
+        if (Interlocked.Exchange(ref _tidied, 1) == 1 || !Directory.Exists(folder)) return;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(folder))
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > KeepFor) File.Delete(f);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

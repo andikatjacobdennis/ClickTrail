@@ -213,7 +213,8 @@ internal static class CommandLine
                     c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The composition has problems:\n• " + string.Join("\n• ", problems), Failed);
-                    var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite).GetAwaiter().GetResult();
+                    var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
+                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath);
                 }
                 case "playlist":
@@ -223,7 +224,7 @@ internal static class CommandLine
                     if (!policy.AllowsFormat("mp4")) return Print("Your organisation does not allow saving videos.", Failed);
                     var playlist = Core.Video.VideoPlaylist.FromJson(File.ReadAllText(input));
                     var made = new VideoStudio(VideoWriter()).RenderPlaylistAsync(playlist, output, overwrite,
-                        new Progress<string>(m => Console.Error.WriteLine(m))).GetAwaiter().GetResult();
+                        new Progress<string>(m => Console.Error.WriteLine(m)), new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
                     return Print($"Saved {made.Count} videos in {Path.GetFullPath(output)}");
                 }
                 default:

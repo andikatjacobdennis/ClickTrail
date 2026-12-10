@@ -69,7 +69,7 @@ public sealed class VideoStudio
     /// (1280 × 720 PNG), a description ready to paste (with chapter times and tags), and playlist.md listing them all.
     /// </summary>
     public async Task<IReadOnlyList<PlaylistVideo>> RenderPlaylistAsync(VideoPlaylist playlist, string folder, bool overwrite,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, IRenderProgress? steps = null, CancellationToken ct = default)
     {
         var problems = playlist.Validate().ToList();
         if (problems.Count > 0) throw new ArgumentException("The playlist has problems:\n• " + string.Join("\n• ", problems));
@@ -84,7 +84,7 @@ public sealed class VideoStudio
             var video = playlist.Videos[i];
             var stem = $"{i + 1:00} - {ExportNaming.SafeName(video.Title)}";
             progress?.Report($"Video {i + 1} of {playlist.Videos.Count}: {video.Title}");
-            var result = await RenderVideoAsync(video, Path.Combine(full, stem + ".mp4"), overwrite, null, ct).ConfigureAwait(false);
+            var result = await RenderVideoAsync(video, Path.Combine(full, stem + ".mp4"), overwrite, steps, ct).ConfigureAwait(false);
 
             var thumbnail = Path.Combine(full, stem + ".thumbnail.png");
             using (var fs = new FileStream(thumbnail, FileMode.Create, FileAccess.Write, FileShare.None))

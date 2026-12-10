@@ -162,13 +162,30 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(0, _height - bar, _width * Math.Clamp(time / _timeline.Duration, 0, 1), bar));
             }
         }
+        // A frame drawn from exactly the same instructions as the one before is the same picture: copy it.
+        var key = ReuseRepeats ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
+        if (key is not null && key.Equals(_lastKey) && _lastPixels is not null)
+        {
+            Reused++;
+            return (byte[])_lastPixels.Clone();
+        }
         if (_target is null) _target = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
         else _target.Clear();
         _target.Render(visual);
         var pixels = new byte[_width * _height * 4];
         _target.CopyPixels(pixels, _width * 4, 0);
+        (_lastKey, _lastPixels) = key is null ? (null, null) : (key, (byte[])pixels.Clone());
         return pixels;
     }
+
+    private DrawingKey? _lastKey;
+    private byte[]? _lastPixels;
+
+    /// <summary>Copy a frame that repeats the one before instead of drawing it again (on unless a test turns it off).</summary>
+    internal bool ReuseRepeats { get; set; } = true;
+
+    /// <summary>How many frames were copied from the frame before.</summary>
+    internal int Reused { get; private set; }
 
     private void DrawBackground(DrawingContext dc)
     {

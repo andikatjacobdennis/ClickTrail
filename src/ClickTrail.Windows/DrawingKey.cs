@@ -1,0 +1,247 @@
+using System.Windows;
+using System.Windows.Media;
+
+namespace ClickTrail.Windows;
+
+/// <summary>
+/// Everything a frame's drawing says, written out exactly: every shape, colour, line, glyph, picture, position,
+/// transform, opacity and clip. Two frames with equal keys are drawn from the same instructions, so they come out
+/// pixel for pixel the same and the second need not be drawn at all. Pictures count as the same only when they are
+/// the very same unchangeable (frozen) picture. Anything this cannot describe exactly gives no key, and the frame is
+/// drawn as usual.
+/// </summary>
+internal sealed class DrawingKey : IEquatable<DrawingKey>
+{
+    private readonly byte[] _bytes;
+    private readonly object[] _pictures;
+
+    private DrawingKey(byte[] bytes, object[] pictures) => (_bytes, _pictures) = (bytes, pictures);
+
+    /// <summary>The key of a drawing, or null when it holds something that cannot be compared exactly.</summary>
+    public static DrawingKey? Of(Drawing? drawing)
+    {
+        if (drawing is null) return null;
+        var w = new Writer();
+        return w.Drawing(drawing) ? new DrawingKey(w.Bytes(), w.Pictures.ToArray()) : null;
+    }
+
+    public bool Equals(DrawingKey? other) =>
+        other is not null && _bytes.AsSpan().SequenceEqual(other._bytes)
+        && _pictures.Length == other._pictures.Length && _pictures.Zip(other._pictures).All(p => ReferenceEquals(p.First, p.Second));
+
+    public override bool Equals(object? obj) => Equals(obj as DrawingKey);
+    public override int GetHashCode() => _bytes.Length;
+
+    private sealed class Writer
+    {
+        private readonly MemoryStream _stream = new();
+        private readonly BinaryWriter _w;
+        public readonly List<object> Pictures = new();
+
+        public Writer() => _w = new BinaryWriter(_stream);
+        public byte[] Bytes() { _w.Flush(); return _stream.ToArray(); }
+
+        private void Tag(byte t) => _w.Write(t);
+        private void D(double v) => _w.Write(v);
+        private void P(Point p) { D(p.X); D(p.Y); }
+        private void R(Rect r) { _w.Write(r.IsEmpty); if (!r.IsEmpty) { D(r.X); D(r.Y); D(r.Width); D(r.Height); } }
+        private void C(Color c) { _w.Write(c.A); _w.Write(c.R); _w.Write(c.G); _w.Write(c.B); }
+        private void M(Transform? t)
+        {
+            _w.Write(t is not null);
+            if (t is null) return;
+            var m = t.Value;
+            D(m.M11); D(m.M12); D(m.M21); D(m.M22); D(m.OffsetX); D(m.OffsetY);
+        }
+
+        public bool Drawing(Drawing d)
+        {
+            switch (d)
+            {
+                case DrawingGroup g:
+                    Tag(1);
+                    if (g.BitmapEffect is not null || g.BitmapEffectInput is not null) return false;
+                    M(g.Transform);
+                    D(g.Opacity);
+                    if (!Brush(g.OpacityMask)) return false;
+                    if (!Geometry(g.ClipGeometry)) return false;
+                    _w.Write(g.GuidelineSet is not null);
+                    if (g.GuidelineSet is { } gs)
+                    {
+                        _w.Write(gs.GuidelinesX?.Count ?? 0); foreach (var x in gs.GuidelinesX ?? new DoubleCollection()) D(x);
+                        _w.Write(gs.GuidelinesY?.Count ?? 0); foreach (var y in gs.GuidelinesY ?? new DoubleCollection()) D(y);
+                    }
+                    _w.Write((int)RenderOptions.GetBitmapScalingMode(g));
+                    _w.Write((int)RenderOptions.GetEdgeMode(g));
+                    _w.Write((int)RenderOptions.GetClearTypeHint(g));
+                    _w.Write((int)RenderOptions.GetCachingHint(g));
+                    _w.Write((int)TextOptions.GetTextFormattingMode(g));
+                    _w.Write((int)TextOptions.GetTextRenderingMode(g));
+                    _w.Write((int)TextOptions.GetTextHintingMode(g));
+                    _w.Write(g.Children.Count);
+                    foreach (var child in g.Children)
+                        if (!Drawing(child)) return false;
+                    return true;
+                case GeometryDrawing gd:
+                    Tag(2);
+                    return Brush(gd.Brush) && Pen(gd.Pen) && Geometry(gd.Geometry);
+                case ImageDrawing img:
+                    Tag(3);
+                    R(img.Rect);
+                    return Picture(img.ImageSource);
+                case GlyphRunDrawing text:
+                    Tag(4);
+                    return Brush(text.ForegroundBrush) && Glyphs(text.GlyphRun);
+                default:
+                    return false; // video, or anything new
+            }
+        }
+
+        private bool Picture(ImageSource? source)
+        {
+            _w.Write(source is not null);
+            if (source is null) return true;
+            if (!source.IsFrozen) return false; // a picture that can still change might differ while being the same object
+            Pictures.Add(source);
+            return true;
+        }
+
+        private bool Glyphs(GlyphRun? run)
+        {
+            _w.Write(run is not null);
+            if (run is null) return true;
+            _w.Write(run.GlyphTypeface.FontUri.AbsoluteUri);
+            _w.Write((int)run.GlyphTypeface.StyleSimulations);
+            D(run.FontRenderingEmSize);
+            D(run.PixelsPerDip);
+            P(run.BaselineOrigin);
+            _w.Write(run.BidiLevel);
+            _w.Write(run.IsSideways);
+            _w.Write(run.DeviceFontName ?? "");
+            _w.Write(run.GlyphIndices.Count); foreach (var i in run.GlyphIndices) _w.Write(i);
+            _w.Write(run.AdvanceWidths.Count); foreach (var a in run.AdvanceWidths) D(a);
+            _w.Write(run.GlyphOffsets?.Count ?? -1); foreach (var o in run.GlyphOffsets ?? Array.Empty<Point>()) P(o);
+            return true;
+        }
+
+        private bool Pen(Pen? pen)
+        {
+            _w.Write(pen is not null);
+            if (pen is null) return true;
+            D(pen.Thickness); D(pen.MiterLimit);
+            _w.Write((int)pen.StartLineCap); _w.Write((int)pen.EndLineCap); _w.Write((int)pen.DashCap); _w.Write((int)pen.LineJoin);
+            _w.Write(pen.DashStyle is not null);
+            if (pen.DashStyle is { } dash)
+            {
+                D(dash.Offset);
+                _w.Write(dash.Dashes.Count); foreach (var x in dash.Dashes) D(x);
+            }
+            return Brush(pen.Brush);
+        }
+
+        private void BrushCommon(Brush b) { D(b.Opacity); M(b.Transform); M(b.RelativeTransform); }
+
+        private bool Brush(Brush? brush)
+        {
+            switch (brush)
+            {
+                case null:
+                    Tag(0);
+                    return true;
+                case SolidColorBrush s:
+                    Tag(1); BrushCommon(s); C(s.Color);
+                    return true;
+                case GradientBrush gb:
+                    Tag(gb is LinearGradientBrush ? (byte)2 : (byte)3);
+                    BrushCommon(gb);
+                    _w.Write((int)gb.MappingMode); _w.Write((int)gb.SpreadMethod); _w.Write((int)gb.ColorInterpolationMode);
+                    _w.Write(gb.GradientStops.Count);
+                    foreach (var stop in gb.GradientStops) { C(stop.Color); D(stop.Offset); }
+                    if (gb is LinearGradientBrush lg) { P(lg.StartPoint); P(lg.EndPoint); return true; }
+                    if (gb is RadialGradientBrush rg) { P(rg.Center); P(rg.GradientOrigin); D(rg.RadiusX); D(rg.RadiusY); return true; }
+                    return false;
+                case TileBrush tb when tb is ImageBrush or DrawingBrush:
+                    Tag(tb is ImageBrush ? (byte)4 : (byte)5);
+                    BrushCommon(tb);
+                    R(tb.Viewport); R(tb.Viewbox);
+                    _w.Write((int)tb.ViewportUnits); _w.Write((int)tb.ViewboxUnits); _w.Write((int)tb.TileMode);
+                    _w.Write((int)tb.Stretch); _w.Write((int)tb.AlignmentX); _w.Write((int)tb.AlignmentY);
+                    _w.Write((int)RenderOptions.GetBitmapScalingMode(tb)); _w.Write((int)RenderOptions.GetCachingHint(tb));
+                    if (tb is ImageBrush ib) return Picture(ib.ImageSource);
+                    var inner = ((DrawingBrush)tb).Drawing;
+                    _w.Write(inner is not null);
+                    return inner is null || Drawing(inner);
+                default:
+                    return false; // visual brushes and others
+            }
+        }
+
+        private bool Geometry(Geometry? g)
+        {
+            switch (g)
+            {
+                case null:
+                    Tag(0);
+                    return true;
+                case RectangleGeometry r:
+                    Tag(1); M(r.Transform); R(r.Rect); D(r.RadiusX); D(r.RadiusY);
+                    return true;
+                case EllipseGeometry e:
+                    Tag(2); M(e.Transform); P(e.Center); D(e.RadiusX); D(e.RadiusY);
+                    return true;
+                case LineGeometry l:
+                    Tag(3); M(l.Transform); P(l.StartPoint); P(l.EndPoint);
+                    return true;
+                case GeometryGroup gg:
+                    Tag(4); M(gg.Transform); _w.Write((int)gg.FillRule); _w.Write(gg.Children.Count);
+                    foreach (var child in gg.Children)
+                        if (!Geometry(child)) return false;
+                    return true;
+                case CombinedGeometry cg:
+                    Tag(5); M(cg.Transform); _w.Write((int)cg.GeometryCombineMode);
+                    return Geometry(cg.Geometry1) && Geometry(cg.Geometry2);
+                case PathGeometry pg:
+                    Tag(6);
+                    return Path(pg);
+                case StreamGeometry sg:
+                    Tag(7); M(sg.Transform); _w.Write((int)sg.FillRule);
+                    return Path(PathGeometry.CreateFromGeometry(sg));
+                default:
+                    return false;
+            }
+        }
+
+        private bool Path(PathGeometry pg)
+        {
+            M(pg.Transform);
+            _w.Write((int)pg.FillRule);
+            _w.Write(pg.Figures.Count);
+            foreach (var f in pg.Figures)
+            {
+                P(f.StartPoint); _w.Write(f.IsClosed); _w.Write(f.IsFilled);
+                _w.Write(f.Segments.Count);
+                foreach (var s in f.Segments)
+                {
+                    _w.Write(s.IsStroked); _w.Write(s.IsSmoothJoin);
+                    switch (s)
+                    {
+                        case LineSegment l: Tag(1); P(l.Point); break;
+                        case PolyLineSegment pl: Tag(2); Points(pl.Points); break;
+                        case BezierSegment b: Tag(3); P(b.Point1); P(b.Point2); P(b.Point3); break;
+                        case PolyBezierSegment pb: Tag(4); Points(pb.Points); break;
+                        case QuadraticBezierSegment q: Tag(5); P(q.Point1); P(q.Point2); break;
+                        case PolyQuadraticBezierSegment pq: Tag(6); Points(pq.Points); break;
+                        case ArcSegment a:
+                            Tag(7); P(a.Point); D(a.Size.Width); D(a.Size.Height); D(a.RotationAngle);
+                            _w.Write(a.IsLargeArc); _w.Write((int)a.SweepDirection);
+                            break;
+                        default: return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private void Points(PointCollection points) { _w.Write(points.Count); foreach (var p in points) P(p); }
+    }
+}
