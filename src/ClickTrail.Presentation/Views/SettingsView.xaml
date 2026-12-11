@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="ClickTrail.Presentation.Views.SettingsView"
+<UserControl x:Class="ClickTrail.Presentation.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:prism="http://prismlibrary.com/"
@@ -404,6 +404,10 @@
                         <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBox x:Name="WidthBox" Width="64" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Largest screenshot width in pixels" />
                             <TextBlock Text="pixels (0 = keep them as they are; smaller files)" Margin="6,0,0,0" VerticalAlignment="Center" />
+                            <CheckBox x:Name="JpegCheck" Content="Save as _JPEG, quality" IsChecked="{Binding UseJpeg}" Margin="16,0,6,0" VerticalAlignment="Center"
+                                      ToolTip="Screenshots in documents become JPEG pictures: often five to ten times smaller, slightly less sharp. Projects and videos keep the originals." />
+                            <TextBox Width="40" Text="{Binding JpegQuality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseJpeg}"
+                                     ToolTip="30 to 100; 85 is sharp enough for text" AutomationProperties.Name="JPEG quality" />
                         </StackPanel>
                         <Label Grid.Row="2" Content="_Markdown:" Target="{Binding ElementName=NotesBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">

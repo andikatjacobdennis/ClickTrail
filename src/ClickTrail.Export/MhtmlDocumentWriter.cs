@@ -43,10 +43,10 @@ public static class MhtmlDocumentWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
             w.WriteLine("--" + boundary);
-            w.WriteLine("Content-Type: image/png");
+            w.WriteLine("Content-Type: " + ExportImages.MimeType(path));
             w.WriteLine("Content-Transfer-Encoding: base64");
             w.WriteLine($"Content-ID: <{ContentId(number)}>");
-            w.WriteLine($"Content-Location: {ExportNaming.ScreenshotFileName(number)}");
+            w.WriteLine($"Content-Location: {ExportNaming.ScreenshotFileName(number, ExportImages.Extension(path))}");
             w.WriteLine();
             WriteBase64(w, File.ReadAllBytes(path));
             progress?.Report(++written);

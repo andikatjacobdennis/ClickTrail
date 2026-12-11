@@ -342,7 +342,7 @@ internal static class CommandLine
             var userSettings = new JsonFileSettingsService().Current;
             var result = new RecordingExporter(store, new Windows.VideoWriter(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator())), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
                 .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
-                    userSettings.LogoPath, userSettings.MaxImageWidth)).GetAwaiter().GetResult();
+                    userSettings.LogoPath, userSettings.MaxImageWidth, JpegQuality: userSettings.JpegQuality)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException

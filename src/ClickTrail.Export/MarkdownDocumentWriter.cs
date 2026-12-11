@@ -15,9 +15,13 @@ public static class MarkdownDocumentWriter
 
     /// <param name="availableScreenshots">Step numbers whose screenshot will exist in the export.</param>
     /// <param name="missingNotes">Explanations for steps whose stored screenshot could not be exported.</param>
+    /// <param name="imagePaths">Relative path of each screenshot (by step number) when it is not the default
+    /// "screenshots/step-NNNN.png", for example a JPEG.</param>
     public static string Write(RecordingSession session, IReadOnlySet<int> availableScreenshots,
-        IReadOnlyDictionary<int, string>? missingNotes = null, Core.Settings.MarkdownOptions? options = null)
+        IReadOnlyDictionary<int, string>? missingNotes = null, Core.Settings.MarkdownOptions? options = null,
+        IReadOnlyDictionary<int, string>? imagePaths = null)
     {
+        string Rel(int number) => imagePaths is not null && imagePaths.TryGetValue(number, out var p) ? p : ExportNaming.ScreenshotRelativePath(number);
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         void Line(string s = "") => sb.Append(s).Append('\n');
@@ -39,7 +43,7 @@ public static class MarkdownDocumentWriter
 
         if (availableScreenshots.Contains(0))
         {
-            Line($"![Logo]({ExportNaming.ScreenshotRelativePath(0)})");
+            Line($"![Logo]({Rel(0)})");
             Line();
         }
         Line("# " + MarkdownText.Inline(session.DisplayTitle));
@@ -119,7 +123,7 @@ public static class MarkdownDocumentWriter
             Line();
             if (availableScreenshots.Contains(step.Number))
             {
-                var rel = ExportNaming.ScreenshotRelativePath(step.Number);
+                var rel = Rel(step.Number);
                 Line($"[![Screenshot for step {step.Number.ToString(inv)}]({rel})]({rel})");
                 Line();
                 Line($"[Open screenshot]({rel})");

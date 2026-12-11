@@ -42,6 +42,8 @@ public sealed record RecorderSettings
     public string? LogoPath { get; init; }
     /// <summary>Screenshots wider than this are shrunk when saving (0: keep them as they are).</summary>
     public int MaxImageWidth { get; init; }
+    /// <summary>Screenshots in saved documents are JPEG with this quality (30–100), for much smaller files; 0 keeps PNG (sharpest).</summary>
+    public int JpegQuality { get; init; }
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.Defaults;
     /// <summary>After each save, also copy the saved file (or folder) here, for example a shared or synced folder.</summary>
     public string? AfterSaveCopyFolder { get; init; }
@@ -113,6 +115,8 @@ public static class SettingsValidator
         if (s.Markdown is { } md && !Enum.IsDefined(md.Notes)) errors.Add("Choose how notes look in Markdown.");
         if (s.MaxImageWidth is < 0 or > 16_384 || s.MaxImageWidth is > 0 and < 320)
             errors.Add("The largest screenshot width must be 0 (keep) or between 320 and 16384 pixels.");
+        if (s.JpegQuality is not 0 and (< 30 or > 100))
+            errors.Add("The JPEG quality must be between 30 and 100 (or JPEG turned off).");
         if (!string.IsNullOrWhiteSpace(s.LogoPath) && (!Path.IsPathFullyQualified(s.LogoPath) || !s.LogoPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))
             errors.Add("The logo must be a PNG file, given with its full path.");
         if (s.RecentScreenCaptureCount is < RecorderSettings.MinRecentScreenCaptureCount or > RecorderSettings.MaxRecentScreenCaptureCount)

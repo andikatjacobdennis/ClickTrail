@@ -1822,7 +1822,8 @@ public sealed class RecorderViewModel : BindableBase
                 RaisePropertyChanged(nameof(Title));
             });
             var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
-                _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth, _settings.Current.Markdown), progress, ct);
+                _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth, _settings.Current.Markdown,
+                JpegQuality: _settings.Current.JpegQuality), progress, ct);
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);

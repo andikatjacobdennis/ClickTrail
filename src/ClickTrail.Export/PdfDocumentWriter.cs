@@ -12,7 +12,8 @@ namespace ClickTrail.Export;
 /// heading, the action, the note, the screenshot scaled to the page width (never split across pages) and the additional
 /// details directly under it, with page numbers. Western European text uses the standard PDF fonts (nothing embedded);
 /// when the guide has other scripts and a font provider is given, the installed fonts that have them are embedded (only
-/// the glyphs used), so every language prints. Screenshots are decoded from PNG and stored losslessly (Flate).
+/// the glyphs used), so every language prints. PNG screenshots are decoded and stored losslessly (Flate);
+/// JPEG screenshots are embedded as they are (DCT).
 /// </summary>
 public static class PdfDocumentWriter
 {
@@ -44,7 +45,7 @@ public static class PdfDocumentWriter
 
         if (screenshots.TryGetValue(0, out var logoPath))
         {
-            try { layout.Logo(RgbImage.FromPng(File.ReadAllBytes(logoPath))); }
+            try { layout.Logo(RgbImage.FromFile(File.ReadAllBytes(logoPath))); }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException) { }
         }
         layout.Text(session.DisplayTitle, Font.Bold, 22, accent, after: 4);
@@ -71,7 +72,7 @@ public static class PdfDocumentWriter
             RgbImage? image = null;
             if (screenshots.TryGetValue(s.Number, out var png))
             {
-                try { image = RgbImage.FromPng(File.ReadAllBytes(png)); }
+                try { image = RgbImage.FromFile(File.ReadAllBytes(png)); }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
                 {
                     image = null; // a damaged screenshot must not stop the whole document
@@ -366,6 +367,17 @@ public static class PdfDocumentWriter
         public int Width { get; init; }
         public int Height { get; init; }
         public byte[] Rgb { get; init; } = Array.Empty<byte>();
+        /// <summary>A JPEG file embedded as it is (the PDF reader decodes it); null for decoded PNG pixels in <see cref="Rgb"/>.</summary>
+        public byte[]? Jpeg { get; init; }
+        public int Components { get; init; } = 3;
+
+        /// <summary>A PNG (decoded) or a JPEG (kept as it is), told apart by the first bytes.</summary>
+        public static RgbImage FromFile(byte[] data)
+        {
+            if (!ExportImages.IsJpeg(data)) return FromPng(data);
+            var (width, height, components) = ExportImages.JpegFrame(data);
+            return new RgbImage { Width = width, Height = height, Jpeg = data, Components = components };
+        }
 
         public static RgbImage FromPng(byte[] png)
         {
@@ -479,6 +491,17 @@ public static class PdfDocumentWriter
 
         public int AddImage(RgbImage image)
         {
+            if (image.Jpeg is { } jpeg)
+            {
+                var space = image.Components switch { 1 => "/DeviceGray", 4 => "/DeviceCMYK", _ => "/DeviceRGB" };
+                var jpegHeader = Encoding.ASCII.GetBytes(
+                    $"<< /Type /XObject /Subtype /Image /Width {image.Width} /Height {image.Height} /ColorSpace {space} " +
+                    $"/BitsPerComponent 8 /Filter /DCTDecode /Length {jpeg.Length} >>\nstream\n");
+                int jpegNumber = Add(Concat(jpegHeader, jpeg, Encoding.ASCII.GetBytes("\nendstream")));
+                int jpegId = _imageObjects.Count + 1;
+                _imageObjects[jpegId] = jpegNumber;
+                return jpegId;
+            }
             byte[] compressed;
             using (var ms = new MemoryStream())
             {

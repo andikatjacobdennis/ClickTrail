@@ -19,9 +19,12 @@ public static class ExportNaming
         "Recording_" + startedAt.ToString("yyyyMMdd_HHmm", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Screenshot path relative to the Markdown file, always with forward slashes.</summary>
-    public static string ScreenshotRelativePath(int stepNumber) => $"{ScreenshotFolder}/{ScreenshotFileName(stepNumber)}";
+    public static string ScreenshotRelativePath(int stepNumber, string extension = ".png") =>
+        $"{ScreenshotFolder}/{ScreenshotFileName(stepNumber, extension)}";
 
-    public static string ScreenshotFileName(int stepNumber) => stepNumber == 0 ? "logo.png" : $"step-{stepNumber:D4}.png";
+    /// <param name="extension">".png" or ".jpg" (see <see cref="ExportImages.Extension"/>).</param>
+    public static string ScreenshotFileName(int stepNumber, string extension = ".png") =>
+        (stepNumber == 0 ? "logo" : $"step-{stepNumber:D4}") + (extension == ".jpg" ? ".jpg" : ".png");
 
     /// <summary>
     /// Produces a file-system-safe name: no path separators, invalid or control characters, reserved device names,

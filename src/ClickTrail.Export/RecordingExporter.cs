@@ -85,9 +85,11 @@ public static class ExportFormats
 /// <param name="DestinationPath">The path chosen in the Save dialog (".zip" or ".md").</param>
 /// <param name="OverwriteConfirmed">True only when the user explicitly confirmed replacing an existing file.</param>
 /// <param name="Composition">A composed video to render (MP4 or WAV); when null and the video style is "tutorial", one is drafted.</param>
+/// <param name="JpegQuality">1–100: screenshots in documents are saved as JPEG with this quality (smaller files); 0 keeps PNG.
+/// Projects and videos always use the originals.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
     Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null,
-    Core.Video.VideoComposition? Composition = null);
+    Core.Video.VideoComposition? Composition = null, int JpegQuality = 0);
 
 /// <summary>A composed video's timeline and how long each scene's narration lasts (by scene index).</summary>
 public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds);
@@ -111,6 +113,12 @@ public interface ICompositionWriter
 public interface IImageResizer
 {
     bool Resize(string sourcePng, int maxWidth, string targetPng);
+
+    /// <summary>
+    /// Writes <paramref name="sourcePng"/> to <paramref name="target"/>, no wider than <paramref name="maxWidth"/> (0: any
+    /// width), as JPEG with <paramref name="jpegQuality"/> (1–100) or, when it is 0, as PNG. Returns false when it could not.
+    /// </summary>
+    bool Encode(string sourcePng, int maxWidth, int jpegQuality, string target) => jpegQuality <= 0 && maxWidth > 0 && Resize(sourcePng, maxWidth, target);
 }
 
 /// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
@@ -155,6 +163,7 @@ public sealed class RecordingExporter : IExportService
     {
         public string? Logo;
         public int MaxWidth;
+        public int JpegQuality;
         public Core.Settings.MarkdownOptions? Markdown;
         public string? TempFolder;
         public Dictionary<string, string> Resized { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -185,6 +194,8 @@ public sealed class RecordingExporter : IExportService
             Logo = request.Logo is { } logo && File.Exists(logo) && logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                    && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav) ? logo : null,
             MaxWidth = request.Format is ExportFormat.Project ? 0 : request.MaxImageWidth,
+            JpegQuality = request.Format is ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav or ExportFormat.Json
+                ? 0 : Math.Clamp(request.JpegQuality, 0, 100),
             Markdown = request.Markdown,
         };
         try
@@ -201,15 +212,21 @@ public sealed class RecordingExporter : IExportService
         }
     }
 
-    /// <summary>A copy no wider than the limit, made once per export; the original when no shrinking is needed or possible.</summary>
-    private string Shrunk(string path, int maxWidth)
+    /// <summary>
+    /// A copy no wider than the limit (and JPEG when asked), made once per export; the original when no change is needed
+    /// or possible. Writers tell PNG from JPEG by the file's content (<see cref="ExportImages"/>).
+    /// </summary>
+    private string Shrunk(string path, int maxWidth, int jpegQuality = 0)
     {
         var ctx = _context;
-        if (ctx is null || maxWidth <= 0 || _resizer is null || PngSize(path) is not { } size || size.Width <= maxWidth) return path;
+        if (ctx is null || _resizer is null || ExportImages.IsJpeg(path)) return path;
+        bool shrink = maxWidth > 0 && PngSize(path) is { } size && size.Width > maxWidth;
+        if (!shrink && jpegQuality <= 0) return path;
         if (ctx.Resized.TryGetValue(path, out var done)) return done;
         ctx.TempFolder ??= Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ClickTrail-export-" + Guid.NewGuid().ToString("N"))).FullName;
-        var target = Path.Combine(ctx.TempFolder, ctx.Resized.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".png");
-        var result = _resizer.Resize(path, maxWidth, target) ? target : path;
+        var target = Path.Combine(ctx.TempFolder, ctx.Resized.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + (jpegQuality > 0 ? ".jpg" : ".png"));
+        var result = _resizer.Encode(path, shrink ? maxWidth : 0, jpegQuality, target) ? target : path;
         ctx.Resized[path] = result;
         return result;
     }
@@ -284,7 +301,7 @@ public sealed class RecordingExporter : IExportService
             if (!s.HasScreenshot) continue;
             var path = _store.ResolveScreenshot(session.Id, s.ScreenshotFile);
             if (path is not null && new FileInfo(path).Length > 0)
-                files[s.Number] = Shrunk(path, _context?.MaxWidth ?? 0);
+                files[s.Number] = Shrunk(path, _context?.MaxWidth ?? 0, _context?.JpegQuality ?? 0);
             else
                 missing[s.Number] = "The screenshot file was missing from the recorder's session store when the recording was saved.";
         }
@@ -330,39 +347,41 @@ public sealed class RecordingExporter : IExportService
     }
 
     /// <summary>Writes "name.md" and "screenshots/" into <paramref name="root"/>. Returns the step numbers written.</summary>
-    private (Dictionary<int, long> Written, Dictionary<int, string> Notes) StageMarkdown(RecordingSession session, string root, string name,
+    private (Dictionary<int, (long Length, string Name)> Written, Dictionary<int, string> Notes) StageMarkdown(RecordingSession session, string root, string name,
         IProgress<int>? progress, CancellationToken ct)
     {
         var (sources, notes) = CollectScreenshots(session);
-        var written = new Dictionary<int, long>();
+        var written = new Dictionary<int, (long Length, string Name)>();
         if (sources.Count > 0) Directory.CreateDirectory(Path.Combine(root, ExportNaming.ScreenshotFolder));
         int done = 0;
         foreach (var (number, source) in sources.OrderBy(p => p.Key))
         {
             ct.ThrowIfCancellationRequested();
-            var target = ExportNaming.EnsureInside(root, Path.Combine(root, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number)));
+            var fileName = ExportNaming.ScreenshotFileName(number, ExportImages.Extension(source));
+            var target = ExportNaming.EnsureInside(root, Path.Combine(root, ExportNaming.ScreenshotFolder, fileName));
             ClickTrail.Core.Storage.ResilientIO.Run(() => File.Copy(source, target, overwrite: false));
-            written[number] = new FileInfo(source).Length;
+            written[number] = (new FileInfo(source).Length, fileName);
             progress?.Report(++done);
         }
-        var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes, _context?.Markdown);
+        var markdown = MarkdownDocumentWriter.Write(session, written.Keys.ToHashSet(), notes, _context?.Markdown,
+            written.ToDictionary(p => p.Key, p => ExportNaming.ScreenshotFolder + "/" + p.Value.Name));
         var mdPath = ExportNaming.EnsureInside(root, Path.Combine(root, name + ".md"));
         WriteAllTextDurable(mdPath, markdown);
         // The same steps as structured data next to the Markdown, for assistants and scripts.
-        var json = Ai.StepsJson.Write(session, s => written.ContainsKey(s.Number)
-            ? ExportNaming.ScreenshotFolder + "/" + ExportNaming.ScreenshotFileName(s.Number) : null);
+        var json = Ai.StepsJson.Write(session, s => written.TryGetValue(s.Number, out var shot)
+            ? ExportNaming.ScreenshotFolder + "/" + shot.Name : null);
         WriteAllTextDurable(ExportNaming.EnsureInside(root, Path.Combine(root, name + ".steps.json")), json);
         return (written, notes);
     }
 
-    private static void Verify(string root, string name, IReadOnlyDictionary<int, long> written)
+    private static void Verify(string root, string name, IReadOnlyDictionary<int, (long Length, string Name)> written)
     {
         var md = Path.Combine(root, name + ".md");
         if (!File.Exists(md) || new FileInfo(md).Length == 0)
             throw new ExportException(ExportError.WriteFailed, "The Markdown file could not be verified after writing.");
-        foreach (var (number, length) in written)
+        foreach (var (number, (length, fileName)) in written)
         {
-            var img = Path.Combine(root, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number));
+            var img = Path.Combine(root, ExportNaming.ScreenshotFolder, fileName);
             var info = new FileInfo(img);
             if (!info.Exists || info.Length != length)
                 throw new ExportException(ExportError.WriteFailed, $"The screenshot for step {number} could not be verified after writing.");
@@ -402,11 +421,11 @@ public sealed class RecordingExporter : IExportService
                 using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
                 {
                     AddFile(zip, name + "/" + name + ".md", Path.Combine(mdStaging, name + ".md"), entryTime);
-                    foreach (var number in written.Keys.OrderBy(n => n))
+                    foreach (var (number, (_, fileName)) in written.OrderBy(p => p.Key))
                     {
                         ct.ThrowIfCancellationRequested();
-                        AddFile(zip, name + "/" + ExportNaming.ScreenshotRelativePath(number),
-                            Path.Combine(mdStaging, ExportNaming.ScreenshotFolder, ExportNaming.ScreenshotFileName(number)), entryTime);
+                        AddFile(zip, name + "/" + ExportNaming.ScreenshotFolder + "/" + fileName,
+                            Path.Combine(mdStaging, ExportNaming.ScreenshotFolder, fileName), entryTime);
                     }
                 }
                 fs.Flush(flushToDisk: true);
@@ -608,7 +627,7 @@ public sealed class RecordingExporter : IExportService
         foreach (var (number, file) in sources)
         {
             ct.ThrowIfCancellationRequested();
-            images[number] = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(file));
+            images[number] = "data:" + ExportImages.MimeType(file) + ";base64," + Convert.ToBase64String(File.ReadAllBytes(file));
             progress?.Report(++done);
         }
         var bytes = new UTF8Encoding(false).GetBytes(HtmlDocumentWriter.Write(session, images, notes));
@@ -620,7 +639,7 @@ public sealed class RecordingExporter : IExportService
     {
         var entryTime = session.StartedAt.Year < 1980 ? new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero) : session.StartedAt;
         using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-        var images = sources.Keys.ToDictionary(n => n, ExportNaming.ScreenshotRelativePath);
+        var images = sources.ToDictionary(p => p.Key, p => ExportNaming.ScreenshotRelativePath(p.Key, ExportImages.Extension(p.Value)));
         var html = zip.CreateEntry(name + "/" + name + ".html", CompressionLevel.Optimal);
         html.LastWriteTime = entryTime;
         using (var es = html.Open())
@@ -629,14 +648,16 @@ public sealed class RecordingExporter : IExportService
         foreach (var (number, file) in sources.OrderBy(p => p.Key))
         {
             ct.ThrowIfCancellationRequested();
-            AddFile(zip, name + "/" + ExportNaming.ScreenshotRelativePath(number), file, entryTime);
+            AddFile(zip, name + "/" + images[number], file, entryTime);
             progress?.Report(++done);
         }
     }
 
     private static void AddFile(ZipArchive zip, string entryName, string source, DateTimeOffset time)
     {
-        var entry = zip.CreateEntry(entryName, entryName.EndsWith(".png", StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+        // Pictures are already compressed; compressing them again only costs time.
+        var entry = zip.CreateEntry(entryName, entryName.EndsWith(".png", StringComparison.Ordinal) || entryName.EndsWith(".jpg", StringComparison.Ordinal)
+            ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
         entry.LastWriteTime = time;
         using var es = entry.Open();
         using var src = File.OpenRead(source);

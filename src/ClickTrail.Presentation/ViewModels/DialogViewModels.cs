@@ -371,6 +371,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     // ------------------------------------------------------------ saved documents
 
     private string _logoPath = "", _maxImageWidth = "0", _copyFolder = "", _afterCommand = "";
+    private string _jpegQuality = ClickTrail.Export.ExportImages.DefaultJpegQuality.ToString(CultureInfo.InvariantCulture);
+    private bool _useJpeg;
     private bool _frontMatter;
     private MarkdownNotes _notes = MarkdownNotes.Quote;
     public sealed record NotesOption(MarkdownNotes Value, string Label);
@@ -386,6 +388,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     public string AfterSaveCommand { get => _afterCommand; set => SetProperty(ref _afterCommand, value ?? ""); }
     public string LogoPath { get => _logoPath; set => SetProperty(ref _logoPath, value ?? ""); }
     public string MaxImageWidth { get => _maxImageWidth; set => SetProperty(ref _maxImageWidth, value ?? ""); }
+    /// <summary>Save screenshots in documents as JPEG (much smaller files) instead of PNG (sharpest).</summary>
+    public bool UseJpeg { get => _useJpeg; set => SetProperty(ref _useJpeg, value); }
+    public string JpegQuality { get => _jpegQuality; set => SetProperty(ref _jpegQuality, value ?? ""); }
     public DelegateCommand BrowseLogoCommand => _browseLogo ??= new DelegateCommand(() =>
     {
         if (_files.ShowOpenDialog("PNG picture (*.png)|*.png") is { } path) LogoPath = path;
@@ -708,6 +713,8 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         AfterSaveCopyFolder = s.AfterSaveCopyFolder ?? "";
         AfterSaveCommand = s.AfterSaveCommand ?? "";
         MaxImageWidth = s.MaxImageWidth.ToString(CultureInfo.CurrentCulture);
+        UseJpeg = s.JpegQuality > 0;
+        JpegQuality = (s.JpegQuality > 0 ? s.JpegQuality : ClickTrail.Export.ExportImages.DefaultJpegQuality).ToString(CultureInfo.CurrentCulture);
     }
 
     private void Browse()
@@ -731,6 +738,9 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         if (video is null) return new[] { "The time per step must be a number of seconds, for example 3 or 2.5." };
         if (!int.TryParse(string.IsNullOrWhiteSpace(MaxImageWidth) ? "0" : MaxImageWidth.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out int maxWidth))
             return new[] { "The largest screenshot width must be a whole number of pixels (0 to keep screenshots as they are)." };
+        int jpegQuality = 0;
+        if (UseJpeg && !int.TryParse(JpegQuality.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out jpegQuality))
+            return new[] { "The JPEG quality must be a whole number between 30 and 100." };
         settings = _settings.Current with
         {
             Recording = recording,
@@ -741,6 +751,7 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
             AfterSaveCopyFolder = string.IsNullOrWhiteSpace(AfterSaveCopyFolder) ? null : AfterSaveCopyFolder.Trim(),
             AfterSaveCommand = string.IsNullOrWhiteSpace(AfterSaveCommand) ? null : AfterSaveCommand.Trim(),
             MaxImageWidth = maxWidth,
+            JpegQuality = UseJpeg ? jpegQuality : 0,
             OutputLocation = string.IsNullOrWhiteSpace(OutputLocation) ? null : OutputLocation.Trim(),
             EnableScreenCapture = EnableScreenCapture,
             RecentScreenCaptureCount = count,

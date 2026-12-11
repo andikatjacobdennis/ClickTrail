@@ -32,15 +32,16 @@ public static class DocxDocumentWriter
             try
             {
                 var logoBytes = File.ReadAllBytes(logoPath);
-                var (lw, lh) = PngSize(logoBytes);
+                var (lw, lh) = ExportImages.Size(logoBytes);
+                var logoExt = ExportImages.IsJpeg(logoBytes) ? "jpeg" : "png";
                 long cx = lw * EmuPerPixel, cy = lh * EmuPerPixel;
                 double scale = Math.Min(1.0, Math.Min(MaxImageWidthEmu / 3.0 / cx, 600_000.0 / cy)); // at most ⅓ of the width, about 1.7 cm high
                 cx = (long)(cx * scale);
                 cy = (long)(cy * scale);
                 imageIndex++;
-                var entry = zip.CreateEntry($"word/media/image{imageIndex}.png", CompressionLevel.NoCompression);
+                var entry = zip.CreateEntry($"word/media/image{imageIndex}.{logoExt}", CompressionLevel.NoCompression);
                 using (var es = entry.Open()) es.Write(logoBytes);
-                rels.Append($"<Relationship Id=\"rIdImg{imageIndex}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{imageIndex}.png\"/>");
+                rels.Append($"<Relationship Id=\"rIdImg{imageIndex}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{imageIndex}.{logoExt}\"/>");
                 body.Append("<w:p><w:r>").Append(Drawing("rIdImg" + imageIndex, imageIndex, "Logo", cx, cy)).Append("</w:r></w:p>");
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
@@ -70,7 +71,7 @@ public static class DocxDocumentWriter
                 try
                 {
                     bytes = File.ReadAllBytes(png);
-                    (w, h) = PngSize(bytes);
+                    (w, h) = ExportImages.Size(bytes);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                 {
@@ -85,9 +86,10 @@ public static class DocxDocumentWriter
                 cy = (long)(cy * scale);
                 imageIndex++;
                 var rid = "rIdImg" + imageIndex;
-                var entry = zip.CreateEntry($"word/media/image{imageIndex}.png", CompressionLevel.NoCompression);
+                var ext = ExportImages.IsJpeg(bytes) ? "jpeg" : "png";
+                var entry = zip.CreateEntry($"word/media/image{imageIndex}.{ext}", CompressionLevel.NoCompression);
                 using (var es = entry.Open()) es.Write(bytes);
-                rels.Append($"<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{imageIndex}.png\"/>");
+                rels.Append($"<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{imageIndex}.{ext}\"/>");
                 body.Append("<w:p><w:pPr><w:spacing w:before=\"120\" w:after=\"60\"/></w:pPr><w:r>")
                     .Append(Drawing(rid, imageIndex, $"Screenshot for step {s.Number}", cx, cy)).Append("</w:r></w:p>");
                 if (s.RedactedAreas > 0) Para(body, "Parts of this screenshot were redacted.", style: "Muted");
@@ -191,6 +193,7 @@ public static class DocxDocumentWriter
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
         + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
         + "<Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/>"
+        + "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>"
         + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
         + "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
         + "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/></Types>";
