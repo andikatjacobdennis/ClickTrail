@@ -138,7 +138,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "start": { "type": "number", "minimum": 0 },
+              "start": { "type": "number", "description": "When the camera starts moving in. Below minus the ease (say -2) it is already in on the first frame: a close-up carried on from the scene before." },
               "end": { "type": "number" },
               "target": { "enum": ["region", "click"] },
               "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" },

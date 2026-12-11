@@ -147,7 +147,7 @@ public sealed class VideoComposition
                 if (!ids.Contains(e.From) || !ids.Contains(e.To)) yield return $"{at}: the arrow from \"{e.From}\" to \"{e.To}\" names a node that does not exist.";
             foreach (var z in s.Zooms)
             {
-                if (z.Start < 0 || (z.End is { } e && e <= z.Start)) yield return $"{at}: a zoom must start at 0 or later and end after it starts.";
+                if (z.End is { } e && e <= Math.Max(0, z.Start)) yield return $"{at}: a zoom must end after it starts.";
                 if (z.Target != ZoomTarget.Click && (z.Width is not > 0 || z.Height is not > 0))
                     yield return $"{at}: a zoom needs \"target\": \"click\" or a region (x, y, width, height).";
                 if (z.Scale is < 1 or > 6) yield return $"{at}: a zoom's \"scale\" must be 1 to 6.";
@@ -160,6 +160,8 @@ public sealed class VideoComposition
                 if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur && (o.Width is not > 0 || o.Height is not > 0))
                     yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs x, y, width and height.";
                 if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
+                if (o.Type == OverlayType.Typing && (o.Width is not > 0 || o.Height is not > 0 || string.IsNullOrEmpty(o.Text) || o.End is null))
+                    yield return $"{at}: a typing overlay needs x, y, width, height, the \"text\" typed and an \"end\".";
                 if (o.Type == OverlayType.Image && (string.IsNullOrWhiteSpace(o.Image) || o.Width is not (> 0 and <= 1)))
                     yield return $"{at}: an image overlay needs \"image\" (a PNG or JPEG) and \"width\" as a share of the frame (0 to 1).";
                 if (o.Color is { } c && Colour.Parse(c) is null) yield return $"{at}: \"{c}\" is not a colour like \"#F5C23D\".";
@@ -363,7 +365,12 @@ public enum NodeKind { Class, Interface, Abstract, Object, Note }
 public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates }
 public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe }
 public enum ZoomTarget { Region, Click }
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image }
+/// <summary>
+/// Typing: the text in x, y, width, height is typed in a letter at a time, from start to end, with key sounds. Until
+/// then it is covered with the colour (default the console's black); toY also keeps everything under it, down to
+/// toY, covered until the typing ends, so a command's output appears only once the command has been typed.
+/// </summary>
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing }
 public enum TextPlace { Top, Center, Bottom }
 
 public sealed class Scene
@@ -447,6 +454,8 @@ public sealed class Scene
 /// <summary>The camera moves in on a region (or the click) from <see cref="Start"/>, holds, and moves back out at <see cref="End"/>.</summary>
 public sealed class Zoom
 {
+    /// <summary>When the camera starts moving in. Earlier than minus <see cref="Ease"/> (say -2), it is already in on the
+    /// first frame: a close-up carried on from the scene before, with no move and no flash of the whole screen.</summary>
     public double Start { get; set; }
     /// <summary>When the camera starts moving back out; null to stay in until the scene ends.</summary>
     public double? End { get; set; }
@@ -679,6 +688,18 @@ public sealed class CompositionTimeline
     {
         var s = Composition.Scenes[scene];
         var times = new List<double>();
+        if (s.TypingSound)
+            foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Typing && o.End is not null && !string.IsNullOrEmpty(o.Text)))
+            {
+                var at = TypingTimes(o);
+                double gap = -1;
+                for (int c = 0; c < o.Text!.Length; c++)
+                {
+                    if (char.IsWhiteSpace(o.Text[c]) || at[c] - gap < 0.05) continue;
+                    times.Add(at[c]);
+                    gap = at[c];
+                }
+            }
         if (s.Kind != SceneKind.Code || !s.Reveal || !s.TypingSound) return times;
         var lines = CodeLines(s);
         double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
@@ -693,6 +714,52 @@ public sealed class CompositionTimeline
             last = at;
         }
         return times;
+    }
+
+    /// <summary>How many letters of a typing overlay are shown at <paramref name="local"/> (all of them once it ends).</summary>
+    public static int TypedLetters(Overlay o, double local)
+    {
+        int n = o.Text?.Length ?? 0;
+        if (o.End is not { } end || local >= end) return n;
+        if (local <= o.Start) return 0;
+        var at = TypingTimes(o);
+        int shown = 0;
+        while (shown < n && at[shown] <= local) shown++;
+        return shown;
+    }
+
+    /// <summary>
+    /// When each letter of a typing overlay appears (seconds into the scene), the last one at its end. A person does
+    /// not type evenly: letters inside a word come quickly and unevenly, a space or a symbol takes a little longer,
+    /// the first key waits a moment, and now and then a longer command has a short hesitation between words. The
+    /// rhythm comes from the text itself, so the same text is always typed the same way.
+    /// </summary>
+    public static double[] TypingTimes(Overlay o)
+    {
+        string text = o.Text ?? "";
+        int n = text.Length;
+        var at = new double[n];
+        if (n == 0) return at;
+        double start = o.Start, end = o.End ?? o.Start;
+        uint seed = 2166136261;
+        foreach (char ch in text) seed = (seed ^ ch) * 16777619;
+        double Jitter(int i) { uint h = (seed ^ (uint)(i * 2654435761u)) * 2246822519u; h ^= h >> 15; return (h % 1000) / 1000.0; }
+        var weight = new double[n];
+        int words = 0;
+        for (int i = 0; i < n; i++)
+        {
+            char ch = text[i], prev = i > 0 ? text[i - 1] : ' ';
+            double w = 0.6 + 0.8 * Jitter(i);                                   // inside a word: quick, uneven
+            if (i == 0) w += 1.2;                                               // finding the first key
+            if (char.IsWhiteSpace(ch)) { w = 1.4 + 0.6 * Jitter(i); words++; }  // between words
+            else if (!char.IsLetterOrDigit(ch)) w += 0.6;                       // a symbol needs a look at the keyboard
+            else if (char.IsUpper(ch) && !char.IsUpper(prev)) w += 0.4;         // the Shift key
+            if (char.IsWhiteSpace(prev) && words % 3 == 2 && Jitter(i + n) > 0.6 && n > 14) w += 1.8;   // a short think
+            weight[i] = w;
+        }
+        double total = weight.Sum(), sum = 0;
+        for (int i = 0; i < n; i++) { sum += weight[i]; at[i] = start + sum / total * (end - start); }
+        return at;
     }
 
     /// <summary>How visible an overlay is at <paramref name="local"/>: fades in and out over a fifth of a second.</summary>

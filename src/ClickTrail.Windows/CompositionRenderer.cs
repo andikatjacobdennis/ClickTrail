@@ -504,6 +504,41 @@ public sealed partial class CompositionRenderer : IDisposable
         return area;
     }
 
+    private BitmapSource? _enlargedFrom;
+    private BitmapSource? _enlarged;
+    private int _enlargedBy;
+
+    /// <summary>
+    /// The screenshot with every pixel copied into a k by k block. When the camera moves closer, a screenshot is drawn
+    /// larger than its own pixels, and smooth scaling then blurs the edges of letters. Drawn from this copy instead,
+    /// the image is scaled down, not up, so each letter keeps hard edges at any zoom (the last one is kept, as a
+    /// zoom lasts many frames).
+    /// </summary>
+    public BitmapSource Enlarged(BitmapSource image, int k)
+    {
+        if (k < 2) return image;
+        if (ReferenceEquals(_enlargedFrom, image) && _enlargedBy == k && _enlarged is not null) return _enlarged;
+        var src = image.Format == PixelFormats.Bgra32 || image.Format == PixelFormats.Pbgra32 ? image : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        int w = src.PixelWidth, h = src.PixelHeight, W = w * k;
+        var from = new int[w * h];
+        src.CopyPixels(from, w * 4, 0);
+        var to = new int[W * h * k];
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * k * W;
+            for (int x = 0; x < w; x++)
+            {
+                int c = from[y * w + x];
+                for (int dx = 0; dx < k; dx++) to[row + x * k + dx] = c;
+            }
+            for (int dy = 1; dy < k; dy++) Array.Copy(to, row, to, row + dy * W, W);
+        }
+        var big = BitmapSource.Create(W, h * k, image.DpiX * k, image.DpiY * k, src.Format, null, to, W * 4);
+        big.Freeze();
+        (_enlargedFrom, _enlarged, _enlargedBy) = (image, big, k);
+        return big;
+    }
+
     /// <summary>The most a screenshot is enlarged (at 1080p) before its text starts to look soft.</summary>
     public const double MaxEnlarge = 1.25;
 
@@ -538,11 +573,30 @@ public sealed partial class CompositionRenderer : IDisposable
         Point Map(double px, double py) => new(screen.X + (px - view.X) * scale, screen.Y + (py - view.Y) * scale);
 
         dc.PushClip(new RectangleGeometry(screen, radius, radius));
-        dc.DrawImage(image, new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale));
+        dc.DrawImage(scale > 1.05 ? Enlarged(image, (int)Math.Min(3, Math.Ceiling(scale))) : image,
+            new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale));
 
         // Image overlays, in the order given, following the camera.
         foreach (var o in s.Overlays)
         {
+            if (o.Type == OverlayType.Typing)
+            {
+                // The letters not yet typed, and the output under them until the typing ends, are covered.
+                int letters = o.Text?.Length ?? 0, shown = CompositionTimeline.TypedLetters(o, local);
+                if (letters == 0 || shown >= letters) continue;
+                var paper = ColourOf(o.Color, Color.FromRgb(12, 12, 12));
+                var cover = new SolidColorBrush(paper);
+                var ink = paper.R + paper.G + paper.B > 384 ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xCC, 0xCC, 0xCC);
+                double tx = o.X ?? 0, ty = o.Y ?? 0, tw = o.Width ?? 0, th = o.Height ?? 0, from = tx + tw * shown / letters;
+                dc.DrawRectangle(cover, null, new Rect(Map(from, ty), Map(tx + tw, ty + th)));
+                if (o.ToY is { } below && below > ty + th)
+                    dc.DrawRectangle(cover, null, new Rect(Map(0, ty + th), Map(image.PixelWidth, below)));
+                // A cursor after the last letter typed.
+                if ((int)(local * 2.5) % 2 == 0 || shown > 0)
+                    dc.DrawRectangle(new SolidColorBrush(ink), null,
+                        new Rect(Map(from, ty + th * 0.82), Map(from + tw / letters, ty + th * 0.92)));
+                continue;
+            }
             double a = _timeline.OverlayOpacity(index, o, local);
             if (a <= 0) continue;
             var accent = ColourOf(o.Color, Accent);
