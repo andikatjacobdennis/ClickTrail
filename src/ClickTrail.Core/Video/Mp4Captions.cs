@@ -9,10 +9,17 @@ namespace ClickTrail.Core.Video;
 /// Adds captions to an MP4 as a subtitle track (MPEG-4 timed text) that viewers can turn on or off and players can
 /// size to suit the reader, beside any captions drawn into the picture. The movie's own tracks are kept as they are:
 /// the new track's text goes in a small media box at the end, and chunk offsets that the larger movie header moves
-/// are corrected. The file is rewritten through a temporary file next to it.
+/// are corrected. A small file is rewritten through a temporary file next to it, keeping its movie header where it
+/// was; a large one is added to in place (see <see cref="RewriteUpTo"/>), so it never needs room for a second copy.
 /// </summary>
 public static partial class Mp4Captions
 {
+    /// <summary>
+    /// Files up to this size are rewritten through a copy. Larger ones get the new movie header and the captions at the
+    /// end, and the old header becomes free space: nothing is copied, so a long video needs no room for a second copy.
+    /// </summary>
+    internal static long RewriteUpTo { get; set; } = 64L << 20;
+
     public readonly record struct Cue(double Start, double End, string Text);
 
     /// <summary>The cues of an .srt document.</summary>
@@ -67,13 +74,16 @@ public static partial class Mp4Captions
         var (samples, sizes, durations) = Samples(cues);
         long seconds = durations.Sum(d => (long)d);
         uint movieDuration = (uint)Math.Min(uint.MaxValue, seconds * (long)timescale / 1000);
-        // The track's size doesn't depend on where its text lands, so it is built once to measure, then for real.
+        bool inPlace = length > RewriteUpTo;
+        // The track's size doesn't depend on where its text lands, so it is built once to measure, then for real. The
+        // text follows the larger header: in place, the whole new header goes after the file's end.
         int trakLength = Track(trackId, 0, movieDuration, width, height, showByDefault, language, sizes, durations).Length;
-        long textAt = length + trakLength + 8;
+        long textAt = length + trakLength + 8 + (inPlace ? moov.Length : 0);
         byte[] trak = Track(trackId, textAt, movieDuration, width, height, showByDefault, language, sizes, durations);
 
         BinaryPrimitives.WriteUInt32BigEndian(moov.AsSpan(nextTrackAt), trackId + 1);
-        ShiftChunkOffsets(moov, 8, moov.Length, moovAt, trak.Length);
+        // In place, the movie's own data stays where it is; rewritten, everything after the header moves on.
+        if (!inPlace) ShiftChunkOffsets(moov, 8, moov.Length, moovAt, trak.Length);
         long newSize = (long)moov.Length + trak.Length;
         if (newSize > uint.MaxValue) throw new InvalidDataException("The movie header is too large to extend.");
         BinaryPrimitives.WriteUInt32BigEndian(moov, (uint)newSize);
@@ -84,6 +94,12 @@ public static partial class Mp4Captions
             var (size, type) = Header(moov, at, moov.Length);
             at += size;
             if (type == "trak") insertAt = at;
+        }
+
+        if (inPlace)
+        {
+            AddInPlace(path, length, moovAt, moov, insertAt, trak, samples);
+            return;
         }
 
         var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "." + Path.GetFileName(path) + ".captions-" + Guid.NewGuid().ToString("N"));
@@ -111,6 +127,36 @@ public static partial class Mp4Captions
             try { File.Delete(temp); } catch (IOException) { }
             throw;
         }
+    }
+
+    /// <summary>
+    /// The new movie header and the captions go after the file's end; only then does the old header become free space,
+    /// so a file cut short (a full disk, say) is put back as it was and still plays.
+    /// </summary>
+    private static void AddInPlace(string path, long length, long moovAt, byte[] moov, int insertAt, byte[] trak, byte[] samples)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            fs.Position = length;
+            fs.Write(moov.AsSpan(0, insertAt));
+            fs.Write(trak);
+            fs.Write(moov.AsSpan(insertAt));
+            Span<byte> mdat = stackalloc byte[8];
+            BinaryPrimitives.WriteUInt32BigEndian(mdat, (uint)(8 + samples.Length));
+            "mdat"u8.CopyTo(mdat[4..]);
+            fs.Write(mdat);
+            fs.Write(samples);
+            fs.Flush(flushToDisk: true);
+        }
+        catch
+        {
+            try { fs.SetLength(length); } catch (IOException) { }
+            throw;
+        }
+        fs.Position = moovAt + 4;
+        fs.Write("free"u8);
+        fs.Flush(flushToDisk: true);
     }
 
     /// <summary>Where the movie header ("moov") is among the file's top-level boxes.</summary>

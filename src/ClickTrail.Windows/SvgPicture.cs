@@ -111,7 +111,13 @@ public static partial class SvgPicture
             int pushed = 0;
             if (e.Attribute("transform")?.Value is { } t) { dc.PushTransform(new MatrixTransform(Transform(t))); pushed++; }
             double opacity = Style.Opacity(e);
-            if (opacity < 1) { dc.PushOpacity(opacity); pushed++; }
+            if (opacity < 1 && OnePaint(e, style))
+            {
+                // A shape with only a fill or only an outline looks the same with its colour made fainter, and that
+                // is far quicker to draw than a see-through layer of its own (a picture may have hundreds of them).
+                style = style with { FillOpacity = style.FillOpacity * opacity, StrokeOpacity = style.StrokeOpacity * opacity };
+            }
+            else if (opacity < 1) { dc.PushOpacity(opacity); pushed++; }
             try
             {
                 switch (name)
@@ -147,6 +153,15 @@ public static partial class SvgPicture
             {
                 for (int i = 0; i < pushed; i++) dc.Pop();
             }
+        }
+
+        /// <summary>A plain shape painted once: a fill and no outline, or an outline and no fill.</summary>
+        private bool OnePaint(XElement e, Style style)
+        {
+            if (e.Name.LocalName is not ("rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" or "path")) return false;
+            bool fill = e.Name.LocalName != "line" && Paint(style.Fill, style.FillOpacity) is not null;
+            bool stroke = Pen(style) is not null;
+            return fill != stroke;
         }
 
         private static Geometry? Shape(XElement e)

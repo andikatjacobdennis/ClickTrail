@@ -70,18 +70,34 @@ public sealed class CaptionTrackTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Captions_go_into_the_mp4_as_a_track_and_the_pictures_still_point_at_their_data(bool headerFirst)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Captions_go_into_the_mp4_as_a_track_and_the_pictures_still_point_at_their_data(bool headerFirst, bool inPlace)
     {
         var path = Path.Combine(_dir.Path, "movie.mp4");
-        File.WriteAllBytes(path, Movie(headerFirst));
+        var before = Movie(headerFirst);
+        File.WriteAllBytes(path, before);
         var cues = Mp4Captions.ParseSrt("1\n00:00:00,500 --> 00:00:01,500\nHello there.\n\n2\n00:00:02,000 --> 00:00:03,250\nDecide once,\nuse everywhere.\n\n");
         Assert.Equal(2, cues.Count);
         Assert.Equal("Decide once,\nuse everywhere.", cues[1].Text);
 
-        Mp4Captions.Embed(path, cues, showByDefault: false);
+        var rewriteUpTo = Mp4Captions.RewriteUpTo;
+        if (inPlace) Mp4Captions.RewriteUpTo = 0;
+        try { Mp4Captions.Embed(path, cues, showByDefault: false); }
+        finally { Mp4Captions.RewriteUpTo = rewriteUpTo; }
         var b = File.ReadAllBytes(path);
+
+        // In place, nothing before the end moved: the old header is only marked as free space.
+        if (inPlace)
+        {
+            var moovAt = Find(before, "moov").Single().At - 8;
+            Assert.Equal("free", Encoding.ASCII.GetString(b, moovAt + 4, 4));
+            Assert.Equal(before.AsSpan(0, moovAt + 4).ToArray(), b.AsSpan(0, moovAt + 4).ToArray());
+            Assert.Equal(before.AsSpan(moovAt + 8).ToArray(), b.AsSpan(moovAt + 8, before.Length - moovAt - 8).ToArray());
+        }
+        Assert.Single(Find(b, "moov"));
 
         // The picture track's chunks still hold their data.
         var stco = Find(b, "stco").Single();

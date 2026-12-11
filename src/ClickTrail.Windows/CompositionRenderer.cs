@@ -56,6 +56,10 @@ public sealed partial class CompositionRenderer : IDisposable
     public int Width => _width;
     public int Height => _height;
 
+    /// <summary>
+    /// The frame's pixels (premultiplied BGRA, top row first). Read them only: a frame that repeats the one before
+    /// is the very same array.
+    /// </summary>
     public Task<byte[]> RenderAsync(int frame)
     {
         var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -81,19 +85,55 @@ public sealed partial class CompositionRenderer : IDisposable
 
     internal byte[] Render(double time)
     {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        _shadowDrawn = null;
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
         {
-            DrawBackground(dc);
             var (scene, local) = _timeline.At(time);
             var s = C.Scenes[scene];
             // The presenter's pose decides some screen effects (a shake when something goes wrong).
             PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
-            if (shaking) dc.PushTransform(new TranslateTransform(Math.Sin(time * 70) * 6 * U, Math.Cos(time * 55) * 3 * U));
             double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
-            if (scene > 0 && s.Transition != TransitionKind.Cut && t < 1)
+            bool changing = scene > 0 && s.Transition != TransitionKind.Cut && t < 1;
+            // A fade or a slide is made from the two scenes each drawn whole on the background, as pictures.
+            bool layered = changing && GridPictures && !shaking && s.Transition is TransitionKind.Fade or TransitionKind.Slide;
+            // Pictures line up with the frame's pixels only while nothing moves or scales the whole scene.
+            _offGrid = !layered && (shaking || changing && s.Transition is TransitionKind.Slide or TransitionKind.Zoom) ? 1 : 0;
+            if (layered)
+            {
+                int prev = scene - 1;
+                double e = VideoPlan.Ease(t);
+                if (s.Transition == TransitionKind.Fade)
+                {
+                    // Mixed pixel by pixel.
+                    DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
+                }
+                else
+                {
+                    // Side by side, moved a whole pixel at a time: the background is the same all along each row, so
+                    // it looks as if both scenes slide over it.
+                    int dx = (int)Math.Round(_width * e);
+                    DrawExact(dc, SceneBefore(prev, _timeline.Lengths[prev]).Picture, new Int32Rect(-dx, 0, _width, _height));
+                    DrawExact(dc, Picture(ScenePixels(scene, local)), new Int32Rect(_width - dx, 0, _width, _height));
+                }
+            }
+            else if (changing || shaking)
+            {
+                DrawBackground(dc);
+            }
+            else
+            {
+                DrawBase(dc, scene);
+            }
+            if (shaking) dc.PushTransform(new TranslateTransform(Math.Sin(time * 70) * 6 * U, Math.Cos(time * 55) * 3 * U));
+            if (layered)
+            {
+                // Both scenes are already in the pictures drawn above.
+            }
+            else if (changing)
             {
                 double e = VideoPlan.Ease(t);
                 int prev = scene - 1;
@@ -162,21 +202,41 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(0, _height - bar, _width * Math.Clamp(time / _timeline.Duration, 0, 1), bar));
             }
         }
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Stages[0] += t0 - start;
+        if (KeepDrawing && VisualTreeHelper.GetDrawing(visual) is { } kept)
+        {
+            if (kept.CanFreeze) kept.Freeze();
+            LastDrawing = kept;
+        }
         // A frame drawn from exactly the same instructions as the one before is the same picture: copy it.
         var key = ReuseRepeats ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Stages[1] += t1 - t0;
         if (key is not null && key.Equals(_lastKey) && _lastPixels is not null)
         {
+            // The same array again: frames handed out are only read, never changed.
             Reused++;
-            return (byte[])_lastPixels.Clone();
+            return _lastPixels;
         }
         if (_target is null) _target = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
         else _target.Clear();
         _target.Render(visual);
-        var pixels = new byte[_width * _height * 4];
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Stages[2] += t2 - t1;
+        var pixels = GC.AllocateUninitializedArray<byte>(_width * _height * 4);
         _target.CopyPixels(pixels, _width * 4, 0);
-        (_lastKey, _lastPixels) = key is null ? (null, null) : (key, (byte[])pixels.Clone());
+        (_lastKey, _lastPixels) = key is null ? (null, null) : (key, pixels);
+        Stages[3] += System.Diagnostics.Stopwatch.GetTimestamp() - t2;
         return pixels;
     }
+
+    /// <summary>Keep each frame's drawing in <see cref="LastDrawing"/>, to see what it is made of.</summary>
+    internal bool KeepDrawing { get; set; }
+    internal DrawingGroup? LastDrawing { get; private set; }
+
+    /// <summary>Time spent (stopwatch ticks) building the drawing, keying it, drawing pixels, and copying them.</summary>
+    internal readonly long[] Stages = new long[4];
 
     private DrawingKey? _lastKey;
     private byte[]? _lastPixels;
@@ -504,20 +564,72 @@ public sealed partial class CompositionRenderer : IDisposable
         return area;
     }
 
-    private BitmapSource? _enlargedFrom;
-    private BitmapSource? _enlarged;
-    private int _enlargedBy;
+    /// <summary>
+    /// Pictures made ready to draw on the frame's pixel grid, and the last few drawn with them (most recent first), so
+    /// a picture that has not moved is the very same picture again and the frame can be copied.
+    /// </summary>
+    private readonly List<(BitmapSource Image, GridPicture Grid)> _grids = new();
+    private readonly List<(GridPicture Grid, Rect Placed, Rect Within, (BitmapSource Picture, Int32Rect At)? Drawn)> _onGrid = new();
+
+    /// <summary>
+    /// How many transforms that move or scale the whole scene are in force: while one is, pictures cannot be lined
+    /// up with the frame's pixels and are drawn the usual way.
+    /// </summary>
+    private int _offGrid;
+
+    /// <summary>Use pictures drawn straight onto the frame's pixel grid (on unless a test compares with the old way).</summary>
+    internal bool GridPictures { get; set; } = true;
+
+    /// <summary>
+    /// Draws a picture whose whole area is placed at <paramref name="placed"/>, cut to <paramref name="within"/>, made
+    /// on the frame's own pixel grid (see <see cref="GridPicture"/>). False when it cannot be, and the caller draws it.
+    /// </summary>
+    private bool DrawOnGrid(DrawingContext dc, BitmapSource image, Rect placed, Rect within)
+    {
+        if (!GridPictures || _offGrid > 0) return false;
+        within.Intersect(new Rect(0, 0, _width, _height));
+        int g = _grids.FindIndex(e => ReferenceEquals(e.Image, image));
+        GridPicture grid;
+        if (g >= 0) grid = _grids[g].Grid;
+        else
+        {
+            grid = new GridPicture(image);
+            _grids.Insert(0, (image, grid));
+            if (_grids.Count > 3) _grids.RemoveAt(3);
+        }
+        int d = _onGrid.FindIndex(e => ReferenceEquals(e.Grid, grid) && e.Placed == placed && e.Within == within);
+        (BitmapSource Picture, Int32Rect At)? drawn;
+        if (d >= 0) drawn = _onGrid[d].Drawn;
+        else
+        {
+            drawn = grid.Draw(placed, within);
+            _onGrid.Insert(0, (grid, placed, within, drawn));
+            if (_onGrid.Count > 3) _onGrid.RemoveAt(3);
+        }
+        if (drawn is { } p) DrawExact(dc, p.Picture, p.At);
+        return true;
+    }
+
+    /// <summary>The last few enlarged copies, most recent first.</summary>
+    private readonly List<(BitmapSource From, int By, BitmapSource Big)> _enlarged = new();
 
     /// <summary>
     /// The screenshot with every pixel copied into a k by k block. When the camera moves closer, a screenshot is drawn
     /// larger than its own pixels, and smooth scaling then blurs the edges of letters. Drawn from this copy instead,
-    /// the image is scaled down, not up, so each letter keeps hard edges at any zoom (the last one is kept, as a
-    /// zoom lasts many frames).
+    /// the image is scaled down, not up, so each letter keeps hard edges at any zoom. The last three copies are kept:
+    /// a zoom lasts many frames, and while one screenshot fades into the next both are drawn in every frame.
     /// </summary>
     public BitmapSource Enlarged(BitmapSource image, int k)
     {
         if (k < 2) return image;
-        if (ReferenceEquals(_enlargedFrom, image) && _enlargedBy == k && _enlarged is not null) return _enlarged;
+        int found = _enlarged.FindIndex(e => ReferenceEquals(e.From, image) && e.By == k);
+        if (found >= 0)
+        {
+            var hit = _enlarged[found];
+            _enlarged.RemoveAt(found);
+            _enlarged.Insert(0, hit);
+            return hit.Big;
+        }
         var src = image.Format == PixelFormats.Bgra32 || image.Format == PixelFormats.Pbgra32 ? image : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
         int w = src.PixelWidth, h = src.PixelHeight, W = w * k;
         var from = new int[w * h];
@@ -535,14 +647,16 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         var big = BitmapSource.Create(W, h * k, image.DpiX * k, image.DpiY * k, src.Format, null, to, W * 4);
         big.Freeze();
-        (_enlargedFrom, _enlarged, _enlargedBy) = (image, big, k);
+        _enlarged.Insert(0, (image, k, big));
+        if (_enlarged.Count > 3) _enlarged.RemoveAt(3);
         return big;
     }
 
     /// <summary>The most a screenshot is enlarged (at 1080p) before its text starts to look soft.</summary>
     public const double MaxEnlarge = 1.25;
 
-    private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local)
+    /// <summary>Where a screenshot sits in the frame.</summary>
+    private Rect ScreenRect(BitmapSource image)
     {
         var area = ContentArea();
         var (x, y, w, h) = VideoPlan.Letterbox(image.PixelWidth, image.PixelHeight, (int)area.Width, (int)area.Height);
@@ -555,26 +669,209 @@ public sealed partial class CompositionRenderer : IDisposable
             x += (w - w * k) / 2; y += (h - h * k) / 2;
             w *= k; h *= k;
         }
-        var screen = new Rect(area.X + x, area.Y + y, w, h);
-        double radius = C.Canvas.Padding > 0 ? C.Canvas.CornerRadius * U : 0;
-        if (C.Canvas.Shadow && C.Canvas.Padding > 0)
+        return new Rect(area.X + x, area.Y + y, w, h);
+    }
+
+    private double ScreenRadius => C.Canvas.Padding > 0 ? C.Canvas.CornerRadius * U : 0;
+
+    /// <summary>The soft shadow under the screen: rounded rectangles, each a little larger, lower and fainter.</summary>
+    private void DrawShadow(DrawingContext dc, Rect screen, double radius)
+    {
+        for (int i = 1; i <= 8; i++)
         {
-            for (int i = 1; i <= 8; i++)
-            {
-                var r = screen;
-                r.Inflate(i * 3 * U, i * 3 * U);
-                r.Offset(0, i * 1.5 * U);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, radius + i * 3 * U, radius + i * 3 * U);
-            }
+            var r = screen;
+            r.Inflate(i * 3 * U, i * 3 * U);
+            r.Offset(0, i * 1.5 * U);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, radius + i * 3 * U, radius + i * 3 * U);
         }
+    }
+
+    /// <summary>The screenshot a scene shows, if it shows one.</summary>
+    private BitmapSource? ScreenImage(Scene s) => s.Kind switch
+    {
+        SceneKind.Card or SceneKind.Code or SceneKind.Diagram => null,
+        SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path) : null,
+        _ => Image(s.Image),
+    };
+
+    /// <summary>The screen whose shadow is already in the picture drawn under the scene (see <see cref="DrawBase"/>).</summary>
+    private Rect? _shadowDrawn;
+
+    /// <summary>The background with a screen's shadow on it, made once for each place a screen sits.</summary>
+    private readonly List<(Rect Screen, BitmapSource Picture)> _backdrops = new();
+
+    /// <summary>
+    /// What a scene is drawn on: the background and, under a screenshot, its shadow. Both are the same in every frame
+    /// of a screen of that size, and the shadow alone (eight large see-through shapes) costs more to draw than the
+    /// rest of the frame, so they are drawn once into a picture that is copied into each frame pixel for pixel.
+    /// </summary>
+    private void DrawBase(DrawingContext dc, int index)
+    {
+        if (!GridPictures)
+        {
+            DrawBackground(dc);
+            return;
+        }
+        // Rect.Empty stands for the background alone.
+        var screen = C.Canvas.Shadow && C.Canvas.Padding > 0 && ScreenImage(C.Scenes[index]) is { } image ? ScreenRect(image) : Rect.Empty;
+        int found = _backdrops.FindIndex(b => b.Screen == screen);
+        BitmapSource picture;
+        if (found >= 0) picture = _backdrops[found].Picture;
+        else
+        {
+            picture = Snapshot(d =>
+            {
+                DrawBackground(d);
+                if (!screen.IsEmpty) DrawShadow(d, screen, ScreenRadius);
+            });
+            _backdrops.Insert(0, (screen, picture));
+            if (_backdrops.Count > 4) _backdrops.RemoveAt(4);
+        }
+        DrawExact(dc, picture, new Int32Rect(0, 0, _width, _height));
+        if (!screen.IsEmpty) _shadowDrawn = screen;
+    }
+
+    private (DrawingKey Key, BitmapSource Picture, Int32Rect At)? _flat;
+
+    /// <summary>
+    /// Draws what <paramref name="draw"/> draws, made into a picture of just the pixels it covers. While a later frame
+    /// draws exactly the same, the picture is copied in again: parts drawn see-through (dimmed points, say) each
+    /// need a layer of their own, which costs far more than copying their pixels.
+    /// </summary>
+    private void DrawFlattened(DrawingContext dc, Action<DrawingContext> draw)
+    {
+        var group = new DrawingGroup();
+        using (var g = group.Open()) draw(g);
+        if (!GridPictures || _offGrid > 0 || DrawingKey.Of(group) is not { } key)
+        {
+            dc.DrawDrawing(group);
+            return;
+        }
+        if (_flat is not { } f || !f.Key.Equals(key))
+        {
+            var bounds = group.Bounds;
+            bounds.Intersect(new Rect(0, 0, _width, _height));
+            if (bounds.IsEmpty)
+            {
+                _flat = null;
+                return;
+            }
+            // A little room around it for the soft edges of shapes and letters.
+            int x0 = Math.Max(0, (int)Math.Floor(bounds.Left) - 2), y0 = Math.Max(0, (int)Math.Floor(bounds.Top) - 2);
+            int x1 = Math.Min(_width, (int)Math.Ceiling(bounds.Right) + 2), y1 = Math.Min(_height, (int)Math.Ceiling(bounds.Bottom) + 2);
+            var visual = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+            using (var v = visual.RenderOpen())
+            {
+                v.PushTransform(new TranslateTransform(-x0, -y0));
+                v.DrawDrawing(group);
+                v.Pop();
+            }
+            var target = new RenderTargetBitmap(x1 - x0, y1 - y0, 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            target.Freeze();
+            _flat = f = (key, target, new Int32Rect(x0, y0, x1 - x0, y1 - y0));
+        }
+        DrawExact(dc, f.Picture, f.At);
+    }
+
+    /// <summary>A picture whose pixels line up with the frame's, copied into it exactly (no smoothing to do).</summary>
+    private static void DrawExact(DrawingContext dc, BitmapSource picture, Int32Rect at)
+    {
+        var group = new DrawingGroup();
+        RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.NearestNeighbor);
+        using (var g = group.Open()) g.DrawImage(picture, new Rect(at.X, at.Y, at.Width, at.Height));
+        dc.DrawDrawing(group);
+    }
+
+    private RenderTargetBitmap? _layer;
+
+    /// <summary>Draws into a picture the size of the frame and keeps its pixels.</summary>
+    private BitmapSource Snapshot(Action<DrawingContext> draw)
+    {
+        var pixels = Pixels(draw);
+        var picture = BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Pbgra32, null, pixels, _width * 4);
+        picture.Freeze();
+        return picture;
+    }
+
+    private byte[] Pixels(Action<DrawingContext> draw)
+    {
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen()) draw(dc);
+        if (_layer is null) _layer = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
+        else _layer.Clear();
+        _layer.Render(visual);
+        var pixels = GC.AllocateUninitializedArray<byte>(_width * _height * 4);
+        _layer.CopyPixels(pixels, _width * 4, 0);
+        return pixels;
+    }
+
+    /// <summary>A scene drawn whole on its background, as its pixels.</summary>
+    private byte[] ScenePixels(int index, double local) => Pixels(dc =>
+    {
+        _shadowDrawn = null;
+        DrawBase(dc, index);
+        DrawScene(dc, index, local);
+        _shadowDrawn = null;
+    });
+
+    private BitmapSource Picture(byte[] pixels)
+    {
+        var picture = BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Pbgra32, null, pixels, _width * 4);
+        picture.Freeze();
+        return picture;
+    }
+
+    private (int Index, double Local, byte[] Pixels, BitmapSource Picture)? _sceneBefore;
+
+    /// <summary>The scene being left, in its last frame: the same all through a change of scene, so drawn once.</summary>
+    private (byte[] Pixels, BitmapSource Picture) SceneBefore(int index, double local)
+    {
+        if (_sceneBefore is not { } f || f.Index != index || f.Local != local)
+        {
+            var pixels = ScenePixels(index, local);
+            _sceneBefore = f = (index, local, pixels, Picture(pixels));
+        }
+        return (f.Pixels, f.Picture);
+    }
+
+    /// <summary>
+    /// One scene fading into the next: each drawn whole on the background, then mixed pixel by pixel, the new one
+    /// <paramref name="share"/> of the way in.
+    /// </summary>
+    private BitmapSource Faded(int from, double fromLocal, int to, double toLocal, double share)
+    {
+        var a = SceneBefore(from, fromLocal).Pixels;
+        var b = ScenePixels(to, toLocal);
+        int k = (int)Math.Round(Math.Clamp(share, 0, 1) * 256);
+        var mixed = GC.AllocateUninitializedArray<byte>(a.Length);
+        int rows = _height, stride = _width * 4;
+        Parallel.For(0, rows, y =>
+        {
+            for (int i = y * stride, end = i + stride; i < end; i++)
+                mixed[i] = (byte)(a[i] + (((b[i] - a[i]) * k + 128) >> 8));
+        });
+        var picture = BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Pbgra32, null, mixed, stride);
+        picture.Freeze();
+        return picture;
+    }
+
+    private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local)
+    {
+        var screen = ScreenRect(image);
+        double radius = ScreenRadius;
+        if (C.Canvas.Shadow && C.Canvas.Padding > 0 && _shadowDrawn != screen) DrawShadow(dc, screen, radius);
         PixelPoint? click = s.Step is { } n && _clicks.TryGetValue(n, out var c) ? c : null;
         var view = _timeline.Camera(index, local, image.PixelWidth, image.PixelHeight, click);
         double scale = screen.Width / view.Width;
         Point Map(double px, double py) => new(screen.X + (px - view.X) * scale, screen.Y + (py - view.Y) * scale);
 
         dc.PushClip(new RectangleGeometry(screen, radius, radius));
-        dc.DrawImage(scale > 1.05 ? Enlarged(image, (int)Math.Min(3, Math.Ceiling(scale))) : image,
-            new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale));
+        var placed = new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale);
+        if (!DrawOnGrid(dc, image, placed, screen))
+            dc.DrawImage(scale > 1.05 ? Enlarged(image, (int)Math.Min(3, Math.Ceiling(scale))) : image, placed);
 
         // Image overlays, in the order given, following the camera.
         foreach (var o in s.Overlays)
@@ -953,40 +1250,45 @@ public sealed partial class CompositionRenderer : IDisposable
         double top = C.Canvas.Captions ? 120 * U : 90 * U, bottom = _height - (C.Canvas.Captions ? 150 * U : 90 * U);
         double y = Math.Max(top, top + (bottom - top - total) / 2);
 
-        dc.PushOpacity(appear);
-        dc.PushTransform(new TranslateTransform(0, (1 - appear) * 24 * U));
-        if (eyebrow is not null)
+        // The words change only while they appear, but the picture beside them floats in every frame: they are kept
+        // as a picture and drawn again only when they change.
+        DrawFlattened(dc, dc =>
         {
-            dc.DrawRoundedRectangle(accent, null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
-            dc.DrawText(eyebrow, new Point(left + 20 * U, y));
-            y += eyebrow.Height + gap;
-        }
-        dc.DrawText(title, new Point(left, y));
-        y += title.Height + 18 * U;
-        dc.DrawRoundedRectangle(accent, null, new Rect(left, y, 120 * U * appear, 6 * U), 3 * U, 3 * U);
-        y += 40 * U;
-        dc.Pop();
-        dc.Pop();
-
-        int latest = -1;
-        for (int i = 0; i < points.Count; i++) if (_poster || local >= _timeline.PointStart(index, i)) latest = i;
-        for (int i = 0; i < points.Count; i++)
-        {
-            double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - _timeline.PointStart(index, i)) / 0.45, 0, 1));
-            if (a > 0)
+            dc.PushOpacity(appear);
+            dc.PushTransform(new TranslateTransform(0, (1 - appear) * 24 * U));
+            if (eyebrow is not null)
             {
-                double focus = i == latest || _poster ? 1 : 0.5;
-                double x = left + (1 - a) * 36 * U;
-                dc.PushOpacity(a * focus);
-                double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
-                dc.DrawEllipse(accent, null, new Point(x + r, cy), r, r);
-                var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
-                dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
-                dc.DrawText(points[i], new Point(x + 64 * U, y));
-                dc.Pop();
+                dc.DrawRoundedRectangle(accent, null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
+                dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+                y += eyebrow.Height + gap;
             }
-            y += points[i].Height + pointGap;
-        }
+            dc.DrawText(title, new Point(left, y));
+            y += title.Height + 18 * U;
+            dc.DrawRoundedRectangle(accent, null, new Rect(left, y, 120 * U * appear, 6 * U), 3 * U, 3 * U);
+            y += 40 * U;
+            dc.Pop();
+            dc.Pop();
+
+            int latest = -1;
+            for (int i = 0; i < points.Count; i++) if (_poster || local >= _timeline.PointStart(index, i)) latest = i;
+            for (int i = 0; i < points.Count; i++)
+            {
+                double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - _timeline.PointStart(index, i)) / 0.45, 0, 1));
+                if (a > 0)
+                {
+                    double focus = i == latest || _poster ? 1 : 0.5;
+                    double x = left + (1 - a) * 36 * U;
+                    dc.PushOpacity(a * focus);
+                    double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
+                    dc.DrawEllipse(accent, null, new Point(x + r, cy), r, r);
+                    var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
+                    dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
+                    dc.DrawText(points[i], new Point(x + 64 * U, y));
+                    dc.Pop();
+                }
+                y += points[i].Height + pointGap;
+            }
+        });
 
         if (countdown)
         {
@@ -1003,9 +1305,13 @@ public sealed partial class CompositionRenderer : IDisposable
         var glow = new RadialGradientBrush(Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B), Color.FromArgb(0, Accent.R, Accent.G, Accent.B));
         dc.PushOpacity(Math.Min(1, pop * 1.5));
         dc.DrawEllipse(glow, null, new Point(cx, cyPic), w * 0.62, h * 0.62);
-        dc.PushTransform(new ScaleTransform(grow, grow, cx, cyPic));
-        dc.DrawImage(picture, new Rect(cx - w / 2, cyPic - h / 2, w, h));
-        dc.Pop();
+        var placed = new Rect(cx - w * grow / 2, cyPic - h * grow / 2, w * grow, h * grow);
+        if (!DrawOnGrid(dc, picture, placed, placed))
+        {
+            dc.PushTransform(new ScaleTransform(grow, grow, cx, cyPic));
+            dc.DrawImage(picture, new Rect(cx - w / 2, cyPic - h / 2, w, h));
+            dc.Pop();
+        }
         dc.Pop();
     }
 

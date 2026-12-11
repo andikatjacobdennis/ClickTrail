@@ -30,11 +30,34 @@ public static class AudioFiles
             if (!prepared.CanTranscode)
                 throw new InvalidDataException($"\"{Path.GetFileName(path)}\" could not be read as sound ({prepared.FailureReason}).");
             await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
-            return PcmAudio.FromWav(await File.ReadAllBytesAsync(temp, ct).ConfigureAwait(false));
+            return PcmAudio.FromWav(await ReadFinishedAsync(temp, ct).ConfigureAwait(false));
         }
         finally
         {
             try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// The decoded file, once Windows lets go of it: the decoder, or a virus scan of the new file, can still hold it for
+    /// a moment after decoding has finished. Reading shares the file with them, and waits and tries again while it is locked.
+    /// </summary>
+    private static async Task<byte[]> ReadFinishedAsync(string path, CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var bytes = new byte[stream.Length];
+                await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
+                return bytes;
+            }
+            catch (IOException) when (attempt < 20 && File.Exists(path))
+            {
+                await Task.Delay(50 * attempt, ct).ConfigureAwait(false);
+            }
         }
     }
 }

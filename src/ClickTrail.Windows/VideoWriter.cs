@@ -115,16 +115,22 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             foreach (var step in session.Steps)
                 if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
                     clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
-        // One drawer sees every frame in order, so a frame that repeats the one before is copied, not drawn again; it
-        // works a few frames ahead of the encoder.
-        using var renderer = new CompositionRenderer(timeline, screenshots, clicksAt, speech: SpeechEnvelope(timeline, narrations));
+        // Several drawers share out the frames in short runs and work ahead of the encoder. Inside a run, a frame that
+        // repeats the one before is copied, not drawn again.
+        var envelope = SpeechEnvelope(timeline, narrations);
+        using var drawers = new FrameWorkers(Drawers ?? FrameWorkers.ForThisComputer,
+            () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope));
         (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
-        EncodeMp4Async(destination, renderer.Width, renderer.Height, composition.Canvas.Fps, timeline.FrameCount, renderer.RenderAsync, sound, progress, ct, ahead: 3)
+        EncodeMp4Async(destination, drawers.Width, drawers.Height, composition.Canvas.Fps, timeline.FrameCount, drawers.RenderAsync, sound, progress, ct,
+                ahead: drawers.Ahead)
             .GetAwaiter().GetResult();
         return new ComposedVideo(timeline, seconds);
     }
 
     public VideoWriter(INarrator? narrator = null) => _narrator = narrator;
+
+    /// <summary>How many threads draw a composed video's frames (null: chosen for this computer).</summary>
+    public int? Drawers { get; set; }
 
     public VideoPlan Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
         VideoOptions options, IProgress<int>? progress, CancellationToken ct)
@@ -256,7 +262,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                     if (t.IsCompletedSuccessfully)
                     {
                         // Uncompressed RGB frames are read bottom row first by the encoder: flip so the video is upright.
-                        var sample = MediaStreamSample.CreateFromBuffer(FlipRows(t.Result, w * 4).AsBuffer(), TimeSpan.FromTicks(index * frameTicks));
+                        var sample = MediaStreamSample.CreateFromBuffer(Flipped(t.Result, w * 4).AsBuffer(), TimeSpan.FromTicks(index * frameTicks));
                         sample.Duration = TimeSpan.FromTicks(frameTicks);
                         sample.KeyFrame = index % (fps * 2) == 0;
                         e.Request.Sample = sample;
@@ -336,18 +342,17 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         return env;
     }
 
-    /// <summary>Reverses the order of the rows in place.</summary>
-    internal static byte[] FlipRows(byte[] pixels, int stride)
+    /// <summary>
+    /// A copy with the rows in reverse order. The frame itself is not changed: a drawer may hand the same frame
+    /// out again when the next one repeats it.
+    /// </summary>
+    internal static byte[] Flipped(byte[] pixels, int stride)
     {
         int rows = pixels.Length / stride;
-        var temp = new byte[stride];
-        for (int top = 0, bottom = rows - 1; top < bottom; top++, bottom--)
-        {
-            Buffer.BlockCopy(pixels, top * stride, temp, 0, stride);
-            Buffer.BlockCopy(pixels, bottom * stride, pixels, top * stride, stride);
-            Buffer.BlockCopy(temp, 0, pixels, bottom * stride, stride);
-        }
-        return pixels;
+        var flipped = GC.AllocateUninitializedArray<byte>(pixels.Length);
+        for (int row = 0; row < rows; row++)
+            Buffer.BlockCopy(pixels, row * stride, flipped, (rows - 1 - row) * stride, stride);
+        return flipped;
     }
 
     // ------------------------------------------------------------------ GIF
