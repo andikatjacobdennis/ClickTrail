@@ -223,6 +223,8 @@ internal static class CommandLine
                     if (output is null) return Print("Add --out <folder>.", Usage);
                     if (!policy.AllowsFormat("mp4")) return Print("Your organisation does not allow saving videos.", Failed);
                     var playlist = Core.Video.VideoPlaylist.FromJson(File.ReadAllText(input));
+                    // Pictures and recordings named in the playlist are found next to it, as for a single video.
+                    foreach (var video in playlist.Videos) video.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var made = new VideoStudio(VideoWriter()).RenderPlaylistAsync(playlist, output, overwrite,
                         new Progress<string>(m => Console.Error.WriteLine(m)), new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
                     return Print($"Saved {made.Count} videos in {Path.GetFullPath(output)}");

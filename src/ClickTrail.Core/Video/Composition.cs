@@ -277,7 +277,11 @@ public sealed class VoiceLayer
     /// uses it instead of the computer's voice; "ClickTrail video script" lists what to read for each file.
     /// </summary>
     public string? Recordings { get; set; }
-    /// <summary>Make the finished sound as loud as video sites expect (speech about −16 dBFS, peaks kept below clipping).</summary>
+    /// <summary>
+    /// Make the finished sound as loud as video sites expect (speech about −16 dBFS, peaks kept below clipping). Off:
+    /// your own recordings are used at the level they were made (for finished voice files that need no more work), and
+    /// only the computer's voice is brought to an even level.
+    /// </summary>
     public bool Loudness { get; set; } = true;
     /// <summary>A soft click sound with each click ripple.</summary>
     public bool ClickSounds { get; set; } = true;

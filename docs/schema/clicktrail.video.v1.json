@@ -21,7 +21,7 @@
         "pause": { "type": "number", "minimum": 0, "default": 0.6 },
         "pace": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "description": "Speaking speed (0.9 is a little slower)." },
         "recordings": { "type": "string", "description": "A folder of your own narration: scene-01.m4a, scene-02.wav, … replace the computer voice for those scenes." },
-        "loudness": { "type": "boolean", "default": true, "description": "Bring every scene's speech to the same level." },
+        "loudness": { "type": "boolean", "default": true, "description": "Bring every scene's speech to the same level and the whole sound to the loudness video sites expect. false: your own recordings are used at the level they were made (for finished voice files)." },
         "clickSounds": { "type": "boolean", "default": true },
         "pronounce": { "type": "object", "additionalProperties": { "type": "string" }, "description": "How words are said, e.g. { \"Ajdcode\": \"A J D code\" }; subtitles keep the written words." }
       }

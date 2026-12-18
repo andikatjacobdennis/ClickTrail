@@ -20,6 +20,59 @@ public sealed record PcmAudio(int SampleRate, short[] Samples)
         return this with { Samples = Samples.Select(s => (short)Math.Clamp(Math.Round(s * gain), short.MinValue, short.MaxValue)).ToArray() };
     }
 
+    /// <summary>
+    /// The same sound, except where it stops dead: loud, then silent within a few milliseconds, which is heard as a
+    /// click. Some voice recordings end a word like that, before their closing silence or at the very end of the file.
+    /// The <paramref name="seconds"/> before each such stop are faded down to the silence (and a file that starts in
+    /// the middle of a sound is faded in). Everything else, including every sound that dies away by itself, is left
+    /// exactly as it is.
+    /// </summary>
+    public PcmAudio SoftCuts(double seconds = 0.02)
+    {
+        const double silent = 60, loud = 600; // on average: near silence; about −35 dBFS
+        int n = Samples.Length, w = Math.Max(1, SampleRate * 3 / 1000), run = Math.Max(w, SampleRate / 100);
+        int fade = Math.Min(n / 2, (int)(seconds * SampleRate));
+        if (fade < 2 || n < w * 2) return this;
+        // Running sums of the sample sizes, so the level of any stretch is quick to read.
+        var sum = new long[n + 1];
+        for (int k = 0; k < n; k++) sum[k + 1] = sum[k] + Math.Abs((int)Samples[k]);
+        // The level of a stretch; past the end of the file counts as silence (a file can end a moment after a cut).
+        double Level(int from, int length) => (sum[Math.Min(n, from + length)] - sum[Math.Min(n, from)]) / (double)length;
+        static double Curve(int k, int fade) => 0.5 - 0.5 * Math.Cos(Math.PI * k / fade); // smoothly from 0 up to 1
+        short[]? s = null;
+
+        if (Level(0, w) > loud)
+        {
+            s = (short[])Samples.Clone();
+            for (int k = 0; k < fade; k++) s[k] = (short)Math.Round(s[k] * Curve(k, fade));
+        }
+        // A stop: 3 ms of sound, then 3 ms of near silence, and no more than a faint noise for 10 ms (or until the end
+        // of the file). The fade reaches silence at the last clearly sounding sample; the faint rest of the cut after
+        // it (a few milliseconds below about −40 dBFS) is made silent too.
+        for (int i = w; i < n; i++)
+        {
+            if (Level(i - w, w) <= loud || Level(i, w) >= silent || Level(i, run) >= silent * 2) continue;
+            int cut = i, end = i;
+            for (int k = i - w; k < Math.Min(n, i + w); k++)
+            {
+                int a = Math.Abs((int)Samples[k]);
+                if (a >= loud / 2) cut = k + 1;
+                if (k >= i && a >= silent) end = k + 1;
+            }
+            end = Math.Max(end, cut);
+            s ??= (short[])Samples.Clone();
+            for (int k = 0; k < fade && cut - 1 - k >= 0; k++) s[cut - 1 - k] = (short)Math.Round(s[cut - 1 - k] * Curve(k, fade));
+            Array.Clear(s, cut, end - cut);
+            i = end + run;
+        }
+        if (Level(n - w, w) > loud)
+        {
+            s ??= (short[])Samples.Clone();
+            for (int k = 0; k < fade; k++) s[n - 1 - k] = (short)Math.Round(s[n - 1 - k] * Curve(k, fade));
+        }
+        return s is null ? this : this with { Samples = s };
+    }
+
     /// <summary>The same sound at another sample rate (linear interpolation; plenty for speech).</summary>
     public PcmAudio Resample(int rate)
     {
@@ -188,7 +241,12 @@ public static class CompositionSound
 {
     /// <param name="narrations">Each scene's speech by scene index.</param>
     /// <param name="music">Background music, or null.</param>
-    public static short[] Mix(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music)
+    /// <param name="asRecorded">
+    /// Scenes whose speech is used at the level it was recorded, not brought to one peak level: voice recordings that
+    /// are already finished, when the composition's "loudness" is off.
+    /// </param>
+    public static short[] Mix(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music,
+        IReadOnlySet<int>? asRecorded = null)
     {
         int rate = SoundTrack.SampleRate;
         var c = timeline.Composition;
@@ -200,7 +258,7 @@ public static class CompositionSound
             double start = timeline.Starts[i];
             if (narrations.TryGetValue(i, out var speech))
             {
-                var s = speech.Normalize().Resample(rate).Samples;
+                var s = (asRecorded?.Contains(i) == true ? speech : speech.Normalize()).Resample(rate).Samples;
                 int at = (int)((start + c.Scenes[i].NarrationStart) * rate);
                 for (int k = 0; k < s.Length && at + k < length; k++)
                 {

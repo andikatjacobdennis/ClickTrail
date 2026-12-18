@@ -524,6 +524,48 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public void A_finished_recording_is_mixed_as_it_is_when_loudness_is_off()
+    {
+        var c = new VideoComposition
+        {
+            Voice = new VoiceLayer { ClickSounds = false, Loudness = false },
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = "A", Seconds = 2, Narration = "x" } },
+        };
+        var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 1 });
+        var recording = new PcmAudio(48_000, Enumerable.Range(0, 48_000).Select(i => (short)(5000 * Math.Sin(i / 9.0))).ToArray());
+        int at = (int)(c.Scenes[0].NarrationStart * 48_000);
+
+        var kept = CompositionSound.Mix(t, new Dictionary<int, PcmAudio> { [0] = recording }, null, new HashSet<int> { 0 });
+        for (int i = 0; i < recording.Samples.Length; i += 997) Assert.Equal(recording.Samples[i], kept[at + i]);
+
+        var levelled = CompositionSound.Mix(t, new Dictionary<int, PcmAudio> { [0] = recording }, null);
+        Assert.InRange(levelled.Max(s => Math.Abs((int)s)), 22_900, 23_000);   // without it: brought to one peak level
+    }
+
+    [Fact]
+    public void A_recording_that_stops_dead_is_faded_before_the_stop_and_a_clean_one_is_left_alone()
+    {
+        static short Tone(int i) => (short)(8000 * Math.Sin(i / 5.0));
+
+        // Silence, a tone that stops dead at 0.20 s, 25 ms of silence, as some voice files end.
+        int stop = 9_600;
+        var cut = new PcmAudio(48_000, Enumerable.Range(0, stop + 1_200).Select(i => i is >= 2_400 and < 9_600 ? Tone(i) : (short)0).ToArray());
+        var soft = cut.SoftCuts();
+        Assert.InRange(Math.Abs((int)soft.Samples[stop - 1]), 0, 5);              // faded right down to the silence
+        Assert.True(Enumerable.Range(stop - 150, 150).Average(i => Math.Abs((int)soft.Samples[i])) < 300);
+        Assert.Equal(cut.Samples[5_000], soft.Samples[5_000]);                    // the rest is untouched
+        Assert.Equal(cut.Samples[2_400], soft.Samples[2_400]);                    // a start from silence is not a stop
+
+        // Loud right up to the last sample: the end is faded too.
+        var toEnd = new PcmAudio(48_000, Enumerable.Range(0, 4_800).Select(Tone).ToArray());
+        Assert.InRange(Math.Abs((int)toEnd.SoftCuts().Samples[^1]), 0, 5);
+
+        // A sound that dies away by itself: the very same sound comes back.
+        var clean = new PcmAudio(48_000, Enumerable.Range(0, 9_600).Select(i => (short)(i < 2_400 ? 0 : 8000 * Math.Exp(-(i - 2_400) / 600.0) * Math.Sin(i / 5.0))).ToArray());
+        Assert.Same(clean, clean.SoftCuts());
+    }
+
+    [Fact]
     public void Music_is_made_in_the_app_and_validated()
     {
         var calm = MusicBed.Generate("calm", 4);

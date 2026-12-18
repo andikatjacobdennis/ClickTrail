@@ -52,17 +52,20 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         if (problems.Count > 0)
             throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
 
-        // Narration: your own recording when a scene has one, otherwise the computer's voice at the scene's pace.
+        // Narration: your own recording when a scene has one, otherwise the computer's voice at the scene's pace. Where
+        // a recording stops dead in the middle of a sound, the moment before is faded so it does not click.
         var narrations = new Dictionary<int, PcmAudio>();
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
             if (composition.RecordingFor(i) is not { } file) continue;
-            try { narrations[i] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
+            try { narrations[i] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult().SoftCuts(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 throw new ExportException(ExportError.WriteFailed, $"The recording for scene {i + 1} could not be read ({ex.Message}).");
             }
         }
+        // With "loudness" off, recordings keep the level they were made at.
+        IReadOnlySet<int>? asRecorded = composition.Voice.Loudness ? null : narrations.Keys.ToHashSet();
         var toSpeak = Enumerable.Range(0, composition.Scenes.Count)
             .Where(i => !narrations.ContainsKey(i) && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
         if (toSpeak.Count > 0)
@@ -101,7 +104,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             music = MusicBed.Generate(style, timeline.Duration + 1);
         }
         bool clicks = composition.Voice.ClickSounds && composition.Scenes.Any(s => s.Overlays.Any(o => o.Type == OverlayType.Ripple));
-        short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music) : null;
+        short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music, asRecorded) : null;
         if (soundOnly)
         {
             if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, clicks or music.");
