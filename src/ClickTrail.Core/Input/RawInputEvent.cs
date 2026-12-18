@@ -2,7 +2,8 @@ using ClickTrail.Core.Model;
 
 namespace ClickTrail.Core.Input;
 
-public enum RawInputKind { MouseDown, MouseUp, MouseWheel, KeyDown, KeyUp }
+/// <summary>Kinds of input. MouseMove is reported only while a mouse button is held (the way a drag goes).</summary>
+public enum RawInputKind { MouseDown, MouseUp, MouseWheel, KeyDown, KeyUp, MouseMove }
 
 public enum MouseButton { None, Left, Right, Middle, X1, X2 }
 

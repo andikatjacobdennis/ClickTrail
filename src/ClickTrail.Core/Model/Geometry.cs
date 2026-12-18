@@ -6,6 +6,9 @@ public readonly record struct PixelPoint(int X, int Y)
     public override string ToString() => $"{X},{Y}";
 }
 
+/// <summary>A point the pointer passed while a button was held: physical virtual-desktop pixels, milliseconds after the press.</summary>
+public readonly record struct PathPoint(int X, int Y, int Ms);
+
 /// <summary>A rectangle in physical virtual-desktop pixels. Never mix with WPF device-independent units.</summary>
 public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 {

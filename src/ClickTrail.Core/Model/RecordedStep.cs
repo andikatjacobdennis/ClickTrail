@@ -34,6 +34,11 @@ public sealed class RecordedStep
     public PixelPoint? Pointer { get; set; }
     /// <summary>For drags: where the button was released (physical virtual-desktop pixels).</summary>
     public PixelPoint? DragEndPoint { get; set; }
+    /// <summary>
+    /// For drags: the way the pointer went while the button was held, from the press to the release (physical
+    /// virtual-desktop pixels, a few pixels apart), so a video can draw the stroke as it was made.
+    /// </summary>
+    public List<PathPoint>? DragPath { get; set; }
     /// <summary>For drags: accessible name of the element under the release point (same privacy policy as targets).</summary>
     public string? DropTargetName { get; set; }
     /// <summary>Screenshot file name relative to the session folder (e.g. "img/0001.png").</summary>

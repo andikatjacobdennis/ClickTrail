@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Recording;
+using ClickTrail.Core.Video;
 using ClickTrail.Export.Ai;
 
 namespace ClickTrail.Windows;
@@ -143,19 +144,49 @@ public sealed class UiController : IUiControl, IDisposable
     {
         Guard();
         if (x <= 2 && y <= 2) throw new ArgumentException("The top-left corner is where the user stops the assistant; click somewhere else.");
-        SetCursorPos(x, y);
-        Thread.Sleep(60);
-        var (down, up) = button?.ToLowerInvariant() switch
-        {
-            "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-            "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
-            _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-        };
+        Glide(x, y);
+        Thread.Sleep(120); // the hand settles before it presses
+        var (down, up) = Buttons(button);
         for (int i = 0; i < (twice ? 2 : 1); i++)
         {
             SendMouse(down, 0);
+            Thread.Sleep(70); // a finger holds a click for a moment
             SendMouse(up, 0);
-            if (twice && i == 0) Thread.Sleep(70);
+            if (twice && i == 0) Thread.Sleep(90);
+        }
+        Thread.Sleep(250);
+    }
+
+    public void Move(int x, int y)
+    {
+        Guard();
+        if (x <= 2 && y <= 2) throw new ArgumentException("The top-left corner is where the user stops the assistant; move somewhere else.");
+        Glide(x, y);
+    }
+
+    public void Drag(IReadOnlyList<(int X, int Y)> points, string button, bool smooth, double? seconds)
+    {
+        Guard();
+        if (points.Count < 2) throw new ArgumentException("A drag needs at least two points.");
+        if (points.Any(p => p.X <= 2 && p.Y <= 2)) throw new ArgumentException("The top-left corner is where the user stops the assistant; keep the drag away from it.");
+        var stroke = new Stroke(points.Select(p => new HandPoint(p.X, p.Y, 0)).ToList(), smooth, timed: false, seconds, ScreenWidth);
+        Glide(points[0].X, points[0].Y);
+        Thread.Sleep(120);
+        var (down, up) = Buttons(button);
+        SendMouse(down, 0);
+        bool released = false;
+        try
+        {
+            Thread.Sleep(60);
+            Follow(t => { var a = stroke.At(t); return (a.X, a.Y); }, stroke.Seconds, held: true);
+            Place(points[^1].X, points[^1].Y);
+            Thread.Sleep(80);
+            SendMouse(up, 0);
+            released = true;
+        }
+        finally
+        {
+            if (!released) SendMouse(up, 0); // never leave a button held down
         }
         Thread.Sleep(250);
     }
@@ -163,9 +194,102 @@ public sealed class UiController : IUiControl, IDisposable
     public void Scroll(int x, int y, int notches)
     {
         Guard();
-        SetCursorPos(x, y);
+        Glide(x, y);
+        Thread.Sleep(100);
         SendMouse(MOUSEEVENTF_WHEEL, Math.Clamp(notches, -50, 50) * 120);
         Thread.Sleep(200);
+    }
+
+    private static (uint Down, uint Up) Buttons(string? button) => button?.ToLowerInvariant() switch
+    {
+        "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+        _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+    };
+
+    // ------------------------------------------------------------------ the hand
+
+    /// <summary>The main screen's width: it sets the pace of the hand (see <see cref="HandMotion"/>).</summary>
+    private static double ScreenWidth => Math.Max(320, GetSystemMetrics(SM_CXSCREEN));
+
+    /// <summary>Moves the pointer from where it is to (x, y) on a person's curve, at a person's pace.</summary>
+    private void Glide(int x, int y)
+    {
+        if (GetCursorPos(out var from))
+        {
+            var reach = new Reach(from.X, from.Y, x, y, ScreenWidth);
+            Follow(reach.At, reach.Seconds, held: false);
+        }
+        Place(x, y);
+    }
+
+    /// <summary>
+    /// Moves the pointer along <paramref name="at"/> for <paramref name="seconds"/>, about 140 times a second, as real
+    /// mouse input (so programs draw, and a recording sees the way it went). The user moving the mouse meanwhile
+    /// stops the action; the top-left corner stops control altogether.
+    /// </summary>
+    private void Follow(Func<double, (double X, double Y)> at, double seconds, bool held)
+    {
+        if (seconds <= 0) return;
+        timeBeginPeriod(1);
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            (int X, int Y)? sent = null;
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                if (sent is { } last && GetCursorPos(out var now))
+                {
+                    if (now.X <= 2 && now.Y <= 2)
+                    {
+                        _stopped = true;
+                        _banner?.Close();
+                        throw new UiControlStoppedException();
+                    }
+                    if (Math.Abs(now.X - last.X) > 40 || Math.Abs(now.Y - last.Y) > 40)
+                        throw new InvalidOperationException("Someone moved the mouse while ClickTrail was moving it, so it stopped this action" +
+                                                            (held ? " and let go of the button" : "") + ". Ask the user before trying again.");
+                }
+                var (px, py) = at(clock.Elapsed.TotalSeconds);
+                var point = ((int)Math.Round(px), (int)Math.Round(py));
+                if (point.Item1 <= 2 && point.Item2 <= 2) point = (3, 3); // never through the corner that stops control
+                if (sent != point) SendMove(point.Item1, point.Item2);
+                sent = point;
+                Thread.Sleep(7);
+            }
+        }
+        finally
+        {
+            timeEndPeriod(1);
+        }
+    }
+
+    /// <summary>Puts the pointer exactly on (x, y): moved there as mouse input, then set to the very pixel.</summary>
+    private static void Place(int x, int y)
+    {
+        SendMove(x, y);
+        if (!GetCursorPos(out var p) || p.X != x || p.Y != y) SetCursorPos(x, y);
+    }
+
+    /// <summary>An absolute mouse move over the whole desktop (all screens), as the mouse itself would send it.</summary>
+    private static void SendMove(int x, int y)
+    {
+        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int vw = Math.Max(2, GetSystemMetrics(SM_CXVIRTUALSCREEN)), vh = Math.Max(2, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        var input = new INPUT
+        {
+            type = INPUT_MOUSE,
+            u = new InputUnion
+            {
+                mi = new MOUSEINPUT
+                {
+                    dx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1)),
+                    dy = (int)Math.Round((y - vy) * 65535.0 / (vh - 1)),
+                    dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                },
+            },
+        };
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
 
     public void Type(string text)
@@ -370,7 +494,9 @@ public sealed class UiController : IUiControl, IDisposable
 
     private const int INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, SW_RESTORE = 9, DWMWA_CLOAKED = 14;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x02, MOUSEEVENTF_LEFTUP = 0x04, MOUSEEVENTF_RIGHTDOWN = 0x08, MOUSEEVENTF_RIGHTUP = 0x10,
-        MOUSEEVENTF_MIDDLEDOWN = 0x20, MOUSEEVENTF_MIDDLEUP = 0x40, MOUSEEVENTF_WHEEL = 0x800;
+        MOUSEEVENTF_MIDDLEDOWN = 0x20, MOUSEEVENTF_MIDDLEUP = 0x40, MOUSEEVENTF_WHEEL = 0x800,
+        MOUSEEVENTF_MOVE = 0x1, MOUSEEVENTF_ABSOLUTE = 0x8000, MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    private const int SM_CXSCREEN = 0, SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
     private const uint KEYEVENTF_EXTENDEDKEY = 0x1, KEYEVENTF_KEYUP = 0x2, KEYEVENTF_UNICODE = 0x4;
     private const ushort VK_RETURN = 0x0D, VK_TAB = 0x09, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
     private const byte VK_MENU_BYTE = 0x12;
@@ -385,6 +511,9 @@ public sealed class UiController : IUiControl, IDisposable
 
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
+    [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);

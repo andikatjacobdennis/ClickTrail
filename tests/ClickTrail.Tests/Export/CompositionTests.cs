@@ -181,8 +181,7 @@ public sealed partial class VideoTests
         Assert.Equal(1, first.Step);
         Assert.Equal("First of all, click File", first.Narration);
         Assert.Contains(first.Zooms, z => z.Target == ZoomTarget.Click);
-        Assert.Contains(first.Overlays, o => o.Type == OverlayType.Pointer);
-        Assert.Contains(first.Overlays, o => o.Type == OverlayType.Ripple);
+        Assert.Contains(first.Overlays, o => o.Type == OverlayType.Pointer && o.Click == PointerClick.Left);   // it clicks: press, ripple, sound
         Assert.Equal("Now see, the expected option is missing.", c.Scenes[2].Narration);
         Assert.Equal(SceneKind.Card, c.Scenes[3].Kind);   // step 3 has no screenshot
         Assert.Equal("friendly-teacher", c.Voice.Persona);

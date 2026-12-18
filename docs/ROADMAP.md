@@ -225,7 +225,7 @@ locally and free. Items already listed in Batch 6 are not repeated.
 
 121. ⬜ Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards
 122. ⬜ Replace, enlarge or hide the cursor after recording
-123. 🔨 Smooth / straighten the cursor path between clicks (composed videos: an eased pointer glides to each click) — recorded cursor paths ⬜
+123. ✅ Smooth cursor path between clicks: a person's hand in composed videos (gently curved reaches at a person's pace, a settle and a press, carried on from scene to scene, the screen changing as the click lands) and recorded drag paths drawn again with their rhythm
 124. 🔨 Spotlight on any region (composed videos) — magnifier lens ⬜
 125. ✅ Optional click sound (made in the app, timed to each click ripple)
 126. ✅ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
@@ -278,5 +278,6 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 165b. ✅ Built-in 3D presenter: a pen with arms and legs that walks, 40 emotions, 30 actions, confetti and sparkles, directed by the scene and the words
 165c. ✅ Accessible videos: burned-in captions kept clear of the presenter, chapter signpost with progress dots, readable font
 165d. ✅ Your own narration (recorded per scene), voice matching, spoken forms of words, cumulative pauses, even loudness
+165e. ✅ Drawing in videos: a "draw" overlay moves the hand along a path with the button held while the drawing appears under the pen (brush strokes, shapes dragged out, or a teacher's ink); the AI draws on the real screen point by point (ui_drag) and moves the pointer without clicking (ui_move)
 166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
 167. ⬜ Microphone and webcam layers; recorded cursor data

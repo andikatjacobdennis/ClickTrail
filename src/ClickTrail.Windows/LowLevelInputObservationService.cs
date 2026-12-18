@@ -54,6 +54,11 @@ public sealed class LowLevelInputObservationService : IInputObservationService
         private int _reinstalls;
         private int _reinstallFailures;
         private uint _lastReinstallTick;
+        /// <summary>The mouse buttons held down now (one bit each), as the hook saw them.</summary>
+        private int _held;
+        private long _lastMove;
+        /// <summary>Moves are reported only with a button held, and at most this often (8 ms: 125 a second).</summary>
+        private static readonly long MoveInterval = Stopwatch.Frequency / 125;
 
         private HookRun()
         {
@@ -178,6 +183,21 @@ public sealed class LowLevelInputObservationService : IInputObservationService
                     case WM_MBUTTONDOWN: kind = RawInputKind.MouseDown; button = MouseButton.Middle; break;
                     case WM_MBUTTONUP: kind = RawInputKind.MouseUp; button = MouseButton.Middle; break;
                     case WM_MOUSEWHEEL: kind = RawInputKind.MouseWheel; break;
+                    case WM_MOUSEMOVE when _held != 0:
+                        // The way a drag goes: a few integers, at most every 8 ms, and only while a button is held.
+                        long now = Stopwatch.GetTimestamp();
+                        if (now - _lastMove >= MoveInterval) { kind = RawInputKind.MouseMove; _lastMove = now; }
+                        break;
+                }
+                // Which buttons are held decides whether moves are reported.
+                switch (msg)
+                {
+                    case WM_LBUTTONDOWN: _held |= 1; break;
+                    case WM_LBUTTONUP: _held &= ~1; break;
+                    case WM_RBUTTONDOWN: _held |= 2; break;
+                    case WM_RBUTTONUP: _held &= ~2; break;
+                    case WM_MBUTTONDOWN: _held |= 4; break;
+                    case WM_MBUTTONUP: _held &= ~4; break;
                 }
                 if (kind is { } k)
                 {

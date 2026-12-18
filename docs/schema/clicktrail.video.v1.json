@@ -76,6 +76,7 @@
         "captions": { "type": "boolean", "default": false, "description": "Burn the narration into the picture as captions." },
         "signpost": { "type": "boolean", "default": false, "description": "The chapter's name at the top left." },
         "readableFont": { "type": "boolean", "default": false },
+        "hand": { "type": "boolean", "default": true, "description": "The pointer as a person's hand moves it: it stays on the screen, carries on from scene to scene, glides on gentle curves, clicks and draws. false: each pointer overlay appears, slides straight and disappears at its end." },
         "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." }
       }
     },
@@ -153,8 +154,19 @@
             "type": "object",
             "required": ["type"],
             "properties": {
-              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image"] },
-              "image": { "type": "string", "description": "For image overlays: a picture (PNG, JPEG or SVG); x, y are its centre and width its width, as shares of the frame." },
+              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw"] },
+              "click": { "enum": ["left", "double", "right"], "description": "Pointer: click on arrival (a press, a ripple and a click sound); with step or image the screen changes to that picture as the button comes up." },
+              "cursor": { "enum": ["arrow", "cross", "pen", "beam"], "description": "Pointer and draw: the pointer's look from this overlay on." },
+              "points": {
+                "type": "array", "minItems": 2, "maxItems": 20000,
+                "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
+                "description": "Draw: the way the pen goes in screenshot pixels, [x, y] or [x, y, seconds] to keep a recorded rhythm."
+              },
+              "smooth": { "type": "boolean", "default": false, "description": "Draw: a smooth curve through the points." },
+              "step": { "type": "integer", "minimum": 1, "description": "Draw: the step whose screenshot shows the finished drawing. Pointer (with click): the step whose screenshot shows the screen after the click." },
+              "reveal": { "enum": ["stroke", "stretch", "ink", "none"], "description": "Draw: how the drawing appears (default stroke with a finished picture, ink without one)." },
+              "size": { "type": "number", "minimum": 1, "maximum": 400, "description": "Draw: the brush's width in screenshot pixels." },
+              "image": { "type": "string", "description": "For image overlays: a picture (PNG, JPEG or SVG); x, y are its centre and width its width, as shares of the frame. Draw: the finished drawing. Pointer (with click): the screen after the click." },
               "start": { "type": "number", "minimum": 0 },
               "end": { "type": "number" },
               "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" },

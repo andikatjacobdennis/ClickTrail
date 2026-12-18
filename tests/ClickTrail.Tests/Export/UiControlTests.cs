@@ -33,6 +33,12 @@ public sealed class UiControlTests : IDisposable
         }
         public bool Focus(string window) { Check(); Actions.Add("focus " + window); return window == "Report"; }
         public void Click(int x, int y, string button, bool twice) { Check(); Actions.Add($"click {x},{y} {button} {twice}"); }
+        public void Move(int x, int y) { Check(); Actions.Add($"move {x},{y}"); }
+        public void Drag(IReadOnlyList<(int X, int Y)> points, string button, bool smooth, double? seconds)
+        {
+            Check();
+            Actions.Add($"drag {string.Join(" ", points.Select(p => $"{p.X},{p.Y}"))} {button} {smooth} {seconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}");
+        }
         public void Type(string text)
         {
             Check();
@@ -96,6 +102,33 @@ public sealed class UiControlTests : IDisposable
         Assert.Contains("keys Ctrl+S", ui.Actions);
         Assert.Contains("No window", TextOf(await Call(server, "ui_focus", new JsonObject { ["window"] = "Missing" })));
         Assert.Contains("ui_find", TextOf(await Call(server, "ui_click", new JsonObject { ["name"] = "Nothing like this" })));
+    }
+
+    [Fact]
+    public async Task The_pointer_can_point_at_things_and_draw_strokes_point_by_point()
+    {
+        var ui = new FakeUi();
+        var server = new McpServer(null, Array.Empty<string>, ui: ui);
+        Assert.Contains("ui_drag", await ToolNames(server));
+        Assert.Equal("Moved.", TextOf(await Call(server, "ui_move", new JsonObject { ["x"] = 640, ["y"] = 360 })));
+        Assert.Contains("move 640,360", ui.Actions);
+
+        // A circle for a painting program: points around it, drawn as a smooth curve in two and a half seconds.
+        var circle = new JsonArray();
+        for (int i = 0; i <= 24; i++) circle.Add(new JsonArray(500 + Math.Round(100 * Math.Cos(i * Math.PI / 12)), 400 + Math.Round(100 * Math.Sin(i * Math.PI / 12))));
+        var done = TextOf(await Call(server, "ui_drag", new JsonObject { ["points"] = circle, ["smooth"] = true, ["seconds"] = 2.5 }));
+        Assert.Contains("Dragged through 25 points", done);
+        Assert.StartsWith("drag 600,400 597,426 ", ui.Actions[^1]);
+        Assert.EndsWith(" 600,400 left True 2.5", ui.Actions[^1]);
+
+        await Call(server, "ui_drag", new JsonObject { ["points"] = new JsonArray(new JsonArray(10, 20), new JsonArray(300, 220)), ["button"] = "right" });
+        Assert.Equal("drag 10,20 300,220 right False -", ui.Actions[^1]);
+
+        int before = ui.Actions.Count;
+        Assert.Contains("2 to 2000", TextOf(await Call(server, "ui_drag", new JsonObject { ["points"] = new JsonArray(new JsonArray(1, 2)) })));
+        Assert.Contains("[x, y]", TextOf(await Call(server, "ui_drag", new JsonObject { ["points"] = new JsonArray(new JsonArray(1, 2), new JsonArray("a", 2)) })));
+        Assert.Contains("0.2 to 30", TextOf(await Call(server, "ui_drag", new JsonObject { ["points"] = new JsonArray(new JsonArray(1, 2), new JsonArray(3, 4)), ["seconds"] = 90 })));
+        Assert.Equal(before, ui.Actions.Count);
     }
 
     [Fact]

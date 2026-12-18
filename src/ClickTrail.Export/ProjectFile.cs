@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClickTrail.Core.Input;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Storage;
 using ClickTrail.Core.Text;
@@ -223,6 +224,8 @@ public static class ProjectFile
         TargetState = UntrustedText.SingleLine(s.TargetState, 30),
         Pointer = s.Pointer,
         DragEndPoint = s.DragEndPoint,
+        DragPath = s.Action == ActionKind.Drag && s.DragPath is { Count: >= 2 and <= InputGrouper.MaxPathPoints } path
+            ? path.Select(p => p with { Ms = Math.Max(0, p.Ms) }).ToList() : null,
         DropTargetName = UntrustedText.SingleLine(s.DropTargetName, 100),
         ScreenshotBounds = s.ScreenshotBounds,
         ScreenshotStatus = s.Action == ActionKind.Note ? ScreenshotStatus.NotApplicable

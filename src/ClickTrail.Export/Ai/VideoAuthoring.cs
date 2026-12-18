@@ -57,8 +57,21 @@ public static class VideoAuthoring
               several scenes that each add a little, and repeat a scene with different "highlightLines" to move the
               viewer's eye while you explain (use "transition": "cut" between them so the code stays still).
             - Demo: step scenes show screenshots of a ClickTrail recording ("recording": the .ctrail path, "step":
-              its number) with a zoom to the click, the pointer moving to it, a ripple, boxes, arrows, call-outs,
+              its number) with a zoom to the click, the pointer gliding to it and clicking, boxes, arrows, call-outs,
               spotlights and blur for anything private.
+            - A human teacher's hand: the pointer stays on the screen and carries on from where the last scene left
+              it, moves on gentle curves at a person's pace, settles, then clicks ("click": "left", "double" or
+              "right" on a "pointer" overlay gives the press, the ripple and the click sound). Give the click's
+              result as "step" (usually the next step) or "image" and the screen changes as the button comes up, as
+              the program would: a menu opens, a tool is picked. Point at things while you talk about them (a pointer
+              overlay without a click), rather than jumping from click to click.
+            - Drawing (painting programs, signatures, diagrams by hand): a "draw" overlay moves the hand along
+              "points" with the button held, and the drawing appears under the pen: with "step" (the screenshot that
+              shows the finished drawing, usually the next step) and "reveal": "stroke" for a brush or pencil,
+              "stretch" for a line, shape or selection dragged out, "none" for dragging something; without a picture
+              the hand draws "ink" in "color" and "size", like a teacher marking the screen (circle a button, underline
+              a word). Recorded drags already carry their points with times, so they keep the rhythm they were drawn
+              with; for your own shapes give a few points and "smooth": true. "cursor": "pen" or "cross" suits drawing.
             - Recap: a card or text overlays with the three key points, then a closing card with a small practice task.
             - Output: a code scene with "language": "console" (a "> dotnet run" prompt line, then the output) typed in.
             - Chapters: give the first scene of each part a "chapter" name ("Step 2: The concrete products"); the video's
@@ -70,7 +83,11 @@ public static class VideoAuthoring
             When the user started ClickTrail's server with --allow-ui-control, you can capture real demos: open the
             program (ui_launch), call start_recording, then operate it with ui_find (to locate elements by name), ui_click,
             ui_type, ui_keys and ui_scroll, checking with ui_screenshot; call stop_recording with a .ctrail path and pass
-            that recording to draft_video. Work slowly and deliberately, one action at a time, wait for windows to open
+            that recording to draft_video. The pointer moves like a person's hand. To draw (a painting program's canvas,
+            say), pick the tool with ui_click, then ui_drag with the shape's points (a circle: about 24 points around it
+            with "smooth": true; a house: its corners in order); each ui_drag is one stroke and becomes one drawing step
+            in the video. Use ui_move to point at something you are about to explain.
+            Work slowly and deliberately, one action at a time, wait for windows to open
             (ui_wait), never type passwords or personal data (ask the user to do that), and stop at once if a tool says
             the user took control back. Without that permission, ask the user to record the steps in ClickTrail.
 
@@ -86,7 +103,8 @@ public static class VideoAuthoring
             - recording: a .ctrail project, needed only for step scenes.
             - canvas: resolution ("HD", "Full HD", "QHD", "4K UHD", …) or width/height (1080 × 1920 for vertical
               shorts), fps (15, 24, 30, 60), background and background2 (gradient colours), padding (0 to 0.3),
-              cornerRadius, shadow, progressBar.
+              cornerRadius, shadow, progressBar, hand (true by default: the pointer as a person's hand moves it;
+              false: each pointer overlay appears, slides straight to its target and disappears at its "end").
             - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds.
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV), volume (0 to 1), duck (lower it under the voice).
@@ -98,7 +116,13 @@ public static class VideoAuthoring
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - overlays [{ type, start, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
-                "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer" or "keys".
+                "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "draw" or "keys".
+                "pointer": from "start" it glides to toX, toY (x, y: where it starts; leave them out to carry on from
+                where it is), arriving at "end" or in a person's time; "click": "left" | "double" | "right";
+                step or image (the screen after the click); "cursor": "arrow" | "cross" | "pen" | "beam". "draw": points [[x, y] or [x, y, seconds], …],
+                smooth, step or image (the finished drawing), reveal ("stroke", "stretch", "ink", "none"), size (the
+                brush's width in pixels), color, cursor; "start" is when the pen goes down (the hand gets there first),
+                "end" when it lifts.
                 Positions are screenshot pixels and follow the camera; "text" with no x, y sits at "place"
                 ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P"); "image" places a
                 picture (PNG, JPEG or SVG; x, y its centre and width its width as shares of the frame) that pops in.

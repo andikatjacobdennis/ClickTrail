@@ -288,10 +288,10 @@ public static class CompositionSound
                 for (int k = 0; k < chime.Length && end + k < length; k++) voice[end + k] += chime[k];
             }
             if (!c.Voice.ClickSounds) continue;
-            foreach (var o in c.Scenes[i].Overlays.Where(o => o.Type == OverlayType.Ripple))
+            foreach (var when in timeline.ClickTimes(i))
             {
                 var tick = SoundTrack.Click();
-                int at = (int)((start + o.Start) * rate);
+                int at = (int)((start + when) * rate);
                 for (int k = 0; k < tick.Length && at + k < length; k++) voice[at + k] += tick[k];
             }
         }

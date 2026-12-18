@@ -166,9 +166,11 @@ public static class Personas
 }
 
 /// <summary>
-/// Makes a first composition from a recording: a title card, one scene per step (zoom to the click, ripple, pointer,
-/// caption, key badge, narration in the persona's words), and a closing card. A starting point that already looks
-/// finished; an assistant or the author then improves the script and adds scenes such as code cards.
+/// Makes a first composition from a recording: a title card, one scene per step (zoom to the click, the pointer
+/// gliding there and clicking, the screen changing as the click lands, caption, key badge, narration in the persona's
+/// words), and a closing card. The pointer carries on from step to step as a person's hand would; a drag is drawn
+/// along the way it was made, the drawing appearing under the pen from the next step's screenshot. A starting point
+/// that already looks finished; an assistant or the author then improves the script and adds scenes such as code cards.
 /// </summary>
 public static class Composer
 {
@@ -190,8 +192,10 @@ public static class Composer
             Narration = persona.Greeting, Transition = TransitionKind.Fade,
         });
         int lead = 0;
-        foreach (var step in session.Steps.Where(s => !s.ExcludeFromExport))
+        var steps = session.Steps.Where(s => !s.ExcludeFromExport).ToList();
+        for (int index = 0; index < steps.Count; index++)
         {
+            var step = steps[index];
             var size = step.HasScreenshot ? imageSize(step) : null;
             var heading = Text.StepText.Heading(step);
             var spoken = VideoText.Narration(step);
@@ -210,12 +214,34 @@ public static class Composer
                 Transition = TransitionKind.Fade,
             };
             var click = Editing.ImageOps.ClickInImage(step, size.Value.Width, size.Value.Height);
-            if (click is { } pt)
+            // The next step's screenshot was taken as that step began: the screen as this step left it.
+            var next = index + 1 < steps.Count ? steps[index + 1] : null;
+            int? after = next is { HasScreenshot: true } n && imageSize(n) == size ? n.Number : null;
+            if (step.Action == ActionKind.Drag && Editing.ImageOps.DragInImage(step, size.Value.Width, size.Value.Height) is { } path)
+            {
+                // The hand goes to where the drag began and makes it again. What it made shows in the next step's
+                // screenshot: drawn under the pen along a recorded path (straight ones stretch out, like a line or a
+                // shape), or settling in as the button is let go when only the two ends are known.
+                var reveal = after is null || path.Count < 3 ? RevealKind.None : Straight(path) ? RevealKind.Stretch : RevealKind.Stroke;
+                scene.Overlays.Add(new Overlay { Type = OverlayType.Draw, Start = 1.2, Points = path, Step = after, Reveal = reveal });
+            }
+            else if (click is { } pt)
             {
                 double s = scene.Seconds;
                 scene.Zooms.Add(new Zoom { Target = ZoomTarget.Click, Start = 0.5, End = Math.Max(1.6, s - 0.9), Scale = 1.8 });
-                scene.Overlays.Add(new Overlay { Type = OverlayType.Pointer, Start = 0, End = 1.4, X = size.Value.Width * 0.5, Y = size.Value.Height * 0.62, ToX = pt.X, ToY = pt.Y });
-                scene.Overlays.Add(new Overlay { Type = OverlayType.Ripple, Start = 1.0, End = 1.9, X = pt.X, Y = pt.Y });
+                // From where the pointer is (or from the middle, the first time) to the click, which it makes on arrival;
+                // the screen then changes as it did for the person recording (a menu opens, a tool is picked).
+                PointerClick? kind = step.Action switch
+                {
+                    ActionKind.DoubleClick => PointerClick.Double,
+                    ActionKind.RightClick => PointerClick.Right,
+                    ActionKind.MouseWheel => null,
+                    _ => PointerClick.Left,
+                };
+                scene.Overlays.Add(new Overlay
+                {
+                    Type = OverlayType.Pointer, Start = 0.3, ToX = pt.X, ToY = pt.Y, Click = kind, Step = kind is null ? null : after,
+                });
             }
             if (step.Action == ActionKind.KeyPress && step.KeyChord is { Length: > 0 } keys)
                 scene.Overlays.Add(new Overlay { Type = OverlayType.Keys, Start = 0.3, Text = keys });
@@ -238,6 +264,15 @@ public static class Composer
                 if (s["transition"]?.GetValue<string>() == "fade") s.Remove("transition"); // the template's transition instead of the default
         node["template"] = templateId;
         return VideoComposition.FromJson(node.ToJsonString(), null, templates);
+    }
+
+    /// <summary>A path that goes nearly straight from its start to its end.</summary>
+    private static bool Straight(List<double[]> path)
+    {
+        double along = 0;
+        for (int i = 1; i < path.Count; i++) along += Math.Sqrt(Math.Pow(path[i][0] - path[i - 1][0], 2) + Math.Pow(path[i][1] - path[i - 1][1], 2));
+        double chord = Math.Sqrt(Math.Pow(path[^1][0] - path[0][0], 2) + Math.Pow(path[^1][1] - path[0][1], 2));
+        return chord > 0 && along < chord * 1.15;
     }
 
     private static string LowerFirst(string s) =>

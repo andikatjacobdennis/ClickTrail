@@ -165,6 +165,23 @@ public sealed class VideoComposition
                 if (o.Type == OverlayType.Image && (string.IsNullOrWhiteSpace(o.Image) || o.Width is not (> 0 and <= 1)))
                     yield return $"{at}: an image overlay needs \"image\" (a PNG or JPEG) and \"width\" as a share of the frame (0 to 1).";
                 if (o.Color is { } c && Colour.Parse(c) is null) yield return $"{at}: \"{c}\" is not a colour like \"#F5C23D\".";
+                if (o.Type == OverlayType.Pointer && o.ToX is null && o.X is null) yield return $"{at}: a pointer needs toX, toY (where it goes) or x, y.";
+                if (o.Type == OverlayType.Pointer && o.Click is null && (o.Step is not null || !string.IsNullOrWhiteSpace(o.Image)))
+                    yield return $"{at}: a pointer's \"step\" or \"image\" is the screen after its click: give \"click\" too.";
+                if (o.Type == OverlayType.Pointer && o.Step is { } clicked && stepHasScreenshot is not null && !stepHasScreenshot(clicked))
+                    yield return $"{at}: a pointer's step {clicked} has no screenshot.";
+                if (o.Type == OverlayType.Draw)
+                {
+                    if (o.Points is not { Count: >= 2 and <= 20_000 } || o.Points.Any(p => p is null || p.Length is not (2 or 3)))
+                        yield return $"{at}: a draw overlay needs \"points\": 2 to 20000 [x, y] pairs (or [x, y, seconds]).";
+                    else if (o.Points.All(p => p.Length == 3) && o.Points.Zip(o.Points.Skip(1)).Any(p => p.Second[2] < p.First[2]))
+                        yield return $"{at}: a draw overlay's times (the third numbers) must not go backwards.";
+                    if (o.Size is { } size && size is < 1 or > 400) yield return $"{at}: a draw overlay's \"size\" must be 1 to 400 pixels.";
+                    if (o.Reveal is RevealKind.Stroke or RevealKind.Stretch && o.Step is null && string.IsNullOrWhiteSpace(o.Image))
+                        yield return $"{at}: a \"{o.Reveal.ToString()!.ToLowerInvariant()}\" drawing needs the finished picture: \"step\" or \"image\".";
+                    if (o.Step is { } after && stepHasScreenshot is not null && !stepHasScreenshot(after))
+                        yield return $"{at}: a draw overlay's step {after} has no screenshot.";
+                }
             }
         }
     }
@@ -260,6 +277,12 @@ public sealed class CanvasLayer
     public bool Signpost { get; set; }
     /// <summary>A plain, open typeface for captions, banners and signs (easier to read with dyslexia).</summary>
     public bool ReadableFont { get; set; }
+    /// <summary>
+    /// A person's hand on the mouse: the pointer stays on the screen and carries on from where it was, scene after
+    /// scene; it glides on gentle curves at a human pace, presses when it clicks and draws strokes. Off: each pointer
+    /// overlay appears, moves in a straight line and disappears at its end.
+    /// </summary>
+    public bool Hand { get; set; } = true;
 }
 
 public sealed class VoiceLayer
@@ -373,8 +396,25 @@ public enum ZoomTarget { Region, Click }
 /// Typing: the text in x, y, width, height is typed in a letter at a time, from start to end, with key sounds. Until
 /// then it is covered with the colour (default the console's black); toY also keeps everything under it, down to
 /// toY, covered until the typing ends, so a command's output appears only once the command has been typed.
+/// <para>Draw: the hand draws along <see cref="Overlay.Points"/> with the button held, and the drawing appears under
+/// the pen as it goes (see <see cref="RevealKind"/>).</para>
 /// </summary>
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw }
+
+/// <summary>
+/// How a drawn stroke appears. Stroke: the finished picture (<see cref="Overlay.Step"/> or <see cref="Overlay.Image"/>)
+/// shows through under the pen as it passes, as a brush or pencil draws. Stretch: what changed grows from the first
+/// point to the pen, as a line, a shape or a selection does while it is dragged out. Ink: a line in the overlay's
+/// colour, as a teacher marks the screen. None: only the hand moves (dragging something); the finished picture, if
+/// any, appears as the button is let go.
+/// </summary>
+public enum RevealKind { Stroke, Stretch, Ink, None }
+
+/// <summary>The pointer's look: the arrow, a thin cross for precise work, a pen for drawing, the text bar for text.</summary>
+public enum CursorShape { Arrow, Cross, Pen, Beam }
+
+/// <summary>A click made when the pointer arrives: a press with a ripple and a click sound (two for a double-click).</summary>
+public enum PointerClick { Left, Double, Right }
 public enum TextPlace { Top, Center, Bottom }
 
 public sealed class Scene
@@ -492,12 +532,36 @@ public sealed class Overlay
     /// <summary>
     /// The picture of an "image" overlay (PNG or JPEG). Image overlays are placed in shares of the frame: x and y
     /// are its centre (0.5, 0.5 is the middle) and width its width (0.2 = a fifth of the frame); it pops in and floats gently.
+    /// Draw: the finished drawing. Pointer: the screen after the click.
     /// </summary>
     public string? Image { get; set; }
     /// <summary>Where a text overlay sits when it has no x, y.</summary>
     public TextPlace Place { get; set; } = TextPlace.Top;
     /// <summary>Defaults to the brand's accent colour.</summary>
     public string? Color { get; set; }
+    /// <summary>
+    /// Draw: the way the pen goes, in screenshot pixels: [x, y] pairs, or [x, y, seconds] to keep the rhythm it was
+    /// drawn with (a recording's drags have it).
+    /// </summary>
+    public List<double[]>? Points { get; set; }
+    /// <summary>Draw: a smooth curve through the points (a few points make a round shape) instead of straight lines.</summary>
+    public bool Smooth { get; set; }
+    /// <summary>
+    /// Draw: the step whose screenshot shows the finished drawing (usually the next step); or give <see cref="Image"/>.
+    /// Pointer: the step whose screenshot shows the screen after the click (usually the next step).
+    /// </summary>
+    public int? Step { get; set; }
+    /// <summary>Draw: how the drawing appears (default "stroke" with a finished picture, "ink" without one).</summary>
+    public RevealKind? Reveal { get; set; }
+    /// <summary>Draw: the brush's width in screenshot pixels: how wide a path the finished picture shows through, or the ink's width.</summary>
+    public double? Size { get; set; }
+    /// <summary>Pointer and draw: the pointer's look from this overlay on.</summary>
+    public CursorShape? Cursor { get; set; }
+    /// <summary>
+    /// Pointer: click when it arrives (a press, a ripple and a click sound). With a <see cref="Step"/> or
+    /// <see cref="Image"/>, the screen changes to that picture as the button comes up, as a program answers a click.
+    /// </summary>
+    public PointerClick? Click { get; set; }
 }
 
 /// <summary>A box in a diagram: positioned by its centre as shares of the frame (0.5, 0.5 is the middle).</summary>
@@ -568,10 +632,13 @@ public sealed class CompositionTimeline
 {
     public const double TransitionSeconds = 0.5;
 
-    public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null)
+    /// <param name="screenSize">The size of a scene's screenshot or image (scene index), when known: the pointer's pace and whether it carries on from scene to scene depend on it.</param>
+    public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null,
+        Func<int, (int Width, int Height)?>? screenSize = null)
     {
         Composition = composition;
         NarrationSeconds = narrationSeconds ?? new Dictionary<int, double>();
+        Hands = HandTrack.Build(composition, screenSize);
         var starts = new List<double>();
         var lengths = new List<double>();
         double t = 0;
@@ -591,6 +658,8 @@ public sealed class CompositionTimeline
             foreach (var n in s.Nodes) length = Math.Max(length, n.Appear + 1.2);
             foreach (var d in s.Edges) length = Math.Max(length, d.Appear + 1.2);
             foreach (var p in s.Points) if (p.Start is { } at) length = Math.Max(length, at + 1.5);
+            // The hand finishes its moves, clicks and drawings, with a moment to see the result.
+            if (Hands[i] is { } hand) length = Math.Max(length, hand.Busy + (hand.Strokes.Count > 0 ? 1.2 : 0.6));
             starts.Add(t);
             lengths.Add(length);
             t += length;
@@ -602,6 +671,15 @@ public sealed class CompositionTimeline
     }
 
     public VideoComposition Composition { get; }
+    /// <summary>The pointer and the drawings of each screen scene (null for scenes without them).</summary>
+    public IReadOnlyList<HandTrack?> Hands { get; }
+    /// <summary>
+    /// When the mouse is heard (seconds into the scene): each ripple, and each press of the hand (clicks and the
+    /// start of each drawing).
+    /// </summary>
+    public IEnumerable<double> ClickTimes(int scene) =>
+        Composition.Scenes[scene].Overlays.Where(o => o.Type == OverlayType.Ripple).Select(o => o.Start)
+            .Concat(Hands[scene] is { Visible: true } hand ? hand.Presses : Enumerable.Empty<double>());
     public IReadOnlyList<double> Starts { get; }
     public IReadOnlyList<double> Lengths { get; }
     public double Duration { get; }

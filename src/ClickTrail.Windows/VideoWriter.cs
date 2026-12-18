@@ -88,7 +88,16 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             }
         }
         var seconds = narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
-        var timeline = new CompositionTimeline(composition, seconds);
+        // The pointer's pace, and whether it carries on from one screen to the next, depend on the screens' sizes.
+        var sizes = new Dictionary<string, (int Width, int Height)?>(StringComparer.OrdinalIgnoreCase);
+        (int Width, int Height)? SizeOf(string? path) => path is null ? null
+            : sizes.TryGetValue(path, out var known) ? known : sizes[path] = ImageSize(path);
+        var timeline = new CompositionTimeline(composition, seconds, i => composition.Scenes[i] switch
+        {
+            { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
+            { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
+            _ => null,
+        });
 
         PcmAudio? music = null;
         if (composition.Music is { File.Length: > 0 } m)
@@ -103,7 +112,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             music = MusicBed.Generate(style, timeline.Duration + 1);
         }
-        bool clicks = composition.Voice.ClickSounds && composition.Scenes.Any(s => s.Overlays.Any(o => o.Type == OverlayType.Ripple));
+        bool clicks = composition.Voice.ClickSounds && Enumerable.Range(0, composition.Scenes.Count).Any(i => timeline.ClickTimes(i).Any());
         short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music, asRecorded) : null;
         if (soundOnly)
         {

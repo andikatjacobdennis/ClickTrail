@@ -200,7 +200,9 @@ public sealed class JpegExportTests : IDisposable
     [Fact]
     public void Jpeg_size_is_read_from_the_frame_header_and_damaged_data_is_refused()
     {
-        var jpeg = Encoding.Latin1.GetBytes("\xFF\xD8\xFF\xE0\x00\x04ab\xFF\xC0\x00\x11\x08\x01\x2C\x02\x58\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01");
+        // A byte array, not a string: in a string "\x04ab" would be read as the one character U+04AB.
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, (byte)'a', (byte)'b', 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0x2C, 0x02, 0x58,
+                       0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01];
         Assert.Equal((600, 300), ExportImages.Size(jpeg));
         Assert.Throws<InvalidDataException>(() => ExportImages.Size(Encoding.Latin1.GetBytes("\xFF\xD8\xFF\xDA\x00\x02")));
         Assert.Throws<InvalidDataException>(() => ExportImages.Size(new byte[] { 1, 2, 3 }));

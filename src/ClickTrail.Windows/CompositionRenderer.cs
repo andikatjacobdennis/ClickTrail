@@ -870,8 +870,10 @@ public sealed partial class CompositionRenderer : IDisposable
 
         dc.PushClip(new RectangleGeometry(screen, radius, radius));
         var placed = new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale);
-        if (!DrawOnGrid(dc, image, placed, screen))
-            dc.DrawImage(scale > 1.05 ? Enlarged(image, (int)Math.Min(3, Math.Ceiling(scale))) : image, placed);
+        // The screen as the clicks so far left it, with what the hand has drawn so far.
+        var hand = _timeline.Hands.Count > index ? _timeline.Hands[index] : null;
+        DrawScreenPicture(dc, ScreenNow(hand, image, local), placed, screen, scale);
+        if (hand is { Strokes.Count: > 0 }) DrawStrokes(dc, hand, image, placed, screen, scale, local);
 
         // Image overlays, in the order given, following the camera.
         foreach (var o in s.Overlays)
@@ -950,18 +952,21 @@ public sealed partial class CompositionRenderer : IDisposable
                     break;
             }
         }
+        bool hands = hand is { Visible: true };
+        if (hands) DrawHandClicks(dc, hand!, Map, local);
         dc.Pop();
         double frame = 1.5 * U;
         if (C.Canvas.Padding > 0)
             dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), frame), screen, radius, radius);
 
-        // The pointer and call-outs sit above the screen (call-outs may reach past its edge).
+        // The pointer and call-outs sit above the screen (call-outs may reach past its edge); the hand's pointer is on top.
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Pointer or OverlayType.Callout))
         {
             double a = _timeline.OverlayOpacity(index, o, local);
             if (a <= 0) continue;
             if (o.Type == OverlayType.Pointer)
             {
+                if (hands) continue;
                 double moveEnd = Math.Max(o.Start + 0.1, (o.End ?? _timeline.Lengths[index]) - 0.3);
                 double p = VideoPlan.Ease(Math.Clamp((local - o.Start) / (moveEnd - o.Start), 0, 1));
                 double px = (o.X ?? 0) + ((o.ToX ?? o.X ?? 0) - (o.X ?? 0)) * p;
@@ -978,6 +983,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.Pop();
             }
         }
+        if (hands && hand!.At(local) is { } state) DrawHand(dc, state, Map(state.X, state.Y));
     }
 
     private BitmapSource? Pixelated(BitmapSource image, double x, double y, double w, double h)

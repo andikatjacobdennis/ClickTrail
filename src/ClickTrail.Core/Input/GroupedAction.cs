@@ -22,7 +22,8 @@ public sealed record GroupedAction(
     PixelPoint? EndPoint = null,
     string? KeyChord = null,
     int RepeatCount = 1,
-    bool WheelDown = false);
+    bool WheelDown = false,
+    IReadOnlyList<PathPoint>? Path = null);
 
 public readonly record struct GroupingResult(InputDisposition Disposition, IReadOnlyList<GroupedAction> Emitted)
 {

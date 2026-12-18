@@ -31,6 +31,9 @@ public sealed class InputGrouper
 
     public InputGrouper(GroupingOptions options) => _o = options;
 
+    /// <summary>The most points kept of one drag's path; a longer path keeps every other point, and so on.</summary>
+    public const int MaxPathPoints = 5000;
+
     private sealed class Pending
     {
         public ActionKind Kind;
@@ -44,9 +47,13 @@ public sealed class InputGrouper
         public string? Chord;
         public int Count = 1;
         public bool WheelDown;
+        /// <summary>Where the pointer went while the button was held (kept a couple of pixels apart).</summary>
+        public List<PathPoint>? Path;
+        /// <summary>How far the pointer got from where the button went down, at most.</summary>
+        public int Reach;
 
         public GroupedAction ToAction() => new(Kind, Origin, Start,
-            Kind is ActionKind.KeyPress ? null : Point, EndPoint, Chord, Count, WheelDown);
+            Kind is ActionKind.KeyPress ? null : Point, EndPoint, Chord, Count, WheelDown, Kind == ActionKind.Drag ? Path : null);
     }
 
     /// <summary>When something is pending, the Stopwatch timestamp at which it must be emitted.</summary>
@@ -72,6 +79,7 @@ public sealed class InputGrouper
             RawInputKind.MouseWheel => Wheel(e, excluded),
             RawInputKind.KeyDown => KeyDown(e, excluded),
             RawInputKind.KeyUp => KeyUp(e, excluded),
+            RawInputKind.MouseMove => MouseMove(e),
             _ => new GroupingResult(InputDisposition.Ignore, GroupingResult.None),
         };
     }
@@ -171,16 +179,50 @@ public sealed class InputGrouper
 
         p.ButtonUp = true;
         p.Last = e.Timestamp;
-        bool dragged = Math.Abs(e.Point.X - p.Point.X) > _o.DragWidth || Math.Abs(e.Point.Y - p.Point.Y) > _o.DragHeight;
+        Follow(p, e);
+        // A drag went further than the drag threshold at some moment: a circle drawn back to where it began counts.
+        bool dragged = Math.Abs(e.Point.X - p.Point.X) > _o.DragWidth || Math.Abs(e.Point.Y - p.Point.Y) > _o.DragHeight
+                       || p.Reach > Math.Max(_o.DragWidth, _o.DragHeight);
         if (dragged)
         {
             p.Kind = ActionKind.Drag;
             p.EndPoint = e.Point;
+            if (p.Path is { Count: > 0 } path && path[^1] != Here(p, e)) path.Add(Here(p, e)); // it ends where the button came up
             return Result(InputDisposition.Ignore, TakePending());
         }
+        p.Path = null;
         if (p.Button != MouseButton.Left)
             return Result(InputDisposition.Ignore, TakePending());
         return Result(InputDisposition.Ignore, GroupingResult.None); // wait for a possible double-click
+    }
+
+    /// <summary>The pointer moved with a button held: the way a drag goes, while that press is the pending action.</summary>
+    private GroupingResult MouseMove(in RawInputEvent e)
+    {
+        if (_pending is { ButtonUp: false, Kind: ActionKind.LeftClick or ActionKind.RightClick or ActionKind.MiddleClick } p)
+            Follow(p, e);
+        return Result(InputDisposition.Ignore, GroupingResult.None);
+    }
+
+    private PathPoint Here(Pending p, in RawInputEvent e) =>
+        new(e.Point.X, e.Point.Y, (int)Math.Clamp((e.Timestamp - p.Start) * 1000 / Math.Max(1, _o.Ms(1000)), 0, int.MaxValue));
+
+    /// <summary>Adds a point to the press's path (a couple of pixels from the last one) and notes how far it has gone.</summary>
+    private void Follow(Pending p, in RawInputEvent e)
+    {
+        p.Reach = Math.Max(p.Reach, Math.Max(Math.Abs(e.Point.X - p.Point.X), Math.Abs(e.Point.Y - p.Point.Y)));
+        p.Path ??= new List<PathPoint> { new(p.Point.X, p.Point.Y, 0) };
+        var last = p.Path[^1];
+        if (Math.Abs(e.Point.X - last.X) + Math.Abs(e.Point.Y - last.Y) < 2) return;
+        p.Path.Add(Here(p, e));
+        if (p.Path.Count > MaxPathPoints)
+        {
+            // Very long: keep every other point (the first and the latest stay).
+            var kept = new List<PathPoint>(MaxPathPoints / 2 + 2);
+            for (int i = 0; i < p.Path.Count; i += 2) kept.Add(p.Path[i]);
+            if (kept[^1] != p.Path[^1]) kept.Add(p.Path[^1]);
+            p.Path = kept;
+        }
     }
 
     private GroupingResult Wheel(in RawInputEvent e, bool excluded)

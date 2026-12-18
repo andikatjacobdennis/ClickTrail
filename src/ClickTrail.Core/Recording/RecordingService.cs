@@ -633,7 +633,11 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.KeyChord = a.KeyChord;
             step.RepeatCount = a.RepeatCount;
             step.ScrolledDown = a.WheelDown;
-            if (a.Kind == ActionKind.Drag) step.DragEndPoint = a.EndPoint;
+            if (a.Kind == ActionKind.Drag)
+            {
+                step.DragEndPoint = a.EndPoint;
+                step.DragPath = a.Path is { Count: >= 2 } path ? path.ToList() : null;
+            }
         }
         if (d.Comment is { } c)
         {

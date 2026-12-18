@@ -250,7 +250,24 @@ public sealed class McpServer
             Props(("window", "string", "Part of the window's title.", false), ("name", "string", "Part of the element's name.", false),
                   ("type", "string", "Element type, e.g. button.", false), ("max", "integer", "Most results (default 25).", false)));
         yield return Tool("ui_focus", "Brings a window to the front." + Note, Props(("window", "string", "Part of the window's title.", true)));
-        yield return Tool("ui_click", "Clicks at a screen position, or on the first element found by name (and window)." + Note,
+        yield return Tool("ui_move", "Glides the pointer to a screen position the way a person's hand moves a mouse, without clicking: " +
+                                     "to point at something while it is explained in a recorded demo." + Note,
+            Props(("x", "integer", "Screen x.", true), ("y", "integer", "Screen y.", true)));
+        var drag = Props(("button", "string", "left (default), right or middle.", false),
+            ("smooth", "boolean", "Draw a smooth curve through the points (a few points make a circle or a wave) instead of straight lines.", false),
+            ("seconds", "number", "How long the stroke takes, 0.2 to 30 (default: a calm hand's pace).", false));
+        drag["properties"]!["points"] = new JsonObject
+        {
+            ["type"] = "array", ["minItems"] = 2, ["maxItems"] = 2000,
+            ["description"] = "Screen positions [x, y] the pointer goes through with the button held, first to last.",
+            ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "integer" }, ["minItems"] = 2, ["maxItems"] = 2 },
+        };
+        drag["required"]!.AsArray().Add("points");
+        yield return Tool("ui_drag", "Presses the mouse button at the first point, moves through the others at a person's pace and lets go at " +
+                                     "the last: draws in painting programs (a shape as many points, or a few points with smooth), drags " +
+                                     "items, selects areas, resizes. While recording, the way it went is kept, so the video draws the " +
+                                     "stroke as it was made." + Note, drag);
+        yield return Tool("ui_click", "Glides to a screen position, or to the first element found by name (and window), and clicks there." + Note,
             Props(("x", "integer", "Screen x.", false), ("y", "integer", "Screen y.", false), ("name", "string", "Element name to click instead of x, y.", false),
                   ("window", "string", "Window title part, with name.", false), ("button", "string", "left (default), right or middle.", false),
                   ("double", "boolean", "Double-click.", false)));
@@ -295,6 +312,8 @@ public sealed class McpServer
                     .Select(e => new { name = e.Name is null ? null : StepsJson.Mask(e.Name, _customTerms), e.Type, e.Id, x = e.CenterX, y = e.CenterY, e.Width, e.Height, e.Enabled }), Indented)),
                 "ui_focus" => Text(Ui.Focus(Required(args, "window")) ? "The window is in front." : "No window's title contains that text; see ui_list_windows."),
                 "ui_click" => UiClick(args),
+                "ui_move" => Done(() => Ui.Move(RequiredInt(args, "x"), RequiredInt(args, "y")), "Moved."),
+                "ui_drag" => UiDrag(args),
                 "ui_type" => Done(() => Ui.Type(args["text"]?.GetValue<string>() ?? throw new ArgumentException("\"text\" is required.")), "Typed."),
                 "ui_keys" => Done(() => Ui.Keys(Required(args, "keys")), "Pressed " + Required(args, "keys") + "."),
                 "ui_scroll" => Done(() => Ui.Scroll(RequiredInt(args, "x"), RequiredInt(args, "y"), RequiredInt(args, "notches")), "Scrolled."),
@@ -343,6 +362,24 @@ public sealed class McpServer
         }
         Ui.Click(RequiredInt(args, "x"), RequiredInt(args, "y"), button, twice);
         return Text("Clicked.");
+    }
+
+    private JsonObject UiDrag(JsonObject args)
+    {
+        if (args["points"] is not JsonArray list || list.Count is < 2 or > 2000)
+            throw new ArgumentException("\"points\" must be 2 to 2000 screen positions [x, y].");
+        var points = new List<(int X, int Y)>(list.Count);
+        foreach (var item in list)
+        {
+            if (item is not JsonArray { Count: 2 } xy || xy[0] is not JsonValue a || xy[1] is not JsonValue b
+                || !a.TryGetValue<double>(out var x) || !b.TryGetValue<double>(out var y) || !double.IsFinite(x) || !double.IsFinite(y))
+                throw new ArgumentException("Each point must be [x, y]: two numbers, in screen pixels.");
+            points.Add(((int)Math.Round(x), (int)Math.Round(y)));
+        }
+        double? seconds = args["seconds"] is JsonValue s && s.TryGetValue<double>(out var sec) ? sec : null;
+        if (seconds is < 0.2 or > 30) throw new ArgumentException("\"seconds\" must be 0.2 to 30.");
+        Ui.Drag(points, Optional(args, "button") ?? "left", Flag(args, "smooth"), seconds);
+        return Text($"Dragged through {points.Count} points, from {points[0].X}, {points[0].Y} to {points[^1].X}, {points[^1].Y}.");
     }
 
     private async Task<JsonObject> UiScreenshotAsync(string? window, CancellationToken ct)

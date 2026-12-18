@@ -160,6 +160,30 @@ public static class ImageOps
         var point = new PixelPoint((int)Math.Round((p.X - b.X) * sx), (int)Math.Round((p.Y - b.Y) * sy));
         return point.X >= 0 && point.Y >= 0 && point.X < imageWidth && point.Y < imageHeight ? point : null;
     }
+
+    /// <summary>
+    /// A drag's path in its screenshot's pixels, as [x, y, seconds] (at most <paramref name="most"/> points, kept a
+    /// few pixels apart and inside the picture); null when the step has none. A drag recorded without its path
+    /// goes straight from where it began to where it ended.
+    /// </summary>
+    public static List<double[]>? DragInImage(RecordedStep step, int imageWidth, int imageHeight, int most = 600)
+    {
+        if (step.Action != ActionKind.Drag || step.ScreenshotBounds is not { Width: > 0, Height: > 0 } b) return null;
+        var raw = step.DragPath is { Count: >= 2 } path ? path
+            : step.Pointer is { } p && step.DragEndPoint is { } e ? new List<PathPoint> { new(p.X, p.Y, 0), new(e.X, e.Y, 0) } : null;
+        if (raw is null) return null;
+        double sx = imageWidth / (double)b.Width, sy = imageHeight / (double)b.Height;
+        var points = raw.Select(q => new Video.HandPoint(Math.Clamp((q.X - b.X) * sx, 0, imageWidth - 1), Math.Clamp((q.Y - b.Y) * sy, 0, imageHeight - 1), q.Ms / 1000.0)).ToList();
+        points = Video.HandMotion.Thin(points, 3);
+        if (points.Count > most)
+        {
+            int every = (int)Math.Ceiling(points.Count / (double)most);
+            points = points.Where((_, i) => i % every == 0 || i == points.Count - 1).ToList();
+        }
+        if (points.Count < 2) return null;
+        bool timed = step.DragPath is { Count: >= 2 } && points[^1].T > 0;
+        return points.Select(q => timed ? new[] { Math.Round(q.X, 1), Math.Round(q.Y, 1), Math.Round(q.T, 3) } : new[] { Math.Round(q.X, 1), Math.Round(q.Y, 1) }).ToList();
+    }
 }
 
 public static class RecordingStoreExtensions
