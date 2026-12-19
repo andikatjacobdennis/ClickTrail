@@ -546,12 +546,20 @@ public sealed class DocumentFixesTests : IDisposable
     public void A_very_long_word_in_a_PDF_is_broken_into_lines_quickly()
     {
         var word = new string('w', 20000);
-        var clock = Stopwatch.StartNew();
-        var lines = PdfDocumentWriter.Wrap(word, PdfDocumentWriter.Font.Regular, 10, 200);
-        clock.Stop();
+        PdfDocumentWriter.Wrap(new string('w', 500), PdfDocumentWriter.Font.Regular, 10, 200);   // the code made ready first
+        // The best of three: other tests running at the same time can slow one run, but not all three. Breaking the
+        // word by measuring ever longer pieces takes seconds every time.
+        long best = long.MaxValue;
+        IReadOnlyList<string> lines = Array.Empty<string>();
+        for (int run = 0; run < 3; run++)
+        {
+            var clock = Stopwatch.StartNew();
+            lines = PdfDocumentWriter.Wrap(word, PdfDocumentWriter.Font.Regular, 10, 200).ToList();
+            best = Math.Min(best, clock.ElapsedMilliseconds);
+        }
         Assert.Equal(word, string.Concat(lines));
         Assert.All(lines, l => Assert.True(PdfDocumentWriter.Measure(l, PdfDocumentWriter.Font.Regular, 10) <= 200));
-        Assert.True(clock.ElapsedMilliseconds < 500, $"Wrapping took {clock.ElapsedMilliseconds} ms.");
+        Assert.True(best < 500, $"Wrapping took {best} ms at best.");
     }
 
     private (FileRecordingStore Store, RecordingSession Session) WithPicture(Action<Stream> png)
@@ -820,5 +828,54 @@ public sealed class AssistantServerTests
         input.End();
         await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(output.Lines.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task A_cancel_notice_of_an_odd_shape_is_ignored_and_the_server_goes_on()
+    {
+        var server = new McpServer(null, () => Array.Empty<string>());
+        var input = new LineFeed();
+        var output = new LineSink();
+        var run = server.RunAsync(input, output);
+        input.Send("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":[7]}""");
+        input.Send("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":"7"}""");
+        input.Send("""{"jsonrpc":"2.0","method":"notifications/cancelled"}""");
+        input.Send("""{"jsonrpc":"2.0","id":2,"method":"ping"}""");
+        Assert.Equal(2, (await output.NextAsync())["id"]!.GetValue<int>());
+        input.End();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(run.IsCompletedSuccessfully);
+    }
+
+    private static string Render(int id, JsonObject extra)
+    {
+        var args = new JsonObject
+        {
+            ["composition"] = """{ "schema": "clicktrail.video.v1", "title": "T", "scenes": [ { "kind": "card", "title": "One", "seconds": 1 }, { "kind": "card", "title": "Two", "seconds": 1 } ] }""",
+            ["output"] = Path.Combine(Path.GetTempPath(), "never-made-" + Guid.NewGuid().ToString("N") + ".mp4"),
+        };
+        foreach (var (k, v) in extra) args[k] = v?.DeepClone();
+        return new JsonObject
+        {
+            ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "tools/call",
+            ["params"] = new JsonObject { ["name"] = "render_video", ["arguments"] = args },
+        }.ToJsonString();
+    }
+
+    [Fact]
+    public async Task Numbers_given_as_text_are_read_and_the_organisations_formats_are_kept_to()
+    {
+        // Only documents may be saved here: no render starts, whatever else the call says.
+        var policy = new OrganizationPolicy { AllowedFormats = new[] { "pdf" } };
+        var server = new McpServer(null, () => Array.Empty<string>(), studio: new VideoStudio(new ClickTrail.Windows.VideoWriter()), policy: policy);
+        string Answer(JsonObject? a) => a?.ToJsonString() ?? "(no answer)";
+
+        var text = Answer(await server.HandleLineAsync(Render(1, new JsonObject { ["first_scene"] = "1", ["last_scene"] = 2, ["from"] = null })));
+        Assert.Contains("does not allow", text);                       // "1" was read as a number: the check went on to the format
+        Assert.DoesNotContain("whole number", text);
+        Assert.Contains("must be a number", Answer(await server.HandleLineAsync(Render(2, new JsonObject { ["first_scene"] = "one" }))));
+        Assert.Contains("must be a whole number", Answer(await server.HandleLineAsync(Render(3, new JsonObject { ["first_scene"] = 1.5 }))));
+        Assert.Contains("must be a number", Answer(await server.HandleLineAsync(Render(4, new JsonObject { ["to"] = "soon" }))));
+        Assert.Contains("does not allow", Answer(await server.HandleLineAsync(Render(5, new JsonObject { ["to"] = " 12.5 " }))));
     }
 }

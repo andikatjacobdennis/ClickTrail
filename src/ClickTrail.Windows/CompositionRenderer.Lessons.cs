@@ -144,10 +144,24 @@ public sealed partial class CompositionRenderer
         if (zoomed)
         {
             var box = focusBox!.Value;
-            double z = Math.Clamp(Math.Min(screen.Height * 0.62 / box.Height, screen.Width * 0.92 / box.Width), 1, 2.6);
+            double z = Math.Clamp(Math.Min(screen.Height * 0.62 / box.Height, screen.Width * 0.92 / box.Width), 1, 2.6), wide = box.Width;
+            // Brought only as close as lets every line then in view fit across the window: a long command above the
+            // line in focus is not cut off at the edge. (Closer shows fewer lines, so a few tries settle it.)
+            for (int pass = 0; pass < 4; pass++)
+            {
+                double half = screen.Height / (2 * z), mid = box.Y + box.Height / 2;
+                wide = box.Width;
+                for (int v = 0; v < visual.Count; v++)
+                    if (Y(v) + lineH > mid - half && Y(v) < mid + half)
+                        wide = Math.Max(wide, (visual[v].Prompt.Length + visual[v].Text.Length) * charW + 20 * U);
+                double fits = Math.Max(1, Math.Min(z, screen.Width * 0.92 / wide));
+                if (fits >= z - 0.001) break;
+                z = fits;
+            }
             double k = VideoPlan.Ease(focusShown);
             double scale = 1 + (z - 1) * k;
-            var from = new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
+            // Centred on the lines in view across, and on the lines in focus up and down.
+            var from = new Point(box.X + wide / 2, box.Y + box.Height / 2);
             var to = new Point(from.X + (screen.X + screen.Width / 2 - from.X) * k, from.Y + (screen.Y + screen.Height / 2 - from.Y) * k);
             var move = new TransformGroup();
             move.Children.Add(new TranslateTransform(-from.X, -from.Y));
@@ -223,22 +237,18 @@ public sealed partial class CompositionRenderer
         var area = ContentArea();
         var note = s.Steps[k].Note;
         double noteRoom = s.Steps.Any(x => x.Note is { Length: > 0 }) ? 70 * U : 0;
+        var whole = area;
+        Rect? codePanel = null;
         if (s.Code is { Length: > 0 })
         {
             var codeBox = new Rect(area.X, area.Y, area.Width * 0.36, area.Height - noteRoom);
-            DrawCodeBeside(dc, s, codeBox, s.Steps[k].CodeLine, since);
+            codePanel = DrawCodeBeside(dc, s, codeBox, s.Steps[k].CodeLine, since);
             area = new Rect(codeBox.Right + 40 * U, area.Y, area.Right - codeBox.Right - 40 * U, area.Height);
         }
         var label = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
         double head = 44 * U;
         var stackBox = new Rect(area.X, area.Y + head, area.Width * 0.42, area.Height - head - noteRoom);
         var heapBox = new Rect(stackBox.Right + 50 * U, stackBox.Y, area.Right - stackBox.Right - 50 * U, stackBox.Height);
-        foreach (var (word, box) in new[] { ("STACK", stackBox), ("HEAP", heapBox) })
-        {
-            var t = Text(word, 22 * U, label, Bold, box.Width, 1);
-            dc.DrawText(t, new Point(box.X, area.Y + (head - t.Height) / 2 - 4 * U));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U), new Point(box.X, area.Y + head - 8 * U), new Point(box.Right, area.Y + head - 8 * U));
-        }
 
         // One size for every step, so nothing jumps: the most rows the stack and the heap ever hold must fit.
         int stackRows = Math.Max(1, states.Max(x => x.Stack.Sum(f => f.Variables.Count + 1)));
@@ -248,6 +258,21 @@ public sealed partial class CompositionRenderer
         double fit = Math.Min(1, Math.Min(stackBox.Height / (stackRows * 48 * U + states.Max(x => x.Stack.Count) * 14 * U),
             heapBox.Height / Math.Max(1, heapSlots * (heapRowsEach * 48 * U + 24 * U))));
         double rowH = 48 * U * fit, font = 25 * U * fit, gap = 14 * U * fit;
+        double slotW = (heapBox.Width - (heapCols - 1) * 30 * U) / heapCols, slotH = heapRowsEach * rowH + 24 * U * fit;
+
+        // The diagram is as tall as the most it ever holds, and sits in the middle of its side, level with the code:
+        // the same place at every step, so nothing jumps.
+        double tallest = states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap;
+        double block = Math.Min(stackBox.Height, Math.Max(tallest, heapSlots * slotH - 24 * U * fit));
+        double groupTop = area.Y + Math.Max(0, (area.Height - noteRoom - head - block) / 2);
+        stackBox = new Rect(stackBox.X, groupTop + head, stackBox.Width, block);
+        heapBox = new Rect(heapBox.X, groupTop + head, heapBox.Width, block);
+        foreach (var (word, box) in new[] { ("STACK", stackBox), ("HEAP", heapBox) })
+        {
+            var t = Text(word, 22 * U, label, Bold, box.Width, 1);
+            dc.DrawText(t, new Point(box.X, groupTop + (head - t.Height) / 2 - 4 * U));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U), new Point(box.X, groupTop + head - 8 * U), new Point(box.Right, groupTop + head - 8 * U));
+        }
 
         // Where each cell's value sits (for arrows), by frame and name or object and field.
         var cellAt = new Dictionary<string, Rect>(StringComparer.Ordinal);
@@ -259,17 +284,16 @@ public sealed partial class CompositionRenderer
             : Cells(before).Select(x => (x.Key, x.Cell.Shown)).Concat(before.Heap.Select(o => ("h:" + o.Id + ".=", o.Value ?? ""))).ToList();
         double flash = before is null ? 0 : Math.Clamp(1 - (since - 1.2) / 0.6, 0, 1);
 
-        // The stack, from the bottom up: the first frame at the bottom, each called one above it. The pile sits at the
-        // top of its side, level with the heap, with room above it for the most frames it ever holds.
-        double tallest = states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap));
-        double y = Math.Min(stackBox.Bottom, stackBox.Y + tallest);
+        // The stack, from the top down, as teaching diagrams draw it: the first frame at the top, each called one
+        // below it. A frame given a new variable grows downward, so nothing above it moves.
+        double y = stackBox.Y;
         for (int fi = 0; fi < state.Stack.Count; fi++)
         {
             var frame = state.Stack[fi];
             var keys = Named(frame.Variables, FramePrefix(fi, frame)).ToList();
             double h = rowH * (frame.Variables.Count + 1);
-            y -= h;
             var box = new Rect(stackBox.X, y, stackBox.Width, h);
+            y += h;
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x94, 0xA3, 0xB8)), 1.5 * U), box, 8 * U, 8 * U);
             var name = Text(frame.Name, font, new SolidColorBrush(Accent), Bold, box.Width - 24 * U, 1);
             dc.DrawText(name, new Point(box.X + 14 * U, box.Y + (rowH - name.Height) / 2));
@@ -280,11 +304,10 @@ public sealed partial class CompositionRenderer
                 string key = keys[v].Key;
                 DrawCell(dc, cell, row, font, Changed(key, cell.Shown, oldCells) ? flash : 0, cellAt, key);
             }
-            y -= gap;
+            y += gap;
         }
 
         // The heap: each object in its own place, kept from step to step.
-        double slotW = (heapBox.Width - (heapCols - 1) * 30 * U) / heapCols, slotH = heapRowsEach * rowH + 24 * U * fit;
         Rect Slot(string id)
         {
             int p = places.ToList().IndexOf(id);
@@ -334,15 +357,20 @@ public sealed partial class CompositionRenderer
             bool moved = before is not null && Changed(key, cell.Shown, oldCells);
             double grow = moved ? VideoPlan.Ease(Math.Clamp(since / 0.45, 0, 1)) : 1;
             var start = new Point(from.X + from.Width / 2, from.Y + from.Height / 2);
-            var end = to.X > start.X ? new Point(to.X, to.Y + rowH / 2) : new Point(to.Right, to.Y + rowH / 2);
+            // Into the object's side as nearly level with the reference as the object allows: a curve up to its top
+            // corner would cut across the values above the reference.
+            double top = to.Y + rowH / 2, level = Math.Clamp(start.Y, top, Math.Max(top, to.Bottom - rowH / 2));
+            var end = to.X > start.X ? new Point(to.X, level) : new Point(to.Right, level);
             DrawReference(dc, start, end, grow, moved && flash > 0);
         }
 
         if (note is { Length: > 0 } words)
         {
             double a = _poster ? 1 : Math.Clamp(since / 0.3, 0, 1);
-            var t = Text(words, 26 * U, Brushes.White, SemiBold, area.Width - 60 * U, 2);
-            var box = new Rect(area.X + (area.Width - t.Width) / 2 - 22 * U, area.Bottom - noteRoom + 10 * U, t.Width + 44 * U, t.Height + 18 * U);
+            // Under the diagram and the code, across the middle, wherever they end.
+            var t = Text(words, 26 * U, Brushes.White, SemiBold, whole.Width - 60 * U, 2);
+            double under = Math.Max(stackBox.Bottom, codePanel?.Bottom ?? 0) + 28 * U;
+            var box = new Rect(whole.X + (whole.Width - t.Width) / 2 - 22 * U, Math.Min(under, whole.Bottom - t.Height - 18 * U), t.Width + 44 * U, t.Height + 18 * U);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
             dc.DrawText(t, new Point(box.X + 22 * U, box.Y + 9 * U));
@@ -470,7 +498,7 @@ public sealed partial class CompositionRenderer
     }
 
     /// <summary>Code beside a diagram: a small dark editor with the line just run marked.</summary>
-    private void DrawCodeBeside(DrawingContext dc, Scene s, Rect box, int? line, double since)
+    private Rect DrawCodeBeside(DrawingContext dc, Scene s, Rect box, int? line, double since)
     {
         var lines = CompositionTimeline.CodeLines(s);
         int longest = Math.Max(20, lines.Max(l => l.Length) + 4);
@@ -491,6 +519,7 @@ public sealed partial class CompositionRenderer
             DrawLaid(dc, number, new Point(x - number.Width - size, y));
             DrawCodeLine(dc, lines[i], new Point(x, y), size, keywords);
         }
+        return panel;
     }
 
     // ------------------------------------------------------------------ a change to code
@@ -680,7 +709,9 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawTerms(DrawingContext dc, double time, int scene)
     {
-        double y = TopMargin(36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
+        // Below the chapter sign when one is showing (the same room the content leaves for it), else near the top.
+        bool signpost = C.Canvas.Signpost && _timeline.ChapterAt(time) is not null;
+        double y = TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
         foreach (var (term, since) in _timeline.TermsAt(time))
         {
             double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((KeyTerms.ShowSeconds - since) / 0.35, 0, 1);

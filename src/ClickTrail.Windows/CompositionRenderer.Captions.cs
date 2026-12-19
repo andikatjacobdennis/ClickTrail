@@ -33,8 +33,11 @@ public sealed partial class CompositionRenderer
     /// <summary>Where captions at the top start: below the chapter sign, if there is one, and the band a vertical video's site covers.</summary>
     private double CaptionTopY => SafeTop + (C.Canvas.Signpost ? 90 * U : 26 * U);
 
+    /// <summary>A caption's left edge, kept so the whole caption is on the frame.</summary>
+    internal double Fit(double x, double w) => Math.Clamp(x, 0, Math.Max(0, _width - w));
+
     /// <summary>The room across the frame for a caption, clear of the watermark and (at the bottom) the presenter.</summary>
-    private (double Left, double Right) CaptionAcross((double Left, double Right)? presenter, bool top)
+    internal (double Left, double Right) CaptionAcross((double Left, double Right)? presenter, bool top)
     {
         double left = 26 * U, right = SafeRight - 26 * U;
         var corner = WatermarkCorner;
@@ -46,8 +49,14 @@ public sealed partial class CompositionRenderer
         }
         if (!top && presenter is { } span)
         {
-            if ((span.Left + span.Right) / 2 < _width / 2) left = Math.Max(left, span.Right + 16 * U);
-            else right = Math.Min(right, span.Left - 16 * U);
+            // Beside the presenter, on the side with more room; over it when a presenter walking across leaves room
+            // for a caption on neither side.
+            double leftRoom = Math.Min(right, span.Left - 16 * U) - left, rightRoom = right - Math.Max(left, span.Right + 16 * U);
+            if (Math.Max(leftRoom, rightRoom) >= _width * 0.3)
+            {
+                if (rightRoom >= leftRoom) left = Math.Max(left, span.Right + 16 * U);
+                else right = Math.Min(right, span.Left - 16 * U);
+            }
         }
         return (left, right);
     }
@@ -216,7 +225,7 @@ public sealed partial class CompositionRenderer
         }
         var emoji = Emojify(t, caption);
         double w = t.Width + padX * 2, h = t.Height + padY * 2;
-        double x = Math.Max(left, Math.Min((_width - w) / 2, right - w));
+        double x = Fit(Math.Max(left, Math.Min((_width - w) / 2, right - w)), w);
         var box = new Rect(x, top ? CaptionTopY : SafeBottom - h - 26 * U, w, h);
         var origin = new Point(box.X + padX - (t.MaxTextWidth - t.Width) / 2, box.Y + padY);
         if (look.Preset == CaptionPreset.Box)
@@ -345,7 +354,7 @@ public sealed partial class CompositionRenderer
         var placed = LayOut(words, space, widest, 2, out var widths);
         double lineHeight = words[0].Height, blockWidth = widths.Max(), blockHeight = widths.Count * lineHeight;
         double w = blockWidth + padX * 2, h = blockHeight + padY * 2;
-        double bx = Math.Max(left, Math.Min((_width - w) / 2, right - w));
+        double bx = Fit(Math.Max(left, Math.Min((_width - w) / 2, right - w)), w);
         var box = new Rect(bx, top ? CaptionTopY : SafeBottom - h - 26 * U, w, h);
         if (look.Preset == CaptionPreset.Box)
             dc.DrawRoundedRectangle(new SolidColorBrush(ColourOf(look.Background, Color.FromArgb(0xC8, 0x10, 0x13, 0x1C))), null, box, 14 * U, 14 * U);

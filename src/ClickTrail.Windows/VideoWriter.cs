@@ -54,10 +54,14 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             string? picture = spec.Image;
             PixelPoint? focus = null;
+            List<Rect>? hidden = null;
             if (picture is null && spec.Scene is int n && n >= 1 && n <= composition.Scenes.Count)
             {
                 var scene = composition.Scenes[n - 1];
                 picture = scene.Kind == SceneKind.Step ? (scene.Step is int step && screenshots.TryGetValue(step, out var shot) ? shot : null) : scene.Image;
+                // Whatever the scene blurs at any moment stays blurred in its thumbnail.
+                hidden = scene.Overlays.Where(o => o.Type == OverlayType.Blur && o.Width is > 0 && o.Height is > 0)
+                    .Select(o => new Rect(o.X ?? 0, o.Y ?? 0, o.Width!.Value, o.Height!.Value)).ToList();
                 if (picture is not null && ImageSize(picture) is { } size)
                 {
                     PixelPoint? click = scene.Step is int s && session?.Steps.FirstOrDefault(x => x.Number == s) is { } recorded
@@ -66,7 +70,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                     focus = timeline.Focus(n - 1, new ViewRect(0, 0, size.Width, size.Height), click);
                 }
             }
-            made.Add(ThumbnailMaker.Make(composition, spec, picture, focus, out var note));
+            made.Add(ThumbnailMaker.Make(composition, spec, picture, focus, out var note, hidden));
             if (note is not null) notes.Add($"Thumbnail {made.Count}: {note}");
         }
         return made;

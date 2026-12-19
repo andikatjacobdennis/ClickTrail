@@ -29,10 +29,11 @@ public static class ThumbnailMaker
     /// <paramref name="focus"/> is where to crop it around when the spec gives no crop. <paramref name="note"/> says
     /// when the words will be hard to read at list size.
     /// </summary>
-    public static byte[] Make(VideoComposition c, ThumbnailSpec spec, string? picture, PixelPoint? focus, out string? note)
+    public static byte[] Make(VideoComposition c, ThumbnailSpec spec, string? picture, PixelPoint? focus, out string? note,
+        IReadOnlyList<Rect>? hidden = null)
     {
         string? found = null;
-        var png = OnSta(() => Draw(c, spec, picture, focus, out found));
+        var png = OnSta(() => Draw(c, spec, picture, focus, hidden, out found));
         note = found;
         return png;
     }
@@ -40,7 +41,7 @@ public static class ThumbnailMaker
     /// <summary>A sheet with each thumbnail large and at the sizes it is seen at in lists, one row each.</summary>
     public static byte[] CompareSheet(IReadOnlyList<byte[]> thumbnails) => OnSta(() => Sheet(thumbnails));
 
-    private static byte[] Draw(VideoComposition c, ThumbnailSpec spec, string? picturePath, PixelPoint? focus, out string? note)
+    private static byte[] Draw(VideoComposition c, ThumbnailSpec spec, string? picturePath, PixelPoint? focus, IReadOnlyList<Rect>? hidden, out string? note)
     {
         note = null;
         var background = Colour(c.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
@@ -49,6 +50,8 @@ public static class ThumbnailMaker
         var ink = Colour(spec.Color, Colors.White);
         var outline = Colour(spec.Outline, Color.FromRgb(0x0B, 0x0F, 0x19));
         var picture = picturePath is null ? null : Load(picturePath);
+        // What the video blurs, the thumbnail blurs too: it is the picture most people see.
+        if (picture is not null && hidden is { Count: > 0 }) picture = Hidden(picture, hidden);
 
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
@@ -208,6 +211,36 @@ public static class ThumbnailMaker
         var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         frame.Freeze();
         return frame;
+    }
+
+    /// <summary>
+    /// The picture with each area (in its pixels) made into blocks of about 14 pixels, as the video's blur shows it.
+    /// </summary>
+    internal static BitmapSource Hidden(BitmapSource picture, IReadOnlyList<Rect> areas)
+    {
+        int w = picture.PixelWidth, h = picture.PixelHeight;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(picture, new Rect(0, 0, w, h));
+            foreach (var a in areas)
+            {
+                int x = (int)Math.Clamp(Math.Floor(a.X), 0, w), y = (int)Math.Clamp(Math.Floor(a.Y), 0, h);
+                int aw = (int)Math.Min(w - x, Math.Ceiling(a.Right) - x), ah = (int)Math.Min(h - y, Math.Ceiling(a.Bottom) - y);
+                if (aw < 1 || ah < 1) continue;
+                double k = Math.Max(1.0 / Math.Max(aw, ah), 1.0 / 14);
+                var small = new TransformedBitmap(new CroppedBitmap(picture, new Int32Rect(x, y, aw, ah)),
+                    new ScaleTransform(Math.Max(k, 1.0 / aw), Math.Max(k, 1.0 / ah)));
+                var group = new DrawingGroup();
+                RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.NearestNeighbor);
+                using (var g = group.Open()) g.DrawImage(small, new Rect(x, y, aw, ah));
+                dc.DrawDrawing(group);
+            }
+        }
+        var made = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        made.Render(visual);
+        made.Freeze();
+        return made;
     }
 
     private static BitmapSource? Load(string path)

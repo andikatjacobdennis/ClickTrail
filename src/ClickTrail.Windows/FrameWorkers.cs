@@ -61,6 +61,12 @@ internal sealed class FrameWorkers : IDisposable
 
     public int Reused => _drawers.Sum(d => d.Reused);
 
+    /// <summary>Every drawer stops taking frames: those waiting are given up at once (a stopped render ends quickly).</summary>
+    public void BeginStop()
+    {
+        foreach (var d in _drawers) d.BeginStop();
+    }
+
     public void Dispose()
     {
         // All are told to stop first, so they wind down together rather than one after another.

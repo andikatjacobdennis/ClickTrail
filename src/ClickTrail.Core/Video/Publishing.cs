@@ -143,14 +143,29 @@ public static class PublishSheet
     /// <summary>The times to set the video site's cards to, in order.</summary>
     public static IReadOnlyList<(double At, string Text, string? Link)> CardTimes(VideoComposition c, CompositionTimeline t) =>
         (c.Cards ?? new List<CardCue>())
-            .Select(k => (At: k.Scene is int n && n >= 1 && n <= t.Starts.Count ? t.Starts[n - 1] + k.At : k.At, k.Text.Trim(), k.Link))
+            .Select(k => (At: k.Scene is int n && SceneIndex(t, n) is int i ? t.Starts[i] + k.At : k.At, k.Text.Trim(), k.Link))
             .OrderBy(k => k.At).ToList();
+
+    /// <summary>
+    /// Where scene <paramref name="number"/> (counted from 1, as written) is in the video made: a hook before it or a
+    /// recap card moves it. The hook's clip of a scene is not the scene.
+    /// </summary>
+    internal static int? SceneIndex(CompositionTimeline t, int number)
+    {
+        var scenes = t.Composition.Scenes;
+        bool moved = scenes.Any(s => s.Number is not null);
+        for (int i = 0; i < scenes.Count; i++)
+            if (moved ? scenes[i].Number == number && scenes[i].CutAt is null : i + 1 == number) return i;
+        return null;
+    }
 
     /// <summary>When the end screen shows: the closing card laid out for it, if the video has one.</summary>
     public static (double Start, double End)? EndScreen(VideoComposition c, CompositionTimeline t)
     {
-        for (int i = c.Scenes.Count - 1; i >= 0; i--)
-            if (c.Scenes[i] is { Kind: SceneKind.Card, Layout: CardLayout.EndScreen })
+        // The scenes of the video made, which a hook or a recap may have moved.
+        var made = t.Composition.Scenes;
+        for (int i = made.Count - 1; i >= 0; i--)
+            if (made[i] is { Kind: SceneKind.Card, Layout: CardLayout.EndScreen })
                 return (t.Starts[i], t.Starts[i] + t.Lengths[i]);
         return null;
     }

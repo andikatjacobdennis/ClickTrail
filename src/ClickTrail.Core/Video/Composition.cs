@@ -113,6 +113,18 @@ public sealed class VideoComposition
             foreach (var key in said.Where(p => p.Value is null).Select(p => p.Key).ToList()) said.Remove(key);
         c.Terms?.RemoveAll(t => t is null);
         foreach (var term in c.Terms ?? new()) { term.Term ??= ""; term.Meaning ??= ""; }
+        // The same for the video's own lists: tags, credits, links, cards, thumbnails, speakers and languages.
+        c.Tags?.RemoveAll(t => t is null);
+        c.Credits?.RemoveAll(t => t is null);
+        c.Links?.RemoveAll(l => l is null);
+        foreach (var l in c.Links ?? new()) { l.Text ??= ""; l.Url ??= ""; }
+        c.Cards?.RemoveAll(k => k is null);
+        foreach (var k in c.Cards ?? new()) k.Text ??= "";
+        c.Thumbnails?.RemoveAll(t => t is null);
+        c.Speakers?.RemoveAll(s => s is null);
+        foreach (var s in c.Speakers ?? new()) s.Name ??= "";
+        c.Languages?.RemoveAll(l => l is null);
+        foreach (var l in c.Languages ?? new()) l.Code ??= "";
         c.Scenes ??= new();
         c.Scenes.RemoveAll(s => s is null);
         foreach (var s in c.Scenes)
@@ -1318,6 +1330,8 @@ public sealed class CompositionTimeline
                 // picture on while the next voice begins; otherwise the scene lasts until its voice ends, then pauses.
                 length = Math.Max(length, carry > 0 ? voice + said - carry : voice + said + pause + nextEarly);
             }
+            // A scene with nothing to say still waits for the next voice when it starts early (a J-cut).
+            else length = Math.Max(length, nextEarly);
             // A description is said after the narration.
             if (Extra.Described?.TryGetValue(i, out var described) == true)
                 length = Math.Max(length, DescriptionAt(voice, i, narrationSeconds) + described + pause);
@@ -1355,8 +1369,9 @@ public sealed class CompositionTimeline
             if (i == 0 || choice != playing) { playing = choice; pieceStart = t; }
             if (composition.Canvas.CutsOnBeat && i + 1 < composition.Scenes.Count && BeatOf(composition, choice, pieceStart, musicBeat) is var (origin, beat))
                 length = Beats.Next(t + length, origin, beat) - t;
-            // The voice still to come after the picture changes, and its pause: the next voice waits for both.
-            carried = said > 0 ? Math.Max(0, voice + said + pause - length) : 0;
+            // The voice still to come after the picture changes, and its pause: the next voice waits for both. A
+            // clip's voice stops at its cut; a voice carried over a scene with nothing to say carries on into the next.
+            carried = said > 0 ? (s.CutAt is null ? Math.Max(0, voice + said + pause - length) : 0) : Math.Max(0, carried - length);
             starts.Add(t);
             lengths.Add(length);
             t += length;
@@ -1795,11 +1810,15 @@ public sealed class CompositionTimeline
         return at;
     }
 
-    /// <summary>How visible an overlay is at <paramref name="local"/>: fades in and out over a fifth of a second.</summary>
+    /// <summary>
+    /// How visible an overlay is at <paramref name="local"/>: fades in and out over a fifth of a second. A blur hides
+    /// something private, so it never fades: it covers the scene's first frame, and the last one a transition shows.
+    /// </summary>
     public double OverlayOpacity(int scene, Overlay o, double local)
     {
         double end = o.End ?? Lengths[scene];
         if (local < o.Start || local > end) return 0;
+        if (o.Type == OverlayType.Blur) return 1;
         return Math.Clamp((local - o.Start) / 0.2, 0, 1) * Math.Clamp((end - local) / 0.2, 0, 1);
     }
 

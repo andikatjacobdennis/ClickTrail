@@ -63,7 +63,7 @@ public sealed partial class CompositionRenderer : IDisposable
     public Task<byte[]> RenderAsync(int frame)
     {
         var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _work.Add(() =>
+        if (!TryQueue(() =>
         {
             // Stopping: frames still queued are given up rather than drawn for nobody.
             if (_stopping) { tcs.SetCanceled(); return; }
@@ -76,7 +76,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 tcs.SetResult(Paint(built ?? Build(time, ReuseRepeats), time));
             }
             catch (Exception ex) { tcs.SetException(ex); }
-        });
+        })) tcs.TrySetCanceled();
         return tcs.Task;
     }
 
@@ -89,13 +89,24 @@ public sealed partial class CompositionRenderer : IDisposable
     public Task<byte[]?> DescribeAsync(int frame)
     {
         var tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _work.Add(() =>
+        if (!TryQueue(() =>
         {
             if (_stopping) { tcs.SetCanceled(); return; }
             try { tcs.SetResult(Describe(frame)); }
             catch (Exception ex) { tcs.SetException(ex); }
-        });
+        })) tcs.TrySetCanceled();
         return tcs.Task;
+    }
+
+    /// <summary>
+    /// Hands a job to the drawer's thread; false once it has been told to stop (a render cancelled while the encoder
+    /// was still asking for frames): the frame is then cancelled, not failed.
+    /// </summary>
+    private bool TryQueue(Action job)
+    {
+        if (_stopping) return false;
+        try { _work.Add(job); return true; }
+        catch (InvalidOperationException) { return false; }
     }
 
     /// <summary>Lets go of drawings kept for frames <paramref name="from"/> to <paramref name="to"/> (not included): they will not be painted.</summary>
@@ -928,6 +939,10 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     public BitmapSource Enlarged(BitmapSource image, int k)
     {
+        // Within a memory budget: no copy over MaxEnlargedBytes (a 4K screenshot is enlarged at most twice), and the
+        // copies kept add up to at most twice that. Drawn in the same place, a smaller copy is only a little softer.
+        long each = (long)image.PixelWidth * image.PixelHeight * 4;
+        while (k >= 2 && each * k * k > EnlargedBudget) k--;
         if (k < 2) return image;
         int found = _enlarged.FindIndex(e => ReferenceEquals(e.From, image) && e.By == k);
         if (found >= 0)
@@ -955,9 +970,37 @@ public sealed partial class CompositionRenderer : IDisposable
         var big = BitmapSource.Create(W, h * k, image.DpiX * k, image.DpiY * k, src.Format, null, to, W * 4);
         big.Freeze();
         _enlarged.Insert(0, (image, k, big));
-        if (_enlarged.Count > 3) _enlarged.RemoveAt(3);
+        long kept = 0;
+        for (int i = 0; i < _enlarged.Count; i++)
+        {
+            kept += (long)_enlarged[i].Big.PixelWidth * _enlarged[i].Big.PixelHeight * 4;
+            if (i >= 3 || (i > 0 && kept > 2 * EnlargedBudget))
+            {
+                _enlarged.RemoveRange(i, _enlarged.Count - i);
+                break;
+            }
+        }
         return big;
     }
+
+    /// <summary>The largest enlarged copy of a screenshot made (bytes).</summary>
+    internal const long MaxEnlargedBytes = 160L * 1024 * 1024;
+
+    /// <summary>The largest enlarged copy allowed (bytes); <see cref="MaxEnlargedBytes"/> unless a test sets it lower.</summary>
+    internal long EnlargedBudget { get; set; } = MaxEnlargedBytes;
+
+    /// <summary>
+    /// Where a line meets the side of a box: kept 8 pixels inside its top and bottom edges, or in its middle when the
+    /// box is shorter than that (a small canvas).
+    /// </summary>
+    internal static double EdgeInside(double y, Rect box)
+    {
+        double m = Math.Min(8, box.Height / 2);
+        return Math.Clamp(y, box.Top + m, box.Bottom - m);
+    }
+
+    /// <summary>How many enlarged copies are kept now, and their bytes (for tests).</summary>
+    internal (int Count, long Bytes) EnlargedKept => (_enlarged.Count, _enlarged.Sum(e => (long)e.Big.PixelWidth * e.Big.PixelHeight * 4));
 
     /// <summary>The most a screenshot is enlarged (at 1080p) before its text starts to look soft.</summary>
     public const double MaxEnlarge = 1.25;
@@ -2361,8 +2404,8 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         // Mostly beside: out of the side, across to half way, up or down, then into the side of the other box. Lines to
         // a column of boxes share the same upright, like a bus, and never cut through a box in the column.
-        double yStart = Math.Clamp(f.Y + offset, from.Top + 8, from.Bottom - 8);
-        double yEnd = Math.Clamp(t.Y + offset, to.Top + 8, to.Bottom - 8);
+        double yStart = EdgeInside(f.Y + offset, from);
+        double yEnd = EdgeInside(t.Y + offset, to);
         double xStart = t.X > f.X ? from.Right : from.Left;
         double xEnd = t.X > f.X ? to.Left : to.Right;
         double midX = (xStart + xEnd) / 2;

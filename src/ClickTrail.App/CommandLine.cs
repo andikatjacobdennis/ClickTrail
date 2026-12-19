@@ -255,21 +255,22 @@ internal static class CommandLine
                     if (preset is not null || reshape is not null || cut is not null)
                         c = studio.ForDelivery(c, new DeliveryChoice(preset, reshape, cut), out notes);
                     var result = studio.RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
-                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
+                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC(), source: Path.GetFullPath(input)).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
                 }
                 case "compile":
                 {
                     if (input is null || !File.Exists(input)) return Print("Name an existing compilation (.json) to render.", Usage);
                     if (output is null) return Print("Add --out <file.mp4>.", Usage);
-                    if (!policy.AllowsFormat("mp4")) return Print("Your organisation does not allow saving videos.", Failed);
+                    if (!policy.AllowsFormat(Path.GetExtension(output).TrimStart('.').ToLowerInvariant()))
+                        return Print("Your organisation does not allow saving this type.", Failed);
                     var list = Core.Video.CompileList.FromJson(File.ReadAllText(input));
                     var notes = new List<string>();
                     var c = Core.Video.Compiler.Join(list, Path.GetDirectoryName(Path.GetFullPath(input))!, notes);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The joined video has problems:\n• " + string.Join("\n• ", problems), Failed);
                     var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
-                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
+                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC()).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
                 }
                 case "playlist":
@@ -281,7 +282,7 @@ internal static class CommandLine
                     // Pictures and recordings named in the playlist are found next to it, as for a single video.
                     foreach (var video in playlist.Videos) video.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var made = new VideoStudio(VideoWriter()).RenderPlaylistAsync(playlist, output, overwrite,
-                        new Progress<string>(m => Console.Error.WriteLine(m)), new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
+                        new Progress<string>(m => Console.Error.WriteLine(m)), new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC()).GetAwaiter().GetResult();
                     return Print($"Saved {made.Count} videos in {Path.GetFullPath(output)}");
                 }
                 default:
@@ -293,6 +294,27 @@ internal static class CommandLine
         {
             return Print("The video could not be made: " + ex.Message, Failed);
         }
+        catch (OperationCanceledException)
+        {
+            return Print("Stopped. The video was not saved, and nothing half made was left.", Failed);
+        }
+    }
+
+    /// <summary>
+    /// A token Ctrl+C cancels: a render stops cleanly, taking away what it had begun, rather than the program being
+    /// ended in the middle of writing. A second Ctrl+C ends it at once.
+    /// </summary>
+    private static CancellationToken StopOnCtrlC()
+    {
+        var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            if (stop.IsCancellationRequested) return;
+            e.Cancel = true;
+            Console.Error.WriteLine("Stopping… (Ctrl+C again to end at once)");
+            stop.Cancel();
+        };
+        return stop.Token;
     }
 
     // ------------------------------------------------------------------ mcp
@@ -330,7 +352,7 @@ internal static class CommandLine
         var server = new McpServer(new Windows.SystemTextRecognizer(), () => recent.Items,
             (settings.Current.Privacy ?? PrivacyOptions.Defaults).CustomTerms, allowUnchecked, Version(),
             new VideoStudio(VideoWriter()), AllPersonas, Core.Video.VideoTemplates.DefaultFolder,
-            ui, allowUi ? RunRecorderAsync : null);
+            ui, allowUi ? RunRecorderAsync : null, Windows.PolicyReader.Read());
         try
         {
             server.RunAsync(input, output).GetAwaiter().GetResult();

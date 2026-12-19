@@ -34,8 +34,10 @@ public sealed class McpServer
     public McpServer(ITextRecognizer? ocr, Func<IEnumerable<string>> knownProjects, IReadOnlyList<string>? customTerms = null,
         bool allowUncheckedScreenshots = false, string version = "2.0.0", VideoStudio? studio = null,
         Func<IReadOnlyList<Core.Video.Persona>>? personas = null, string? templateFolder = null,
-        IUiControl? ui = null, Func<string[], CancellationToken, Task<int>>? runRecorder = null)
+        IUiControl? ui = null, Func<string[], CancellationToken, Task<int>>? runRecorder = null,
+        Core.Settings.OrganizationPolicy? policy = null)
     {
+        _policy = policy ?? Core.Settings.OrganizationPolicy.None;
         _ui = ui;
         _runRecorder = runRecorder;
         _studio = studio;
@@ -105,7 +107,8 @@ public sealed class McpServer
                 var method = MethodOf(request);
                 if (method == "notifications/cancelled")
                 {
-                    if (request!["params"]?["requestId"] is { } cancelled && calls.TryGetValue(cancelled.ToJsonString(), out var running))
+                    // "params" may be anything a client sends: only an object names a request to stop.
+                    if ((request!["params"] as JsonObject)?["requestId"] is { } cancelled && calls.TryGetValue(cancelled.ToJsonString(), out var running))
                         try { running.Cancel(); } catch (ObjectDisposedException) { /* just finished */ }
                     continue;
                 }
@@ -478,7 +481,14 @@ public sealed class McpServer
         return Text(message);
     }
 
-    private static int? OptionalInt(JsonObject args, string name) => args[name] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+    /// <summary>
+    /// A whole number given as a number or as text ("12"); left out or null, none. Anything else is refused rather
+    /// than ignored, so a cut asked for is never quietly dropped for the whole video.
+    /// </summary>
+    private static int? OptionalInt(JsonObject args, string name) =>
+        OptionalNumber(args, name) is not { } n ? null
+        : n == Math.Floor(n) && n >= int.MinValue && n <= int.MaxValue ? (int)n
+        : throw new ArgumentException($"\"{name}\" must be a whole number.");
 
     private JsonObject UiClick(JsonObject args)
     {
@@ -625,12 +635,8 @@ public sealed class McpServer
         var notes = new List<string>();
         if (delivery is not null) composition = Studio.ForDelivery(composition, delivery, out notes, ct);
         var result = await Studio.RenderVideoAsync(composition, CheckedOutput(output), overwrite, null, ct).ConfigureAwait(false);
-        var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
-        var other = (composition.Languages ?? new List<Core.Video.LanguageLayer>()).Select(l => "." + l.Code).Append(".described")
-            .SelectMany(tag => new[] { tag + ".m4a", tag + ".srt", tag + ".vtt" });
-        var extras = new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".glossary.txt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt",
-                ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" }
-            .Concat(other).Select(e => stem + e).Where(File.Exists);
+        // The files this render wrote, and no others (not those an earlier render of the name left).
+        var extras = result.Files ?? Array.Empty<string>();
         return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + string.Concat(notes.Select(n => "\n" + n))
                     + (result.Note is { } note ? "\n" + note : ""));
     }
@@ -681,7 +687,15 @@ public sealed class McpServer
         return preset is null && shape is null && cut is null && teaser is null ? null : new DeliveryChoice(preset, shape, cut, teaser);
     }
 
-    private static double? OptionalNumber(JsonObject args, string name) => args[name] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+    private static double? OptionalNumber(JsonObject args, string name) => args[name] switch
+    {
+        null => null,
+        JsonValue v when v.TryGetValue<double>(out var d) && double.IsFinite(d) => d,
+        JsonValue v when v.TryGetValue<string>(out var s) && string.IsNullOrWhiteSpace(s) => null,
+        JsonValue v when v.TryGetValue<string>(out var s)
+            && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) => parsed,
+        _ => throw new ArgumentException($"\"{name}\" must be a number."),
+    };
 
     private async Task<JsonObject> RenderPlaylistAsync(string json, string folder, bool overwrite, CancellationToken ct)
     {
@@ -689,16 +703,21 @@ public sealed class McpServer
         var problems = playlist.Validate().ToList();
         if (problems.Count > 0) return ToolError("Fix these and render again:\n• " + string.Join("\n• ", problems));
         if (!Path.IsPathFullyQualified(folder)) throw new ArgumentException("\"folder\" must be a full path.");
+        if (!_policy.AllowsFormat("mp4")) throw new ArgumentException("Your organisation does not allow saving videos.");
         var made = await Studio.RenderPlaylistAsync(playlist, folder, overwrite, null, ct: ct).ConfigureAwait(false);
         return Text($"Saved {made.Count} videos in {Path.GetFullPath(folder)}:\n" +
                     string.Join("\n", made.Select(v => $"{v.Number}. {v.Title}: {v.Video}")) + "\n" + Path.Combine(Path.GetFullPath(folder), "playlist.md"));
     }
 
-    private static string CheckedOutput(string output)
+    /// <summary>The organisation's rules: which kinds of file may be saved.</summary>
+    private readonly Core.Settings.OrganizationPolicy _policy;
+
+    private string CheckedOutput(string output)
     {
         if (!Path.IsPathFullyQualified(output)) throw new ArgumentException("\"output\" must be a full path.");
         var ext = Path.GetExtension(output).ToLowerInvariant();
         if (ext is not (".mp4" or ".wav")) throw new ArgumentException("\"output\" must end in .mp4 or .wav.");
+        if (!_policy.AllowsFormat(ext.TrimStart('.'))) throw new ArgumentException("Your organisation does not allow saving this type of file.");
         if (Path.GetDirectoryName(output) is not { } dir || !Directory.Exists(dir)) throw new ArgumentException("The folder for \"output\" does not exist.");
         return output;
     }

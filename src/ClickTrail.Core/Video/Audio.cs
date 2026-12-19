@@ -342,12 +342,20 @@ public static class CompositionSound
                 effects[2 * (at + k) + 1] += sound[k] * right;
             }
         }
-        void AddSpeech(float[] sound, double seconds)
+        // Speech, stopped (with a quick fade) at a clip's cut when it would run on past it.
+        void AddSpeech(float[] sound, double seconds, double? until = null)
         {
             var (from, to, at) = Span(sound.Length, seconds);
+            int fade = 0;
+            if (until is { } cut && (long)Math.Floor(cut * rate) - at is var stop && stop < to)
+            {
+                to = (int)Math.Max(from, stop);
+                fade = Math.Min(rate * 3 / 20, to - from);
+            }
             for (int k = from; k < to; k++)
             {
-                voice[at + k] += sound[k];
+                float gain = fade > 0 && k >= to - fade ? (to - k) / (float)fade : 1;
+                voice[at + k] += sound[k] * gain;
                 speaking[at + k] = true;
             }
         }
@@ -358,27 +366,40 @@ public static class CompositionSound
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var scene = c.Scenes[i];
-            double start = timeline.Starts[i];
+            double start = timeline.Starts[i], end = start + timeline.Lengths[i];
+            // A clip of a scene (a cold open, a teaser) is heard only while it shows: sounds of the action before its
+            // first moment or after its cut are left out, and its voice stops at the cut.
+            bool clip = scene.CutAt is not null || scene.ActionFrom is not null;
+            bool Heard(double at) => !clip || (at >= start - 0.001 && at < end);
             if (narrations.TryGetValue(i, out var speech))
-                AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + timeline.VoiceStart(i));
+                AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + timeline.VoiceStart(i),
+                    scene.CutAt is not null ? end : null);
             if (descriptions?.TryGetValue(i, out var description) == true)
                 AddSpeech(Voiced(description.Normalize(), c.Voice, rate), start + timeline.DescriptionStart(i));
             int keyIndex = 0;
             double keys = follow ? KeysPan(timeline, i) : 0;
             // Sounds of the action are heard when it is seen: later after a freeze, closer together when sped up.
             double Seen(double action) => start + timeline.SeenTime(i, action);
-            foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), Seen(at0), keys);
+            foreach (var at0 in timeline.KeyTimes(i))
+            {
+                var key = SoundTrack.Key(keyIndex++);
+                if (Heard(Seen(at0))) Add(key, Seen(at0), keys);
+            }
             // A countdown ticks once a second, like a clock, and a soft chime says time is up.
             foreach (var mark in timeline.Countdowns(i))
             {
                 double from = start + mark.Start;
                 for (int second = 0; second < (int)Math.Ceiling(mark.Seconds); second++)
-                    Add(second % 2 == 0 ? Made("tick", () => Tick(rate, true)) : Made("tock", () => Tick(rate, false)), from + second);
-                Add(Made("chime", () => Chime(rate)), from + mark.Seconds);
+                    if (Heard(from + second)) Add(second % 2 == 0 ? Made("tick", () => Tick(rate, true)) : Made("tock", () => Tick(rate, false)), from + second);
+                if (Heard(from + mark.Seconds)) Add(Made("chime", () => Chime(rate)), from + mark.Seconds);
             }
             if (c.Voice.Effects)
                 foreach (var (when, effect, pan) in EffectPlaces(timeline, i))
-                    Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, Seen(when)), follow ? pan : 0);
+                {
+                    // The whoosh goes with the transition, as seen; a pop goes with its overlay, in the action.
+                    if (effect == SoundEffect.Whoosh) Add(Made("whoosh", () => Whoosh(rate)), Math.Max(0, start + when));
+                    else if (Heard(Seen(when))) Add(Made("pop", () => Pop(rate)), Math.Max(0, Seen(when)), follow ? pan : 0);
+                }
             foreach (var placed in scene.Sounds)
             {
                 float[]? sound = placed.Effect is { Length: > 0 } name
@@ -386,16 +407,16 @@ public static class CompositionSound
                     : placed.File is { Length: > 0 } file && soundFiles?.TryGetValue(file, out var recorded) == true
                         ? Made("file:" + file, () => ToFloat(recorded.Resample(rate).Samples))
                         : null;
-                if (sound is { Length: > 0 }) Add(sound, Seen(placed.At), placed.Pan ?? 0, placed.Volume);
+                if (sound is { Length: > 0 } && Heard(Seen(placed.At))) Add(sound, Seen(placed.At), placed.Pan ?? 0, placed.Volume);
             }
             if (!c.Voice.ClickSounds) continue;
             // The mouse is heard at each ripple and each press of the hand (as ClickTimes lists them), from where it is.
             var click = Made("click", () => SoundTrack.Click(c.Voice.ClickVolume));
             foreach (var o in scene.Overlays.Where(o => o.Type == OverlayType.Ripple))
-                Add(click, Seen(o.Start), follow ? timeline.PanOf(i, o.X) : 0);
+                if (Heard(Seen(o.Start))) Add(click, Seen(o.Start), follow ? timeline.PanOf(i, o.X) : 0);
             if (timeline.Hands[i] is { Visible: true } hand)
                 foreach (var press in hand.Presses)
-                    Add(click, Seen(press), follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
+                    if (Heard(Seen(press))) Add(click, Seen(press), follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
         }
         var layer = c.Music ?? new MusicLayer();
         if (MusicPlan(timeline, music, rate, length) is { } bed)

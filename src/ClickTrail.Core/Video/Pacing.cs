@@ -352,6 +352,8 @@ public static class Restructure
             hook.Role = null;
             hook.Chapter = composition.Scenes.Any(s => s.Chapter is { Length: > 0 }) ? "Coming up" : null;
             hook.Transition = TransitionKind.Cut;
+            hook.VoiceEarly = null;   // the video starts with it, and it is cut before any voice could carry on
+            hook.VoiceCarry = null;
             hook.Label = open.Label ?? "Coming up";
             // The intro after the hook comes in with a quick zoom.
             if (c.Scenes[0].Transition == TransitionKind.Cut) c.Scenes[0].Transition = TransitionKind.Zoom;
@@ -373,7 +375,8 @@ public static class Restructure
         double each = Math.Clamp(recap.PointSeconds, 0.4, 5);
         var card = new Scene
         {
-            Kind = SceneKind.Card, Layout = CardLayout.Left, Title = recap.Title, Chapter = "Recap",
+            // Made here, it has no recording of yours: scene-NN of its place is another scene's.
+            Kind = SceneKind.Card, Layout = CardLayout.Left, Title = recap.Title, Chapter = "Recap", NoRecording = true,
             Seconds = 1.2 + each * chapters.Count + 1.5,
             Points = chapters.Select((x, k) => new CardPoint { Text = x, Start = recap.Say ? null : 0.8 + each * k }).ToList(),
         };
@@ -403,7 +406,7 @@ public static class Teaser
         double each = Math.Clamp(secondsEach, 1.5, 8);
         var scenes = new List<Scene>
         {
-            new() { Kind = SceneKind.Card, Title = c.Title ?? "Coming soon", Seconds = 2, Transition = TransitionKind.Cut },
+            new() { Kind = SceneKind.Card, Title = c.Title ?? "Coming soon", Seconds = 2, Transition = TransitionKind.Cut, NoRecording = true },
         };
         foreach (var (index, name) in chapters)
         {
@@ -425,9 +428,12 @@ public static class Teaser
             s.Role = null;
             s.Label = name;
             s.Transition = TransitionKind.Zoom;
+            // Without its words, a clip has no voice to start early or carry on.
+            s.VoiceEarly = null;
+            s.VoiceCarry = null;
             scenes.Add(s);
         }
-        scenes.Add(new Scene { Kind = SceneKind.Card, Role = "outro", Title = "Watch the full lesson", Subtitle = c.Title, Seconds = 2.5, Transition = TransitionKind.Zoom });
+        scenes.Add(new Scene { Kind = SceneKind.Card, Role = "outro", Title = "Watch the full lesson", Subtitle = c.Title, Seconds = 2.5, Transition = TransitionKind.Zoom, NoRecording = true });
         c.Scenes = scenes;
         c.Canvas.Captions = false;
         c.ColdOpen = null;

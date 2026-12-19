@@ -75,7 +75,7 @@ public static class VideoTemplates
             Brand = new BrandLayer { Accent = "#2563EB" },
             Transition = TransitionKind.Slide,
             Intro = new TemplateCard { Title = "{title}", Subtitle = "{description}", Seconds = 3.5 },
-            Outro = new TemplateCard { Title = "You're all set", Subtitle = "{channel}", Seconds = 3.5 },
+            Outro = new TemplateCard { Title = "You are ready", Subtitle = "{channel}", Seconds = 3.5 },
             Section = new TemplateCard { Seconds = 2.5 },
         },
         new VideoTemplate
@@ -105,7 +105,7 @@ public static class VideoTemplates
             Brand = new BrandLayer { Accent = "#F97316" },
             Transition = TransitionKind.Slide,
             Intro = new TemplateCard { Title = "{title}", Subtitle = "{series}", Seconds = 3.5 },
-            Outro = new TemplateCard { Title = "Practice makes perfect", Subtitle = "Next class: {next}", Seconds = 4 },
+            Outro = new TemplateCard { Title = "Now try it yourself", Subtitle = "Next class: {next}", Seconds = 4 },
             Section = new TemplateCard { Seconds = 2.5, Animation = CardAnimation.Zoom },
         },
         new VideoTemplate

@@ -85,8 +85,9 @@ public sealed class VideoStudio
     }
 
     /// <summary>Renders one composition to an .mp4 (with chapters, subtitles, description times and its .video.json beside it) or a .wav.</summary>
+    /// <param name="source">The file the composition was read from, if any: never written over.</param>
     public async Task<ExportResult> RenderVideoAsync(VideoComposition composition, string output, bool overwrite,
-        IProgress<int>? progress = null, CancellationToken ct = default)
+        IProgress<int>? progress = null, CancellationToken ct = default, string? source = null)
     {
         var format = Path.GetExtension(output).ToLowerInvariant() switch
         {
@@ -111,7 +112,7 @@ public sealed class VideoStudio
                 store.Create(session);
             }
             var exporter = new RecordingExporter(store, _video);
-            return await exporter.ExportAsync(new ExportRequest(session, output, format, overwrite, Composition: composition), progress, ct).ConfigureAwait(false);
+            return await exporter.ExportAsync(new ExportRequest(session, output, format, overwrite, Composition: composition, Source: source), progress, ct).ConfigureAwait(false);
         }
         finally
         {

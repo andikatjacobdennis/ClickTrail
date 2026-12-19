@@ -125,9 +125,24 @@ public static class DeliveryPresets
     }
 
     /// <summary>A separate copy, so changing it leaves the original as it was.</summary>
-    public static VideoComposition Copy(VideoComposition composition) =>
-        JsonSerializer.Deserialize<VideoComposition>(composition.ToJson(), VideoComposition.Json)
-        ?? throw new InvalidDataException("The composition could not be copied.");
+    public static VideoComposition Copy(VideoComposition composition)
+    {
+        var copy = JsonSerializer.Deserialize<VideoComposition>(composition.ToJson(), VideoComposition.Json)
+                   ?? throw new InvalidDataException("The composition could not be copied.");
+        // What a file never holds is carried over too: a clip's cut and starting moment, its tag, and which scene of
+        // the video it was (your recordings are found by that number).
+        if (copy.Scenes.Count == composition.Scenes.Count)
+            for (int i = 0; i < copy.Scenes.Count; i++)
+            {
+                var (from, to) = (composition.Scenes[i], copy.Scenes[i]);
+                to.Number = from.Number;
+                to.ActionFrom = from.ActionFrom;
+                to.CutAt = from.CutAt;
+                to.NoRecording = from.NoRecording;
+                to.Label = from.Label;
+            }
+        return copy;
+    }
 }
 
 /// <summary>Which part of a long video a short is cut from: a chapter, a run of scenes, or a stretch of time.</summary>
@@ -180,6 +195,8 @@ public static class Shorts
         if (composition.Scenes.Count == 0) throw new InvalidDataException("The video has no scenes to cut a short from.");
         var (first, last) = Pick(composition, cut, spoken);
         var c = DeliveryPresets.Apply(composition, DeliveryPresets.Find("short")!);
+        // Each scene keeps its number in the long video, so your recording of it is still found.
+        for (int i = 0; i < c.Scenes.Count; i++) c.Scenes[i].Number = composition.Scenes[i].Number ?? i + 1;
         // A hook and a recap belong to the long video: their scene numbers mean nothing in the short.
         c.ColdOpen = null;
         c.Recap = null;
@@ -193,12 +210,15 @@ public static class Shorts
             .ToList();
         if (c.Scenes.Count == 0) throw new InvalidDataException("The part chosen has only closing cards: choose scenes with something to show.");
         if (c.Scenes[0].Chapter is null && chapter is not null && c.Scenes[0].Kind != SceneKind.Card) c.Scenes[0].Chapter = chapter;
+        // The short starts and ends with its own scenes: no voice comes in from a scene before or runs on past the end.
+        c.Scenes[0].VoiceEarly = null;
+        c.Scenes[^1].VoiceCarry = null;
         c.Title = cut.Title is { Length: > 0 } t ? t : composition.Title;
         string closing = cut.Closing ?? "Watch the full lesson";
         if (closing.Length > 0)
             c.Scenes.Add(new Scene
             {
-                Kind = SceneKind.Card, Role = "outro", Title = closing,
+                Kind = SceneKind.Card, Role = "outro", Title = closing, NoRecording = true,
                 Subtitle = composition.Title is { Length: > 0 } whole && whole != c.Title ? whole : null, Seconds = 2.5,
             });
         double length = new CompositionTimeline(c, Seconds(c, null)).Duration;
@@ -232,13 +252,22 @@ public static class Shorts
         {
             if (cut.From is double f && !double.IsFinite(f) || cut.To is double g && !double.IsFinite(g))
                 throw new InvalidDataException("Give the start and end of the part as times in seconds.");
-            var t = new CompositionTimeline(c, Seconds(c, spoken));
+            // Times as the viewer sees them in the long video: after the hook a cold open puts first, and with the
+            // recap card. Each scene of that video is traced back to the scene as written (the hook's clip and the
+            // recap are not scenes of their own).
+            var made = Restructure.Apply(c);
+            bool moved = !ReferenceEquals(made, c);
+            int Original(int i) => !moved ? i : made.Scenes[i].CutAt is null && made.Scenes[i].Number is int n ? n - 1 : -1;
+            var heard = spoken is null ? null
+                : Enumerable.Range(0, made.Scenes.Count).Where(i => Original(i) >= 0 && spoken.ContainsKey(Original(i))).ToDictionary(i => i, i => spoken[Original(i)]);
+            var t = new CompositionTimeline(made, Seconds(made, heard));
             double from = Math.Max(0, cut.From ?? 0), to = Math.Min(t.Duration, cut.To ?? t.Duration);
             if (to <= from) throw new InvalidDataException("The end of the part must come after its start.");
             // The scenes whose middle lies in the stretch; the one the stretch starts in when none does.
-            var inside = Enumerable.Range(0, count).Where(i => t.Starts[i] + t.Lengths[i] / 2 is var mid && mid >= from && mid <= to).ToList();
-            if (inside.Count == 0) inside.Add(Math.Max(0, Enumerable.Range(0, count).LastOrDefault(i => t.Starts[i] <= from)));
-            return (inside[0], inside[^1]);
+            var all = Enumerable.Range(0, made.Scenes.Count).Where(i => Original(i) >= 0).ToList();
+            var inside = all.Where(i => t.Starts[i] + t.Lengths[i] / 2 is var mid && mid >= from && mid <= to).Select(Original).ToList();
+            if (inside.Count == 0) inside.Add(all.Where(i => t.Starts[i] <= from).Select(Original).DefaultIfEmpty(0).Last());
+            return (inside.Min(), inside.Max());
         }
         throw new InvalidDataException("Say which part to cut: a chapter, the first and last scene, or a start and end time.");
     }

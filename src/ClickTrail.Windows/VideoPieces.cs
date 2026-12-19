@@ -92,6 +92,9 @@ internal sealed class VideoPieces
         Mp4Pieces.Growing? growing = null;
         // Pieces still being coded when something goes wrong are stopped, and waited for, before the drawers go.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Stopped by the caller, the frames queued to be described or drawn are given up rather than worked through
+        // first. (Not on this render's own stop at its end: the drawers may make the video again.)
+        using var giveUp = ct.Register(_drawers.BeginStop);
         var coding = new List<Task>();
         try
         {

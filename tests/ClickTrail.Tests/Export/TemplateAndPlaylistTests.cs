@@ -43,7 +43,7 @@ public sealed partial class VideoTests
         Assert.Equal("#00FF00", c.Brand.Accent);                // the composition's own setting wins
         Assert.Equal(4, c.Scenes.Count);
         Assert.Equal(("intro", "Generics", "C# basics"), (c.Scenes[0].Role, c.Scenes[0].Title, c.Scenes[0].Subtitle));
-        Assert.Equal(("outro", "Practice makes perfect", "Next class: Delegates"), (c.Scenes[^1].Role, c.Scenes[^1].Title, c.Scenes[^1].Subtitle));
+        Assert.Equal(("outro", "Now try it yourself", "Next class: Delegates"), (c.Scenes[^1].Role, c.Scenes[^1].Title, c.Scenes[^1].Subtitle));
         Assert.Equal(TransitionKind.Slide, c.Scenes[1].Transition);  // the template's transition
         Assert.Equal(TransitionKind.Cut, c.Scenes[2].Transition);    // unless the scene chose one
 

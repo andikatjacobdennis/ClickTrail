@@ -88,9 +88,11 @@ public static class ExportFormats
 /// <param name="Composition">A composed video to render (MP4 or WAV); when null and the video style is "tutorial", one is drafted.</param>
 /// <param name="JpegQuality">1–100: screenshots in documents are saved as JPEG with this quality (smaller files); 0 keeps PNG.
 /// Projects and videos always use the originals.</param>
+/// <param name="Source">The file the composition was read from: never written over, even when it sits where the video's own
+/// copy of its composition (name.video.json) would go.</param>
 public sealed record ExportRequest(RecordingSession Session, string DestinationPath, ExportFormat Format, bool OverwriteConfirmed = false,
     Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null,
-    Core.Video.VideoComposition? Composition = null, int JpegQuality = 0);
+    Core.Video.VideoComposition? Composition = null, int JpegQuality = 0, string? Source = null);
 
 /// <summary>
 /// A composed video's timeline and how long each scene's narration lasts (by scene index); the loudness report of its
@@ -160,7 +162,9 @@ public interface IImageResizer
 
 /// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
 /// <param name="Note">Something worth knowing about how the file was made, in a sentence (part of a video used again, say).</param>
-public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot, string? Note = null);
+/// <param name="Files">For a video: the files written beside it, in the order written.</param>
+public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot, string? Note = null,
+    IReadOnlyList<string>? Files = null);
 
 public enum ExportError { DestinationExists, FolderUnavailable, AccessDenied, DiskFull, InvalidName, WriteFailed }
 
@@ -572,6 +576,20 @@ public sealed class RecordingExporter : IExportService
         var target = path.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? path : path + ext;
         var watch = request.Format == ExportFormat.Mp4
             ? Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target) + ".so-far.mp4") : null;
+        // The files beside the video an earlier one of this name left (not the composition this one is made from):
+        // replaced only with leave, like the video itself; and those this render does not make again are taken away
+        // after it, so none is taken for this video's.
+        string? source = request.Source is { Length: > 0 } from ? Path.GetFullPath(from) : null;
+        var older = SideFiles(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(target))!, Path.GetFileNameWithoutExtension(target)), composition,
+                request.Format == ExportFormat.Mp4)
+            .Where(f => File.Exists(f) && !string.Equals(f, source, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!request.OverwriteConfirmed && older.Count > 0)
+            throw new ExportException(ExportError.DestinationExists,
+                $"\"{Path.GetFileName(older[0])}\"{(older.Count > 1 ? $" and {older.Count - 1} more files" : "")} from an earlier video of this name would be replaced. " +
+                "Choose a different name, or allow replacing files.");
+        var written = new List<string>();
+        void Companion(string file, string text) { WriteCompanion(file, text); written.Add(file); }
+        void Bytes(string file, byte[] data) { WriteBytes(file, data); written.Add(file); }
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
             (stream, sources, _) =>
             {
@@ -602,47 +620,56 @@ public sealed class RecordingExporter : IExportService
             {
                 if (request.Format == ExportFormat.Mp4)
                 {
-                    WriteCompanion(stem + ".chapters.vtt", made.Timeline.Chapters());
+                    Companion(stem + ".chapters.vtt", made.Timeline.Chapters());
                     // The captions as files: SubRip, WebVTT with their look, TTML, and the narration as plain text.
                     var cues = Cues(made);
-                    WriteCompanion(stem + ".srt", Core.Video.CaptionFiles.Srt(cues));
-                    WriteCompanion(stem + ".vtt", Core.Video.CaptionFiles.WebVtt(cues, composition));
-                    WriteCompanion(stem + ".ttml", Core.Video.CaptionFiles.Ttml(cues, composition));
-                    WriteCompanion(stem + ".transcript.txt", Core.Video.CaptionFiles.Transcript(made.Timeline));
+                    Companion(stem + ".srt", Core.Video.CaptionFiles.Srt(cues));
+                    Companion(stem + ".vtt", Core.Video.CaptionFiles.WebVtt(cues, composition));
+                    Companion(stem + ".ttml", Core.Video.CaptionFiles.Ttml(cues, composition));
+                    Companion(stem + ".transcript.txt", Core.Video.CaptionFiles.Transcript(made.Timeline));
                     // The key terms and what they mean, for the description.
                     if (composition.Terms is { Count: > 0 })
-                        WriteCompanion(stem + ".glossary.txt", Core.Video.KeyTerms.Glossary(made.Timeline.TermTimes()));
+                        Companion(stem + ".glossary.txt", Core.Video.KeyTerms.Glossary(made.Timeline.TermTimes()));
                     // Each other sound track as a file of its own too (video sites take extra languages as separate
                     // sound files), with its captions.
                     foreach (var extra in made.Extras ?? Array.Empty<ExtraSound>())
                     {
                         string tag = extra.Kind == ExtraSoundKind.Description ? "described" : extra.Code;
-                        WriteBytes(stem + "." + tag + ".m4a", extra.M4a);
+                        Bytes(stem + "." + tag + ".m4a", extra.M4a);
                         if (extra.Cues is { Count: > 0 } said)
                         {
-                            WriteCompanion(stem + "." + tag + ".srt", Core.Video.CaptionFiles.Srt(said));
-                            WriteCompanion(stem + "." + tag + ".vtt", Core.Video.CaptionFiles.WebVtt(said, composition, extra.Code));
+                            Companion(stem + "." + tag + ".srt", Core.Video.CaptionFiles.Srt(said));
+                            Companion(stem + "." + tag + ".vtt", Core.Video.CaptionFiles.WebVtt(said, composition, extra.Code));
                         }
                     }
-                    WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
-                    WriteCompanion(stem + ".video.json", composition.ToJson());
-                    if (made.SafeAreas is { } safe) WriteCompanion(stem + ".safe-areas.txt", safe);
+                    Companion(stem + ".chapters.txt", made.Timeline.Timestamps());
+                    // A copy of the composition, unless that is where the one it was made from is kept.
+                    if (!string.Equals(Path.GetFullPath(stem + ".video.json"), source, StringComparison.OrdinalIgnoreCase))
+                        Companion(stem + ".video.json", composition.ToJson());
+                    if (made.SafeAreas is { } safe) Companion(stem + ".safe-areas.txt", safe);
                     // For putting it on a video site: the description to paste, and the checks, card times and credits.
                     var description = Core.Video.PublishSheet.Description(composition, made.Timeline);
-                    WriteCompanion(stem + ".description.txt", description);
-                    WriteCompanion(stem + ".publish.txt", Core.Video.PublishSheet.Sheet(composition, made.Timeline, description, Path.GetFileName(stem) + ".description.txt"));
+                    Companion(stem + ".description.txt", description);
+                    Companion(stem + ".publish.txt", Core.Video.PublishSheet.Sheet(composition, made.Timeline, description, Path.GetFileName(stem) + ".description.txt"));
                     // The thumbnails asked for, and a sheet comparing them at list sizes; otherwise the title card.
                     for (int i = 0; i < thumbnails.Count; i++)
-                        WriteBytes(stem + (i == 0 ? ".thumbnail.png" : string.Create(CultureInfo.InvariantCulture, $".thumbnail-{i + 1}.png")), thumbnails[i]);
-                    if (thumbnails.Count > 0 && composer.CompareSheet(thumbnails) is { } sheet) WriteBytes(stem + ".thumbnails.png", sheet);
-                    else if (thumbnails.Count == 0 && cover is not null) WriteBytes(stem + ".thumbnail.png", cover);
+                        Bytes(stem + (i == 0 ? ".thumbnail.png" : string.Create(CultureInfo.InvariantCulture, $".thumbnail-{i + 1}.png")), thumbnails[i]);
+                    if (thumbnails.Count > 0 && composer.CompareSheet(thumbnails) is { } sheet) Bytes(stem + ".thumbnails.png", sheet);
+                    else if (thumbnails.Count == 0 && cover is not null) Bytes(stem + ".thumbnail.png", cover);
                 }
                 // How loud each chapter is, and the voice, music and effects on their own when asked for.
-                if (made.Loudness is { } loudness) WriteCompanion(stem + ".loudness.txt", loudness);
+                if (made.Loudness is { } loudness) Companion(stem + ".loudness.txt", loudness);
                 foreach (var part in made.Stems ?? Array.Empty<SoundStem>())
+                {
                     ResilientIO.WriteAtomic(stem + "." + part.Name + ".wav", s => Core.Video.PcmAudio.WriteWav(s, part.Samples, Core.Video.SoundTrack.SampleRate, part.Channels));
+                    written.Add(stem + "." + part.Name + ".wav");
+                }
+                // Made again with fewer extras: what the earlier render left and this one did not make goes.
+                foreach (var old in older)
+                    if (!written.Any(w => string.Equals(Path.GetFullPath(w), old, StringComparison.OrdinalIgnoreCase))) TryDeleteFile(old);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the video itself is saved; the extras are a bonus */ }
+            result = result with { Files = written };
         }
         return result;
     }
@@ -693,6 +720,35 @@ public sealed class RecordingExporter : IExportService
     }
 
     private static void WriteBytes(string path, byte[] bytes) => ResilientIO.WriteAtomic(path, s => s.Write(bytes));
+
+    /// <summary>
+    /// Every file a render of this name may write beside the video (<paramref name="stem"/> is its path without the
+    /// extension): for an .mp4 its captions, chapters, copies and thumbnails, and a sound track and captions for each
+    /// language this composition or the earlier one (its .video.json) has; for either, the loudness and the stems.
+    /// </summary>
+    internal static List<string> SideFiles(string stem, Core.Video.VideoComposition now, bool mp4)
+    {
+        var names = new List<string> { ".loudness.txt", ".voice.wav", ".music.wav", ".effects.wav" };
+        if (mp4)
+        {
+            names.AddRange(new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".glossary.txt", ".chapters.txt", ".video.json", ".safe-areas.txt",
+                                   ".description.txt", ".publish.txt", ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" });
+            var tags = new List<string> { "described" };
+            tags.AddRange((now.Languages ?? new()).Select(l => l.Code));
+            try
+            {
+                if (File.Exists(stem + ".video.json"))
+                    tags.AddRange((Core.Video.VideoComposition.FromJson(File.ReadAllText(stem + ".video.json")).Languages ?? new()).Select(l => l.Code));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { }
+            // Only what looks like a language code ("fr", "pt-BR"): a name from a file never reaches another folder.
+            foreach (var tag in tags.Where(t => t is not null && LanguageTag.IsMatch(t)).Distinct(StringComparer.OrdinalIgnoreCase))
+                names.AddRange(new[] { "." + tag + ".m4a", "." + tag + ".srt", "." + tag + ".vtt" });
+        }
+        return names.Select(n => Path.GetFullPath(stem + n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LanguageTag = new(@"^(described|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$");
 
     /// <summary>
     /// Adds the captions to the video as a track viewers can turn on, off or resize; shown at first only when the picture
