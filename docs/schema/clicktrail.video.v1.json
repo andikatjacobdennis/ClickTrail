@@ -227,6 +227,52 @@
       "required": ["name"],
       "properties": { "name": { "type": "string" }, "variables": { "type": "array", "items": { "$ref": "#/$defs/memoryCell" } } }
     },
+    "chart": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["column", "bar", "line", "area", "pie", "donut", "scatter", "histogram"], "default": "column", "description": "column: upright bars; bar: bars across (for long labels); line and area: change over time; pie and donut: shares of a whole (up to 6 slices); scatter: two measures of each thing (three, drawn in depth); histogram: how often values fall in each range." },
+        "labels": { "type": "array", "maxItems": 60, "items": { "type": "string" }, "description": "The labels along the chart: the bars, the points of a line, the slices." },
+        "series": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/chartSeries" }, "description": "The figures: a value for each label in each series. Past 8 series the colours cannot be told apart; put the rest together as \"Other\"." },
+        "table": { "type": "string", "description": "A CSV file of the figures, in place of labels and series: the first row names the series, the first column holds the labels. A scatter: x in the first column, y (and z) after it." },
+        "stacked": { "type": "boolean", "default": false, "description": "Columns, bars and areas: the series on top of one another, the total above each stack." },
+        "depth": { "type": "boolean", "default": false, "description": "Drawn in depth: columns as boxes on a floor grid, a pie or donut tilted with thickness, a scatter in a box with a line from each point to the floor." },
+        "turn": { "type": "boolean", "default": true, "description": "Drawn in depth: the camera moves slowly round the chart through the scene." },
+        "prefix": { "type": "string", "maxLength": 6, "description": "Written before every value (₹)." },
+        "suffix": { "type": "string", "maxLength": 12, "description": "Written after every value (%, \" ms\")." },
+        "decimals": { "type": "integer", "minimum": 0, "maximum": 6, "description": "Decimal places for values; as few as the figures need when left out." },
+        "xTitle": { "type": "string", "description": "The name of the axis along the bottom." },
+        "yTitle": { "type": "string", "description": "The name of the value axis." },
+        "zTitle": { "type": "string", "description": "A scatter in depth: the name of its third measure, going back." },
+        "min": { "type": "number", "description": "Where the value axis starts; zero for columns, bars and histograms when left out." },
+        "max": { "type": "number", "description": "Where the value axis ends; a round value above the largest figure when left out." },
+        "bins": { "type": "integer", "minimum": 2, "maximum": 40, "description": "Histogram: how many ranges the values are counted into (as many as read well when left out)." },
+        "trend": { "type": "boolean", "default": false, "description": "Line and scatter: a dashed line of best fit drawn in after the build." },
+        "trendAt": { "$ref": "#/$defs/moment", "description": "When the trend line is drawn in." },
+        "values": { "type": "boolean", "default": false, "description": "Every value written at its bar, point or slice, not only those called out." },
+        "build": { "type": "number", "minimum": 0, "maximum": 30, "description": "Seconds the chart takes to build in; by how many parts it has when left out." },
+        "callouts": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/chartCallout" }, "description": "Values called out one after another: the rest step back, a slice is pulled out, and the value (or the words given) shows beside it." }
+      }
+    },
+    "chartSeries": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Shown in the legend, or at the end of its line." },
+        "values": { "type": "array", "items": { "type": ["number", "null"] }, "description": "A value for each label (null: none there). A histogram: the raw values to count." },
+        "points": { "type": "array", "items": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "number" } }, "description": "Scatter: the points as [x, y], or [x, y, z] drawn in depth." },
+        "color": { "$ref": "#/$defs/colour", "description": "Its own colour; else the next of the chart colours, chosen to be told apart with colour blindness too." }
+      }
+    },
+    "chartCallout": {
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "description": "The label called out (a bar, a point of a line, a slice)." },
+        "point": { "type": "integer", "minimum": 1, "description": "Scatter: the point called out, from 1." },
+        "series": { "type": "string", "description": "Which series, by its name; the first when left out." },
+        "at": { "$ref": "#/$defs/moment", "description": "When it comes; without it, callout N comes with sentence N + 1 of the narration." },
+        "end": { "type": "number", "minimum": 0, "description": "When it goes (seconds into the scene); else when the next one comes." },
+        "text": { "type": "string", "maxLength": 60, "description": "The words shown; the value when left out." }
+      }
+    },
     "heapObject": {
       "type": "object",
       "required": ["id", "type"],
@@ -323,7 +369,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -398,6 +444,7 @@
         },
         "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
         "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
+        "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
         "wipes": {
           "type": "array",

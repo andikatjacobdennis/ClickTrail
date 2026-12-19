@@ -394,6 +394,67 @@ public static partial class ContentChecks
         return (116 * F(y) - 16, 500 * (F(x) - F(y)), 200 * (F(y) - F(z)));
     }
 
+    // ------------------------------------------------------------------ charts
+
+    /// <summary>
+    /// Charts that will read badly: a pie of many slices, a bar axis that does not start at zero, labels along the
+    /// bottom that cannot fit side by side, series colours that look alike, one number drawn as a chart, and a chart in
+    /// depth with nothing called out.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> ChartNotes(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        var (w, h) = c.Size;
+        double wide = w * 1080.0 / Math.Min(w, h);   // the frame's width at 1080 high
+        bool light = Rgb(c.Canvas.Background) is { } back && back.R * 0.2126 + back.G * 0.7152 + back.B * 0.0722 > 0.5;
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            if (c.Scenes[i].Kind != SceneKind.Chart || c.Scenes[i].Chart is not { } chart) continue;
+            var f = Charts.Figures(chart);
+            if (f.Series.Count == 0) continue;
+            string at = $"Scene {i + 1}";
+            int labels = f.Labels.Count;
+            if (chart.Type is ChartKind.Pie or ChartKind.Donut)
+            {
+                if (labels > Charts.MostSlices)
+                    notes.Add(new(i, "chart", $"{at}: a pie of {labels} slices is hard to read. Show the largest {Charts.MostSlices - 1} and put the rest together as \"Other\", or use a bar chart."));
+                else if (labels <= 2)
+                    notes.Add(new(i, "chart", $"{at}: a pie of {labels} slices says one number: it reads better as words on a card (\"62% chose A\")."));
+            }
+            if (chart.Type is ChartKind.Column or ChartKind.Bar && labels == 1 && f.Series.Count == 1)
+                notes.Add(new(i, "chart", $"{at}: one bar says one number: it reads better as words on a card."));
+            if (chart.Type is ChartKind.Column or ChartKind.Bar or ChartKind.Histogram && chart.Min is > 0)
+                notes.Add(new(i, "chart", string.Create(CultureInfo.InvariantCulture,
+                    $"{at}: the value axis starts at {chart.Min}, not zero: bars then make small differences look large. Start it at zero, or use a line chart.")));
+            if (chart.Type == ChartKind.Scatter && f.Series.Count > 3)
+                notes.Add(new(i, "chart", $"{at}: more than three series of points are hard to tell apart: show three, or a chart each."));
+            if (chart.Type is ChartKind.Column or ChartKind.Line or ChartKind.Area or ChartKind.Histogram && labels > 0)
+            {
+                // Labels 26 high (the size that reads on a phone) are about 0.55 of that wide a letter; the plot is about 0.8 of the frame.
+                double room = wide * 0.8 / labels;
+                var longest = f.Labels.MaxBy(x => x.Length) ?? "";
+                if (longest.Length * 0.55 * 26 > room * 0.95)
+                    notes.Add(new(i, "chart", $"{at}: the labels along the bottom (\"{longest}\") do not fit side by side. Use a bar chart, whose labels go down the side, or shorter labels."));
+            }
+            // Series side by side (or slices next to one another) must look different to everyone.
+            var colours = chart.Type is ChartKind.Pie or ChartKind.Donut
+                ? Enumerable.Range(0, labels).Select(k => (light ? Charts.LightPalette : Charts.Palette)[k % Charts.Palette.Count]).ToList()
+                : Enumerable.Range(0, f.Series.Count).Select(k => Charts.ColourOf(f, k, light)).ToList();
+            for (int k = 1; k < colours.Count; k++)
+            {
+                var apart = Apart(colours[k - 1], colours[k]);
+                if (apart.Length == 0) continue;
+                if (apart[0] < 15)
+                    notes.Add(new(i, "chart", $"{at}: {colours[k - 1]} and {colours[k]} side by side look alike. Leave the colours out to use the chart colours, which are told apart easily."));
+                else if (apart.Skip(1).Min() < 8)
+                    notes.Add(new(i, "chart", $"{at}: {colours[k - 1]} and {colours[k]} side by side look alike to people with colour blindness. Leave the colours out to use the chart colours."));
+            }
+            if (chart.Depth && chart.Callouts.Count == 0 && !chart.Values)
+                notes.Add(new(i, "chart", $"{at}: in depth, values are harder to compare by eye. Call out the values you talk about, or write every value (\"values\": true)."));
+        }
+        return notes;
+    }
+
     // ------------------------------------------------------------------ too much at once
 
     /// <summary>More than this many things moving at once is hard to follow.</summary>
@@ -468,6 +529,12 @@ public static partial class ContentChecks
             {
                 foreach (var row in lesson.Rows.Where(r => r.TypeEnd > r.TypeStart)) spans.Add((Seen(row.TypeStart), Seen(row.TypeEnd), "a command being typed"));
                 if (s.Kind == SceneKind.Memory) foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.6, "the memory diagram"));
+                if (lesson.Chart is { } chartTimes)
+                {
+                    spans.Add((Seen(chartTimes.BuildStart), Seen(chartTimes.BuildEnd), "the chart building in"));
+                    foreach (var (from, _) in chartTimes.Callouts) spans.Add((Seen(from), Seen(from) + 0.5, "a value called out"));
+                    if (chartTimes.Trend is { } trendAt) spans.Add((Seen(trendAt), Seen(trendAt) + ChartTimes.TrendSeconds, "the trend line"));
+                }
                 if (s.Kind == SceneKind.Math)
                 {
                     foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.8, "a line of working"));

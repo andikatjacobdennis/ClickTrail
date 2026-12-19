@@ -317,6 +317,8 @@ public sealed class LessonSchedule
     /// lines it wipes (from 0), or null for all the working written before it.
     /// </summary>
     public IReadOnlyList<(double At, int[]? Lines)> Wipes { get; private init; } = Array.Empty<(double, int[]?)>();
+    /// <summary>Chart scenes: when the chart builds in, when each value is called out, and when its trend line is drawn.</summary>
+    public ChartTimes? Chart { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -345,6 +347,12 @@ public sealed class LessonSchedule
         {
             case SceneKind.Terminal:
                 return Terminal(s, words, sentences);
+            case SceneKind.Chart when s.Chart is { } chart:
+            {
+                var times = Charts.Times(chart, words, sentences, voice);
+                return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(),
+                    Charts.Last(times) + 1.2) { Chart = times };
+            }
             case SceneKind.Math when s.Math is { Count: > 0 } formulae:
             {
                 // Line N comes with sentence N, as memory steps do; named parts at their words. No line is written while

@@ -313,6 +313,9 @@ public sealed class VideoComposition
                 case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
                     yield return $"{at}: a {s.Kind.ToString().ToLowerInvariant()} scene needs \"steps\".";
                     break;
+                case SceneKind.Chart when s.Chart is null:
+                    yield return $"{at}: a chart scene needs \"chart\": its type and figures ({{ \"type\": \"column\", \"labels\": [\"2023\", \"2024\"], \"series\": [{{ \"name\": \"Sales\", \"values\": [4, 7] }}] }}).";
+                    break;
                 case SceneKind.Math when s.Math is not { Count: > 0 }:
                     yield return $"{at}: a maths scene needs \"math\": its formulae, one line each ({{ \"tex\": \"a^2 + b^2 = c^2\" }}).";
                     break;
@@ -555,6 +558,16 @@ public sealed class VideoComposition
                         if (MomentProblem(moment, $"{at}: part \"{part.Name}\"'s \"{field}\"") is { } partProblem) yield return partProblem;
                 }
             }
+            if (s.Chart is not null && s.Kind != SceneKind.Chart) yield return $"{at}: \"chart\" belongs to chart scenes (\"kind\": \"chart\").";
+            if (s.Kind == SceneKind.Chart && s.Chart is { } chart)
+            {
+                foreach (var problem in Charts.Problems(chart, at)) yield return problem;
+                foreach (var (callout, k) in chart.Callouts.Select((x, k) => (x, k)))
+                    if (MomentProblem(callout.At, $"{at}: callout {k + 1}'s \"at\"") is { } calloutMoment) yield return calloutMoment;
+                if (MomentProblem(chart.TrendAt, $"{at}: the chart's \"trendAt\"") is { } trendMoment) yield return trendMoment;
+                foreach (var series in chart.Series)
+                    if (series.Color is { } own && Colour.Parse(own) is null) yield return $"{at}: series \"{series.Name}\": \"{own}\" is not a colour (#RRGGBB).";
+            }
             if (s.Focus.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Code)) yield return $"{at}: \"focus\" belongs to terminal and code scenes.";
             if (s.Focus.Count > 0 && s.Kind == SceneKind.Code)
             {
@@ -729,6 +742,7 @@ public sealed class VideoComposition
             foreach (var sound in s.Sounds) sound.File = Full(sound.File);
             foreach (var o in s.Overlays) o.Image = Full(o.Image);
             foreach (var n in s.Nodes) n.Image = Full(n.Image);
+            if (s.Chart is { } chart) chart.Table = Full(chart.Table);
         }
     }
 
@@ -1083,7 +1097,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
@@ -1190,6 +1204,11 @@ public sealed class Scene
     /// another with their equals signs lined up. Without "at", line N comes with sentence N of the narration.
     /// </summary>
     public List<MathLine>? Math { get; set; }
+    /// <summary>
+    /// Chart scenes: a column, bar, line, area, pie, donut, scatter or histogram chart that builds in, part after part,
+    /// with values called out as they are said. In 2D, or in depth.
+    /// </summary>
+    public Chart? Chart { get; set; }
     /// <summary>
     /// Maths scenes: parts named in the formulae (\class{name}{…}) shown, lit or circled as the words reach them. A
     /// named part keeps one colour (and its own underline) on every line, and moves to its place on the next line.

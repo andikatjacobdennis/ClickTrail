@@ -205,6 +205,13 @@ public static class Pacing
                 foreach (var at in lesson.Steps) list.Add((Seen(at), false));
                 foreach (var f in lesson.Focus) list.Add((Seen(f.Start), f.Zoom));
                 if (lesson.Diff is { } diff) list.Add((Seen(diff.ChangeAt), false));
+                // A chart building in, a part each moment, its values called out and its trend line drawn.
+                if (lesson.Chart is { } chart)
+                {
+                    for (double at = chart.BuildStart; at < chart.BuildEnd; at += 0.5) list.Add((Seen(at), false));
+                    foreach (var (from, _) in chart.Callouts) list.Add((Seen(from), false));
+                    if (chart.Trend is { } trend) list.Add((Seen(trend), false));
+                }
             }
             // The hand moving: every second of its moves counts as something happening.
             if (t.Hands[i] is { } hand)

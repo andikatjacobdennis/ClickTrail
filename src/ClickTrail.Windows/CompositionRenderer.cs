@@ -551,6 +551,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Code:
                 DrawCode(dc, index, s, local);
                 break;
+            case SceneKind.Chart:
+                DrawChart(dc, index, s, local);
+                break;
             case SceneKind.Diagram:
                 DrawDiagram(dc, index, s, local);
                 break;
@@ -1137,7 +1140,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>The screenshot a scene shows, if it shows one.</summary>
     private BitmapSource? ScreenImage(Scene s) => s.Kind switch
     {
-        SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math => null,
+        SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math or SceneKind.Chart => null,
         SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null,
         _ => Image(s.Image, fix: FixOf(s)),
     };

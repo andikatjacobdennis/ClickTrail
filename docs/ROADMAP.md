@@ -699,7 +699,7 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      tree), with the queue or stack shown beside the graph
 403. ⬜ Distances on the nodes that update as they change, and the path found drawn thick at the end
 404. ⬜ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
-405. ⬜ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
+405. ✅ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
 406. ⬜ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth
      curves (n, n log n, n²) compared
 407. ⬜ Number lines and coordinate grids for small maths examples
@@ -984,14 +984,14 @@ build on item 405.
 
 ### Charts in 2D and 3D
 
-591. ⬜ Pie and donut charts: the slices grow in turn, one pulls out and its value is said and shown
-592. ⬜ Bar and column charts, grouped and stacked: bars rise in turn, a value is labelled as it is said
-593. ⬜ Line and area charts: the line draws itself left to right with the words, points marked as they are named
-594. ⬜ Scatter plots and histograms, with a trend line drawn in
-595. ⬜ 3D charts: bars with depth on a floor grid, a tilted pie with slices that pull out, a scatter that turns, the
+591. ✅ Pie and donut charts: the slices grow in turn, one pulls out and its value is said and shown
+592. ✅ Bar and column charts, grouped and stacked: bars rise in turn, a value is labelled as it is said
+593. ✅ Line and area charts: the line draws itself left to right with the words, points marked as they are named
+594. ✅ Scatter plots and histograms, with a trend line drawn in
+595. ✅ 3D charts: bars with depth on a floor grid, a tilted pie with slices that pull out, a scatter that turns, the
      camera moving round them
-596. ⬜ Chart figures from a table in the composition or a CSV file: change the figures and the chart follows
-597. ⬜ Charts checked before rendering: too many slices, labels that overlap, colours that cannot be told apart, a bar
+596. ✅ Chart figures from a table in the composition or a CSV file: change the figures and the chart follows
+597. ✅ Charts checked before rendering: too many slices, labels that overlap, colours that cannot be told apart, a bar
      axis that does not start at zero
 
 ## Batch 19 — Effects for pictures, clips and the stage ⬜

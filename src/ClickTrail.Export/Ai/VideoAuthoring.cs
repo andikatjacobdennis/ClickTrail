@@ -119,7 +119,7 @@ public static class VideoAuthoring
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
               wipes the old board away to show the new scene), and per kind:
@@ -222,6 +222,17 @@ public static class VideoAuthoring
                 by symbol, with key sounds), "pen", "chalk", "brush" or "crayon" (written by hand, the tool shown);
                 board: "chalkboard" or "whiteboard" behind it. wipes [{ at, lines }]: a duster wipes those lines,
                 or all the working so far, and later lines start at the top again. In JSON write each backslash twice.
+              - chart scenes: chart { type ("column", "bar", "line", "area", "pie", "donut", "scatter", "histogram"),
+                labels, series [{ name, values, color }] or table ("figures.csv": the first row names the series, the
+                first column holds the labels), stacked, depth (true: columns as boxes on a floor, a tilted pie with
+                thickness, a scatter in a box; the camera moves slowly round it unless turn: false), prefix ("₹"),
+                suffix ("%"), decimals, xTitle, yTitle, zTitle, min, max, bins, trend (a dashed line of best fit),
+                values (every value written), callouts [{ label | point, series, at, text }] }. The parts build in one
+                after another, then callout N comes with sentence N + 1: the rest step back and the value shows beside
+                it. Pick the type by the job: change over time a line; comparing a few amounts columns, or bars when
+                the labels are long; shares of a whole a pie or donut (at most 6 slices); two measures of each thing a
+                scatter (points [[x, y]], or [[x, y, z]] in depth); how values spread a histogram (series values are
+                the raw figures). Up to 8 series; the colours are told apart with colour blindness too.
               - Smoke on any scene: an overlay { "type": "smoke", "start", "size": 0 to 1, and x, y, width, height to
                 keep it to a part of the frame, toX, toY for the way it drifts }; it rises by default.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn

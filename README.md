@@ -293,6 +293,13 @@ and any AI assistant can write them for it.
   stage or on a **chalkboard** or **whiteboard**. A **duster** wipes chosen lines or the whole board (leaving faint
   smudges, chalk dust and a rubbing sound), or wipes one scene away to show the next; **smoke** drifts over the stage
   or rises as a plume from a part of it.
+* **Charts**: a **chart scene** draws columns, bars, lines, areas, pies, donuts, scatter plots and histograms from
+  figures in the composition or a CSV file. Bars rise in turn, lines draw themselves from left to right, slices grow
+  one after another; then each value called out comes with its sentence, the rest step back and a slice pulls out.
+  Series can stand side by side or stacked (with each stack's total), a trend line can be drawn in, and columns, pies
+  and scatter plots can be drawn **in depth**, the camera moving slowly round them. The colours are chosen to be told
+  apart by people with colour blindness too, and the checks before rendering warn of too many slices, labels that
+  will not fit and colours that look alike.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.
