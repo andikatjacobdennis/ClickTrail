@@ -1,0 +1,174 @@
+using ClickTrail.Core.Model;
+using ClickTrail.Core.Video;
+using ClickTrail.Windows;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace ClickTrail.Tests.Export;
+
+/// <summary>How a video's text will read, checked on drawn frames before rendering.</summary>
+public sealed class LookCheckTests
+{
+    private readonly ITestOutputHelper _output;
+    public LookCheckTests(ITestOutputHelper output) => _output = output;
+
+    private static T Sta<T>(Func<T> work)
+    {
+        T result = default!;
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { result = work(); }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null) throw error;
+        return result;
+    }
+
+    private static VideoComposition Video(params Scene[] scenes) => new()
+    {
+        Title = "Look",
+        Canvas = { Resolution = "Full HD", Fps = 15, ProgressBar = false, Captions = false },
+        Scenes = scenes.ToList(),
+    };
+
+    private List<LookCheck.Problem> Check(VideoComposition c)
+    {
+        var found = Sta(() =>
+        {
+            var t = new CompositionTimeline(c, c.Scenes.Select((_, i) => i).ToDictionary(i => i, _ => 4.0));
+            using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+            return LookCheck.Find(t, r);
+        });
+        foreach (var p in found) _output.WriteLine($"{p.Scene + 1} {p.Time:0.0} {p.Kind}: {p.Text}");
+        return found;
+    }
+
+    private static Scene Code(string code, string title = "Program.cs") =>
+        new() { Kind = SceneKind.Code, Title = title, Language = "csharp", Code = code, Seconds = 4 };
+
+    private const string Bill = "decimal bill = 400;\ndecimal tip = bill * 10 / 100;\nConsole.WriteLine(bill + tip);";
+
+    [Fact]
+    public void A_clean_lesson_has_nothing_to_change()
+    {
+        var c = Video(new Scene { Kind = SceneKind.Card, Title = "Tips and totals", Subtitle = "Lesson 3", Seconds = 3 },
+            Code(Bill),
+            new Scene { Kind = SceneKind.Terminal, Title = "Terminal", Seconds = 4, Steps = { new SceneStep { Command = "dotnet run", Output = new() { "440" } } } });
+        c.Terms = new() { new KeyTerm { Term = "decimal", Meaning = "a number type for money" } };
+        c.Scenes[1].Narration = "A decimal keeps money exact.";
+        var corner = Code(Bill);
+        corner.Title = "Quiz.cs";
+        corner.Overlays.Add(new Overlay { Type = OverlayType.Countdown, Seconds = 3, Place = TextPlace.TopRight, Text = "What does it print?" });
+        corner.Seconds = 5;
+        c.Scenes.Add(corner);
+        Assert.Empty(Check(c));
+    }
+
+    [Fact]
+    public void Text_too_small_for_a_phone_is_named_with_its_size()
+    {
+        var found = Check(Video(Code(string.Join("\n", Enumerable.Range(1, 70).Select(i => $"int value{i} = {i} * 2;")))));
+        var tiny = Assert.Single(found, p => p.Kind == "small" && p.Text.Contains("cannot be read on a phone"));
+        Assert.Matches("^\"int value\\d+ = \\d+ \\* 2;\" is 1[0-5] pixels high", tiny.Text);
+        Assert.Contains(found, p => p.Kind == "small" && p.Text.StartsWith("Most of the text is 1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void One_long_line_that_makes_the_code_small_is_found_with_where_to_break_it()
+    {
+        var found = Check(Video(Code("var total = Prices.Where(p => p.InStock && p.Category == \"Books\").Select(p => p.Amount * (1 + taxRate)).Sum();\nConsole.WriteLine(total);")));
+        var line = Assert.Single(found, p => p.Kind == "long line");
+        Assert.Matches("^Line 1 has 110 characters, so the code is \\d+ pixels high; broken in two after \".\" near its middle, it could be \\d+\\.$", line.Text);
+        // Broken, the code is drawn much larger.
+        Assert.Contains(found, p => p.Kind == "long line" && int.Parse(line.Text[(line.Text.LastIndexOf(' ') + 1)..^1]) > 36);
+        Assert.DoesNotContain(Check(Video(Code(Bill))), p => p.Kind == "long line");
+    }
+
+    [Fact]
+    public void A_countdown_over_the_code_is_said_to_cover_it()
+    {
+        var quiz = Code(Bill);
+        quiz.Overlays.Add(new Overlay { Type = OverlayType.Countdown, Seconds = 3, Place = TextPlace.Center, Text = "What does it print?" });
+        quiz.Seconds = 5;
+        var found = Check(Video(quiz));
+        Assert.Contains(found, p => p.Kind == "covered" && p.Text == "\"decimal bill = 400;\" is covered by a countdown drawn over it.");
+        Assert.All(found.Where(p => p.Kind == "covered"), p => Assert.InRange(p.Time, 5.0, 9.0));
+    }
+
+    [Fact]
+    public void Faint_text_is_found()
+    {
+        var (found, texts) = Sta(() =>
+        {
+            const int w = 1920, h = 1080;
+            var group = new System.Windows.Media.DrawingGroup();
+            using (var dc = group.Open())
+            {
+                dc.DrawRectangle(Brush("#1E293B"), null, new System.Windows.Rect(0, 0, w, h));
+                Words(dc, "Faint words on the dark", "#334155", 40, 200);
+                Words(dc, "Clear words on the dark", "#F8FAFC", 40, 320);
+                Words(dc, "Words under a label", "#F8FAFC", 40, 440);
+                dc.DrawRectangle(Brush("#F59E0B"), null, new System.Windows.Rect(150, 430, 300, 70));
+                Words(dc, "Label", "#0F172A", 30, 445, x: 170);
+                Words(dc, "Tiny words", "#F8FAFC", 11, 600);
+            }
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var v = visual.RenderOpen()) v.DrawDrawing(group);
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var pixels = new byte[w * h * 4];
+            bitmap.CopyPixels(pixels, w * 4, 0);
+            return LookCheck.Read(group, pixels, w, h);
+        });
+        foreach (var f in found) _output.WriteLine(f.Kind + ": " + f.Words);
+        var faint = Assert.Single(found, f => f.Kind == "contrast");
+        Assert.Equal("Faint words on the dark", faint.Text);
+        Assert.Matches("has a contrast of 1\\.[0-9] : 1 with what is behind it \\(at least 3\\.0 : 1", faint.Words);
+        var covered = Assert.Single(found, f => f.Kind == "covered");
+        Assert.Equal("\"Words under a label\" is covered by the label \"Label\" drawn over it.", covered.Words);
+        Assert.Contains(texts, t => t.Text == "Tiny words" && t.Em is > 10 and < 12);
+    }
+
+    private static System.Windows.Media.SolidColorBrush Brush(string hex) =>
+        new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+
+    private static void Words(System.Windows.Media.DrawingContext dc, string text, string hex, double size, double y, double x = 200) =>
+        dc.DrawText(new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+            new System.Windows.Media.Typeface("Segoe UI"), size, Brush(hex), 1.0), new System.Windows.Point(x, y));
+
+
+    [Fact]
+    public void A_subtitle_in_the_accent_colour_stays_readable_on_a_light_background()
+    {
+        var light = Video(new Scene { Kind = SceneKind.Card, Title = "Saving your work", Subtitle = "A first lesson", Seconds = 4 });
+        light.Canvas.Background = "#F1F5F9";
+        light.Canvas.Background2 = null;
+        Assert.Empty(Check(light));
+        Assert.Equal(1.0, LookCheck.Contrast(System.Windows.Media.Colors.White, System.Windows.Media.Colors.White), 6);
+        Assert.Equal(21.0, LookCheck.Contrast(System.Windows.Media.Colors.White, System.Windows.Media.Colors.Black), 3);
+    }
+
+    [Fact]
+    public void The_system_spelling_checker_finds_slips_in_the_words_but_not_names_from_the_code()
+    {
+        var c = Video(new Scene { Kind = SceneKind.Card, Title = "Your frist program", Seconds = 3, Narration = "We recieve the bill and add the the tip." },
+            Code("decimal tipPercent = 10;\nConsole.WriteLine(tipPercent);", "TipCalculator.cs"));
+        c.Scenes[1].Narration = "The tipPercent value goes to Console dot WriteLine. Run it with dotnet.";
+        c.Scenes[1].Steps.Clear();
+        c.Scenes.Add(new Scene { Kind = SceneKind.Terminal, Title = "Terminal", Seconds = 3, Steps = { new SceneStep { Command = "dotnet run" } } });
+        // Made and used on one thread, as a check does.
+        var notes = Sta(() => SystemSpelling.For("en-IN") is { } check ? ContentChecks.Misspellings(c, check) : null);
+        if (notes is null) return;   // no spelling checker for English on this computer
+        foreach (var n in notes) _output.WriteLine(n.Text);
+        Assert.Contains(notes, n => n.Text == "\"frist\" (scene 1): did you mean \"first\"?");
+        Assert.Contains(notes, n => n.Text.StartsWith("\"recieve\" (scene 1): did you mean \"receive\"", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Text == "\"the the\" (scene 1): a word is written twice.");
+        Assert.DoesNotContain(notes, n => n.Text.Contains("tipPercent", StringComparison.Ordinal) || n.Text.Contains("dotnet", StringComparison.Ordinal)
+                                        || n.Text.Contains("WriteLine", StringComparison.Ordinal));
+        Assert.Equal(3, notes.Count);
+    }
+}

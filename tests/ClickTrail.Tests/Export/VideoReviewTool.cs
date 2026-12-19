@@ -58,6 +58,7 @@ public sealed class VideoReviewTool
         if (Environment.GetEnvironmentVariable("CT_PREVIEW_JSON") is not { Length: > 0 } json || !File.Exists(json)) return;
         var c = ClickTrail.Core.Video.VideoComposition.FromJson(File.ReadAllText(json));
         c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(json))!);
+        c = ClickTrail.Core.Video.Restructure.Apply(c);   // the cold open, recaps and goals cards, as a render adds them
         c.Canvas.Resolution = Environment.GetEnvironmentVariable("CT_PREVIEW_RESOLUTION") is { Length: > 0 } size ? size : "HD";
         c.Canvas.Width = null;
         c.Canvas.Height = null;
@@ -100,5 +101,24 @@ public sealed class VideoReviewTool
                 using var fs = File.Create(Path.Combine(dir, $"countdown-{++rings:00}.png"));
                 enc.Save(fs);
             }
+        // The checks made before rendering, as check_video gives them.
+        var checks = new System.Text.StringBuilder();
+        foreach (var n in ClickTrail.Core.Video.ContentChecks.Opening(timeline).Concat(ClickTrail.Core.Video.ContentChecks.Spellings(c))
+                     .Concat(ClickTrail.Core.Video.ContentChecks.Busy(timeline)).Concat(ClickTrail.Core.Video.ContentChecks.ColourBlind(c))
+                     .Concat(ClickTrail.Core.Video.ContentChecks.Brackets(c))
+                     .Concat(ClickTrail.Core.Video.ContentChecks.Misspellings(c, ClickTrail.Windows.SystemSpelling.For(c.Language)))
+                     .Concat(ClickTrail.Core.Video.ContentChecks.PrivateDetails(c, timeline)))
+            checks.Append(n.Kind).Append(": ").AppendLine(n.Text);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using (var look = new ClickTrail.Windows.CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>()))
+            foreach (var p in ClickTrail.Windows.LookCheck.Find(timeline, look))
+                checks.Append(p.Kind).Append(": scene ").Append(p.Scene + 1).Append(" at ").Append(p.Time.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append(" s: ").AppendLine(p.Text);
+        checks.Append("look check took ").Append(watch.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).AppendLine(" s");
+        File.WriteAllText(Path.Combine(dir, "checks.txt"), checks.ToString());
+        // The whole check, as check_video gives it, with its page.
+        var studio = new ClickTrail.Export.Ai.VideoStudio(new ClickTrail.Windows.VideoWriter() { CacheFolder = null });
+        var again = ClickTrail.Core.Video.VideoComposition.FromJson(File.ReadAllText(json));
+        again.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(json))!);
+        File.WriteAllText(Path.Combine(dir, "check-report.txt"), studio.Check(again, measure: false, page: Path.Combine(dir, "checks.html")));
     }
 }

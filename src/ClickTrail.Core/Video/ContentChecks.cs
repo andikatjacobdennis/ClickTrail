@@ -1,0 +1,606 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using ClickTrail.Core.Privacy;
+
+namespace ClickTrail.Core.Video;
+
+/// <summary>
+/// A finding of a check made before rendering: the scene (from 0, or null for the whole video), what kind, what to do,
+/// and when it shows (seconds into the video) when that is known.
+/// </summary>
+public sealed record ContentNote(int? Scene, string Kind, string Text, double? At = null);
+
+/// <summary>A word a spelling checker does not know: where it is, a better form when it has one, or that it is said twice.</summary>
+public sealed record Misspelling(int Start, int Length, string? Suggestion, bool Repeated);
+
+/// <summary>
+/// Checks of what a video says and shows, made from the composition before anything is drawn: private details in
+/// its code, consoles, words and narration; how soon the opening speaks and changes; and terms written two ways.
+/// </summary>
+public static partial class ContentChecks
+{
+    /// <summary>Viewers decide in the first seconds whether to stay: the first words should come by then.</summary>
+    public const double FirstWordsSeconds = 3;
+    /// <summary>Something new on the screen by this time keeps the opening alive.</summary>
+    public const double FirstChangeSeconds = 5;
+
+    // ------------------------------------------------------------------ private details
+
+    /// <summary>Names that are clearly not a person's, in a home folder.</summary>
+    private static readonly HashSet<string> NeutralUsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Public", "Default", "All Users", "Default User", "you", "your-name", "yourname", "your_name", "user", "username",
+        "me", "name", "student", "dev", "demo", "learner", "admin", "%USERNAME%", "$USER", "<you>", "<user>", "<name>",
+    };
+
+    /// <summary>Card numbers published for testing payments: shown on purpose in lessons.</summary>
+    private static readonly HashSet<string> TestCards = new(StringComparer.Ordinal)
+    {
+        "4111111111111111", "4242424242424242", "5555555555554444", "378282246310005", "4000056655665556", "6011111111111117", "5105105105105100",
+    };
+
+    [GeneratedRegex(@"(?i)\b[a-z]:\\users\\([^\\/\s""'<>|:*?]+)|(?<![\w.])/(?:home|Users)/([^/\s""'<>|:*?]+)", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex HomeFolder();
+
+    /// <summary>
+    /// Private details anywhere a viewer would see or hear them: e-mail addresses, keys and tokens, passwords in
+    /// connection strings, signed links, card and bank account numbers, real-looking ids and addresses, and home
+    /// folders named after a person. What lessons show on purpose is left alone: example domains, loopback and
+    /// private network addresses, placeholders such as "your-password", and the card numbers published for testing.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> PrivateDetails(VideoComposition c, CompositionTimeline? timeline = null)
+    {
+        var notes = new List<ContentNote>();
+        var said = new HashSet<string>(StringComparer.Ordinal);
+        void Look(int? scene, string where, string? text, bool spoken = false)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            foreach (var f in SensitiveText.Find(text))
+            {
+                string value = text.Substring(f.Start, f.Length);
+                if (!Private(f.Kind, value)) continue;
+                if (said.Add(scene + "|" + value))
+                    notes.Add(new(scene, "private", $"{Where(scene, where)}: {Article(SensitiveText.Describe(f.Kind))} ({Masked(value)}) is {(spoken ? "said" : "shown")}. {Fix(f.Kind)}"));
+            }
+            try
+            {
+                foreach (Match m in HomeFolder().Matches(text))
+                {
+                    string user = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+                    if (NeutralUsers.Contains(user) || user.StartsWith('%') || user.StartsWith('$') || user.StartsWith('<')) continue;
+                    if (said.Add(scene + "|home|" + user))
+                        notes.Add(new(scene, "private", $"{Where(scene, where)}: a home folder ({m.Value[..^user.Length]}{user[0]}…) shows a person's user name. Use a neutral one, such as \"you\"."));
+                }
+            }
+            catch (RegexMatchTimeoutException) { }
+        }
+
+        Look(null, "the title", c.Title);
+        Look(null, "the description", c.Description);
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            Look(i, "title", s.Title);
+            Look(i, "subtitle", s.Subtitle);
+            Look(i, "caption", s.Caption);
+            Look(i, "narration", s.Narration, spoken: true);
+            Look(i, "description", s.Description, spoken: true);
+            Look(i, "code", s.Code);
+            Look(i, "code before the change", s.Before);
+            Look(i, "prompt", s.Prompt);
+            foreach (var p in s.Points) Look(i, "point", p.Text);
+            foreach (var o in s.Overlays) Look(i, "overlay", o.Text);
+            foreach (var step in s.Steps)
+            {
+                Look(i, "command", step.Command);
+                Look(i, "note", step.Note);
+                if (step.Output is { } lines) Look(i, "output", string.Join("\n", lines));
+            }
+            // A console's printed lines as they will show, also those read from a file.
+            if (timeline?.Lesson(i) is { } plan && plan.Rows.Count > 0)
+                Look(i, "console", string.Join("\n", plan.Rows.Select(r => r.Prompt + r.Text)));
+        }
+        foreach (var term in c.Terms ?? new()) Look(null, "a key term", term.Term + " " + term.Meaning);
+        return notes;
+    }
+
+    private static bool Private(SensitiveKind kind, string value)
+    {
+        string lower = value.ToLowerInvariant();
+        bool placeholder = lower.Contains("your", StringComparison.Ordinal) || lower.Contains("xxx", StringComparison.Ordinal) || lower.Contains('<')
+            || lower.Contains('{') || lower.Contains("***", StringComparison.Ordinal) || lower.Contains("example", StringComparison.Ordinal)
+            || lower.Contains("changeme", StringComparison.Ordinal) || lower.Contains("placeholder", StringComparison.Ordinal) || lower.Contains("...", StringComparison.Ordinal);
+        switch (kind)
+        {
+            case SensitiveKind.Phone:
+                return false;   // too like the sums and amounts of a lesson
+            case SensitiveKind.Email:
+                string domain = lower[(lower.LastIndexOf('@') + 1)..];
+                return !(domain is "example.com" or "example.org" or "example.net" or "localhost" || domain.EndsWith(".example", StringComparison.Ordinal)
+                    || domain.EndsWith(".test", StringComparison.Ordinal) || domain.EndsWith(".invalid", StringComparison.Ordinal) || domain.EndsWith(".local", StringComparison.Ordinal));
+            case SensitiveKind.IpAddress:
+                if (value.Contains(':')) return !lower.StartsWith("fe80:", StringComparison.Ordinal) && !lower.StartsWith("2001:db8:", StringComparison.Ordinal);
+                var parts = value.Split('.').Select(p => int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1).ToArray();
+                if (parts.Length != 4) return false;
+                if (value is "8.8.8.8" or "8.8.4.4" or "1.1.1.1" or "1.0.0.1" or "9.9.9.9") return false;   // public name servers every lesson uses
+                return !(parts[0] is 10 or 127 or 0 or 255 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] is >= 16 and <= 31
+                    || parts[0] == 169 && parts[1] == 254 || parts[0] == 192 && parts[1] == 0 && parts[2] == 2
+                    || parts[0] == 198 && parts[1] == 51 && parts[2] == 100 || parts[0] == 203 && parts[1] == 0 && parts[2] == 113);
+            case SensitiveKind.CardNumber:
+                return !TestCards.Contains(new string(value.Where(char.IsDigit).ToArray()));
+            case SensitiveKind.Identifier:
+                return value.Any(ch => ch is not ('0' or '-'));
+            case SensitiveKind.ApiKey or SensitiveKind.ConnectionSecret or SensitiveKind.AccessToken or SensitiveKind.SignedLink:
+                return !placeholder && !Regex.IsMatch(value, @"(?i)[=:]\s*[""']?(?:password|secret|pass|pwd|test|demo|sample)\b", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+            default:
+                return !placeholder;
+        }
+    }
+
+    private static string Fix(SensitiveKind kind) => kind switch
+    {
+        SensitiveKind.Email => "Use name@example.com, or blur it.",
+        SensitiveKind.IpAddress => "Use an address kept for examples (192.0.2.10), or blur it.",
+        SensitiveKind.Identifier => "If it is a real id, use a made-up one.",
+        SensitiveKind.CardNumber or SensitiveKind.BankAccount => "Use a test number, or blur it.",
+        _ => "Use a placeholder such as \"your-key\", and change the real one if it was ever shown.",
+    };
+
+    private static string Where(int? scene, string where) =>
+        scene is { } i ? $"Scene {i + 1}, {where}" : char.ToUpperInvariant(where[0]) + where[1..];
+
+    private static string Article(string what) => ("aeiou".Contains(char.ToLowerInvariant(what[0])) ? "an " : "a ") + what;
+
+    /// <summary>Enough of a value to find it, not enough to use it.</summary>
+    private static string Masked(string value)
+    {
+        value = value.Trim();
+        return value.Length <= 6 ? new string('•', value.Length) : value[..Math.Min(6, value.Length / 3)] + "…";
+    }
+
+    // ------------------------------------------------------------------ the opening
+
+    /// <summary>
+    /// How soon the opening speaks and changes: the first words should come within <see cref="FirstWordsSeconds"/>
+    /// and something new on the screen within <see cref="FirstChangeSeconds"/>, or viewers leave before it starts.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Opening(CompositionTimeline t)
+    {
+        var notes = new List<ContentNote>();
+        var c = t.Composition;
+        double? words = null;
+        for (int i = 0; i < c.Scenes.Count && words is null; i++)
+            if (!string.IsNullOrWhiteSpace(c.Scenes[i].Narration) || c.Scenes[i].NarrationFile is { Length: > 0 })
+                words = t.Starts[i] + Math.Max(0, t.VoiceStart(i));
+        if (words is { } first && first > FirstWordsSeconds)
+            notes.Add(new(null, "opening", string.Create(CultureInfo.InvariantCulture,
+                $"The first words come at {first:0.0} s: speak within {FirstWordsSeconds:0} s (a shorter opening card, or narration on it), as viewers decide in the first seconds whether to stay.")));
+        double? change = Pacing.FirstChange(t, 0.6);
+        if (change is { } next && next > FirstChangeSeconds && t.Duration > FirstChangeSeconds * 2)
+            notes.Add(new(0, "opening", string.Create(CultureInfo.InvariantCulture,
+                $"Nothing new shows until {next:0.0} s: a point, a zoom or the next scene within {FirstChangeSeconds:0} s keeps the opening alive.")));
+        return notes;
+    }
+
+    // ------------------------------------------------------------------ code that cannot be right
+
+    /// <summary>Languages whose brackets and quotes are checked, by the names scenes give them.</summary>
+    private static readonly Dictionary<string, (bool Hash, bool Backtick, bool Verbatim, bool SingleQuoteStrings)> Syntax = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["csharp"] = (false, false, true, false), ["cs"] = (false, false, true, false), ["c#"] = (false, false, true, false),
+        ["java"] = (false, false, false, false), ["kotlin"] = (false, false, false, false), ["c"] = (false, false, false, false),
+        ["cpp"] = (false, false, false, false), ["c++"] = (false, false, false, false), ["go"] = (false, true, false, false),
+        ["rust"] = (false, false, false, false), ["swift"] = (false, false, false, false), ["dart"] = (false, false, false, true),
+        ["javascript"] = (false, true, false, true), ["js"] = (false, true, false, true), ["typescript"] = (false, true, false, true),
+        ["ts"] = (false, true, false, true), ["json"] = (false, false, false, false), ["python"] = (true, false, false, true),
+        ["py"] = (true, false, false, true), ["ruby"] = (true, false, false, true), ["php"] = (true, false, false, true),
+    };
+
+    /// <summary>
+    /// Code whose brackets or quotes do not pair up: a bracket never closed, one closed that was never opened, or a
+    /// string or comment that never ends, with the line. Comments and strings are read as such, so brackets inside them
+    /// do not count. Only languages known by name are checked; a scene meant to show broken code can say so in its words.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Brackets(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            if (s.Kind != SceneKind.Code || s.Language is not { } language || !Syntax.TryGetValue(language, out var rules)) continue;
+            foreach (var (code, which) in new[] { (s.Code, "code"), (s.Before, "code before the change") })
+                if (!string.IsNullOrEmpty(code) && Unpaired(code, rules) is { } problem)
+                    notes.Add(new(i, "code", $"Scene {i + 1}, {which}, line {problem.Line}: {problem.Text}"));
+        }
+        return notes;
+    }
+
+    private static (int Line, string Text)? Unpaired(string code, (bool Hash, bool Backtick, bool Verbatim, bool SingleQuoteStrings) rules)
+    {
+        var open = new Stack<(char Ch, int Line)>();
+        int line = 1, n = code.Length;
+        for (int k = 0; k < n; k++)
+        {
+            char ch = code[k];
+            if (ch == '\n') { line++; continue; }
+            // Comments.
+            if (ch == '/' && k + 1 < n && code[k + 1] == '/' || rules.Hash && ch == '#')
+            {
+                while (k < n && code[k] != '\n') k++;
+                k--;
+                continue;
+            }
+            if (ch == '/' && k + 1 < n && code[k + 1] == '*')
+            {
+                int from = line, end = code.IndexOf("*/", k + 2, StringComparison.Ordinal);
+                if (end < 0) return (from, "a comment that starts with /* never ends (*/).");
+                line += code.AsSpan(k, end - k).Count('\n');
+                k = end + 1;
+                continue;
+            }
+            // Strings: triple-quoted, verbatim (doubled quotes inside), then ordinary ones with escapes.
+            if ((ch == '"' || ch == '\'' && rules.SingleQuoteStrings) && k + 2 < n && code[k + 1] == ch && code[k + 2] == ch)
+            {
+                string three = new(ch, 3);
+                int from = line, end = code.IndexOf(three, k + 3, StringComparison.Ordinal);
+                if (end < 0) return (from, $"a string that starts with {three} never ends.");
+                line += code.AsSpan(k, end - k).Count('\n');
+                k = end + 2;
+                while (k + 1 < n && code[k + 1] == ch) k++;
+                continue;
+            }
+            bool verbatim = rules.Verbatim && ch == '"' && k > 0 && (code[k - 1] == '@' || k > 1 && code[k - 1] == '$' && code[k - 2] == '@' || k > 1 && code[k - 1] == '@' && code[k - 2] == '$');
+            if (ch == '"' || ch == '`' && rules.Backtick || ch == '\'' && rules.SingleQuoteStrings)
+            {
+                int from = line;
+                char quote = ch;
+                bool closed = false;
+                for (k++; k < n; k++)
+                {
+                    char d = code[k];
+                    if (d == '\n')
+                    {
+                        if (!verbatim && quote != '`') break;
+                        line++;
+                        continue;
+                    }
+                    if (d == '\\' && !verbatim) { k++; continue; }
+                    if (d == quote)
+                    {
+                        if (verbatim && k + 1 < n && code[k + 1] == quote) { k++; continue; }
+                        closed = true;
+                        break;
+                    }
+                }
+                if (!closed) return (from, "a string is never closed: a quote is missing.");
+                continue;
+            }
+            // A character in single quotes (C-like languages): skipped, with its escape.
+            if (ch == '\'' && !rules.SingleQuoteStrings)
+            {
+                int end = code.IndexOf('\'', k + 1 + (k + 1 < n && code[k + 1] == '\\' ? 2 : 1));
+                if (end > k && end - k <= 10 && !code.AsSpan(k, end - k).Contains('\n')) { k = end; continue; }
+                continue;   // a quote used otherwise (a digit separator, a lifetime): left alone
+            }
+            if (ch is '(' or '[' or '{') open.Push((ch, line));
+            else if (ch is ')' or ']' or '}')
+            {
+                char want = ch == ')' ? '(' : ch == ']' ? '[' : '{';
+                if (open.Count == 0) return (line, $"a \"{ch}\" closes a \"{want}\" that was never opened.");
+                var (got, at) = open.Pop();
+                if (got != want) return (line, $"a \"{ch}\" closes the \"{got}\" opened on line {at}: a \"{Closer(got)}\" is missing.");
+            }
+        }
+        if (open.Count > 0)
+        {
+            var first = open.Last();   // the earliest still open
+            return (first.Line, $"a \"{first.Ch}\" is never closed: a \"{Closer(first.Ch)}\" is missing.");
+        }
+        return null;
+    }
+
+    private static char Closer(char open) => open == '(' ? ')' : open == '[' ? ']' : '}';
+
+    // ------------------------------------------------------------------ colours that look alike
+
+    /// <summary>The common kinds of colour blindness: a name for people, and the matrix (linear RGB) that shows what they see.</summary>
+    /// <remarks>
+    /// Two colours "look alike" to them when what they see differs by under <c>Alike</c> (ΔE) and by under a quarter of
+    /// what most people see; the blue–green kind is rare (about 1 in 10,000), so only near-equal colours count for it.
+    /// </remarks>
+    private static readonly (string Who, double Alike, double[] M)[] Sight =
+    {
+        ("people who cannot tell red from green (the most common kind)", 30, new[] { 0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881 }),
+        ("people who see red as dark", 30, new[] { 0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998 }),
+        ("people who cannot tell blue from green", 12, new[] { 1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900 }),
+    };
+
+    /// <summary>
+    /// Marks of a scene (boxes, highlights, arrows, callouts, diagram boxes) in colours that differ for most viewers but
+    /// look alike to people with a common kind of colour blindness: their meaning should not rest on colour alone.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> ColourBlind(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        string accent = c.Brand.Accent is { Length: > 0 } a ? a : "#F5C23D";
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            var colours = s.Overlays.Where(o => o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Arrow or OverlayType.Callout or OverlayType.Draw)
+                .Select(o => o.Color ?? accent).Concat(s.Nodes.Select(n => n.Color).OfType<string>())
+                .Select(Rgb).OfType<(double R, double G, double B)>().Distinct().ToList();
+            var said = new HashSet<string>(StringComparer.Ordinal);
+            for (int x = 0; x < colours.Count; x++)
+                for (int y = x + 1; y < colours.Count; y++)
+                {
+                    double most = DeltaE(colours[x], colours[y]);
+                    if (most < 20) continue;   // alike for everyone: one meaning, most likely
+                    foreach (var (who, alike, m) in Sight)
+                    {
+                        double seen = DeltaE(Seen(colours[x], m), Seen(colours[y], m));
+                        if (seen >= alike || seen >= most * 0.25) continue;
+                        string pair = Hex(colours[x]) + " and " + Hex(colours[y]);
+                        if (said.Add(pair))
+                            notes.Add(new(i, "colour", $"Scene {i + 1}: marks in {pair} look alike to {who}. Add words or shapes, or use colours that also differ in lightness (orange and blue)."));
+                        break;
+                    }
+                }
+        }
+        return notes;
+    }
+
+    /// <summary>How different two colours look (ΔE) to most people, then to each kind of colour blindness in turn.</summary>
+    internal static double[] Apart(string a, string b)
+    {
+        if (Rgb(a) is not { } x || Rgb(b) is not { } y) return Array.Empty<double>();
+        return new[] { DeltaE(x, y) }.Concat(Sight.Select(s => DeltaE(Seen(x, s.M), Seen(y, s.M)))).ToArray();
+    }
+
+    private static (double R, double G, double B)? Rgb(string? hex)
+    {
+        if (hex is null) return null;
+        var h = hex.Trim().TrimStart('#');
+        if (h.Length == 8) h = h[2..];   // #AARRGGBB
+        if (h.Length != 6 || !int.TryParse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
+        return (((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0);
+    }
+
+    private static string Hex((double R, double G, double B) c) =>
+        string.Create(CultureInfo.InvariantCulture, $"#{(int)Math.Round(c.R * 255):X2}{(int)Math.Round(c.G * 255):X2}{(int)Math.Round(c.B * 255):X2}");
+
+    private static double Linear(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+    private static double Encoded(double v) => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
+
+    /// <summary>A colour as people with the given kind of colour blindness see it.</summary>
+    private static (double R, double G, double B) Seen((double R, double G, double B) c, double[] m)
+    {
+        double r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
+        return (Encoded(Math.Clamp(m[0] * r + m[1] * g + m[2] * b, 0, 1)), Encoded(Math.Clamp(m[3] * r + m[4] * g + m[5] * b, 0, 1)), Encoded(Math.Clamp(m[6] * r + m[7] * g + m[8] * b, 0, 1)));
+    }
+
+    /// <summary>How different two colours look (CIE 1976 ΔE in Lab): under 10 is alike at a glance, over 20 is clearly different.</summary>
+    internal static double DeltaE((double R, double G, double B) a, (double R, double G, double B) b)
+    {
+        var (l1, a1, b1) = Lab(a);
+        var (l2, a2, b2) = Lab(b);
+        return Math.Sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2));
+    }
+
+    private static (double L, double A, double B) Lab((double R, double G, double B) c)
+    {
+        double r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
+        double x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+        static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
+        return (116 * F(y) - 16, 500 * (F(x) - F(y)), 200 * (F(y) - F(z)));
+    }
+
+    // ------------------------------------------------------------------ too much at once
+
+    /// <summary>More than this many things moving at once is hard to follow.</summary>
+    public const int MostAtOnce = 3;
+
+    /// <summary>
+    /// Moments when more than <see cref="MostAtOnce"/> things move or appear at once (a change of scene, a zoom, the
+    /// pointer, typing, points, labels, countdowns, console lines, a code change): the eye cannot follow them all. The
+    /// busiest few are listed, with what moves.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Busy(CompositionTimeline t)
+    {
+        var c = t.Composition;
+        var spans = new List<(double From, double To, string What)>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            double start = t.Starts[i];
+            double Seen(double action) => start + t.SeenTime(i, action);
+            if (i > 0 && s.Transition != TransitionKind.Cut) spans.Add((start, start + c.Canvas.TransitionSeconds, "the change of scene"));
+            foreach (var z in s.Zooms)
+            {
+                spans.Add((Seen(Math.Max(0, z.Start)), Seen(Math.Max(0, z.Start)) + z.Ease, "a zoom"));
+                if (z.End is { } e) spans.Add((Seen(e), Seen(e) + z.Ease, "a zoom"));
+            }
+            foreach (var o in s.Overlays.Where(o => o.Type is not (OverlayType.Blur or OverlayType.Pointer or OverlayType.Draw)))
+                spans.Add((Seen(o.Start), Seen(o.Start) + (o.Type == OverlayType.Typing && o.Seconds is { } typing ? typing : 0.5),
+                    o.Type switch { OverlayType.Countdown => "a countdown", OverlayType.Typing => "typing", OverlayType.Arrow => "an arrow", _ => "a label or mark" }));
+            if (t.Hands[i] is { Visible: true } hand && !double.IsNaN(hand.Appear) && hand.Busy > hand.Appear)
+                spans.Add((Seen(hand.Appear), Seen(hand.Busy), "the pointer"));
+            if (s.Reveal && s.TypingSeconds is { } typed) spans.Add((Seen(0.3), Seen(0.3 + typed), "the code being typed"));
+            for (int k = 0; k < s.Points.Count; k++) spans.Add((start + t.PointStart(i, k), start + t.PointStart(i, k) + 0.5, "a point"));
+            foreach (var n in s.Nodes) spans.Add((Seen(n.Appear), Seen(n.Appear) + 0.5, "a box of the diagram"));
+            if (s.PunchIn is { } punch) spans.Add((Seen(punch.At), Seen(punch.At) + 0.5, "a punch-in"));
+            if (t.Lesson(i) is { } lesson)
+            {
+                foreach (var row in lesson.Rows.Where(r => r.TypeEnd > r.TypeStart)) spans.Add((Seen(row.TypeStart), Seen(row.TypeEnd), "a command being typed"));
+                if (s.Kind == SceneKind.Memory) foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.6, "the memory diagram"));
+                foreach (var f in lesson.Focus) spans.Add((Seen(f.Start), Seen(f.Start) + 0.6, "a line being marked"));
+                if (lesson.Diff is { } diff) spans.Add((Seen(diff.ChangeAt), Seen(diff.ChangeAt) + 1.2, "the code change"));
+            }
+        }
+        foreach (var (_, at) in t.TermTimes()) if (at is { } when) spans.Add((when, when + 0.5, "a key term label"));
+        if (spans.Count == 0) return Array.Empty<ContentNote>();
+
+        // Every tenth of a second: what moves. Runs of too much are kept, the busiest first.
+        var runs = new List<(double From, double To, List<string> What)>();
+        double end = spans.Max(x => x.To);
+        for (double now = 0; now <= end; now += 0.1)
+        {
+            var moving = spans.Where(x => x.From <= now && now < x.To).Select(x => x.What).ToList();
+            if (moving.Count <= MostAtOnce) continue;
+            if (runs.Count > 0 && now - runs[^1].To < 0.15)
+            {
+                var last = runs[^1];
+                runs[^1] = (last.From, now, moving.Count > last.What.Count ? moving : last.What);
+            }
+            else runs.Add((now, now, moving));
+        }
+        var notes = new List<ContentNote>();
+        foreach (var (from, _, what) in runs.OrderByDescending(r => r.What.Count).ThenBy(r => r.From).Take(5).OrderBy(r => r.From))
+        {
+            int scene = 0;
+            while (scene + 1 < t.Starts.Count && t.Starts[scene + 1] <= from) scene++;
+            var named = what.GroupBy(w => w).Select(g => g.Count() == 1 ? g.Key : $"{g.Count()} × {g.Key.Replace("a ", "", StringComparison.Ordinal)}").ToList();
+            string list = named.Count == 1 ? named[0] : string.Join(", ", named.Take(named.Count - 1)) + " and " + named[^1];
+            notes.Add(new(scene, "busy", string.Create(CultureInfo.InvariantCulture,
+                $"At {(int)(from / 60)}:{from % 60:00.0} (scene {scene + 1}), {what.Count} things move at once: {list}. Let one finish before the next starts."), from));
+        }
+        return notes;
+    }
+
+    // ------------------------------------------------------------------ spelling
+
+    /// <summary>
+    /// Words the viewer reads or hears that the spelling checker does not know (titles, captions, points, labels,
+    /// notes, narration and key term meanings), each once with the scenes it is in and a better form. Code and what
+    /// is shown in consoles are left out, and so are the words they use (names in the code), key terms, words with
+    /// how they are said, names in capitals, and words with digits or capitals inside (WriteLine, UTF8).
+    /// </summary>
+    /// <param name="check">The spelling checker; null when there is none (nothing is reported).</param>
+    public static IReadOnlyList<ContentNote> Misspellings(VideoComposition c, Func<string, IReadOnlyList<Misspelling>>? check, int most = 15)
+    {
+        if (check is null) return Array.Empty<ContentNote>();
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Know(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            try { foreach (Match m in Word().Matches(text)) foreach (var part in m.Value.Split('-', '.')) known.Add(part); }
+            catch (RegexMatchTimeoutException) { }
+        }
+        foreach (var s in c.Scenes)
+        {
+            Know(s.Code); Know(s.Before); Know(s.Prompt);
+            foreach (var step in s.Steps) { Know(step.Command); if (step.Output is { } lines) Know(string.Join("\n", lines)); }
+            foreach (var n in s.Nodes) { Know(n.Title); foreach (var l in n.Lines) Know(l); }
+            if (s.Kind is SceneKind.Code or SceneKind.Terminal) Know(s.Title);   // a file or window name
+        }
+        foreach (var term in c.Terms ?? new()) { Know(term.Term); Know(term.Say); }
+        foreach (var word in c.Voice.Pronounce?.Keys ?? Enumerable.Empty<string>()) Know(word);
+
+        var found = new Dictionary<string, (string? Better, bool Repeated, SortedSet<int> Scenes)>(StringComparer.Ordinal);
+        void Read(int? scene, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            text = Regex.Replace(text, @"\[[^\]]*\]|`[^`]*`", m => new string(' ', m.Length), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+            IReadOnlyList<Misspelling> slips;
+            try { slips = check(text); }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return; }
+            foreach (var slip in slips)
+            {
+                if (slip.Start < 0 || slip.Start + slip.Length > text.Length) continue;
+                string word = text.Substring(slip.Start, slip.Length);
+                if (!slip.Repeated && Ignored(word, known)) continue;
+                string key = slip.Repeated ? word.ToLowerInvariant() + " " + word.ToLowerInvariant() : word;
+                if (!found.TryGetValue(key, out var seen)) found[key] = seen = (slip.Suggestion, slip.Repeated, new SortedSet<int>());
+                seen.Scenes.Add(scene is { } i ? i + 1 : 0);
+            }
+        }
+        Read(null, c.Title);
+        Read(null, c.Description);
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            if (s.Kind is not (SceneKind.Code or SceneKind.Terminal)) Read(i, s.Title);
+            Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
+            foreach (var p in s.Points) Read(i, p.Text);
+            foreach (var o in s.Overlays.Where(o => o.Type != OverlayType.Typing)) Read(i, o.Text);
+            foreach (var step in s.Steps) Read(i, step.Note);
+        }
+        foreach (var term in c.Terms ?? new()) Read(null, term.Meaning);
+
+        var notes = new List<ContentNote>();
+        foreach (var (word, (better, repeated, scenes)) in found.OrderBy(x => x.Value.Scenes.Min()).ThenBy(x => x.Key, StringComparer.Ordinal).Take(most))
+        {
+            string where = string.Join(", ", scenes.Select(n => n == 0 ? "the title or terms" : "scene " + n.ToString(CultureInfo.InvariantCulture)));
+            int? first = scenes.Min() is > 0 and var n0 ? n0 - 1 : null;
+            notes.Add(new(first, "spelling", repeated ? $"\"{word}\" ({where}): a word is written twice."
+                : better is { Length: > 0 } ? $"\"{word}\" ({where}): did you mean \"{better}\"?" : $"\"{word}\" ({where}) is not a word the spelling checker knows."));
+        }
+        if (found.Count > most) notes.Add(new(null, "spelling", $"…and {found.Count - most} more words like these."));
+        return notes;
+    }
+
+    private static bool Ignored(string word, HashSet<string> known)
+    {
+        if (known.Contains(word) || word.Any(char.IsDigit) || word.Any(ch => ch is '_' or '#' or '+' or '.' or '/' or '\\' or '@')) return true;
+        if (word.Length > 1 && word.All(ch => !char.IsLetter(ch) || char.IsUpper(ch))) return true;   // a name in capitals (HTML)
+        return word.Skip(1).Any(char.IsUpper);                                                          // capitals inside (WriteLine, eBook)
+    }
+
+    // ------------------------------------------------------------------ terms written two ways
+
+    [GeneratedRegex(@"[\p{L}\p{N}][\p{L}\p{N}\-.#+]*[\p{L}\p{N}#+]|[\p{L}\p{N}]", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex Word();
+
+    /// <summary>
+    /// Words written two ways in the video's words (titles, captions, narration, notes and key terms; never code):
+    /// "UTF-8" and "UTF8", "JavaScript" and "Javascript", "e-mail" and "email". A capital at the start of a sentence
+    /// and words in capitals for weight are not counted.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Spellings(VideoComposition c)
+    {
+        var forms = new Dictionary<string, Dictionary<string, SortedSet<int>>>(StringComparer.Ordinal);
+        void Read(int? scene, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            text = Regex.Replace(text, @"\[[^\]]*\]", " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));   // [pause] and the like
+            try
+            {
+                foreach (Match m in Word().Matches(text))
+                {
+                    string form = m.Value.TrimEnd('.');
+                    string key = new(form.ToLowerInvariant().Where(ch => ch is not ('-' or '.')).ToArray());
+                    if (key.Length < 4 || !key.Any(char.IsLetter)) continue;
+                    if (!forms.TryGetValue(key, out var seen)) forms[key] = seen = new(StringComparer.Ordinal);
+                    if (!seen.TryGetValue(form, out var scenes)) seen[form] = scenes = new();
+                    scenes.Add(scene is { } i ? i + 1 : 0);
+                }
+            }
+            catch (RegexMatchTimeoutException) { }
+        }
+        Read(null, c.Title);
+        Read(null, c.Description);
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            Read(i, s.Title); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
+            foreach (var p in s.Points) Read(i, p.Text);
+            foreach (var o in s.Overlays) Read(i, o.Text);
+            foreach (var step in s.Steps) Read(i, step.Note);
+        }
+        foreach (var term in c.Terms ?? new()) { Read(null, term.Term); Read(null, term.Meaning); }
+
+        var notes = new List<ContentNote>();
+        foreach (var (_, seen) in forms.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            // The same word with only its first letter changed (a sentence's start), or in capitals for weight, is one form.
+            // A long word in capitals is for weight; a short one is a name (JSON, HTML), and two ways of it count.
+            var distinct = seen.Keys.Where(f => !(f.Length > 5 && f.All(ch => !char.IsLetter(ch) || char.IsUpper(ch)) && seen.Keys.Any(o => o != f && o.ToUpperInvariant() == f)))
+                .GroupBy(f => char.ToLowerInvariant(f[0]) + f[1..], StringComparer.Ordinal).Select(g => g.OrderByDescending(f => seen[f].Count).First()).ToList();
+            if (distinct.Count < 2) continue;
+            var order = distinct.OrderByDescending(f => seen[f].Count).ToList();
+            string Scenes(string f) => string.Join(", ", seen[f].Select(n => n == 0 ? "the title or terms" : "scene " + n.ToString(CultureInfo.InvariantCulture)));
+            notes.Add(new(null, "spelling", $"\"{order[0]}\" ({Scenes(order[0])}) is also written " +
+                string.Join(" and ", order.Skip(1).Select(f => $"\"{f}\" ({Scenes(f)})")) + ": choose one way."));
+        }
+        return notes;
+    }
+}

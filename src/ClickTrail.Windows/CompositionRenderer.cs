@@ -515,8 +515,15 @@ public sealed partial class CompositionRenderer : IDisposable
         _screenMap = null;
         switch (s.Kind)
         {
-            case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
+            case SceneKind.Card when s.Choices is { Count: > 0 }:
+                DrawQuiz(dc, index, s, local);
+                break;
+            // Points need a column of their own: a card with points is drawn that way on any layout but the end screen
+            // (the recap card is one), with the full width when it has no picture.
+            case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture
+                                     || s.Points.Count > 0 && s.Layout != CardLayout.EndScreen:
                 DrawPictureCard(dc, index, s, local);
+                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
                 break;
             // Vertical videos get no end screen on video sites: a closing card is drawn plainly there.
             case SceneKind.Card when s.Layout == CardLayout.EndScreen && !Vertical:
@@ -524,6 +531,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 break;
             case SceneKind.Card:
                 DrawCard(dc, s, local);
+                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
                 break;
             case SceneKind.Code:
                 DrawCode(dc, index, s, local);
@@ -1602,20 +1610,37 @@ public sealed partial class CompositionRenderer : IDisposable
 
     // ------------------------------------------------------------------ cards
 
-    /// <summary>Dark text on light backgrounds, white on dark ones.</summary>
-    private Brush CardText
+    /// <summary>Dark text on light backgrounds, white on dark ones (whichever reads better).</summary>
+    private Brush CardText => ContrastOn(ColourOf(C.Canvas.Background, Colors.Black));
+
+    /// <summary>
+    /// The accent colour for words on the background: the accent itself when it reads (3 : 1 or more for large text,
+    /// 4.5 : 1 for small), otherwise the accent taken toward the card text's colour until it does, so its hue stays.
+    /// The background is judged where it is lightest (its top or, for a gradient, its bottom), so it reads all the way.
+    /// </summary>
+    private Brush AccentOn(double need = 3)
     {
-        get
-        {
-            var b = ColourOf(C.Canvas.Background, Colors.Black);
-            double luminance = (0.2126 * b.R + 0.7152 * b.G + 0.0722 * b.B) / 255;
-            return luminance > 0.6 ? new SolidColorBrush(Color.FromRgb(0x0F, 0x17, 0x2A)) : Brushes.White;
-        }
+        var back = ColourOf(C.Canvas.Background, Colors.Black);
+        var other = C.Canvas.Background2 is { Length: > 0 } second ? ColourOf(second, back) : back;
+        var toward = ((SolidColorBrush)CardText).Color;
+        var c = Accent;
+        double Worst(Color x) => Math.Min(LookCheck.Contrast(x, back), LookCheck.Contrast(x, other));
+        for (double k = 0.1; Worst(c) < need && k <= 1.001; k += 0.1)
+            c = Color.FromRgb((byte)(Accent.R + (toward.R - Accent.R) * k), (byte)(Accent.G + (toward.G - Accent.G) * k), (byte)(Accent.B + (toward.B - Accent.B) * k));
+        return new SolidColorBrush(c);
     }
 
-    /// <summary>Dark text on a light colour, white on a dark one.</summary>
+    private Brush AccentOnBackground => AccentOn();
+
+    /// <summary>
+    /// The ink for text on <paramref name="c"/>: white or near-black, whichever has the higher contrast ratio with it
+    /// (a mid blue takes dark text: white on it would be 3.5 : 1, too faint for small numbers and labels).
+    /// </summary>
     private static Brush ContrastOn(Color c) =>
-        (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255 > 0.55 ? new SolidColorBrush(Color.FromRgb(0x0F, 0x17, 0x2A)) : Brushes.White;
+        LookCheck.Contrast(c, Ink) > LookCheck.Contrast(c, Colors.White) ? InkBrush : Brushes.White;
+
+    private static readonly Color Ink = Color.FromRgb(0x0F, 0x17, 0x2A);
+    private static readonly Brush InkBrush = Frozen(new SolidColorBrush(Ink));
 
     /// <summary>A title card in the canvas's (or the scene's) layout and animation.</summary>
     private void DrawCard(DrawingContext dc, Scene s, double local)
@@ -1634,7 +1659,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var accentText = split ? onPanel : new SolidColorBrush(Accent);
         var title = Marked(Text(shownTitle.Length == 0 ? " " : shownTitle, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth, 3), marks, accentText);
         var measure = Marked(Text(full.Length == 0 ? " " : full, (_poster ? 120 : 72) * U, Brushes.White, Bold, textWidth, 3), marks, accentText);
-        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(TitleMarks.Plain(sub), (_poster ? 44 : 34) * U, split ? onPanel : new SolidColorBrush(Accent), SemiBold, textWidth, 2) : null;
+        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(TitleMarks.Plain(sub), (_poster ? 44 : 34) * U, split ? onPanel : AccentOnBackground, SemiBold, textWidth, 2) : null;
         double gap = 28 * U;
         double total = measure.Height + (subtitle is null ? 0 : subtitle.Height + gap) + 40 * U;
 
@@ -1710,7 +1735,7 @@ public sealed partial class CompositionRenderer : IDisposable
         bool countdown = s.Countdown is > 0;
         double left = _width * 0.07, column = _width * (picture is null && !countdown ? 0.78 : 0.43);
         var accent = new SolidColorBrush(Accent);
-        var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, accent, Bold, column, 2) : null;
+        var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, AccentOn(4.5), Bold, column, 2) : null;   // small: it needs 4.5 : 1
         var (titleText, titleMarks) = TitleMarks.Parse(s.Title);
         var title = Marked(Text(titleText.Length > 0 ? titleText : " ", 62 * U, CardText, Bold, column, 3), titleMarks, new SolidColorBrush(Accent));
         var points = s.Points.Select(p => Text(p.Text, 34 * U, CardText, SemiBold, column - 64 * U, 3)).ToList();
@@ -1751,8 +1776,10 @@ public sealed partial class CompositionRenderer : IDisposable
                     double x = left + (1 - a) * 36 * U;
                     dc.PushOpacity(a * focus);
                     double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
-                    dc.DrawEllipse(accent, null, new Point(x + r, cy), r, r);
-                    var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(Accent), Bold, 60 * U, 1);
+                    // Ticked off: a ✓ on green in place of the number, so a goal reads as done without its colour too.
+                    var badge = s.Ticks ? Right : Accent;
+                    dc.DrawEllipse(s.Ticks ? new SolidColorBrush(badge) : accent, null, new Point(x + r, cy), r, r);
+                    var number = Text(s.Ticks ? "✓" : (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(badge), Bold, 60 * U, 1);
                     dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
                     dc.DrawText(points[i], new Point(x + 64 * U, y));
                     dc.Pop();
@@ -1818,6 +1845,13 @@ public sealed partial class CompositionRenderer : IDisposable
         // A change to the code: room for the lines before and after, as they show while it happens.
         var diff = s.Before is not null ? _timeline.Lesson(index)?.Diff : null;
         if (diff is not null) lines = diff.Lines.Select(l => l.Text).ToArray();
+        var (panel, size, pictureArea) = CodeWindowFor(s, lines, area);
+        return (panel, size, pictureArea, lines);
+    }
+
+    /// <summary>The code window for <paramref name="lines"/> of a scene's code in <paramref name="area"/> (see <see cref="CodeWindowIn"/>).</summary>
+    private (Rect Panel, double Size, Rect PictureArea) CodeWindowFor(Scene s, string[] lines, Rect area)
+    {
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         // A picture beside the code (the screen the code makes, say): the code takes the left, the picture the right.
@@ -1835,7 +1869,35 @@ public sealed partial class CompositionRenderer : IDisposable
         size = Math.Max(10 * U, size);
         double panelW = Math.Min(area.Width, longest * size * 0.6 + (plain ? 50 : 100) * U);
         double panelH = Math.Min(area.Height, chrome + lines.Length * size * 1.5 + 40 * U + statusBar);
-        return (new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH), size, pictureArea, lines);
+        return (new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH), size, pictureArea);
+    }
+
+    /// <summary>
+    /// For checks: a code scene's text size (at 1080 high), and the size it would have with its longest line broken in
+    /// two near its middle, with the line's number and length. Null for other scenes and for code of one line.
+    /// </summary>
+    internal (double Size, double Broken, int Line, int Length, string BreakAfter)? LongestLine(int index)
+    {
+        var s = C.Scenes[index];
+        if (s.Kind != SceneKind.Code) return null;
+        var area = LessonArea(index);
+        var (_, size, _, lines) = CodeWindowIn(index, s, area);
+        if (lines.Length == 0) return null;
+        int at = 0;
+        for (int i = 1; i < lines.Length; i++) if (lines[i].Length > lines[at].Length) at = i;
+        string line = lines[at];
+        // Where a person would break it: after a comma, an opening bracket or an operator, nearest the middle.
+        int cut = -1;
+        for (int k = 1; k < line.Length - 1; k++)
+            if ((line[k - 1] is ',' or '(' or '=' or '+' or '&' or '|' or '?' or ':') && line[k] == ' '
+                && (cut < 0 || Math.Abs(k - line.Length / 2) < Math.Abs(cut - line.Length / 2)))
+                cut = k;
+        if (cut < 0) return null;
+        string indent = new string(' ', line.Length - line.TrimStart().Length + 4);
+        var broken = lines.Take(at).Append(line[..cut].TrimEnd()).Append(indent + line[cut..].TrimStart()).Concat(lines.Skip(at + 1)).ToArray();
+        double after = CodeWindowFor(s, broken, area).Size;
+        double toHd = 1080.0 / Math.Min(_width, _height);
+        return (size * toHd, after * toHd, at + 1, line.Length, line[..cut].TrimEnd() is var head && head.Length > 0 ? head[^1].ToString() : "");
     }
 
     /// <summary>
@@ -1929,13 +1991,17 @@ public sealed partial class CompositionRenderer : IDisposable
             if (!plain)
             {
                 var digits = (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture);
-                var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1), 0)]);
+                var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, LineNumberInk, Code, 200, 1), 0)]);
                 DrawLaid(dc, number, new Point(codeX - number.Width - size, y));
             }
             var line = lines[i];
+            // A gap to fill: its text is drawn as spaces (the code font keeps every letter the same width), with a box over them.
+            int gapAt = s.Gap is { } gap && gap.Line == i + 1 ? line.IndexOf(gap.Text, StringComparison.Ordinal) : -1;
+            if (gapAt >= 0) line = line[..gapAt] + new string(' ', s.Gap!.Text.Length) + line[(gapAt + s.Gap.Text.Length)..];
             int visible = i < Math.Floor(shown) ? line.Length : (int)(line.Length * (shown - Math.Floor(shown)));
             var part = line[..Math.Clamp(visible, 0, line.Length)];
             double endX = plain ? DrawPlainLine(dc, part, new Point(codeX, y), size) : DrawCodeLine(dc, part, new Point(codeX, y), size, keywords);
+            if (gapAt >= 0 && visible > gapAt) DrawGap(dc, index, s, lines[i], codeX, y, size, local, plain);
             bool typing = s.Reveal && shown < lines.Length && i == (int)Math.Floor(shown);
             if (typing)
             {
@@ -1951,12 +2017,13 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             var bar = new Rect(panel.X, panel.Bottom - statusBar, panel.Width, statusBar);
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), bar.TopLeft, bar.TopRight);
-            var status = Text($"Ln {caretLine}, Col {caretCol}        100%        Windows (CRLF)        UTF-8", 16 * U,
+            var status = Text($"Ln {caretLine}, Col {caretCol}        100%        CRLF        UTF-8", 16 * U,
                 new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A)), Regular, panel.Width, 1);
             dc.DrawText(status, new Point(bar.Right - status.Width - 20 * U, bar.Y + (statusBar - status.Height) / 2));
         }
         dc.Pop();
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
+        if (s.Bug) DrawBugTag(dc, index, panel, local);
         if (picture is not null) DrawSidePicture(dc, picture, pictureArea, local - (s.ImageAt ?? 0.4));
     }
 

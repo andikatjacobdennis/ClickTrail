@@ -146,6 +146,20 @@ public interface ICompositionWriter
 
     /// <summary>A PNG showing thumbnails side by side at the sizes they are seen at in lists; null when it cannot be made.</summary>
     byte[]? CompareSheet(IReadOnlyList<byte[]> thumbnails) => null;
+
+    /// <summary>
+    /// How the video's text will read, from frames drawn at a few moments of each scene (without rendering the video):
+    /// text too small for a phone, covered by something drawn over it, or too faint, and code made small by one long
+    /// line. One finding each, with its scene and time; none when nothing is wrong or this writer cannot draw.
+    /// </summary>
+    IReadOnlyList<Core.Video.ContentNote> CheckLook(Core.Video.CompositionTimeline timeline, CancellationToken ct) => Array.Empty<Core.Video.ContentNote>();
+
+    /// <summary>Stills of the video at <paramref name="times"/> (seconds), <paramref name="width"/> wide, as JPEG; null where one cannot be drawn.</summary>
+    IReadOnlyList<byte[]?> Stills(Core.Video.CompositionTimeline timeline, IReadOnlyList<double> times, int width, CancellationToken ct) =>
+        times.Select(_ => (byte[]?)null).ToList();
+
+    /// <summary>The spelling checker of this computer for a language (a tag such as "en-IN"); null when there is none.</summary>
+    Func<string, IReadOnlyList<Core.Video.Misspelling>>? Spelling(string? language) => null;
 }
 
 /// <summary>Shrinks a PNG to a maximum width (keeps its proportions); returns false when it could not.</summary>
@@ -612,6 +626,10 @@ public sealed class RecordingExporter : IExportService
                 $"{Math.Round(again.ReusedSeconds):0} of {Math.Round(again.Timeline.FrameCount / (double)composition.Canvas.Fps):0} seconds of the video were already made and were used again.") };
         if (made?.Note is { } coded) notes.Insert(0, coded);
         if (made is not null && request.Format == ExportFormat.Mp4 && Core.Video.CaptionFiles.ReadingNote(Cues(made)) is { } reading) notes.Add(reading);
+        // Private details a viewer would see or hear: said every time, as the video is about to be shared.
+        if (made is not null && Core.Video.ContentChecks.PrivateDetails(composition, made.Timeline) is { Count: > 0 } secret)
+            notes.Add(secret.Count == 1 ? "Check before sharing: " + secret[0].Text
+                : string.Create(CultureInfo.InvariantCulture, $"Check before sharing: {secret[0].Text} ({secret.Count} private details in all; check_video lists them)."));
         if (notes.Count > 0) result = result with { Note = string.Join(" ", new[] { result.Note }.OfType<string>().Concat(notes)) };
         if (made is not null)
         {

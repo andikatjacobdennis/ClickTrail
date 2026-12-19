@@ -57,10 +57,12 @@ public sealed class VideoStudio
 
     /// <summary>
     /// What to look at before rendering: the problems to fix, the pace (still pictures, a long intro, silences, places
-    /// for a break, words a minute) and plain language. Narration is timed from its words unless <paramref name="measure"/>
-    /// says to speak it (slower, exact).
+    /// for a break, words a minute), the opening, plain language, words written two ways, private details, and how the
+    /// text will read on a phone (from a few drawn frames of each scene), and code whose brackets or quotes do not pair
+    /// up. Narration is timed from its words unless <paramref name="measure"/> says to speak it (slower, exact);
+    /// <paramref name="build"/> also builds the C# code of code scenes with this computer's C# build tools (slower).
     /// </summary>
-    public string Check(VideoComposition composition, bool measure, CancellationToken ct = default)
+    public string Check(VideoComposition composition, bool measure, CancellationToken ct = default, bool build = false, string? page = null)
     {
         var sb = new StringBuilder();
         var problems = composition.Validate().ToList();
@@ -74,16 +76,58 @@ public sealed class VideoStudio
             : Enumerable.Range(0, c.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(c.Scenes[i].Narration))
                 .ToDictionary(i => i, i => Pacing.ReadingSeconds(c.Scenes[i].Narration, c.Voice.WordsPerMinute ?? Pacing.UsualWordsPerMinute) / Math.Clamp(c.Scenes[i].Pace ?? c.Voice.Pace, 0.5, 2));
         var t = new CompositionTimeline(c, spoken);
-        sb.Append(string.Create(CultureInfo.InvariantCulture, $"Length: about {(int)(t.Duration / 60)} min {(int)(t.Duration % 60)} s, {c.Scenes.Count} scenes"))
+        string length = string.Create(CultureInfo.InvariantCulture, $"about {(int)(t.Duration / 60)} min {(int)(t.Duration % 60)} s, {c.Scenes.Count} scenes");
+        sb.Append("Length: ").Append(length)
           .Append(measure ? " (narration timed by speaking it).\n" : " (narration timed from its words; measure: true speaks it for exact times).\n");
         foreach (var n in notes) sb.Append(n).Append("\n");
-        var pacing = Pacing.Check(t);
-        sb.Append(pacing.Count == 0 ? "\nPace: nothing to change.\n" : "\nPace:\n• " + string.Join("\n• ", pacing.Select(p => p.Text)) + "\n");
-        var plain = PlainLanguage.Check(c);
-        sb.Append(plain.Count == 0 ? "\nPlain language: nothing to change.\n" : "\nPlain language:\n• " + string.Join("\n• ", plain.Select(p => p.Text)) + "\n");
+
+        var sections = new List<CheckSection>
+        {
+            new("Pace", Pacing.Check(t).Select(p => new ContentNote(p.Scene, p.Kind, p.Text, p.At)).ToList(), "nothing to change"),
+            new("Plain language", PlainLanguage.Check(c).Select(p => new ContentNote(p.Scene, p.Kind, p.Text)).ToList(), "nothing to change"),
+            new("Opening", ContentChecks.Opening(t), "nothing to change"),
+            new("Too much at once", ContentChecks.Busy(t), "never more than " + ContentChecks.MostAtOnce + " things move at once"),
+            new("Colours", ContentChecks.ColourBlind(c), "the marks of each scene can be told apart by people with colour blindness too"),
+        };
+        var spelling = _composer.Spelling(c.Language);
+        sections.Add(new("Spelling", ContentChecks.Spellings(c).Concat(ContentChecks.Misspellings(c, spelling)).ToList(),
+            spelling is null ? "every word is written one way (no spelling checker for the language on this computer)" : "every word is known and written one way"));
+        sections.Add(new("Private details", ContentChecks.PrivateDetails(c, t), "none found"));
+        var code = ContentChecks.Brackets(c).ToList();
+        if (build) code.AddRange(CodeBuild.CheckAsync(c, ct).GetAwaiter().GetResult());
+        if (code.Count > 0 || c.Scenes.Any(x => x.Kind == SceneKind.Code))
+            sections.Add(new("Code", code, build ? "the brackets and quotes pair up, and the C# code builds" : "the brackets and quotes pair up (build: true also builds C# code)"));
+        if (problems.Count == 0)
+        {
+            IReadOnlyList<ContentNote> look;
+            try { look = _composer.CheckLook(t, ct); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                look = new[] { new ContentNote(null, "look", "Frames could not be drawn to check: " + ex.Message) };
+            }
+            sections.Add(new("How it reads on a phone", look, "nothing to change"));
+        }
+        foreach (var s in sections)
+            sb.Append(s.Found.Count == 0 ? $"\n{s.Name}: {s.None}.\n" : $"\n{s.Name}:\n• " + string.Join("\n• ", s.Found.Select(n => n.Text)) + "\n");
+
+        if (page is { Length: > 0 })
+        {
+            if (!page.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && !page.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The page must be an .html file.");
+            var full = Path.GetFullPath(page);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            // A still for each finding with a scene or a time (the first ones, to keep the page light).
+            var wanted = sections.SelectMany(s => s.Found).Where(n => n.At is not null || n.Scene is not null).Take(CheckPage.MostStills)
+                .Select(n => CheckPage.When(n, t).Time).Distinct().ToList();
+            IReadOnlyList<byte[]?> stills;
+            try { stills = problems.Count == 0 ? _composer.Stills(t, wanted, CheckPage.StillWidth, ct) : Array.Empty<byte[]?>(); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or ArgumentException) { stills = Array.Empty<byte[]?>(); }
+            var byTime = wanted.Select((w, k) => (w, k)).Where(x => x.k < stills.Count && stills[x.k] is not null).ToDictionary(x => x.w, x => stills[x.k]!);
+            File.WriteAllText(full, CheckPage.Html(c.Title ?? "Video", length, problems, sections, t, byTime), new UTF8Encoding(false));
+            sb.Append("\nAll checks, with a still for each, are on ").Append(full).Append('\n');
+        }
         return sb.ToString();
     }
-
     /// <summary>Renders one composition to an .mp4 (with chapters, subtitles, description times and its .video.json beside it) or a .wav.</summary>
     /// <param name="source">The file the composition was read from, if any: never written over.</param>
     public async Task<ExportResult> RenderVideoAsync(VideoComposition composition, string output, bool overwrite,

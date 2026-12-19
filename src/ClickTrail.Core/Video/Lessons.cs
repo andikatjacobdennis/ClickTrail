@@ -340,7 +340,9 @@ public sealed class LessonSchedule
             }
             case SceneKind.Code when s.Before is { } before:
             {
-                double at = Time(s.ChangeAt, words)
+                // Spot the bug: the change waits until the viewer has had time to think, after the words.
+                double? thought = s.Bug ? (words.Count > 0 ? words[^1].End + 0.3 : Math.Max(0, voice)) + CompositionTimeline.ThinkingSeconds(s) : null;
+                double at = Time(s.ChangeAt, words) ?? thought
                             ?? (sentences.Count >= 2 ? sentences[1]
                                 : words.Count > 0 ? voice + 0.4 * (words[^1].End - voice)
                                 : 1.5);

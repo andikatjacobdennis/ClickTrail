@@ -149,6 +149,10 @@ public static class VideoAuthoring
               - countdown: thinking time in seconds after a question card's words: a ring ticks down with a soft
                 tick each second and a chime, then the next scene gives the answer. Good for interview practice.
                 countdownLabel: the ring's own words ("Say it out loud") instead of ready, think, answer next.
+              - Let viewers take part: a card with choices ["double", "decimal"] and answer (1 = the first) asks a
+                question; the right choice is marked after the thinking time (countdown, or 4 s), answerNote adds
+                a few words under it. A code scene's gap { line, text } hides that text in a box until the answer
+                types in. bug: true on a code scene with before shows the code before as a bug to spot, then fixes it.
               - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
               - diagrams: scale draws few boxes larger; a node's highlights [{ start, end, text }] glow the box or
                 mark the members containing text, timed to the words ("look at the return types").
@@ -213,7 +217,11 @@ public static class VideoAuthoring
               - canvas.cutsOnBeat: every cut on a beat of the music (a style's beat, or your own music's, found by
                 listening; scenes grow by less than a beat).
               - coldOpen { scene, from, seconds (5), narration, label }: that moment first, as a hook ("Coming up"), then
-                the intro. recap { title, say, pointSeconds }: a card before the closing card listing the chapter names.
+                the intro. level ("Beginner") and needs (what to know first) show on the opening card with the
+                video's length. goals { items, title, end, say }: a card after the intro with what the viewer will be
+                able to do (the chapter names when no items), ticked off one by one before the closing card.
+                recap { title, say, pointSeconds }: a card before the closing card listing the chapter names;
+                with chapters: true, also a card at the end of each chapter with the key terms it said (chapterTitle).
                 render_video's teaser (seconds of each chapter) makes a short teaser from the chapters instead.
               - voice.wordsPerMinute: the pace to aim for (150 is calm teaching); check_video says which scenes are far
                 from it and the "pace" that would fix them. It also flags pictures still for over 12 s, an intro over

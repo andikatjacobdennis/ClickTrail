@@ -172,13 +172,28 @@
         "label": { "type": "string", "description": "The tag in the corner; \"Coming up\" when not given, \"\" for none." }
       }
     },
+    "level": { "type": "string", "minLength": 1, "maxLength": 30, "description": "Who the video is for (Beginner): a tag on the opening card, beside the video's length." },
+    "needs": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 60 }, "description": "What to know first: listed on the opening card under the level (Before this: ...)." },
+    "goals": {
+      "type": "object",
+      "description": "A card after the intro with what the viewer will be able to do, one goal at a time, and the same card before the closing card with each goal ticked off.",
+      "properties": {
+        "title": { "type": "string", "maxLength": 80, "default": "By the end you can" },
+        "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "maxLength": 100 }, "description": "The goals; the chapter names when left out." },
+        "end": { "type": "boolean", "default": true, "description": "The ticked-off card before the closing card." },
+        "say": { "type": "boolean", "default": false, "description": "Say the goals aloud in the video's voice." },
+        "pointSeconds": { "type": "number", "minimum": 0.4, "maximum": 5, "default": 1.2 }
+      }
+    },
     "recap": {
       "type": "object",
       "description": "A recap card before the closing card: the chapter names, one at a time.",
       "properties": {
         "title": { "type": "string", "default": "What you learned" },
         "say": { "type": "boolean", "default": false, "description": "Say the list aloud in the video's voice." },
-        "pointSeconds": { "type": "number", "minimum": 0.4, "maximum": 5, "default": 1.2 }
+        "pointSeconds": { "type": "number", "minimum": 0.4, "maximum": 5, "default": 1.2 },
+        "chapters": { "type": "boolean", "default": false, "description": "Also a card at the end of each chapter with the key terms (terms) its words say, each with what it means." },
+        "chapterTitle": { "type": "string", "default": "Key terms", "description": "The title of each chapter's card; its subtitle is the chapter's name." }
       }
     },
     "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } }
@@ -350,6 +365,12 @@
         "imageAt": { "type": "number", "minimum": 0, "description": "Code scenes: seconds into the scene when the picture beside the code (image) pops in; default 0.4." },
         "countdownLabel": { "type": "string", "maxLength": 60, "description": "Cards with a countdown: the words under the ring, instead of ready, think, answer next." },
         "before": { "type": "string", "description": "Code scenes: the code before a change. Lines taken out turn orange, are struck through and close up; new lines type in, blue with a tick." },
+        "ticks": { "type": "boolean", "description": "Cards with points: each point is ticked off as it shows, a tick in place of its number." },
+        "choices": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "maxLength": 120 }, "description": "Cards: a question with choices, the title being the question. The choices show one after another, marked A, B, C; after the thinking time (countdown, or 4 s) the right one is marked with a tick and the rest dim with a cross." },
+        "answer": { "type": "integer", "minimum": 1, "maximum": 6, "description": "Cards with choices: the right choice (1 = the first)." },
+        "answerNote": { "type": "string", "maxLength": 140, "description": "Cards with choices: a few words under the choices once the answer shows." },
+        "gap": { "type": "object", "required": ["line", "text"], "additionalProperties": false, "description": "Code scenes: a gap to fill. The text on that line shows as a box with a question mark while the viewer thinks (countdown, or 4 s after the words), then the answer types in and stays marked.", "properties": { "line": { "type": "integer", "minimum": 1 }, "text": { "type": "string", "minLength": 1 } } },
+        "bug": { "type": "boolean", "description": "Code scenes with before: spot the bug. The code before is the puzzle, marked Spot the bug; the change waits for the thinking time (countdown, or 4 s after the words), then the fix is made, marked Fixed." },
         "changeAt": { "$ref": "#/$defs/moment", "description": "Code scenes with before: when the change happens (default: with the second sentence)." },
         "prompt": { "type": "string", "description": "Terminal scenes: the prompt before each command (default \"> \")." },
         "theme": { "enum": ["dark", "light"], "default": "dark", "description": "Terminal scenes: the console's colours." },

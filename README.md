@@ -346,8 +346,10 @@ ClickTrail renders them.
   Tools: `list_recordings` (recent projects, or a folder), `get_recording` (JSON or Markdown), `search_steps`,
   `get_step_screenshot` and `read_screen_text` (the text in a screenshot, such as code). For videos:
   `get_video_guide` (the workflow, format, recipes, personas, templates and voices — read first), `list_personas`,
-  `list_templates`, `save_template`, `list_voices`, `draft_video`, `check_video` (problems, length, pace and plain
-  language before rendering), `rough_cut` (a first composition from a written script), `render_video`,
+  `list_templates`, `save_template`, `list_voices`, `draft_video`, `check_video` (before rendering: problems, length, pace, the
+  opening, plain language, spelling, private details, colours, moments when too much moves, code that cannot be
+  right or does not build, and how the text reads on a phone, measured on drawn frames; `page` writes it all to one
+  HTML page with a still of each moment), `rough_cut` (a first composition from a written script), `render_video`,
   `compile_video` (one video from parts of others) and `render_playlist`. Recordings
   are only read; videos are written only where the assistant asks, as .mp4 or .wav, never over a file unless told. Texts are always masked, and a screenshot is only sent after its text was
   read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
@@ -367,6 +369,7 @@ ClickTrail renders them.
 ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
 ClickTrail video guide|personas|templates|voices
 ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
+ClickTrail video check <composition.json> [--out <checks.html>] [--build]
 ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset long|short|square|portrait|master]
        [--shape wide|square|portrait|vertical] [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>] [--overwrite]
 ClickTrail video compile <compilation.json> --out <file.mp4> [--overwrite]

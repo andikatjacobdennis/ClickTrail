@@ -45,6 +45,43 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         encoder.Save(png);
     }
 
+    public IReadOnlyList<ContentNote> CheckLook(CompositionTimeline timeline, CancellationToken ct)
+    {
+        var c = timeline.Composition;
+        // Drawn without screenshots (a check has no recording), so the colours behind the text of a step scene are not known.
+        using var renderer = new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+        return LookCheck.Find(timeline, renderer, ct)
+            .Where(p => !(p.Kind == "contrast" && c.Scenes[p.Scene].Kind == SceneKind.Step))
+            .Select(p => new ContentNote(p.Scene, p.Kind, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Scene {p.Scene + 1} ({(int)(p.Time / 60)}:{(int)(p.Time % 60):00}): {p.Text}"), p.Time))
+            .ToList();
+    }
+
+    public IReadOnlyList<byte[]?> Stills(CompositionTimeline timeline, IReadOnlyList<double> times, int width, CancellationToken ct)
+    {
+        var (w, h) = timeline.Composition.Size;
+        int fps = timeline.Composition.Canvas.Fps;
+        using var renderer = new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+        var made = new List<byte[]?>();
+        foreach (var time in times)
+        {
+            ct.ThrowIfCancellationRequested();
+            int frame = Math.Clamp((int)Math.Floor(time * fps), 0, Math.Max(0, timeline.FrameCount - 1));
+            var pixels = renderer.RenderAsync(frame).GetAwaiter().GetResult();
+            var full = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+            double scale = Math.Min(1, width / (double)w);
+            var small = new TransformedBitmap(full, new ScaleTransform(scale, scale));
+            var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
+            encoder.Frames.Add(BitmapFrame.Create(small));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            made.Add(ms.ToArray());
+        }
+        return made;
+    }
+
+    public Func<string, IReadOnlyList<Misspelling>>? Spelling(string? language) => SystemSpelling.For(language);
+
     /// <summary>The thumbnails the composition asks for: big words beside the screen of the scene named, cropped round its click.</summary>
     public IReadOnlyList<byte[]> MakeThumbnails(VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, List<string> notes)
     {

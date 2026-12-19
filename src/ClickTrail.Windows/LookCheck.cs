@@ -1,0 +1,322 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using ClickTrail.Core.Video;
+
+namespace ClickTrail.Windows;
+
+/// <summary>
+/// How the text of a video will read, checked on drawn frames before rendering: text too small for a phone, text that
+/// something drawn later covers (a label, a countdown, a caption), text with too little contrast against what is
+/// behind it, and code drawn small because of one long line. Each scene is drawn at a few moments, and at every key
+/// term, countdown and overlay. Only the text ClickTrail draws is read, not text inside screenshots and pictures.
+/// </summary>
+internal static class LookCheck
+{
+    /// <summary>A finding: the scene (from 0), when, what kind ("small", "covered", "contrast", "long line") and what to do.</summary>
+    internal sealed record Problem(int Scene, double Time, string Kind, string Text);
+
+    /// <summary>Text under this many pixels (at 1080 high) cannot be read on a phone.</summary>
+    public const double Tiny = 16;
+    /// <summary>Most of a scene's text should be at least this high (at 1080 high) to read well on a phone.</summary>
+    public const double Readable = 26;
+    /// <summary>The least contrast for ordinary text; large text (32 pixels and over) may have 3 : 1.</summary>
+    public const double LeastContrast = 4.5;
+
+    /// <summary>Something drawn in a frame: a line of text, or a filled shape or picture, with how much it hides.</summary>
+    private sealed record Item(Rect Box, string? Text, double Em, Color[] Inks, double Cover, bool Fill);
+
+    public static List<Problem> Find(CompositionTimeline timeline, CompositionRenderer renderer, CancellationToken ct = default)
+    {
+        renderer.GridPictures = false;
+        renderer.KeepDrawing = true;
+        renderer.ReuseRepeats = false;
+        renderer.Guides = false;
+        var c = timeline.Composition;
+        var (w, h) = c.Size;
+        int fps = c.Canvas.Fps;
+        var problems = new List<Problem>();
+        var said = new HashSet<string>(StringComparer.Ordinal);
+        // Each scene's text, by size and how many letters, to judge the size most of it is.
+        var sizes = new Dictionary<int, List<(double Em, int Letters)>>();
+        var smallest = new Dictionary<int, (double Em, string Text, double Time)>();
+        int lastFrame = -1;
+        foreach (var (scene, time) in Moments(timeline))
+        {
+            ct.ThrowIfCancellationRequested();
+            int frame = Math.Clamp((int)Math.Floor(time * fps), 0, Math.Max(0, timeline.FrameCount - 1));
+            if (frame == lastFrame) continue;
+            lastFrame = frame;
+            var pixels = renderer.RenderAsync(frame).GetAwaiter().GetResult();
+            if (renderer.LastDrawing is not { } drawing) continue;
+            double at = frame / (double)fps;
+            var (found, texts) = Read(drawing, pixels, w, h);
+            foreach (var (text, em) in texts)
+            {
+                if (!sizes.TryGetValue(scene, out var list)) sizes[scene] = list = new();
+                list.Add((em, text.Length));
+                // The smallest text, named by the longest piece of it (a line of code, not its line number).
+                if (em < Tiny && (!smallest.TryGetValue(scene, out var least) || em < least.Em - 0.5 || em < least.Em + 0.5 && text.Length > least.Text.Length))
+                    smallest[scene] = (em, text, at);
+            }
+            foreach (var (kind, text, words) in found)
+                if (said.Add(kind + "|" + scene + "|" + text)) problems.Add(new(scene, at, kind, words));
+        }
+
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            if (smallest.TryGetValue(i, out var least))
+                problems.Add(new(i, least.Time, "small", string.Create(CultureInfo.InvariantCulture,
+                    $"\"{Short(least.Text)}\" is {least.Em:0} pixels high (at 1080 high): under {Tiny:0} it cannot be read on a phone.")));
+            if (sizes.TryGetValue(i, out var list) && Middle(list) is var most && most < Readable)
+                problems.Add(new(i, timeline.Starts[i], "small", string.Create(CultureInfo.InvariantCulture,
+                    $"Most of the text is {most:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. Show less at once, or let the content fill more of the frame.")));
+            if (renderer.LongestLine(i) is { } line && line.Size < 34 && line.Broken > line.Size * 1.12)
+                problems.Add(new(i, timeline.Starts[i], "long line", string.Create(CultureInfo.InvariantCulture,
+                    $"Line {line.Line} has {line.Length} characters, so the code is {line.Size:0} pixels high; broken in two after \"{line.BreakAfter}\" near its middle, it could be {line.Broken:0}.")));
+        }
+        // At most three of a kind a scene: the rest are said as a number.
+        var kept = new List<Problem>();
+        foreach (var group in problems.GroupBy(p => (p.Scene, p.Kind)))
+        {
+            var list = group.OrderBy(p => p.Time).ToList();
+            kept.AddRange(list.Take(3));
+            if (list.Count > 3) kept.Add(list[2] with { Text = $"…and {list.Count - 3} more like it in this scene." });
+        }
+        return kept.OrderBy(p => p.Scene).ThenBy(p => p.Time).ToList();
+    }
+
+    /// <summary>
+    /// One drawn frame, read: its text covered by something drawn later or too faint on what is behind it (the kind,
+    /// the text and what to say), and every piece of text with its size at 1080 high.
+    /// </summary>
+    internal static (List<(string Kind, string Text, string Words)> Found, List<(string Text, double Em)> Texts) Read(DrawingGroup drawing, byte[] pixels, int w, int h)
+    {
+        double toHd = 1080.0 / Math.Min(w, h), frameArea = (double)w * h;
+        var found = new List<(string, string, string)>();
+        var texts = new List<(string, double)>();
+        var items = Lines(Walked(drawing));
+        for (int i = 0; i < items.Count; i++)
+        {
+            var t = items[i];
+            if (t.Text is not { } text || t.Cover < 0.5 || !t.Box.IntersectsWith(new Rect(0, 0, w, h))) continue;
+            double em = t.Em * toHd;
+            texts.Add((text, em));
+            if (em < Tiny) continue;
+
+            // Covered: something filled, drawn later, over a quarter of the text or more.
+            double area = t.Box.Width * t.Box.Height;
+            bool covered = false;
+            for (int j = i + 1; j < items.Count && area > 0; j++)
+            {
+                var s = items[j];
+                if (!s.Fill || s.Cover < 0.6 || s.Box.Width * s.Box.Height > frameArea * 0.4) continue;
+                var both = Rect.Intersect(t.Box, s.Box);
+                if (both.IsEmpty || both.Width * both.Height < area * 0.25) continue;
+                if (s.Text is { } same && same == text && Near(s.Box, t.Box)) continue;   // drawn twice in one place (an outline)
+                found.Add(("covered", text, $"\"{Short(text)}\" is covered by {What(items, j)} drawn over it."));
+                covered = true;
+                break;
+            }
+
+            // Contrast: the text's colours (the faintest of them) against the colour of the band round it (text
+            // already found covered is not judged again on what covers it).
+            if (!covered && t.Inks.Length > 0 && t.Cover >= 0.8 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } back)
+            {
+                double ratio = t.Inks.Min(ink =>
+                {
+                    double a = ink.A / 255.0 * t.Cover;
+                    return Contrast(Color.FromRgb((byte)(ink.R * a + back.R * (1 - a)), (byte)(ink.G * a + back.G * (1 - a)), (byte)(ink.B * a + back.B * (1 - a))), back);
+                });
+                double need = em >= 32 ? 3 : LeastContrast;
+                if (ratio < need)
+                    found.Add(("contrast", text, string.Create(CultureInfo.InvariantCulture,
+                        $"\"{Short(text)}\" has a contrast of {Math.Floor(ratio * 10) / 10:0.0} : 1 with what is behind it (at least {need:0.0} : 1 reads for everyone).")));
+            }
+        }
+        return (found, texts);
+    }
+
+    private static List<Item> Walked(DrawingGroup drawing)
+    {
+        var items = new List<Item>();
+        Walk(drawing, Matrix.Identity, 1, null, items);
+        return items;
+    }
+
+    /// <summary>
+    /// Pieces of text drawn one after another on one line at one size (code is drawn a word at a time, in its colours)
+    /// joined into the line they make, with every colour used in it.
+    /// </summary>
+    private static List<Item> Lines(List<Item> items)
+    {
+        var joined = new List<Item>();
+        foreach (var it in items)
+        {
+            if (it.Text is { } words && joined.Count > 0 && joined[^1] is { Text: { } before } last
+                && Math.Abs(last.Em - it.Em) < 0.5 && Math.Abs(last.Box.Top - it.Box.Top) < it.Em * 0.3
+                && it.Box.Left - last.Box.Right is var gap && gap > -it.Em * 0.3 && gap < it.Em * 0.75 && Math.Abs(last.Cover - it.Cover) < 0.1)
+            {
+                var box = Rect.Union(last.Box, it.Box);
+                joined[^1] = last with { Box = box, Text = before + (gap > it.Em * 0.3 ? " " : "") + words, Inks = last.Inks.Union(it.Inks).ToArray() };
+                continue;
+            }
+            joined.Add(it);
+        }
+        return joined;
+    }
+
+    /// <summary>
+    /// The moments to draw: in each scene once the transition is over, its middle and its end; a second into every key
+    /// term; a second and a half into every countdown; the middle of every overlay.
+    /// </summary>
+    private static IEnumerable<(int Scene, double Time)> Moments(CompositionTimeline t)
+    {
+        var c = t.Composition;
+        var list = new List<(int, double)>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            double start = t.Starts[i], length = t.Lengths[i];
+            foreach (double local in new[] { Math.Min(length / 2, c.Canvas.TransitionSeconds + 0.2), length / 2, Math.Max(0, length - 0.15) })
+                list.Add((i, start + local));
+            foreach (var mark in t.Countdowns(i)) list.Add((i, start + Math.Clamp(mark.Start + 1.5, 0, Math.Max(0, length - 0.15))));
+            foreach (var o in c.Scenes[i].Overlays)
+            {
+                double from = t.SeenTime(i, o.Start), to = o.End is { } end ? t.SeenTime(i, end) : length;
+                if (to > from) list.Add((i, start + Math.Clamp((from + to) / 2, 0, Math.Max(0, length - 0.15))));
+            }
+        }
+        foreach (var (_, at) in t.TermTimes())
+            if (at is { } when && when + 1 < t.Duration)
+            {
+                int scene = 0;
+                while (scene + 1 < t.Starts.Count && t.Starts[scene + 1] <= when + 1) scene++;
+                list.Add((scene, when + 1));
+            }
+        return list.OrderBy(x => x.Item2);
+    }
+
+    private static void Walk(Drawing d, Matrix toFrame, double opacity, Rect? clip, List<Item> found)
+    {
+        switch (d)
+        {
+            case DrawingGroup g:
+                double seen = opacity * g.Opacity;
+                if (seen < 0.05) return;
+                var m = g.Transform is { } t ? t.Value * toFrame : toFrame;
+                if (g.ClipGeometry is { } edge)
+                {
+                    var cut = edge.Bounds;
+                    cut.Transform(m);
+                    clip = clip is { } outer ? Rect.Intersect(outer, cut) : cut;
+                    if (clip.Value.IsEmpty) return;
+                }
+                foreach (var child in g.Children) Walk(child, m, seen, clip, found);
+                break;
+            case GlyphRunDrawing text when text.GlyphRun is { } run:
+            {
+                var box = text.Bounds;
+                if (box.IsEmpty) return;
+                box.Transform(toFrame);
+                if (clip is { } within) box.Intersect(within);
+                if (box.IsEmpty) return;
+                string words = run.Characters is { } chars ? new string(chars.ToArray()).Trim() : "";
+                if (words.Length == 0) return;
+                var ink = (text.ForegroundBrush as SolidColorBrush)?.Color;
+                double scale = Math.Sqrt(Math.Abs(toFrame.M11 * toFrame.M22 - toFrame.M12 * toFrame.M21));
+                // The colour's own alpha is part of the ink; the cover is how much the group and brush let through.
+                found.Add(new Item(box, words, run.FontRenderingEmSize * scale, ink is { } solid ? new[] { solid } : Array.Empty<Color>(),
+                    opacity * (text.ForegroundBrush?.Opacity ?? 1), true));
+                break;
+            }
+            case GeometryDrawing shape when shape.Brush is { } brush && shape.Geometry is { } geometry:
+            {
+                var box = geometry.Bounds;
+                if (box.IsEmpty) return;
+                box.Transform(toFrame);
+                if (clip is { } within) box.Intersect(within);
+                if (box.IsEmpty) return;
+                double alpha = brush switch
+                {
+                    SolidColorBrush solid => solid.Color.A / 255.0,
+                    GradientBrush gradient => gradient.GradientStops.Count == 0 ? 0 : gradient.GradientStops.Min(s => s.Color.A) / 255.0,
+                    _ => 1,
+                };
+                found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity * alpha * brush.Opacity, true));
+                break;
+            }
+            case ImageDrawing picture:
+            {
+                var box = picture.Rect;
+                box.Transform(toFrame);
+                if (clip is { } within) box.Intersect(within);
+                if (!box.IsEmpty) found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity, true));
+                break;
+            }
+        }
+    }
+
+    /// <summary>What a covering item is, by its own words or the first words drawn on it.</summary>
+    private static string What(List<Item> items, int j)
+    {
+        if (items[j].Text is { } own) return "\"" + Short(own) + "\"";
+        var box = items[j].Box;
+        for (int k = j + 1; k < items.Count; k++)
+            if (items[k].Text is { } words && box.Contains(new Point(items[k].Box.X + items[k].Box.Width / 2, items[k].Box.Y + items[k].Box.Height / 2)))
+                return words.All(char.IsDigit) ? "a countdown" : "the label \"" + Short(words) + "\"";
+        return "a shape or picture";
+    }
+
+    /// <summary>
+    /// The colour most of the band round a box is (<paramref name="band"/> wide), from the drawn frame (Pbgra32): what
+    /// the text sits on, without the text's own letters. Null when the band is off the frame.
+    /// </summary>
+    private static Color? Behind(byte[] pixels, int w, int h, Rect box, double band)
+    {
+        var outer = box;
+        outer.Inflate(Math.Max(3, band), Math.Max(3, band));
+        int x0 = Math.Max(0, (int)outer.Left), y0 = Math.Max(0, (int)outer.Top), x1 = Math.Min(w - 1, (int)outer.Right), y1 = Math.Min(h - 1, (int)outer.Bottom);
+        if (x1 <= x0 || y1 <= y0 || pixels.Length < w * h * 4) return null;
+        var counts = new Dictionary<int, (int N, long R, long G, long B)>();
+        int stepX = Math.Max(1, (x1 - x0) / 48), stepY = Math.Max(1, (y1 - y0) / 16);
+        for (int y = y0; y <= y1; y += stepY)
+            for (int x = x0; x <= x1; x += stepX)
+            {
+                if (x > box.Left && x < box.Right && y > box.Top && y < box.Bottom) continue;
+                int k = (y * w + x) * 4;
+                byte b = pixels[k], g = pixels[k + 1], r = pixels[k + 2];
+                int key = (r >> 3) << 10 | (g >> 3) << 5 | b >> 3;
+                var v = counts.GetValueOrDefault(key);
+                counts[key] = (v.N + 1, v.R + r, v.G + g, v.B + b);
+            }
+        if (counts.Count == 0) return null;
+        var most = counts.Values.MaxBy(v => v.N);
+        return Color.FromRgb((byte)(most.R / most.N), (byte)(most.G / most.N), (byte)(most.B / most.N));
+    }
+
+    /// <summary>The contrast ratio of two colours, as the web's accessibility rules work it out (1 to 21).</summary>
+    internal static double Contrast(Color a, Color b)
+    {
+        static double Lum(Color c)
+        {
+            static double Lin(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B);
+        }
+        double la = Lum(a), lb = Lum(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    /// <summary>The size most of the letters are: the middle size, counted by letters.</summary>
+    private static double Middle(List<(double Em, int Letters)> list)
+    {
+        var sorted = list.OrderBy(x => x.Em).ToList();
+        long total = sorted.Sum(x => (long)x.Letters), half = (total + 1) / 2, run = 0;
+        foreach (var (em, letters) in sorted)
+            if ((run += letters) >= half) return em;
+        return sorted.Count == 0 ? double.MaxValue : sorted[^1].Em;
+    }
+
+    private static bool Near(Rect a, Rect b) => Math.Abs(a.X - b.X) < 4 && Math.Abs(a.Y - b.Y) < 4;
+
+    private static string Short(string text) => text.Length > 40 ? text[..37] + "…" : text;
+}

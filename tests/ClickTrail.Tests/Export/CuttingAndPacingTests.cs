@@ -391,6 +391,46 @@ public sealed class CuttingAndPacingTests : IDisposable
     }
 
     [Fact]
+    public void Each_chapter_can_end_with_its_own_key_terms()
+    {
+        var c = Lesson();
+        c.Scenes[1].Narration = "Open the menu. The menu bar holds every command.";
+        c.Scenes[2].Narration = "Pick Save. A shortcut is quicker.";
+        c.Scenes[3].Narration = "Give it a name. The menu bar again, and a file name.";
+        c.Terms = new()
+        {
+            new KeyTerm { Term = "file name", Meaning = "what the file is called" },
+            new KeyTerm { Term = "menu bar", Meaning = "the row of menus at the top" },
+            new KeyTerm { Term = "shortcut", Meaning = "keys that do it at once" },
+            new KeyTerm { Term = "never said", Meaning = "not in the words" },
+        };
+        c.Recap = new RecapCard { Chapters = true };
+        Assert.Empty(c.Validate());
+        var notes = new List<string>();
+        var made = Restructure.Apply(c, notes);
+        // intro, The menu (2 scenes), its key terms, Naming, its key terms, the video's recap, the outro.
+        Assert.Equal(new[] { "Saving files", "Open the menu", "Pick Save", "Key terms", "Name it", "Key terms", "What you learned", "Thanks" },
+            made.Scenes.Select(s => s.Title));
+        var first = made.Scenes[3];
+        Assert.Equal("The menu", first.Subtitle);
+        Assert.Null(first.Chapter);   // part of its chapter, not a chapter of its own
+        Assert.True(first.NoRecording);
+        // In the order first said; a term said again in a later chapter is not listed again there.
+        Assert.Equal(new[] { "menu bar: the row of menus at the top", "shortcut: keys that do it at once" }, first.Points.Select(p => p.Text));
+        Assert.Equal(new[] { "file name: what the file is called" }, made.Scenes[5].Points.Select(p => p.Text));
+        Assert.Contains("A card with the key terms ends 2 chapters.", notes);
+
+        // Said aloud, the card has words of its own and its points follow them.
+        c.Recap.Say = true;
+        var said = Restructure.Apply(c).Scenes[3];
+        Assert.Equal("The key terms in The menu: menu bar and shortcut.", said.Narration);
+        Assert.All(said.Points, p => Assert.Null(p.Start));
+
+        c.Terms = null;
+        Assert.Contains("\"recap.chapters\" lists each chapter's key terms", string.Join("\n", c.Validate()));
+    }
+
+    [Fact]
     public void Your_recordings_still_find_their_scenes_after_a_cold_open()
     {
         var folder = Path.Combine(_dir.Path, "voice");
@@ -530,6 +570,39 @@ public sealed class CuttingAndPacingTests : IDisposable
         Assert.Contains("Pace: nothing to change.", report);
         c.Scenes[1].VoiceCarry = 9;
         Assert.StartsWith("Problems to fix:\n• Scene 2: \"voiceCarry\" must be 0 to 5 seconds.", studio.Check(c, measure: true));
+    }
+
+    [Fact]
+    public void The_check_tool_writes_every_finding_with_a_still_to_one_page()
+    {
+        var studio = new VideoStudio(new VideoWriter(new ToneVoice()) { CacheFolder = null });
+        var c = Lesson();
+        c.Scenes.Insert(2, new Scene { Kind = SceneKind.Code, Title = "Mail.cs", Language = "csharp", Seconds = 3, Narration = "Send it.",
+            Code = "var to = \"priya.sharma@gmail.com\";\nSend(to;" });
+        var folder = Path.Combine(Path.GetTempPath(), "ClickTrail-checkpage-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var page = Path.Combine(folder, "checks.html");
+            var report = studio.Check(c, measure: false, page: page);
+            _output.WriteLine(report);
+            Assert.Contains("\nPrivate details:\n• Scene 3, code: an e-mail address (priya.…) is shown.", report);
+            Assert.Contains("\nCode:\n• Scene 3, code, line 2: a \"(\" is never closed: a \")\" is missing.", report);
+            Assert.EndsWith("All checks, with a still for each, are on " + page + "\n", report);
+            var html = File.ReadAllText(page);
+            Assert.StartsWith("<!DOCTYPE html>", html);
+            Assert.Contains("<h1>Checks before rendering</h1>", html);
+            Assert.Contains("<a href=\"#s0\" class=\"ok\">Pace <b>✓</b></a>", html);
+            // Each finding of scene 3 has a still of that scene, and the page loads nothing from elsewhere.
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(html, "<img src=\"data:image/jpeg;base64,[A-Za-z0-9+/=]{200,}\" alt=\"The video at 0:0\\d · scene 3\">").Count);
+            Assert.DoesNotContain("http", html);
+            Assert.Contains("priya.…", html);
+            Assert.DoesNotContain("sharma@", html);
+            Assert.Throws<ArgumentException>(() => studio.Check(c, measure: false, page: Path.Combine(folder, "checks.txt")));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 
     // ------------------------------------------------------------------ retakes

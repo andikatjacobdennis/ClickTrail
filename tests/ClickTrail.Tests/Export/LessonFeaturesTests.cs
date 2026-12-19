@@ -544,13 +544,15 @@ public sealed class LessonFeaturesTests : IDisposable
         string docs = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "docs", "schema");
         var schema = File.ReadAllText(Path.Combine(docs, "clicktrail.video.v1.json"));
         foreach (var name in new[] { "terms", "countdownLabel", "before", "changeAt", "prompt", "theme", "steps", "focus", "outputFile",
-                                     "codeLine", "memoryCell", "heapObject", "moment", "terminal", "memory", "countdown", "top-right", "bottom-right" })
+                                     "codeLine", "memoryCell", "heapObject", "moment", "terminal", "memory", "countdown", "top-right", "bottom-right",
+                                     "choices", "answer", "answerNote", "gap", "bug", "level", "needs", "goals", "ticks", "chapterTitle" })
             Assert.Contains($"\"{name}\"", schema);
         var compile = File.ReadAllText(Path.Combine(docs, "clicktrail.compile.v1.json"));
         foreach (var name in new[] { "clicktrail.compile.v1", "titleCards", "sources", "chapters", "scenes", "id" })
             Assert.Contains($"\"{name}\"", compile);
         var guide = VideoAuthoring.Guide(Personas.BuiltIn, Array.Empty<string>());
-        foreach (var words in new[] { "terminal scenes", "memory scenes", "\"type\": \"countdown\"", "countdownLabel", "changeAt", "terms [{ term", "clicktrail.compile.v1" })
+        foreach (var words in new[] { "terminal scenes", "memory scenes", "\"type\": \"countdown\"", "countdownLabel", "changeAt", "terms [{ term", "clicktrail.compile.v1",
+                                      "a card with choices", "gap { line, text }", "bug: true", "goals { items", "chapters: true" })
             Assert.Contains(words, guide);
     }
 

@@ -672,7 +672,7 @@ public sealed partial class CompositionRenderer
         {
             double y = top + i * lineH;
             var digits = (i + 1).ToString(CultureInfo.InvariantCulture);
-            var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1), 0)]);
+            var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, LineNumberInk, Code, 200, 1), 0)]);
             DrawLaid(dc, number, new Point(x - number.Width - size, y));
             DrawCodeLine(dc, lines[i], new Point(x, y), size, keywords);
         }
@@ -685,6 +685,9 @@ public sealed partial class CompositionRenderer
     /// The lines of a code change: kept lines stay still; lines taken out are tinted orange, struck through and marked
     /// ✗, then close up; the new lines open one at a time, are typed in, and stay tinted blue with a ✓.
     /// </summary>
+    /// <summary>Line numbers in the dark code window: dimmer than the code, yet 4.5 : 1 against the window, so they still read at small sizes.</summary>
+    private static readonly Brush LineNumberInk = Frozen(new SolidColorBrush(Color.FromArgb(0x7C, 0xFF, 0xFF, 0xFF)));
+
     private void DrawDiffLines(DrawingContext dc, DiffPlan plan, double local, Rect panel, double top, double codeX, double size, double lineHeight,
         bool plain, HashSet<string> keywords, int firstNumber)
     {
@@ -744,7 +747,7 @@ public sealed partial class CompositionRenderer
             if (!plain && h >= 0.5)
             {
                 var digits = number.ToString(CultureInfo.InvariantCulture);
-                var laidNumber = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1), 0)]);
+                var laidNumber = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, LineNumberInk, Code, 200, 1), 0)]);
                 DrawLaid(dc, laidNumber, new Point(codeX - laidNumber.Width - size, y));
             }
             if (h >= 0.5) number++;
@@ -779,6 +782,9 @@ public sealed partial class CompositionRenderer
             double appear = _poster ? 1
                 : mark.Card ? VideoPlan.Ease(Math.Clamp((seen - 0.2) / 0.6, 0, 1))
                 : VideoPlan.Ease(Math.Clamp((elapsed + 0.5) / 0.4, 0, 1)) * Math.Clamp((mark.Seconds + 1.2 - elapsed) / 0.4, 0, 1);
+            // A question, gap or bug that shows its own answer: the ring leaves as the answer comes.
+            if (mark.Card && !_poster && (_timeline.RevealAt(index) ?? (s.Bug ? _timeline.Lesson(index)?.Diff?.ChangeAt : null)) is { } answered)
+                appear *= Math.Clamp(1 - (seen - answered) / 0.4, 0, 1);
             if (appear <= 0) continue;
             bool middle = mark.Place == TextPlace.Center;
             var (centre, r, labelWidth, labelSize) = CountdownSpot(mark);

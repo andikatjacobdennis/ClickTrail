@@ -511,3 +511,232 @@ Found in a trial lesson and fixed:
 285. ⬜ Named motion templates: a shot made from a name (a title reveal, a feature list, a before and after), each
      timed to the narration
 286. ⬜ A contact sheet: one picture with a frame from every scene, to check the look of a whole video at a glance
+
+## Batch 14 — Teaching that looks made by a studio 🔨
+
+One hundred more, chosen for programming lessons on video sites: what a viewer needs to follow the code, what makes
+a video look finished, and what saves the author time. Items already listed above are not repeated. Each lands in a
+tested batch, checked frame by frame at full size; every look in them is off unless the composition asks for it.
+
+### Code and data on the screen
+
+287. ⬜ A debugger look for code scenes: a breakpoint dot in the margin and an arrow that steps line by line with the
+     narration
+288. ⬜ Inline values: when a line has run, its value shows faintly at the end of the line, as a debugger shows it
+289. ⬜ A watch panel beside the code: the variables and their values at each step, what changed flashing
+290. ⬜ Long files scroll smoothly to the line in focus, with a small map of where the window is in the file
+291. ⬜ Folding: parts of a file not being taught fold to one "…" line, and open when the lesson reaches them
+292. ⬜ Errors in code: a red wavy line under a word and the message in a small tip beside it; the fix types over it
+293. ⬜ Suggestions while typing: a small list opens, moves to the chosen item and puts it in
+294. ⬜ Typing with a human touch: a planned slip, a short pause and a backspace (off by default)
+295. ⬜ An output panel under the code that fills as the lines that print are run
+296. ⬜ A word of code (a name, a value) is underlined when the narration names it
+297. ⬜ Arrays and lists drawn as numbered boxes; swaps, inserts and removals move (for sorting and searching)
+298. ⬜ Trees and linked lists drawn from data, placed automatically; visiting a node lights it
+299. ⬜ Flowcharts from a short outline (start, steps, choices, loops), laid out automatically and drawn step by step
+300. ⬜ Sequence diagrams from text: lifelines and messages drawn one at a time with the narration
+301. ⬜ Table scenes: rows that arrive one at a time, a sort that moves rows to their places, marked cells
+302. ⬜ Growth charts for running time (n, n log n, n²) drawn as the narration compares them
+
+### Teaching and practice
+
+303. ✅ A multiple-choice question: the choices appear, a countdown runs, the right one is marked ✓ and the rest dim
+     with ✗ (a card's `choices`, `answer` and `answerNote`; two to a row when short, the ring leaves as the answer
+     shows)
+304. ✅ Spot the bug: code with a mistake, a countdown, then the line is marked and fixed (`bug: true` with `before`;
+     "Spot the bug" turns to "✓ Fixed", the change waits for the thinking time)
+305. ✅ Fill the gap: a blank in a line of code, a pause to think, then the answer types in (`gap { line, text }`)
+306. ✅ A recap at the end of each chapter, not only the video, with the chapter's key terms (`recap { chapters: true }`)
+307. ⬜ Practice files beside the video: starter and solution files for each exercise, in a folder ready to share
+308. ⬜ A printable cheat sheet (PDF) from the video's code, key terms and recap
+309. ⬜ Pause and try: a clear sign with the task, held for a set time, with a chapter of its own
+310. ✅ Level and length on the opening card (beginner, 12 minutes, what you need to know first) (`level`, `needs`)
+311. ✅ Goals card: "By the end you can…", made from the chapters and ticked off at the end (`goals`, a card's `ticks`)
+312. ⬜ Mistakes to avoid: wrong and right side by side, marked ✗ and ✓
+313. ⬜ A glossary for a playlist: every key term of every video, with the video and time it was explained
+314. ⬜ Viewer questions: a question card answered with code, as its own segment
+
+### Motion and style
+
+315. ⬜ Kinetic text: a key sentence of the narration shown large, word by word, in time with the voice
+316. ⬜ Speech bubbles with a tail that point at a place on the screen and pop in with a small overshoot
+317. ⬜ Built-in line icons (tick, cross, warning, idea, question, clock, lock, gear and more) for cards and labels,
+     drawn as shapes so they stay sharp at any size
+318. ⬜ A light sweep across a title as it lands
+319. ⬜ Two-colour gradient titles
+320. ⬜ A logo sting at the start, made from the brand logo (scale, reveal, glow) in under 2 s
+321. ⬜ Chapter cards with a large number and the place in the video (3 of 7)
+322. ⬜ A corner ring that fills as the video plays, with the chapter's name
+323. ⬜ Highlight boxes that move and reshape from one place to the next instead of fading out and in
+324. ⬜ Camera moves between points of interest along a gentle curve, easing at both ends
+325. ⬜ Depth in a push-in: the backdrop, cards and text move at slightly different speeds
+326. ⬜ One light for the whole video: every window, card and label casts its shadow the same way
+327. ⬜ Shape wipes: a circle or a bar in the accent colour carries one scene into the next
+328. ⬜ A short burst of sparkles or a tick when a program runs right (rare, and off by default)
+329. ⬜ Style presets for a whole video (calm, lively, plain): easings, transitions, backdrop and sound cues together
+330. ⬜ The accent colour taken from the brand logo, checked for contrast
+
+### Sound
+
+331. ⬜ Code read the way people say it ("x equals x plus one", "i less than ten"), with rules for each language
+332. ⬜ Words the voice may say wrong (names in code, short forms) listed before rendering, each with a way to set it
+333. ⬜ Sound for each kind of movement: a soft whoosh for a camera move, a pop for a chip, a tick for a step
+334. ⬜ Music that changes with the chapter (calm for ideas, lighter for practice), crossfaded at the change
+335. ⬜ The voice slows a little on lines of code and returns to its pace for plain talk (within set limits)
+336. ⬜ Room tone under the narration, so silences never drop to dead quiet
+337. ⬜ Loudness by chapter, with a warning when one chapter is much louder than the rest
+338. ⬜ Key sounds that follow the typing: space and enter sound different, fast typing sounds lighter
+339. ⬜ Music that ends on its own last beat with the video, not faded at a random point
+340. ⬜ The voice kept in the middle and the music and sounds to the sides, checked after mixing
+
+### Checks before rendering
+
+341. ✅ Text too small for a phone: frames are drawn at a few moments of every scene (and at every key term, countdown
+     and overlay) and their text is measured: under 16 pixels (at 1080 high) is named, and a scene where most text is
+     under 26 is listed (`check_video`, `video check`)
+342. ✅ Private text: e-mail addresses, keys, tokens, card numbers, addresses and home folders in titles, code,
+     consoles, narration and labels, each masked in the report with a fix; example domains, test cards, private network
+     addresses and placeholders are left alone. A render also says it in its note
+343. ✅ Overlap check: text that something drawn later (a label, a countdown, a caption) covers by a quarter or more
+     is listed with what covers it
+344. ✅ Contrast check: each line of text against the band round it on the drawn frame; under 4.5 : 1 (3 : 1 for large
+     text) is listed. Found by it and fixed: line numbers and the ink on accent colours now always reach it, and a card
+     subtitle in the accent colour is darkened or lightened on a background where it would be faint
+345. ✅ Spelling check of the words on the screen and the narration, with the system's own spelling checker for the
+     video's language; code, console text, the names they use, key terms and names in capitals are left out
+346. ✅ One spelling for each term across the video (a term written two ways is listed)
+347. ✅ Hook check: the first words come within 3 s and the first change on the screen within 5 s
+348. ✅ Code that cannot be right: brackets, quotes and comments that do not pair up, in every common language; with
+     `build: true` (`--build`) the C# code of code scenes is built with the computer's C# build tools, with the line
+349. ✅ Lines too long for the code window at a readable size, with the place to break them and the size it would give
+350. ✅ Colour-blind check: the marks of a scene compared as people with the common kinds of colour blindness see them
+351. ✅ A busy score: moments with more than three things moving at once are listed with what moves
+352. ✅ All checks on one page (`page`, `--out checks.html`), with a still and a time for each finding
+
+### Publishing and reuse
+
+353. ⬜ A blog post from the video: headings from the chapters, code blocks, stills at the key moments, the glossary
+354. ⬜ Slides (PDF) of the cards, code and diagrams, one a scene, for a class
+355. ⬜ A sound-only version with chapter marks, for listening
+356. ⬜ A course page (HTML) for a playlist: each video's description, chapters, practice files and glossary
+357. ⬜ A comment ready to pin: chapters, practice files and a question for viewers
+358. ⬜ Short clips picked from the video (a reveal, a fix, a result), cut to vertical with captions
+359. ⬜ Title and description choices within the video sites' lengths, with the words people search for first
+360. ⬜ Title, description and chapters in other languages (on-device or with your own key)
+361. ⬜ End screens planned with the next video of the playlist, checked to sit clear of the content
+362. ⬜ What changed since the last render, scene by scene, for a re-upload note
+363. ⬜ A "what you need" list (tools, versions, files) for the description, from the composition
+364. ⬜ An upload checklist: thumbnail size, title length, chapters from 0:00, captions present, settings to set
+
+### Speed and reliability
+
+365. ⬜ A render queue in the app: several videos in order, paused and resumed, and kept after a restart
+366. ⬜ Rendering at low priority so the computer stays usable, with a time it will finish
+367. ⬜ The disk space a render needs, worked out first; a render stops cleanly before the disk is full
+368. ⬜ Drawing time for each scene in the render notes, so slow scenes are found
+369. ⬜ A hardware video encoder when the computer has one, compared with the software encoder for quality first
+370. ⬜ Pieces shared between the videos of a playlist (the same opening and closing drawn once)
+371. ⬜ A broken picture or sound names its scene and file; the rest renders with a clear placeholder
+372. ⬜ Memory use kept flat on long videos, measured on a three-hour render
+373. ⬜ A check after rendering: the video is opened again and its length, sound and a frame a chapter compared with
+     the plan
+374. ⬜ A small review copy made beside the full video, for a quick look on a phone
+
+### Writing videos in the app
+
+375. ⬜ Live preview: the composition file is watched and the preview updates when it is saved
+376. ⬜ A storyboard: one still a scene in a grid; drag to reorder, open a scene with a double-click
+377. ⬜ A scene gallery (code walk, quiz, recap, opening, closing, pause and try), added with one click
+378. ⬜ Script import: a plain text or Markdown script whose headings become chapters and scenes
+379. ⬜ Check results in the app, with a click to go to the scene and time
+380. ⬜ Word timing: the narration's words on its sound wave; drag a word to move what happens with it
+381. ⬜ Find and replace across every scene's text and code
+382. ⬜ Notes for the author on each scene, never shown in the video
+383. ⬜ Copy, split and join scenes
+384. ⬜ Undo and redo for composition edits, with a history
+385. ⬜ Your own templates: save a video's look, voice and layout under a name
+386. ⬜ A keyboard shortcut for every writing action, listed in the command palette
+
+## Batch 15 — Diagrams, data structures and maths 🔨
+
+For lessons on software design, algorithms and maths: UML and architecture diagrams, graphs, data structures,
+symbols, notation and formulae, each drawn sharp at any size and built up step by step in time with the words, as a
+tutor draws on a board. Class diagrams (with UML arrows), stack-and-heap memory scenes and code are already in; these
+build on them. Each lands in a tested batch, checked frame by frame at full size.
+
+### UML and software diagrams
+
+387. ⬜ Diagrams laid out for you: boxes placed in layers and arrows routed around boxes, with no x and y needed
+     (an x and y given still win)
+388. ⬜ Diagrams drawn as a tutor draws them: each box's outline traced by the pen, its words written, then each arrow
+     drawn from end to end, in time with the words
+389. ⬜ Sequence diagrams: participants with lifelines, messages in order, replies dashed, activation bars, notes, and
+     loop, alt and optional frames
+390. ⬜ State machines: states, the start dot and end ring, transitions with their events, and the current state lit as
+     the words walk through it
+391. ⬜ Activity diagrams and flowcharts: start and end, actions, decisions with yes and no, forks and joins, swim lanes
+392. ⬜ Use case diagrams: actors, the system box, use cases, include and extend
+393. ⬜ Entity–relationship diagrams: tables with their keys and columns, relationships marked one, many and optional
+     at each end
+394. ⬜ Component and package diagrams: packages as tabbed folders, components with ports, provided and required
+     interfaces
+395. ⬜ Architecture diagrams: built-in line icons for user, browser, phone, server, service, function, database,
+     queue, cache, storage, cloud, load balancer and gateway
+396. ⬜ Boundaries and zones: dashed groups around boxes (a network, a region, a team), with a title tab, nested
+397. ⬜ Data on the move: dots travel along the arrows in order, a request and its reply, to show how a call flows
+398. ⬜ Zoom into a box: a box opens into its own diagram (the system, then its parts, then one part's insides)
+399. ⬜ A diagram that changes: boxes and arrows added, moved or taken away between two versions, animated
+400. ⬜ Diagrams from short text: lines such as `Order -> Payment: pays` become boxes and arrows
+
+### Graphs and algorithms
+
+401. ⬜ Graph scenes: nodes and edges, directed or not, with weights; laid out evenly for you, or placed
+402. ⬜ Algorithm walk-throughs: the visit order lit step by step (breadth-first, depth-first, shortest path, spanning
+     tree), with the queue or stack shown beside the graph
+403. ⬜ Distances on the nodes that update as they change, and the path found drawn thick at the end
+404. ⬜ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
+405. ⬜ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
+406. ⬜ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth
+     curves (n, n log n, n²) compared
+407. ⬜ Number lines and coordinate grids for small maths examples
+
+### Data structures
+
+408. ⬜ Arrays: cells with their indexes, pointers (i, j, low, high) as arrows that slide, swaps that arc across, the
+     sorted part shaded
+409. ⬜ Linked lists: nodes with next arrows; insert, delete and reverse shown one arrow at a time
+410. ⬜ Stacks and queues: push, pop, enqueue and dequeue with the item moving in or out; a call stack of frames
+411. ⬜ Hash tables: each key's hash shown, the key placed in its bucket, collisions chained or probed
+412. ⬜ Heaps: the array and the tree shown together and kept in step as items move up and down
+413. ⬜ Search trees and balanced trees, with rotations animated
+414. ⬜ Tables that fill cell by cell (dynamic programming), with the cells each value comes from marked
+415. ⬜ Sorting step by step: two items compared (both lit), swapped, then placed, with a count of comparisons
+416. ⬜ Recursion: the call tree grows as calls are made, and return values flow back up
+417. ⬜ Sets and maps: set diagrams with regions lit; key and value pairs
+
+### Maths, symbols and notation
+
+418. ⬜ Formulae typeset from the usual backslash notation (fractions, powers, indexes, roots, sums, integrals, limits,
+     matrices, brackets that grow with their contents), drawn as sharp shapes at any size
+419. ⬜ Greek letters, operators, arrows, set and logic symbols, with a picker in the app
+420. ⬜ Formulae built up part by part in time with the words, and parts lit or circled as they are said
+421. ⬜ Worked steps: each line of working under the last, equals signs lined up, the part that changes marked
+422. ⬜ Terms that move: a term travels from one line to the next (across the equals sign, cancelled, collected), so
+     the viewer sees where it went
+423. ⬜ Colour-coded terms that keep their colour (and a mark, for viewers who see colour differently) through every step
+424. ⬜ Formulae inside cards, captions, code comments and diagram labels, not only on their own
+425. ⬜ Big-O notation with its growth curves, and a table of operations and their costs
+426. ⬜ Truth tables and logic gates built up row by row
+427. ⬜ Geometry: points, lines, angles, circles and polygons with their measures, constructions drawn by the pen
+428. ⬜ Automata: states and transitions, with an input read one symbol at a time and the current state lit
+429. ⬜ Proofs: numbered statements with their reasons, each shown as it is said
+430. ⬜ Numbers and units written the viewer's way: digit grouping, the decimal mark, units spaced
+
+### Writing and checking them
+
+431. ⬜ A gallery of ready-made scenes to start from: class diagram, sequence, linked-list insert, sort walk-through,
+     a worked formula
+432. ⬜ Checks before rendering: a formula that cannot be read, an arrow to a box that is not there, boxes that
+     overlap, labels too small for a phone
+433. ⬜ A diagram or formula saved as a sharp picture (SVG and PNG) for the description, slides or notes
+434. ⬜ Formulae and symbols said in plain words for the voice ("x squared over two"), which the author can change

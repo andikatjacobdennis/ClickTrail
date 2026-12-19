@@ -63,7 +63,7 @@ internal static class CommandLine
           ClickTrail mcp [--allow-unchecked-screenshots] [--allow-ui-control]
               Serves recordings to AI assistants over standard input/output (Model Context Protocol).
               Tools: list_recordings, get_recording, search_steps, get_step_screenshot, read_screen_text,
-              get_video_guide, list_personas, list_voices, draft_video, render_video, render_playlist.
+              get_video_guide, list_personas, list_voices, draft_video, check_video, render_video, render_playlist.
               Private information is masked; screenshots are only sent after a privacy check on this computer.
               --allow-ui-control also lets the assistant operate this computer (ui_list_windows, ui_find, ui_click,
               ui_type, ui_keys, ui_scroll, ui_screenshot, ui_launch, ui_wait, start_recording, stop_recording) to
@@ -87,6 +87,11 @@ internal static class CommandLine
               Saves your own template (from a video you like, or a template file) for every later video.
           ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
               Writes a narrated video composition for a recording, ready to edit or render.
+          ClickTrail video check <composition.json> [--out <checks.html>] [--build]
+              Checks a composition before rendering: pace, the opening, plain language, spelling, private details,
+              colours, too much at once, how the text reads on a phone (from drawn frames) and the code.
+              --out also writes every finding, with a still of its moment, to a page; --build also builds the C#
+              code of code scenes with this computer's C# build tools.
           ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset <id>] [--shape <shape>] [--overwrite]
                  [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>]
               Renders a composition: MP4 with chapters, subtitles, its details and cover inside, thumbnails, a
@@ -123,7 +128,7 @@ internal static class CommandLine
     {
         if (args.Length == 0) return Print(HelpText, Usage);
         string? input = null, output = null, persona = null, voice = null, preset = null, shape = null, chapter = null, scenes = null, from = null, to = null;
-        bool overwrite = false;
+        bool overwrite = false, build = false;
         for (int i = 1; i < args.Length; i++)
         {
             switch (args[i].ToLowerInvariant())
@@ -138,6 +143,7 @@ internal static class CommandLine
                 case "--from" when i + 1 < args.Length: from = args[++i]; break;
                 case "--to" when i + 1 < args.Length: to = args[++i]; break;
                 case "--overwrite": overwrite = true; break;
+                case "--build": build = true; break;
                 default:
                     if (input is null && !args[i].StartsWith('-')) input = args[i];
                     else return Print("Unknown option: " + args[i] + "\n\n" + HelpText, Usage);
@@ -221,6 +227,15 @@ internal static class CommandLine
                     if (File.Exists(output) && !overwrite) return Print($"\"{output}\" already exists. Add --overwrite to replace it.", Failed);
                     File.WriteAllText(output, c.ToJson(), new UTF8Encoding(false));
                     return Print("Saved " + Path.GetFullPath(output));
+                }
+                case "check":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to check.", Usage);
+                    if (output is not null && !output.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                        return Print("Give --out as an .html file for the page of checks.", Usage);
+                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
+                    return Print(new VideoStudio(VideoWriter()).Check(c, measure: false, build: build, page: output is null ? null : Path.GetFullPath(output)).TrimEnd());
                 }
                 case "render":
                 {

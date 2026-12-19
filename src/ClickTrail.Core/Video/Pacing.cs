@@ -27,6 +27,30 @@ public sealed class RecapCard
     public bool Say { get; set; }
     /// <summary>Seconds each point stays alone before the next appears.</summary>
     public double PointSeconds { get; set; } = 1.2;
+    /// <summary>
+    /// Also a short card at the end of each chapter with the key terms said in it ("terms"), each with what it
+    /// means, before the next chapter starts. A chapter whose words say none of them gets none.
+    /// </summary>
+    public bool Chapters { get; set; }
+    /// <summary>The title of each chapter's card (its subtitle is the chapter's name).</summary>
+    public string ChapterTitle { get; set; } = "Key terms";
+}
+
+/// <summary>
+/// The goals card: "By the end you can…" after the intro, its goals one at a time, and the same card before the
+/// closing card with each goal ticked off.
+/// </summary>
+public sealed class GoalsCard
+{
+    public string Title { get; set; } = "By the end you can";
+    /// <summary>The goals, one line each ("store money exactly"); the chapter names when left out.</summary>
+    public List<string>? Items { get; set; }
+    /// <summary>The ticked-off card before the closing card (true unless set to false).</summary>
+    public bool End { get; set; } = true;
+    /// <summary>Say the goals aloud in the video's voice.</summary>
+    public bool Say { get; set; }
+    /// <summary>Seconds each goal stays alone before the next appears.</summary>
+    public double PointSeconds { get; set; } = 1.2;
 }
 
 /// <summary>Something about the video's pace worth a look: a still picture, a long intro, a silence, a place for a break, a pace.</summary>
@@ -75,7 +99,8 @@ public static class Pacing
         }
 
         // The way to the first scene that teaches: anything but the opening cards.
-        int first = c.Scenes.FindIndex(s => !(s.Kind == SceneKind.Card && (s.Role is "intro" or null)) || s.Chapter is { Length: > 0 } && s.Role is not "intro");
+        // A question card teaches, as a scene of code does.
+        int first = c.Scenes.FindIndex(s => !(s.Kind == SceneKind.Card && s.Choices is null && (s.Role is "intro" or null)) || s.Chapter is { Length: > 0 } && s.Role is not "intro");
         if (first > 0 && t.Starts[first] > IntroSeconds)
             notes.Add(new PacingNote(first, t.Starts[first], "intro",
                 $"The lesson starts {t.Starts[first]:0} s in (scene {first + 1}): keep the opening under {IntroSeconds:0} s, or show the best moment first (\"coldOpen\")."));
@@ -130,6 +155,13 @@ public static class Pacing
     }
 
     /// <summary>How long a narration takes to read at <paramref name="wordsPerMinute"/>.</summary>
+    /// <summary>
+    /// When the first thing after the start of the video appears or moves (a later scene, a point, a zoom, the hand),
+    /// at least <paramref name="after"/> seconds in; null when nothing does.
+    /// </summary>
+    public static double? FirstChange(CompositionTimeline t, double after) =>
+        Changes(t).Where(x => x.At >= after).Select(x => (double?)x.At).DefaultIfEmpty(null).Min();
+
     public static double ReadingSeconds(string? text, double wordsPerMinute = UsualWordsPerMinute) =>
         Words(text) / Math.Max(60, wordsPerMinute) * 60;
 
@@ -154,6 +186,11 @@ public static class Pacing
             foreach (var p in s.Points) if (p.Start is { } at) list.Add((Seen(at), false));
             for (int k = 0; k < s.Points.Count; k++) list.Add((start + t.PointStart(i, k), false));
             foreach (var n in s.Nodes) list.Add((Seen(n.Appear), false));
+            // A question: its choices coming in, the ring ticking each second, and the answer.
+            if (s.Choices is { } choices) for (int k = 0; k < choices.Count; k++) list.Add((start + 0.5 + 0.22 * k, false));
+            foreach (var mark in t.Countdowns(i))
+                for (double at = 0; at < mark.Seconds; at += 1) list.Add((start + mark.Start + at, false));
+            if (t.RevealAt(i) is { } reveal) list.Add((start + reveal, true));
             // Terminal and memory steps, and a code change, are something new on the screen.
             if (t.Lesson(i) is { } lesson)
             {
@@ -318,15 +355,33 @@ public static class Restructure
 {
     public static VideoComposition Apply(VideoComposition composition, List<string>? notes = null)
     {
-        if (composition.ColdOpen is null && composition.Recap is null) return composition;
+        if (composition.ColdOpen is null && composition.Recap is null && composition.Goals is null) return composition;
         var c = DeliveryPresets.Copy(composition);
         for (int i = 0; i < c.Scenes.Count; i++) c.Scenes[i].Number = composition.Scenes[i].Number ?? i + 1;
+        if (composition.Recap is { Chapters: true } chapterRecap)
+        {
+            var cards = ChapterRecaps(c, chapterRecap);
+            // From the last, so the places of the earlier ones stay where they were.
+            foreach (var (at, end) in cards.OrderByDescending(x => x.At)) c.Scenes.Insert(at, end);
+            if (cards.Count > 0) notes?.Add($"A card with the key terms ends {cards.Count} chapter{(cards.Count == 1 ? "" : "s")}.");
+        }
         if (composition.Recap is { } recap && RecapScene(c, recap) is { } card)
         {
             // Before the closing cards (the outro and the end screen).
             int at = c.Scenes.Count;
             while (at > 0 && c.Scenes[at - 1] is { Kind: SceneKind.Card } s && (s.Role == "outro" || s.Layout == CardLayout.EndScreen)) at--;
             c.Scenes.Insert(at, card);
+        }
+        if (composition.Goals is { } goals && GoalsScenes(c, goals) is { } made)
+        {
+            if (goals.End)
+            {
+                int at = c.Scenes.Count;
+                while (at > 0 && c.Scenes[at - 1] is { Kind: SceneKind.Card } s && (s.Role == "outro" || s.Layout == CardLayout.EndScreen)) at--;
+                c.Scenes.Insert(at, made.End);
+            }
+            int intro = c.Scenes.FindIndex(s => s.Role == "intro");
+            c.Scenes.Insert(intro + 1, made.Start);
         }
         if (composition.ColdOpen is { } open)
         {
@@ -362,15 +417,100 @@ public static class Restructure
         }
         c.ColdOpen = null;
         c.Recap = null;
+        c.Goals = null;
         return c;
+    }
+
+    private static bool NotAChapter(string name) =>
+        Regex.IsMatch(name.Trim(), @"^(intro|introduction|welcome|outro|goodbye|thanks?( for watching)?|coming up|recap)$", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The card at the end of each chapter: the key terms its words say, in the order first said, each with what it
+    /// means. Returned with the place it goes (the index of the scene it comes before).
+    /// </summary>
+    internal static List<(int At, Scene Card)> ChapterRecaps(VideoComposition c, RecapCard recap)
+    {
+        var found = new List<(int, Scene)>();
+        if (c.Terms is not { Count: > 0 } terms) return found;
+        int closing = c.Scenes.Count;
+        while (closing > 0 && c.Scenes[closing - 1] is { Kind: SceneKind.Card } s && (s.Role == "outro" || s.Layout == CardLayout.EndScreen)) closing--;
+        var heads = Enumerable.Range(0, closing)
+            .Where(i => c.Scenes[i].Chapter is { Length: > 0 } name && c.Scenes[i].Role is not ("intro" or "outro") && !NotAChapter(name)).ToList();
+        var said = new HashSet<KeyTerm>();
+        double each = Math.Clamp(recap.PointSeconds, 0.4, 5);
+        for (int k = 0; k < heads.Count; k++)
+        {
+            int from = heads[k];
+            int to = k + 1 < heads.Count ? heads[k + 1] : closing;
+            // A later scene with a chapter not counted as one (an outro's "Thanks"): the chapter ends there.
+            for (int i = from + 1; i < to; i++) if (c.Scenes[i].Chapter is { Length: > 0 }) { to = i; break; }
+            string words = string.Join(" ", c.Scenes.Skip(from).Take(to - from).Select(s => s.Narration ?? ""));
+            var inChapter = terms
+                .Select(t => (Term: t, At: FirstSaid(words, t.Say is { Length: > 0 } say ? say : t.Term)))
+                .Where(x => x.At >= 0 && x.Term.Term.Length > 0 && said.Add(x.Term))
+                .OrderBy(x => x.At).Select(x => x.Term).Take(6).ToList();
+            if (inChapter.Count == 0) continue;
+            string chapter = c.Scenes[from].Chapter!.Trim();
+            var card = new Scene
+            {
+                Kind = SceneKind.Card, Layout = CardLayout.Left, Title = recap.ChapterTitle, Subtitle = chapter, NoRecording = true,
+                Seconds = 1.2 + each * inChapter.Count + 1.5,
+                Points = inChapter.Select((t, n) => new CardPoint
+                {
+                    Text = t.Meaning is { Length: > 0 } m ? $"{t.Term}: {m}" : t.Term,
+                    Start = recap.Say ? null : 0.8 + each * n,
+                }).ToList(),
+            };
+            if (recap.Say)
+                card.Narration = "The key terms in " + chapter + ": " + (inChapter.Count == 1 ? Spoken(inChapter[0])
+                    : string.Join(", ", inChapter.Take(inChapter.Count - 1).Select(Spoken)) + " and " + Spoken(inChapter[^1])) + ".";
+            found.Add((to, card));
+        }
+        return found;
+
+        static string Spoken(KeyTerm t) => t.Say is { Length: > 0 } say ? say : t.Term;
+    }
+
+    /// <summary>Where <paramref name="term"/> is first written in <paramref name="words"/> as a whole word (any case), or -1.</summary>
+    private static int FirstSaid(string words, string term)
+    {
+        if (term.Trim().Length == 0) return -1;
+        var m = Regex.Match(words, @"(?<![\w])" + Regex.Escape(term.Trim()) + @"(?![\w])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return m.Success ? m.Index : -1;
+    }
+
+    /// <summary>The chapter names of a video, in order, each once: not its intro, outro or "coming up".</summary>
+    public static List<string> ChapterNames(VideoComposition c) =>
+        c.Scenes.Where(s => s.Role is not ("intro" or "outro") && s.Chapter is { Length: > 0 })
+            .Select(s => s.Chapter!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !NotAChapter(x)).ToList();
+
+    /// <summary>The goals card after the intro and its ticked-off copy for the end; null with no goals.</summary>
+    internal static (Scene Start, Scene End)? GoalsScenes(VideoComposition c, GoalsCard goals)
+    {
+        var items = goals.Items?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList() ?? ChapterNames(c);
+        if (items.Count == 0) return null;
+        double each = Math.Clamp(goals.PointSeconds, 0.4, 5);
+        Scene Card(bool end)
+        {
+            var card = new Scene
+            {
+                Kind = SceneKind.Card, Layout = CardLayout.Left, Title = goals.Title, NoRecording = true, Ticks = end,
+                Subtitle = end ? "Done" : "Goals",
+                Seconds = 1.2 + each * items.Count + 1.5,
+                Points = items.Select((x, k) => new CardPoint { Text = x, Start = goals.Say ? null : 0.8 + each * k }).ToList(),
+            };
+            if (goals.Say)
+                card.Narration = (end ? "Now you can " : "By the end of this video, you can ")
+                    + (items.Count == 1 ? items[0] : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1]) + ".";
+            return card;
+        }
+        return (Card(false), Card(true));
     }
 
     /// <summary>The recap card: a title and the chapter names, one at a time, optionally said aloud.</summary>
     internal static Scene? RecapScene(VideoComposition c, RecapCard recap)
     {
-        var chapters = c.Scenes.Where(s => s.Role is not ("intro" or "outro") && s.Chapter is { Length: > 0 })
-            .Select(s => s.Chapter!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(x => !Regex.IsMatch(x, @"^(intro|introduction|welcome|outro|goodbye|thanks?( for watching)?|coming up)$", RegexOptions.IgnoreCase)).ToList();
+        var chapters = ChapterNames(c);
         if (chapters.Count < 2) return null;
         double each = Math.Clamp(recap.PointSeconds, 0.4, 5);
         var card = new Scene

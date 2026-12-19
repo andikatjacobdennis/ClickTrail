@@ -152,9 +152,20 @@ public sealed class CaptionTrackTests : IDisposable
         var tkhd = Find(b, "tkhd");
         Assert.Equal(2u, BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(tkhd[^1].At)) & 0xFFFFFF);   // the picture has captions: off at first
 
-        // The system's own media stack still opens it, with its sound, and can draw a frame.
+        // The file has one sound track of its own, beside the picture and the captions: read from the file itself.
+        var handlers = Find(b, "hdlr").Select(h => Encoding.ASCII.GetString(b, h.At + 8, 4)).ToList();
+        Assert.Equal(1, handlers.Count(h => h == "soun"));
+        Assert.Equal(1, handlers.Count(h => h == "vide"));
+
+        // The system's own media stack still opens it, with its sound, and can draw a frame. Under a heavy load it
+        // has now and then listed no sound track for a file it opened a moment later with one: it is asked again.
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(output);
         var clip = await global::Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+        for (int attempt = 1; clip.EmbeddedAudioTracks.Count == 0 && attempt < 4; attempt++)
+        {
+            await Task.Delay(400 * attempt);
+            clip = await global::Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+        }
         Assert.Single(clip.EmbeddedAudioTracks);
         Assert.True(clip.OriginalDuration > TimeSpan.FromSeconds(3));
         var edit = new global::Windows.Media.Editing.MediaComposition();

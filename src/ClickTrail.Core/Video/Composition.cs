@@ -60,6 +60,12 @@ public sealed class VideoComposition
     public RecapCard? Recap { get; set; }
     /// <summary>Key terms: each shown in a small label the first time it is said, and listed in name.glossary.txt.</summary>
     public List<KeyTerm>? Terms { get; set; }
+    /// <summary>Who the video is for ("Beginner"): shown on the opening card with the video's length.</summary>
+    public string? Level { get; set; }
+    /// <summary>What to know first ("variables", "if statements"): listed on the opening card under the level.</summary>
+    public List<string>? Needs { get; set; }
+    /// <summary>A card after the intro with what the viewer will be able to do, ticked off one by one before the closing card.</summary>
+    public GoalsCard? Goals { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -365,8 +371,24 @@ public sealed class VideoComposition
         {
             if (recap.PointSeconds is < 0.4 or > 5) yield return "\"recap.pointSeconds\" must be 0.4 to 5.";
             if (string.IsNullOrWhiteSpace(recap.Title)) yield return "\"recap.title\" needs some words.";
+            if (recap.Chapters && string.IsNullOrWhiteSpace(recap.ChapterTitle)) yield return "\"recap.chapterTitle\" needs some words.";
+            if (recap.Chapters && Terms is not { Count: > 0 }) yield return "\"recap.chapters\" lists each chapter's key terms: give the video \"terms\".";
             if (Scenes.Where(s => s.Chapter is { Length: > 0 }).Select(s => s.Chapter!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() < 2)
                 yield return "\"recap\" is made from the chapter names: give at least two scenes a \"chapter\".";
+        }
+        if (Level is { } level && (level.Trim().Length == 0 || level.Length > 30)) yield return "\"level\" must be 1 to 30 characters (\"Beginner\").";
+        if (Needs is { } needs && (needs.Count > 5 || needs.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 60)))
+            yield return "\"needs\" lists up to 5 things to know first, each up to 60 characters.";
+        if (Goals is { } goals)
+        {
+            if (string.IsNullOrWhiteSpace(goals.Title) || goals.Title.Length > 80) yield return "\"goals.title\" must be 1 to 80 characters.";
+            if (goals.Items is { } items)
+            {
+                if (items.Count is < 1 or > 6 || items.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 100))
+                    yield return "\"goals.items\" lists 1 to 6 goals, each up to 100 characters.";
+            }
+            else if (Restructure.ChapterNames(this).Count < 2)
+                yield return "\"goals\" are made from the chapter names when no \"items\" are given: give \"items\", or at least two scenes a \"chapter\".";
         }
         if (Voice.WordsPerMinute is < 80 or > 250) yield return "\"voice.wordsPerMinute\" must be 80 to 250 (150 is a calm teaching pace).";
         if (Canvas.CutsOnBeat && Music is null && Scenes.All(s => string.IsNullOrWhiteSpace(s.Music) || MusicLayer.IsNone(s.Music)))
@@ -439,6 +461,25 @@ public sealed class VideoComposition
             var s = Scenes[i];
             string at = $"Scene {i + 1}";
             if (s.CountdownLabel is { Length: > 60 }) yield return $"{at}: \"countdownLabel\" must be up to 60 characters.";
+            if (s.Choices is { } choices)
+            {
+                if (s.Kind != SceneKind.Card) yield return $"{at}: \"choices\" go on a card.";
+                if (choices.Count is < 2 or > 6) yield return $"{at}: give 2 to 6 \"choices\".";
+                if (choices.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 120)) yield return $"{at}: each choice must have words, up to 120 characters.";
+                if (s.Answer is not { } right || right < 1 || right > choices.Count) yield return $"{at}: \"answer\" must say which choice is right (1 to {choices.Count}).";
+                if (s.AnswerNote is { Length: > 140 }) yield return $"{at}: \"answerNote\" must be up to 140 characters.";
+            }
+            else if (s.Answer is not null || s.AnswerNote is not null) yield return $"{at}: \"answer\" and \"answerNote\" go with \"choices\".";
+            if (s.Gap is { } gap)
+            {
+                var lines = CompositionTimeline.CodeLines(s);
+                if (s.Kind != SceneKind.Code) yield return $"{at}: \"gap\" goes on a code scene.";
+                else if (gap.Line < 1 || gap.Line > lines.Length) yield return $"{at}: the gap's \"line\" must be 1 to {lines.Length}.";
+                else if (string.IsNullOrWhiteSpace(gap.Text) || !lines[gap.Line - 1].Contains(gap.Text, StringComparison.Ordinal))
+                    yield return $"{at}: the gap's \"text\" must be written on line {gap.Line} of the code.";
+                if (s.Before is not null) yield return $"{at}: a code scene has a \"gap\" or a \"before\", not both.";
+            }
+            if (s.Bug && (s.Kind != SceneKind.Code || s.Before is null)) yield return $"{at}: \"bug\" goes on a code scene with \"before\" (the code with the bug).";
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Countdown))
             {
                 if (o.Seconds is not (>= 1 and <= 60)) yield return $"{at}: a countdown overlay needs \"seconds\": 1 to 60.";
@@ -940,6 +981,13 @@ public sealed class PresenterLayer
 public enum PresenterAppearance { Always, KeyMoments }
 
 /// <summary>One point on a card: its words and, optionally, when it appears (seconds into the scene).</summary>
+/// <summary>A gap in a line of code for the viewer to fill: the text on that line (1 = the first) that is hidden at first.</summary>
+public sealed class CodeGap
+{
+    public int Line { get; set; }
+    public string Text { get; set; } = "";
+}
+
 public sealed class CardPoint
 {
     public string Text { get; set; } = "";
@@ -1014,6 +1062,27 @@ public sealed class Scene
     /// <summary>The words under the countdown ring, instead of "Get ready to think", "Think it through" and "Answer next".</summary>
     public string? CountdownLabel { get; set; }
     /// <summary>
+    /// Cards: a question with choices (2 to 6). The title is the question; the choices show one after another, marked
+    /// A, B, C…; after the thinking time ("countdown", or 4 s) the right one ("answer") is marked ✓ and the rest dim
+    /// with ✗, so the answer never rests on colour alone.
+    /// </summary>
+    public List<string>? Choices { get; set; }
+    /// <summary>Cards with choices: the right choice (1 = the first).</summary>
+    public int? Answer { get; set; }
+    /// <summary>Cards with choices: a few words under the choices once the answer shows ("decimal keeps every paisa").</summary>
+    public string? AnswerNote { get; set; }
+    /// <summary>
+    /// Code scenes: a gap to fill. The text on that line shows as a blank box with "?" while the viewer thinks
+    /// ("countdown", or 4 s after the words), then the answer types into the box and stays marked.
+    /// </summary>
+    public CodeGap? Gap { get; set; }
+    /// <summary>
+    /// Code scenes with "before": spot the bug. The code before the change is the puzzle, marked "Spot the bug"; the
+    /// change waits for the thinking time ("countdown", or 4 s after the words), then the wrong lines are struck out
+    /// and the fix is typed in, marked "Fixed".
+    /// </summary>
+    public bool Bug { get; set; }
+    /// <summary>
     /// Terminal scenes: each command and what it printed. Memory scenes: the stack and heap after each line of code.
     /// Without "at", step N comes with sentence N of the narration.
     /// </summary>
@@ -1053,6 +1122,8 @@ public sealed class Scene
     public int? FirstLineNumber { get; set; }
     /// <summary>Type the code in line by line over the first part of the scene.</summary>
     public bool Reveal { get; set; }
+    /// <summary>Cards with points: each point is ticked off as it shows, a ✓ in place of its number (a goals card at the end).</summary>
+    public bool Ticks { get; set; }
     /// <summary>Seconds the typing takes (from 0.3 s in); null for 60% of the scene.</summary>
     public double? TypingSeconds { get; set; }
     /// <summary>Key sounds while the code is typed in.</summary>
@@ -1354,6 +1425,9 @@ public sealed class CompositionTimeline
             foreach (var o in s.Overlays)
                 if (o.Type == OverlayType.Countdown && o.Seconds is > 0 and var thinking)
                     length = Math.Max(length, (o.Start > 0 ? Seen(o.Start) : CountdownAt(voice, i, narrationSeconds)) + thinking + pause);
+            // A question with choices, or a gap in code: the answer shows after the thinking time and stays a moment.
+            if (s.Choices is { Count: > 0 } || s.Gap is not null)
+                length = Math.Max(length, CountdownAt(voice, i, narrationSeconds) + ThinkingSeconds(s) + 2.5 + pause);
             // Terminal, memory and code-change scenes: each step with its sentence; the scene waits for the last of it.
             // The words are heard on the viewer's clock; the steps run on the action's (a freeze holds them back too).
             double Act(double seen) => clock?.Action(seen) ?? seen;
@@ -1434,6 +1508,16 @@ public sealed class CompositionTimeline
 
     /// <summary>When a scene's countdown starts (seconds into the scene): just after its words end.</summary>
     public double CountdownStart(int scene) => CountdownAt(_voices[scene], scene, NarrationSeconds);
+
+    /// <summary>The time a question, a gap or a bug gives the viewer to think: its countdown, or 4 s.</summary>
+    public static double ThinkingSeconds(Scene s) => s.Countdown is > 0 and var think ? think : 4;
+
+    /// <summary>When the answer of a question card or of a gap in code shows (seconds into the scene); null for other scenes.</summary>
+    public double? RevealAt(int scene)
+    {
+        var s = Composition.Scenes[scene];
+        return s.Choices is { Count: > 0 } || s.Gap is not null ? CountdownStart(scene) + ThinkingSeconds(s) : null;
+    }
 
     private static double CountdownAt(double voice, int index, IReadOnlyDictionary<int, double>? spoken) =>
         spoken?.TryGetValue(index, out var n) == true ? voice + n + 0.3 : Math.Max(0, voice);

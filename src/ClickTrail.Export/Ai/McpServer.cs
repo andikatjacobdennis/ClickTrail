@@ -319,10 +319,16 @@ public sealed class McpServer
                 ["name"] = "check_video",
                 ["description"] = "Checks a video composition before rendering, without rendering it: the problems to fix, its length, its pace " +
                                   "(pictures that stay still too long, a long intro, long silences, where a zoom or picture would win attention " +
-                                  "back, words a minute against voice.wordsPerMinute) and plain language (long sentences, words with a plainer " +
-                                  "form, idioms). Use it on every composition before render_video.",
+                                  "back, words a minute against voice.wordsPerMinute), the opening (first words within 3 s, a change within 5 s), " +
+                                  "plain language (long sentences, words with a plainer form, idioms), words written two ways, private details " +
+                                  "(e-mail addresses, keys, card numbers, home folders) and how the text will read on a phone, from a few drawn " +
+                                  "frames of each scene (too small, covered by a label or countdown, too faint, code made small by one long line), " +
+                                  "code whose brackets or quotes do not pair up, moments when too much moves at once, and marks whose colours look " +
+                                  "alike to people with colour blindness. Use it on every composition before render_video.",
                 ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true),
-                    ("measure", "boolean", "Speak the narration to time it exactly (slower); otherwise it is timed from its words.", false)),
+                    ("measure", "boolean", "Speak the narration to time it exactly (slower); otherwise it is timed from its words.", false),
+                    ("build", "boolean", "Also build the C# code of code scenes with this computer's C# build tools (version 10 or newer), to find code that does not build (about 5 s a scene).", false),
+                    ("page", "string", "Also write every check to this .html file, with a still and a time for each finding.", false)),
             },
             new JsonObject
             {
@@ -450,7 +456,7 @@ public sealed class McpServer
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
                 "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), Delivery(args), ct).ConfigureAwait(false),
                 "compile_video" => await CompileVideoAsync(args, ct).ConfigureAwait(false),
-                "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromJson(JsonArgument(args, "composition")), Flag(args, "measure"), ct)),
+                "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromJson(JsonArgument(args, "composition")), Flag(args, "measure"), ct, Flag(args, "build"), Optional(args, "page"))),
                 "rough_cut" => Text(Core.Video.RoughCut.FromScript(args["script"]?.GetValue<string>() ?? throw new ArgumentException("\"script\" is required."),
                     Optional(args, "title"), OptionalNumber(args, "words_per_minute") is { } wpm ? Math.Clamp(wpm, 80, 250) : Core.Video.Pacing.UsualWordsPerMinute).ToJson()),
                 "render_playlist" => await RenderPlaylistAsync(JsonArgument(args, "playlist"), Required(args, "folder"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
