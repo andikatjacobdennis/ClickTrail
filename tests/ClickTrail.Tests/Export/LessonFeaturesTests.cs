@@ -601,8 +601,10 @@ public sealed class LessonFeaturesTests : IDisposable
         await fewR.RenderAsync(1);
         await manyR.RenderAsync(1);
         // The same moments of each, one frame of one then the same frame of the other, so both see the same load;
-        // each frame's quickest of three counts.
+        // each frame's quickest of three counts. The middle ratio of the 24 is the one judged, so a moment when another
+        // program is busy can't decide it; a long console that really drew slowly would raise every ratio.
         double few = 0, many = 0;
+        var ratios = new List<double>();
         for (int k = 0; k < 24; k++)
         {
             double bestFew = double.MaxValue, bestMany = double.MaxValue;
@@ -617,10 +619,13 @@ public sealed class LessonFeaturesTests : IDisposable
             }
             few += bestFew / 24;
             many += bestMany / 24;
+            ratios.Add((bestMany - 5) / bestFew);
         }
-        _output.WriteLine($"timeline {built:0} ms; at 1080p {few:0.0} ms a frame with 15 lines, {many:0.0} ms with 1500");
+        ratios.Sort();
+        double middle = (ratios[11] + ratios[12]) / 2;
+        _output.WriteLine($"timeline {built:0} ms; at 1080p {few:0.0} ms a frame with 15 lines, {many:0.0} ms with 1500; middle ratio {middle:0.00}");
         Assert.True(built < 500);
-        Assert.True(many < few * 1.6 + 5, $"{many:0.0} ms against {few:0.0} ms");
+        Assert.True(middle < 1.6, $"{many:0.0} ms against {few:0.0} ms, middle ratio {middle:0.00}");
         Assert.True(many < 400, $"{many:0.0} ms a frame");
     }
 

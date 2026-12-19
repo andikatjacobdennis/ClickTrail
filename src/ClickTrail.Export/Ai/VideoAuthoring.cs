@@ -108,7 +108,8 @@ public static class VideoAuthoring
               cornerRadius, shadow, progressBar, hand (true by default: the pointer as a person's hand moves it;
               false: each pointer overlay appears, slides straight to its target and disappears at its "end"),
               motionBlur (true by default: a soft blur behind the pointer while it moves fast), backdrop
-              ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots).
+              ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots, "stage": a faint grid of
+              lines under a soft pool of light), drift (the dots or grid move slowly; off by default, as renders take longer).
             - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
               (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default),
               panEffects (effects heard from where they happen, left or right; stereo), stems (voice, music and effects
@@ -119,7 +120,10 @@ public static class VideoAuthoring
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
             - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
-              "zoom"), and per kind:
+              "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus), and per kind:
+              In a card's title (or the video's title, shown on the opening card), *word* is the accent: a slanted
+              serif in the accent colour. ==words== get a highlighter stroke behind them. Use one or two marks in a
+              title, no more. Chapters, captions and files get the title without the marks. \* is a plain star.
               - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound.
               - diagram: nodes [{ id, title, kind, lines, x, y, appear, color }], edges [{ from, to, style, label, appear }].
               - step: step; image: image (PNG/JPEG path).
@@ -286,7 +290,7 @@ public static class VideoAuthoring
 
             A template is a reusable design: background, accent colour, card layout ("centered", "left", "split") and
             animation ("rise", "zoom", "wipe", "typewriter", "words": the title a word at a time), caption style ("bar", "pill", "minimal"), the transition
-            between scenes ("fade", "cut", "slide", "zoom", "wipe") and its length, and opening, closing and section
+            between scenes ("fade", "cut", "slide", "zoom", "wipe", "focus") and its length, and opening, closing and section
             cards. Name one with "template": "id" in a composition or in a playlist's "defaults"; whatever the
             composition sets itself wins. The opening and closing cards are added (or, when the first or last scene has
             "role": "intro" / "outro", that scene is restyled and keeps its words). Mark chapter dividers with a card

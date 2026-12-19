@@ -685,7 +685,7 @@ public sealed class RecordingExporter : IExportService
         {
             var made = composition.Thumbnails is { Count: > 0 } ? composer.MakeThumbnails(composition, session, screenshots, notes) : Array.Empty<byte[]>();
             if (made.Count > 0) return (made, made[0]);
-            if (composition.Title is not { Length: > 0 } title) return (made, null);
+            if (composition.PlainTitle is not { Length: > 0 } title) return (made, null);
             using var png = new MemoryStream();
             composer.WriteThumbnail(png, composition, title, null);
             return (made, png.Length > 0 ? png.ToArray() : null);
@@ -708,7 +708,7 @@ public sealed class RecordingExporter : IExportService
         {
             Core.Video.Mp4Details.Write(mp4, new Core.Video.Mp4Info
             {
-                Title = composition.Title,
+                Title = composition.PlainTitle,
                 Description = Core.Video.PublishSheet.Description(composition, made.Timeline),
                 Keywords = composition.Tags,
                 Chapters = made.Timeline.ChapterList().Select(c => (c.Start, c.Label)).ToList(),

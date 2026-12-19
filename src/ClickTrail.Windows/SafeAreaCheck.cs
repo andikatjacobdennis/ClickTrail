@@ -20,7 +20,7 @@ internal static class SafeAreaCheck
         var c = timeline.Composition;
         var (w, h) = c.Size;
         var sb = new StringBuilder();
-        sb.Append("Safe areas of ").Append(c.Title is { Length: > 0 } t ? "\"" + t + "\"" : "the video").Append(", ")
+        sb.Append("Safe areas of ").Append(c.PlainTitle is { Length: > 0 } t ? "\"" + t + "\"" : "the video").Append(", ")
           .Append(w).Append(" × ").Append(h).Append('\n')
           .Append("Text is safe 5% in from every edge (the middle 90% of the frame): no screen or player cuts it off there.\n");
         if (h > w)

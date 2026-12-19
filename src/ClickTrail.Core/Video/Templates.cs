@@ -173,7 +173,7 @@ public static class VideoTemplates
         {
             Id = id,
             Name = name ?? id,
-            Description = description ?? "Made from \"" + (c.Title ?? "a video") + "\".",
+            Description = description ?? "Made from \"" + (c.PlainTitle ?? "a video") + "\".",
             Canvas = JsonSerializer.Deserialize<CanvasLayer>(json, VideoComposition.Json)!,
             Brand = JsonSerializer.Deserialize<BrandLayer>(brand, VideoComposition.Json)!,
             Voice = c.Voice.Effects ? new VoiceLayer { Effects = true } : null,

@@ -206,7 +206,10 @@ and any AI assistant can write them for it.
   * camera **zooms** to the click or any region, eased in and out;
   * overlays: box, highlight, arrow (drawn on), spotlight, blur, text banner, call-out, click ripple, animated
     pointer, key caps;
-  * transitions: fade, cut, slide, zoom, wipe; caption bar, pill or minimal captions; a progress bar;
+  * transitions: fade, cut, slide, zoom, wipe, focus (the old scene goes soft, the new one comes into focus);
+    caption bar, pill or minimal captions; a progress bar;
+  * **marked titles**: `*word*` is the accent (a slanted serif in the accent colour) and `==words==` get a
+    highlighter stroke that wipes in; a **stage** backdrop (a faint grid under a soft pool of light) that can drift;
   * brand: accent colour, logo, watermark; background **music** (your own file, or calm or bright music made in
     the app) that is lowered automatically under the voice;
   * **pictures** (PNG, JPEG, or **SVG** drawn sharp at the video's size, so each video can carry pictures made for

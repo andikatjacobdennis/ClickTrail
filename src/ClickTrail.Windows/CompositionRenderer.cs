@@ -211,13 +211,14 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             var (scene, local) = _timeline.At(time);
             var s = C.Scenes[scene];
+            _drift = DriftAt(time);
             // The presenter's pose decides some screen effects (a shake when something goes wrong).
             PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
             double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
             bool changing = scene > 0 && s.Transition != TransitionKind.Cut && t < 1;
             // A fade or a slide is made from the two scenes each drawn whole on the background, as pictures.
-            bool layered = changing && GridPictures && !shaking && s.Transition is TransitionKind.Fade or TransitionKind.Slide;
+            bool layered = changing && GridPictures && !shaking && s.Transition is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus;
             // Pictures line up with the frame's pixels only while nothing moves or scales the whole scene.
             _offGrid = !layered && (shaking || changing && s.Transition is TransitionKind.Slide or TransitionKind.Zoom) ? 1 : 0;
             if (layered)
@@ -228,6 +229,13 @@ public sealed partial class CompositionRenderer : IDisposable
                 {
                     // Mixed pixel by pixel.
                     DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
+                }
+                else if (s.Transition == TransitionKind.Focus)
+                {
+                    // A focus pull: the old scene softens, the new one takes over at the softest moment and sharpens.
+                    double soft = FocusBlur * Math.Sin(Math.PI * t);
+                    double share = VideoPlan.Ease(Math.Clamp((t - 0.35) / 0.3, 0, 1));
+                    DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, share, soft), new Int32Rect(0, 0, _width, _height));
                 }
                 else
                 {
@@ -493,6 +501,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawRectangle(brush, null, new Rect(0, 0, _width, _height));
         if (C.Canvas.Backdrop == Backdrop.Mesh) DrawMesh(dc);
         else if (C.Canvas.Backdrop == Backdrop.Dots) DrawDots(dc);
+        else if (C.Canvas.Backdrop == Backdrop.Stage) DrawStage(dc);
     }
 
     private void DrawScene(DrawingContext dc, int index, double local)
@@ -1090,7 +1099,13 @@ public sealed partial class CompositionRenderer : IDisposable
     private Rect? _shadowDrawn;
 
     /// <summary>The background with a screen's shadow on it, made once for each place a screen sits.</summary>
-    private readonly List<(Rect Screen, BitmapSource Picture)> _backdrops = new();
+    private readonly List<(Rect Screen, int Drift, BitmapSource Picture)> _backdrops = new();
+
+    /// <summary>How far the backdrop's pattern has drifted in this frame (whole pixels; 0 unless the canvas drifts).</summary>
+    private int _drift;
+
+    /// <summary>The drift at <paramref name="time"/>: 6 pixels a second at full HD, a whole pixel at a time.</summary>
+    private int DriftAt(double time) => C.Canvas.Drift && C.Canvas.Backdrop is Backdrop.Dots or Backdrop.Stage ? (int)Math.Floor(time * 6 * U) : 0;
 
     /// <summary>
     /// What a scene is drawn on: the background and, under a screenshot, its shadow. Both are the same in every frame
@@ -1106,7 +1121,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         // Rect.Empty stands for the background alone.
         var screen = C.Canvas.Shadow && C.Canvas.Padding > 0 && ScreenImage(C.Scenes[index]) is { } image ? ScreenRect(image) : Rect.Empty;
-        int found = _backdrops.FindIndex(b => b.Screen == screen);
+        int found = _backdrops.FindIndex(b => b.Screen == screen && b.Drift == _drift);
         BitmapSource picture;
         if (found >= 0) picture = _backdrops[found].Picture;
         else
@@ -1116,7 +1131,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 DrawBackground(d);
                 if (!screen.IsEmpty) DrawShadow(d, screen, ScreenRadius);
             });
-            _backdrops.Insert(0, (screen, picture));
+            _backdrops.Insert(0, (screen, _drift, picture));
             if (_backdrops.Count > 4) _backdrops.RemoveAt(4);
         }
         DrawExact(dc, picture, new Int32Rect(0, 0, _width, _height));
@@ -1233,10 +1248,19 @@ public sealed partial class CompositionRenderer : IDisposable
     /// One scene fading into the next: each drawn whole on the background, then mixed pixel by pixel, the new one
     /// <paramref name="share"/> of the way in.
     /// </summary>
-    private BitmapSource Faded(int from, double fromLocal, int to, double toLocal, double share)
+    /// <summary>The softest a focus pull makes the picture: 14 pixels at full HD.</summary>
+    private double FocusBlur => 14 * U;
+
+    private BitmapSource Faded(int from, double fromLocal, int to, double toLocal, double share, double blur = 0)
     {
         var a = SceneBefore(from, fromLocal).Pixels;
         var b = ScenePixels(to, toLocal);
+        if (blur >= 1)
+        {
+            // Only the scenes in view are blurred: the old one until the new one starts to show, the new one after.
+            if (share < 1) a = PixelBlur.Blur(a, _width, _height, blur);
+            if (share > 0) b = PixelBlur.Blur(b, _width, _height, blur);
+        }
         int k = (int)Math.Round(Math.Clamp(share, 0, 1) * 256);
         var mixed = GC.AllocateUninitializedArray<byte>(a.Length);
         int rows = _height, stride = _width * 4;
@@ -1592,16 +1616,18 @@ public sealed partial class CompositionRenderer : IDisposable
         var layout = s.Layout ?? C.Canvas.CardLayout;
         var animation = s.Animation ?? C.Canvas.CardAnimation;
         double appear = VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
-        var full = s.Title ?? "";
+        var (full, marks) = TitleMarks.Parse(s.Title);
         var shownTitle = animation == CardAnimation.Typewriter && !_poster
             ? full[..(int)Math.Round(full.Length * Math.Clamp((local - 0.15) / Math.Min(1.2, 0.05 * full.Length + 0.3), 0, 1))]
             : full;
         bool split = layout == CardLayout.Split;
         double textWidth = _width * (split ? 0.5 : layout == CardLayout.Left ? 0.72 : _poster ? 0.86 : 0.8);
         var onPanel = ContrastOn(Accent);
-        var title = Text(shownTitle.Length == 0 ? " " : shownTitle, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth, 3);
-        var measure = Text(full.Length == 0 ? " " : full, (_poster ? 120 : 72) * U, Brushes.White, Bold, textWidth, 3);
-        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(sub, (_poster ? 44 : 34) * U, split ? onPanel : new SolidColorBrush(Accent), SemiBold, textWidth, 2) : null;
+        // The accent word: in the accent colour, or on the accent panel in the panel's text colour.
+        var accentText = split ? onPanel : new SolidColorBrush(Accent);
+        var title = Marked(Text(shownTitle.Length == 0 ? " " : shownTitle, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth, 3), marks, accentText);
+        var measure = Marked(Text(full.Length == 0 ? " " : full, (_poster ? 120 : 72) * U, Brushes.White, Bold, textWidth, 3), marks, accentText);
+        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(TitleMarks.Plain(sub), (_poster ? 44 : 34) * U, split ? onPanel : new SolidColorBrush(Accent), SemiBold, textWidth, 2) : null;
         double gap = 28 * U;
         double total = measure.Height + (subtitle is null ? 0 : subtitle.Height + gap) + 40 * U;
 
@@ -1646,8 +1672,13 @@ public sealed partial class CompositionRenderer : IDisposable
             y += subtitle.Height + gap;
         }
         if (words) DrawRisingWords(dc, full, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth,
-            layout == CardLayout.Centered, layout == CardLayout.Centered ? (_width - textWidth) / 2 : x0, y, local - 0.15);
-        else dc.DrawText(title, new Point(X(measure), y));
+            layout == CardLayout.Centered, layout == CardLayout.Centered ? (_width - textWidth) / 2 : x0, y, local - 0.15, 3, marks, accentText);
+        else
+        {
+            // Highlighter strokes wipe in once the title has arrived (typed: once the marked words are typed).
+            DrawHighlights(dc, title, new Point(X(measure), y), marks, HighlightIn(local, 3));
+            dc.DrawText(title, new Point(X(measure), y));
+        }
         if (animation == CardAnimation.Typewriter && shownTitle.Length < full.Length && !_poster && (int)(local * 3) % 2 == 0)
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(X(measure) + title.WidthIncludingTrailingWhitespace + 4 * U, y + 10 * U, 6 * U, title.Height - 20 * U));
         y += measure.Height + gap;
@@ -1673,7 +1704,8 @@ public sealed partial class CompositionRenderer : IDisposable
         double left = _width * 0.07, column = _width * (picture is null && !countdown ? 0.78 : 0.43);
         var accent = new SolidColorBrush(Accent);
         var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, accent, Bold, column, 2) : null;
-        var title = Text(s.Title is { Length: > 0 } t ? t : " ", 62 * U, CardText, Bold, column, 3);
+        var (titleText, titleMarks) = TitleMarks.Parse(s.Title);
+        var title = Marked(Text(titleText.Length > 0 ? titleText : " ", 62 * U, CardText, Bold, column, 3), titleMarks, new SolidColorBrush(Accent));
         var points = s.Points.Select(p => Text(p.Text, 34 * U, CardText, SemiBold, column - 64 * U, 3)).ToList();
 
         double gap = 20 * U, pointGap = 26 * U;
@@ -1693,6 +1725,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.DrawText(eyebrow, new Point(left + 20 * U, y));
                 y += eyebrow.Height + gap;
             }
+            DrawHighlights(dc, title, new Point(left, y), titleMarks, HighlightIn(local, 3));
             dc.DrawText(title, new Point(left, y));
             y += title.Height + 18 * U;
             dc.DrawRoundedRectangle(accent, null, new Rect(left, y, 120 * U * appear, 6 * U), 3 * U, 3 * U);
@@ -1827,7 +1860,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), null, page);
         for (int i = 0; i < 3; i++)
             dc.DrawRectangle(Brushes.White, null, new Rect(iconX + 3 * U, iconY + 8 * U + i * 4 * U, 10 * U, 1.6 * U));
-        var title = Text(s.Title is { Length: > 0 } n ? n : console ? "Terminal" : "Untitled", 20 * U, new SolidColorBrush(chromeText), Regular, panel.Width * 0.6, 1);
+        var title = Text(s.Title is { Length: > 0 } n ? TitleMarks.Plain(n) : console ? "Terminal" : "Untitled", 20 * U, new SolidColorBrush(chromeText), Regular, panel.Width * 0.6, 1);
         dc.DrawText(title, new Point(iconX + 28 * U, panel.Y + (titleBar - title.Height) / 2));
         var glyph = new Pen(new SolidColorBrush(chromeText), 1.4 * U);
         double bw = 46 * U, cy = panel.Y + titleBar / 2, right = panel.Right;
@@ -2015,7 +2048,7 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(heading, 40 * this.U, CardText, Bold, _width * 0.8, 1);
+            var t = Text(TitleMarks.Plain(heading), 40 * this.U, CardText, Bold, _width * 0.8, 1);
             dc.DrawText(t, new Point((_width - t.Width) / 2, 40 * this.U));
         }
         // A diagram with few classes can be drawn larger: every size below grows with it.

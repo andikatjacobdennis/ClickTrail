@@ -231,7 +231,8 @@
         "background2": { "$ref": "#/$defs/colour" },
         "cardLayout": { "enum": ["centered", "left", "split", "picture"], "description": "The look of every card. end-screen is for the closing card only (set it on that scene)." },
         "cardAnimation": { "enum": ["rise", "zoom", "wipe", "typewriter", "words"], "description": "words: the title arrives a word at a time, each rising into place." },
-        "backdrop": { "enum": ["gradient", "mesh", "dots"], "default": "gradient", "description": "Behind cards and screens: mesh adds soft glows of the accent colour, dots a faint grid of dots." },
+        "backdrop": { "enum": ["gradient", "mesh", "dots", "stage"], "default": "gradient", "description": "Behind cards and screens: mesh adds soft glows of the accent colour, dots a faint grid of dots, stage a faint grid of lines under a soft pool of light." },
+        "drift": { "type": "boolean", "default": false, "description": "The dots or grid of the backdrop move slowly. Renders take longer, as still moments are drawn again." },
         "captionStyle": { "enum": ["bar", "pill", "minimal"] },
         "transitionSeconds": { "type": "number", "minimum": 0.1, "maximum": 3, "default": 0.5 },
         "padding": { "type": "number", "minimum": 0, "maximum": 0.3, "default": 0.06 },
@@ -311,7 +312,7 @@
         "animation": { "enum": ["rise", "zoom", "wipe", "typewriter", "words"] },
         "step": { "type": "integer", "minimum": 1 },
         "image": { "type": "string" },
-        "title": { "type": "string" },
+        "title": { "type": "string", "description": "In a card's title, *word* is drawn as the accent (a slanted serif in the accent colour) and ==words== get a highlighter stroke. Chapters, captions and files get the title without the marks. \\* is a plain star." },
         "subtitle": { "type": "string" },
         "code": { "type": "string" },
         "language": { "type": "string", "description": "csharp, javascript, python, sql, … or console for terminal output (a > or $ line is the prompt)." },
@@ -446,7 +447,7 @@
         "description": { "type": "string", "maxLength": 600, "description": "What is on the screen, for viewers who cannot see it: said after the narration on the audio-description sound track (name.described.m4a, and inside the .mp4); the scene waits for it. Also in name.transcript.txt." },
         "translations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The narration in each of the video's \"languages\", by code: { \"fr\": \"Cliquez sur…\" }." },
         "seconds": { "type": "number", "minimum": 0.5, "maximum": 600, "default": 4 },
-        "transition": { "enum": ["fade", "cut", "slide", "zoom", "wipe"] },
+        "transition": { "enum": ["fade", "cut", "slide", "zoom", "wipe", "focus"], "description": "focus: the old scene goes soft and the new one comes into focus." },
         "zooms": {
           "type": "array",
           "items": {

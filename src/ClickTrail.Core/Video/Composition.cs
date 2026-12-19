@@ -19,6 +19,8 @@ public sealed class VideoComposition
 
     [JsonPropertyName("schema")] public string Schema { get; set; } = SchemaId;
     public string? Title { get; set; }
+    /// <summary>The title without its accent and highlight marks (see <see cref="TitleMarks"/>): for everything outside the picture.</summary>
+    [JsonIgnore] public string? PlainTitle => Title is null ? null : TitleMarks.Plain(Title);
     /// <summary>The design applied (a template id); its settings fill in what the composition does not set.</summary>
     public string? Template { get; set; }
     /// <summary>The video's description (for the video site); chapter times are added to it when saved.</summary>
@@ -712,10 +714,16 @@ public sealed class CanvasLayer
     public bool Hand { get; set; } = true;
     /// <summary>
     /// What lies behind the screen and the cards: "gradient" (the background colours from top to bottom), "mesh" (soft
-    /// glows of the accent colour drifting into the background, as in modern app and product videos) or "dots" (a faint
-    /// dot grid, darker towards the edges).
+    /// glows of the accent colour drifting into the background, as in modern app and product videos), "dots" (a faint
+    /// dot grid, darker towards the edges) or "stage" (a faint grid of lines under a soft pool of light, like a studio
+    /// backdrop: strongest on a saturated colour).
     /// </summary>
     public Backdrop Backdrop { get; set; } = Backdrop.Gradient;
+    /// <summary>
+    /// The backdrop's grid or dots drift slowly, so the picture never sits quite still. Off by default: a drifting
+    /// backdrop changes every frame, so still moments are drawn again rather than copied, and renders take longer.
+    /// </summary>
+    public bool Drift { get; set; }
     /// <summary>
     /// With <see cref="Captions"/>: a few words at a time in bold, the word being said lit up in the accent colour, timed
     /// to the voice itself. Off: whole phrases on a calm band.
@@ -789,7 +797,7 @@ public sealed class PictureFix
 }
 
 /// <summary>What lies behind the screen and the cards.</summary>
-public enum Backdrop { Gradient, Mesh, Dots }
+public enum Backdrop { Gradient, Mesh, Dots, Stage }
 
 public sealed class VoiceLayer
 {
@@ -949,7 +957,11 @@ public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// diamond at the owner), aggregates (aggregation: hollow diamond at the owner), calls (dashed open arrow).
 /// </summary>
 public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates }
-public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe }
+/// <summary>
+/// How a scene comes in: fade (mixed), cut, slide, zoom, wipe (an accent band), or focus (the old scene goes out of
+/// focus and the new one comes into it, like a camera pulling focus).
+/// </summary>
+public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe, Focus }
 public enum ZoomTarget { Region, Click }
 /// <summary>
 /// Typing: the text in x, y, width, height is typed in a letter at a time, from start to end, with key sounds. Until
@@ -2032,7 +2044,7 @@ public sealed class CompositionTimeline
         for (int i = 0; i < Starts.Count; i++)
         {
             var s = Composition.Scenes[i];
-            var raw = named ? s.Chapter : s.Caption ?? s.Title;
+            var raw = named ? s.Chapter : s.Caption ?? TitleMarks.Plain(s.Title);
             var label = string.IsNullOrWhiteSpace(raw) ? null : Text.UntrustedText.SingleLine(raw, 100);
             double end = Starts[i] + Lengths[i];
             if (label is null || (list.Count > 0 && list[^1].Label == label))

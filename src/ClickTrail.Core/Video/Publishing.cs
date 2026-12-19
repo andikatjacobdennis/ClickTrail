@@ -79,7 +79,7 @@ public static class PublishSheet
     public static string Description(VideoComposition c, CompositionTimeline t)
     {
         var sb = new StringBuilder();
-        string opening = c.Description is { Length: > 0 } d ? d.Trim() : (c.Title ?? "").Trim();
+        string opening = c.Description is { Length: > 0 } d ? d.Trim() : (c.PlainTitle ?? "").Trim();
         if (opening.Length > 0) sb.Append(opening).Append("\n\n");
         if (c.Links is { Count: > 0 } links)
         {
@@ -174,7 +174,7 @@ public static class PublishSheet
     public static IReadOnlyList<(bool Ok, string Text)> Checks(VideoComposition c, CompositionTimeline t, string description)
     {
         var checks = new List<(bool, string)>();
-        string title = (c.Title ?? "").Trim();
+        string title = (c.PlainTitle ?? "").Trim();
         if (title.Length == 0) checks.Add((false, "The video has no title."));
         else if (title.Length > TitleMost) checks.Add((false, $"The title is {title.Length} characters: video sites take {TitleMost} at most."));
         else if (title.Length > TitleShown) checks.Add((false, $"The title is {title.Length} characters: lists and search results may cut it after about {TitleShown}. Put the key words first."));
@@ -247,7 +247,7 @@ public static class PublishSheet
     {
         var tags = (c.Tags ?? new List<string>()).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
         if (tags.Count > 0) return tags;
-        return (c.Title ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        return (c.PlainTitle ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Select(w => new string(w.Where(char.IsLetterOrDigit).ToArray())).Where(w => w.Length >= 5)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
     }
@@ -256,7 +256,7 @@ public static class PublishSheet
     public static string Sheet(VideoComposition c, CompositionTimeline t, string description, string descriptionFile)
     {
         var sb = new StringBuilder();
-        string title = (c.Title ?? "").Trim();
+        string title = (c.PlainTitle ?? "").Trim();
         sb.Append("# Putting \"").Append(title.Length > 0 ? title : "the video").Append("\" on a video site\n\n");
         sb.Append("## Title (").Append(title.Length.ToString(CultureInfo.InvariantCulture)).Append(" characters)\n\n").Append(title).Append("\n\n");
         sb.Append("## Checks\n\n");

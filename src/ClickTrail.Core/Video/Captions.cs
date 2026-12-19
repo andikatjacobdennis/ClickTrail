@@ -394,7 +394,7 @@ public static class CaptionFiles
             w.WriteAttributeString("timeBase", ttp, "media");
             w.WriteStartElement("head", tt);
             w.WriteStartElement("metadata", tt);
-            if (c.Title is { Length: > 0 } title) w.WriteElementString("title", ttm, title);
+            if (c.PlainTitle is { Length: > 0 } title) w.WriteElementString("title", ttm, title);
             w.WriteEndElement();
             w.WriteStartElement("styling", tt);
             w.WriteStartElement("style", tt);
@@ -481,7 +481,7 @@ public static class CaptionFiles
     {
         var c = t.Composition;
         var sb = new StringBuilder();
-        if (c.Title is { Length: > 0 } title) sb.Append(title).Append("\n\n");
+        if (c.PlainTitle is { Length: > 0 } title) sb.Append(title).Append("\n\n");
         var chapters = t.ChapterList();
         bool named = c.Scenes.Where(s => !string.IsNullOrWhiteSpace(s.Narration)).Select(s => s.Speaker ?? "").Distinct().Count() > 1;
         string? previous = "\0";

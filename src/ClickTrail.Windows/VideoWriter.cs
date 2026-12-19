@@ -289,7 +289,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         short[]? sound = mixed.Mix;
         int channels = mixed.Channels;
         if (Array.TrueForAll(sound, s => s == 0)) sound = null;
-        string? loudness = sound is null ? null : LoudnessMeter.Report(sound, SoundTrack.SampleRate, channels, timeline.ChapterList(), composition.Title);
+        string? loudness = sound is null ? null : LoudnessMeter.Report(sound, SoundTrack.SampleRate, channels, timeline.ChapterList(), composition.PlainTitle);
         var stems = mixed.Voice is null ? null : new[] { new SoundStem("voice", mixed.Voice, 1), new SoundStem("music", mixed.Music!, 1), new SoundStem("effects", mixed.Effects!, channels) };
         if (soundOnly)
         {

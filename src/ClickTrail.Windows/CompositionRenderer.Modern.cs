@@ -50,13 +50,56 @@ public sealed partial class CompositionRenderer
             new EllipseGeometry(new Point(step / 2, step / 2), 1.4 * U, 1.4 * U));
         var tile = new DrawingBrush(new DrawingGroup { Children = { new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, step, step))), dot } })
         {
-            TileMode = TileMode.Tile, Viewport = new Rect(0, 0, step, step), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None,
+            TileMode = TileMode.Tile, Viewport = new Rect(_drift % step, _drift / 2 % step, step, step), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None,
         };
         tile.Freeze();
         dc.DrawRectangle(tile, null, new Rect(0, 0, _width, _height));
         var vignette = new RadialGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(light ? (byte)0x28 : (byte)0x70, 0, 0, 0)) { RadiusX = 0.75, RadiusY = 0.75 };
         vignette.Freeze();
         dc.DrawRectangle(vignette, null, new Rect(0, 0, _width, _height));
+    }
+
+    /// <summary>
+    /// A studio stage: a faint grid of lines, a soft pool of light above the middle, and edges a little darker so the
+    /// eye goes to the middle. Strongest on a saturated background colour.
+    /// </summary>
+    private void DrawStage(DrawingContext dc)
+    {
+        bool light = CardText is SolidColorBrush { Color.R: < 0x80 };
+        var frame = new Rect(0, 0, _width, _height);
+        double step = Math.Round(64 * U), width = Math.Max(1, Math.Round(1.2 * U));
+        var pen = new Pen(new SolidColorBrush(light ? Color.FromArgb(0x18, 0, 0, 0) : Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF)), width);
+        var cell = new DrawingGroup
+        {
+            Children =
+            {
+                new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, step, step))),
+                new GeometryDrawing(null, pen, new LineGeometry(new Point(0, width / 2), new Point(step, width / 2))),
+                new GeometryDrawing(null, pen, new LineGeometry(new Point(width / 2, 0), new Point(width / 2, step))),
+            },
+        };
+        var tile = new DrawingBrush(cell)
+        {
+            TileMode = TileMode.Tile, Viewport = new Rect(_drift % step, _drift / 2 % step, step, step), ViewportUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, step, step), ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.None,
+        };
+        tile.Freeze();
+        dc.DrawRectangle(tile, null, frame);
+        var pool = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.3), GradientOrigin = new Point(0.5, 0.3), RadiusX = 0.65, RadiusY = 0.8,
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(light ? (byte)0x55 : (byte)0x34, 0xFF, 0xFF, 0xFF), 0),
+                new GradientStop(Color.FromArgb(light ? (byte)0x18 : (byte)0x10, 0xFF, 0xFF, 0xFF), 0.5),
+                new GradientStop(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 1),
+            },
+        };
+        pool.Freeze();
+        dc.DrawRectangle(pool, null, frame);
+        var edges = new RadialGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(light ? (byte)0x22 : (byte)0x5A, 0, 0, 0)) { RadiusX = 0.85, RadiusY = 0.85 };
+        edges.Freeze();
+        dc.DrawRectangle(edges, null, frame);
     }
 
     /// <summary>The colour turned <paramref name="degrees"/> round the colour wheel, as light and as strong as before.</summary>
@@ -76,6 +119,87 @@ public sealed partial class CompositionRenderer
         }
         return Color.FromArgb(c.A, (byte)Math.Round(Channel(h + 1 / 3.0) * 255), (byte)Math.Round(Channel(h) * 255), (byte)Math.Round(Channel(h - 1 / 3.0) * 255));
     }
+
+    // ------------------------------------------------------------------ marked titles
+
+    /// <summary>The slanted serif an accent word is drawn in (the first of these the computer has).</summary>
+    private static readonly FontFamily AccentFamily = new("Georgia, Cambria, Times New Roman");
+
+    /// <summary>
+    /// The text with its accent marks applied (see <see cref="TitleMarks"/>): the slanted serif in <paramref name="accent"/>.
+    /// <paramref name="offset"/> is where the text starts in the title the marks were found in (a single word of it, say);
+    /// marks past its end are left out. Highlighted stretches keep their look: their stroke is drawn behind them.
+    /// </summary>
+    private static FormattedText Marked(FormattedText t, IReadOnlyList<TitleMarks.Span> marks, Brush accent, int offset = 0)
+    {
+        foreach (var s in marks)
+        {
+            int a = Math.Max(0, s.Start - offset), b = Math.Min(t.Text.Length, s.Start + s.Length - offset);
+            if (b <= a || s.Highlight) continue;
+            t.SetFontFamily(AccentFamily, a, b - a);
+            t.SetFontStyle(FontStyles.Italic, a, b - a);
+            t.SetFontWeight(FontWeights.Medium, a, b - a);
+            t.SetForegroundBrush(accent, a, b - a);
+        }
+        return t;
+    }
+
+    /// <summary>
+    /// Highlighter strokes behind the highlighted stretches of <paramref name="t"/> drawn at <paramref name="origin"/>: a
+    /// band over the lower half of each line, wiping in from the left as <paramref name="p"/> goes from 0 to 1. Draw them
+    /// before the text, so the letters stay on top.
+    /// </summary>
+    private void DrawHighlights(DrawingContext dc, FormattedText t, Point origin, IReadOnlyList<TitleMarks.Span> marks, double p)
+    {
+        if (p <= 0) return;
+        foreach (var s in marks)
+        {
+            if (!s.Highlight) continue;
+            int a = Math.Max(0, s.Start), b = Math.Min(t.Text.Length, s.Start + s.Length);
+            // Word by word: the text engine joins a stretch that wraps into one outline, so its lines can't be told apart.
+            var parts = new List<Rect>();
+            for (int i = a; i < b;)
+            {
+                if (t.Text[i] == ' ') { i++; continue; }
+                int end = i;
+                while (end < b && t.Text[end] != ' ') end++;
+                if (t.BuildHighlightGeometry(origin, i, end - i) is { } word) parts.Add(word.Bounds);
+                i = end;
+            }
+            foreach (var line in Lines(parts))
+                DrawBand(dc, line, p);
+        }
+    }
+
+    /// <summary>Rectangles on the same line made into one, so a band is drawn once for each line.</summary>
+    private static List<Rect> Lines(IEnumerable<Rect> parts)
+    {
+        var lines = new List<Rect>();
+        foreach (var r in parts.Where(r => !r.IsEmpty).OrderBy(r => r.Y))
+        {
+            int i = lines.FindIndex(l => Math.Min(l.Bottom, r.Bottom) - Math.Max(l.Top, r.Top) > Math.Min(l.Height, r.Height) / 2);
+            if (i < 0) lines.Add(r);
+            else lines[i] = Rect.Union(lines[i], r);
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// A highlighter stroke under the line of text in <paramref name="line"/>: a band over the lower half of the letters,
+    /// <paramref name="p"/> of the way across from the left.
+    /// </summary>
+    private void DrawBand(DrawingContext dc, Rect line, double p)
+    {
+        var colour = Accent;
+        var brush = new SolidColorBrush(Color.FromArgb(0x78, colour.R, colour.G, colour.B));
+        double pad = line.Height * 0.08;
+        var band = new Rect(line.X - pad, line.Y + line.Height * 0.48, (line.Width + 2 * pad) * p, line.Height * 0.42);
+        if (band.Width > 0) dc.DrawRoundedRectangle(brush, null, band, band.Height * 0.25, band.Height * 0.25);
+    }
+
+    /// <summary>How far a title's highlighter strokes have wiped in: after its words have arrived.</summary>
+    private double HighlightIn(double local, int words) =>
+        _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - 0.35 - 0.075 * words) / 0.45, 0, 1));
 
     // ------------------------------------------------------------------ words that arrive one by one
 
@@ -104,22 +228,51 @@ public sealed partial class CompositionRenderer
     /// A title whose words rise one after another into place from behind the line they sit on, starting
     /// <paramref name="t"/> seconds ago (none shown before). Returns the height used.
     /// </summary>
-    private double DrawRisingWords(DrawingContext dc, string text, double size, Brush brush, Typeface face, double maxWidth, bool centred, double left, double top, double t, int maxLines = 3)
+    private double DrawRisingWords(DrawingContext dc, string text, double size, Brush brush, Typeface face, double maxWidth, bool centred, double left, double top, double t, int maxLines = 3,
+        IReadOnlyList<TitleMarks.Span>? marks = null, Brush? accent = null)
     {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => Text(w, size, brush, face, 100_000, 1)).ToList();
+        // Each word knows where it starts in the title, for its marks.
+        var starts = new List<int>();
+        for (int i = 0; i < text.Length; i++)
+            if (text[i] != ' ' && (i == 0 || text[i - 1] == ' ')) starts.Add(i);
+        marks ??= Array.Empty<TitleMarks.Span>();
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select((w, i) => Marked(Text(w, size, brush, face, 100_000, 1), marks, accent ?? brush, starts[i])).ToList();
         if (words.Count == 0) return 0;
-        double space = size * 0.27, lineHeight = words[0].Height;
+        double stroke = HighlightIn(t + 0.15, words.Count);
+        // Lines are as tall as the plain letters, and every word sits on their baseline (an accent word's serif has a
+        // different height above it).
+        var plain = Text("x", size, brush, face, 100_000, 1);
+        double space = size * 0.27, lineHeight = plain.Height;
+        double Drop(FormattedText w) => plain.Baseline - w.Baseline;
         var placed = LayOut(words, space, maxWidth, maxLines, out var widths);
+        double LineLeft(int line) => centred ? left + (maxWidth - widths[line]) / 2 : left;
+        // Highlighter strokes: one band for each marked stretch on each line, under the words where they end up.
+        if (stroke > 0)
+            foreach (var s in marks.Where(m => m.Highlight))
+            {
+                var parts = new List<Rect>();
+                for (int i = 0; i < placed.Count; i++)
+                {
+                    var (word, x, line) = placed[i];
+                    int a = Math.Max(0, s.Start - starts[i]), b = Math.Min(word.Text.Length, s.Start + s.Length - starts[i]);
+                    if (b <= a) continue;
+                    double y = top + line * lineHeight;
+                    if (word.BuildHighlightGeometry(new Point(LineLeft(line) + x, y + Drop(word)), a, b - a) is { } area)
+                        parts.Add(new Rect(area.Bounds.X, y, area.Bounds.Width, lineHeight));
+                }
+                foreach (var band in Lines(parts)) DrawBand(dc, band, stroke);
+            }
         for (int i = 0; i < placed.Count; i++)
         {
             var (word, x, line) = placed[i];
             double p = _poster ? 1 : VideoPlan.Ease(Math.Clamp((t - 0.075 * i) / 0.5, 0, 1));
             if (p <= 0) continue;
-            double lineLeft = centred ? left + (maxWidth - widths[line]) / 2 : left;
+            double lineLeft = LineLeft(line);
             double y = top + line * lineHeight;
             dc.PushClip(new RectangleGeometry(new Rect(lineLeft + x - size * 0.2, y - size * 0.1, word.Width + size * 0.4, lineHeight + size * 0.2)));
             dc.PushOpacity(p);
-            dc.DrawText(word, new Point(lineLeft + x, y + (1 - p) * lineHeight * 0.75));
+            dc.DrawText(word, new Point(lineLeft + x, y + Drop(word) + (1 - p) * lineHeight * 0.75));
             dc.Pop();
             dc.Pop();
         }
@@ -147,11 +300,13 @@ public sealed partial class CompositionRenderer
             y += eyebrow.Height + 8 * U;
         }
         if (C.Canvas.CardAnimation == CardAnimation.Words || s.Animation == CardAnimation.Words)
-            DrawRisingWords(dc, s.Title ?? "", 64 * U, text, Bold, _width * 0.83, false, left, y, local - 0.1, 1);
+            DrawRisingWords(dc, TitleMarks.Plain(s.Title), 64 * U, text, Bold, _width * 0.83, false, left, y, local - 0.1, 1,
+                TitleMarks.Parse(s.Title).Spans, new SolidColorBrush(Accent));
         else
         {
             dc.PushOpacity(In(0.05));
-            dc.DrawText(Text(s.Title ?? "", 64 * U, text, Bold, _width * 0.83, 1), new Point(left, y + (1 - In(0.05)) * 20 * U));
+            var (plain, marks) = TitleMarks.Parse(s.Title);
+            dc.DrawText(Marked(Text(plain, 64 * U, text, Bold, _width * 0.83, 1), marks, new SolidColorBrush(Accent)), new Point(left, y + (1 - In(0.05)) * 20 * U));
             dc.Pop();
         }
 

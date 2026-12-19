@@ -81,7 +81,7 @@ public static class ThumbnailMaker
                 words = left ? new Rect(56, 70, Width * 0.47 - 90, Height - 140) : new Rect(Width * 0.53 + 34, 70, Width * 0.47 - 90, Height - 140);
             }
 
-            string text = (spec.Text is { Length: > 0 } t ? t : c.Title ?? "").Trim();
+            string text = (spec.Text is { Length: > 0 } t ? t : c.PlainTitle ?? "").Trim();
             if (text.Length == 0) text = " ";
             var face = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal);
             var semi = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);

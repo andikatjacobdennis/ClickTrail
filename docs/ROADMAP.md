@@ -345,7 +345,8 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 209. ⬜ Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal
 210. ⬜ Arrows and underlines that draw themselves
 211. ⬜ Your own font files in a template
-212. ⬜ Keyword emphasis: words marked in the script appear larger or in the accent colour on screen
+212. 🟡 Keyword emphasis: words marked in a title are drawn as the accent or highlighted (275); marks in the
+     spoken script are not yet shown on screen
 213. 🟡 Countdown and timer overlays — countdowns are built (268); a timer that counts up is not yet
 214. ⬜ Animated logo reveal for intros
 215. ⬜ Progress bar in segments, one per chapter
@@ -475,3 +476,26 @@ Asked for by a series of programming lessons. Each is checked frame by frame at 
      from left to right and marked ✗, then close up; new lines open one at a time, type in and stay tinted blue with a
      ✓. Timed by a sentence, a word or seconds. Before and after only (not a list of edits)
 274. ✅ Highlights that do not rest on colour alone: every highlight overlay has a darker edge as well as its tint
+
+### Motion style
+
+275. ✅ Marked titles: `*word*` in a card's title (or the video's title, which the opening card shows) is drawn in a
+     slanted serif in the accent colour; `==words==` get a highlighter stroke that wipes in after the words arrive,
+     one band for each line. Words that arrive one by one sit on one baseline. Chapters, captions, the description and
+     the files get the title without the marks; `\*` is a plain star
+276. ✅ A stage backdrop: a faint grid of lines under a soft pool of light, the edges a little darker. `drift` moves the
+     grid (or the dots) slowly; it is off by default, as still moments are then drawn again rather than copied
+277. ✅ A focus pull between scenes (`"transition": "focus"`): the old scene goes soft, the new one takes over at the
+     softest moment and comes into focus. The blur is two box blurs each way, which look like a smooth blur; its time
+     does not grow with its size
+278. ⬜ Named easings for every movement: snap, out, in, line and back (a small overshoot)
+279. ⬜ Chips that pop in one by one with a small overshoot, timed to the words that name them
+280. ⬜ Hit-stops: a short hold on a strong moment, at most a few in a video and far apart
+281. ⬜ Number tiles and corner badges for steps and counts
+282. ⬜ Dots that flow along a diagram's arrows while it is explained
+283. ⬜ A soft glow around highlighted lines of code
+284. ⬜ Cutting on the beat, made exact: the beat found from the low drum alone, a grid fitted to it, the fit checked
+     against numbers before it is used, and the finished sound checked again after the render
+285. ⬜ Named motion templates: a shot made from a name (a title reveal, a feature list, a before and after), each
+     timed to the narration
+286. ⬜ A contact sheet: one picture with a frame from every scene, to check the look of a whole video at a glance

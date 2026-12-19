@@ -62,7 +62,7 @@ public sealed partial class CompositionRenderer
         dc.DrawLine(signPen, new Point(sign.X + 5 * U, sign.Y + 6 * U), new Point(sign.X + 10 * U, sign.Y + 10 * U));
         dc.DrawLine(signPen, new Point(sign.X + 10 * U, sign.Y + 10 * U), new Point(sign.X + 5 * U, sign.Y + 14 * U));
         dc.DrawLine(signPen, new Point(sign.X + 12 * U, sign.Y + 15 * U), new Point(sign.X + 19 * U, sign.Y + 15 * U));
-        var title = Text(s.Title is { Length: > 0 } n ? n : "Terminal", 20 * U, new SolidColorBrush(chrome), Regular, panel.Width * 0.6, 1);
+        var title = Text(s.Title is { Length: > 0 } n ? TitleMarks.Plain(n) : "Terminal", 20 * U, new SolidColorBrush(chrome), Regular, panel.Width * 0.6, 1);
         dc.DrawText(title, new Point(sign.Right + 12 * U, panel.Y + (titleBar - title.Height) / 2));
         var glyph = new Pen(new SolidColorBrush(chrome), 1.4 * U);
         double bw = 46 * U, cy = panel.Y + titleBar / 2, bx = panel.Right - bw * 3 + bw / 2;
