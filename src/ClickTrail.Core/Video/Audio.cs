@@ -149,15 +149,21 @@ public sealed record PcmAudio(int SampleRate, short[] Samples)
     /// <summary>A WAV file (mono, 16-bit) for these samples.</summary>
     public byte[] ToWav()
     {
-        var data = new byte[Samples.Length * 2];
-        Buffer.BlockCopy(Samples, 0, data, 0, data.Length);
-        using var ms = new MemoryStream(44 + data.Length);
-        using var w = new BinaryWriter(ms);
-        w.Write("RIFF"u8); w.Write(36 + data.Length); w.Write("WAVE"u8);
-        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(SampleRate); w.Write(SampleRate * 2); w.Write((short)2); w.Write((short)16);
-        w.Write("data"u8); w.Write(data.Length); w.Write(data);
-        w.Flush();
+        using var ms = new MemoryStream(44 + Samples.Length * 2);
+        WriteWav(ms, Samples, SampleRate, 1);
         return ms.ToArray();
+    }
+
+    /// <summary>Writes 16-bit sound with <paramref name="channels"/> interleaved channels as a WAV file, straight from the samples.</summary>
+    public static void WriteWav(Stream destination, short[] samples, int rate, int channels)
+    {
+        int bytes = checked(samples.Length * 2);
+        using var w = new BinaryWriter(destination, System.Text.Encoding.UTF8, leaveOpen: true);
+        w.Write("RIFF"u8); w.Write(checked(36 + bytes)); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate); w.Write(rate * 2 * channels); w.Write((short)(2 * channels)); w.Write((short)16);
+        w.Write("data"u8); w.Write(bytes);
+        w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()));
+        w.Flush();
     }
 }
 
@@ -265,34 +271,70 @@ public interface IVoiceModel
 public static class CompositionSound
 {
     /// <param name="narrations">Each scene's speech by scene index.</param>
-    /// <param name="music">Background music, or null.</param>
+    /// <param name="music">A music file, or null; music in a style is made by the mix itself.</param>
     /// <param name="asRecorded">
     /// Scenes whose speech is used at the level it was recorded, not brought to one peak level: voice recordings that
     /// are already finished, when the composition's "loudness" is off.
     /// </param>
+    /// <param name="soundFiles">The sound files scenes place by hand, already read, by path.</param>
     public static short[] Mix(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music,
-        IReadOnlySet<int>? asRecorded = null)
+        IReadOnlySet<int>? asRecorded = null, IReadOnlyDictionary<string, PcmAudio>? soundFiles = null) =>
+        MixAll(timeline, narrations, music, asRecorded, soundFiles, stems: false).Mix;
+
+    /// <summary>
+    /// A finished sound track: <see cref="Mix"/> with <see cref="Channels"/> channels (interleaved), and, when they were
+    /// asked for, the voice, the music and the effects on their own at the levels used in the mix (the voice and the
+    /// music in one channel, the effects with the mix's channels).
+    /// </summary>
+    public sealed record SoundMix(short[] Mix, int Channels, short[]? Voice = null, short[]? Music = null, short[]? Effects = null);
+
+    /// <summary>Two channels when effects follow the screen or a sound is placed left or right by hand; otherwise one.</summary>
+    public static int ChannelsFor(VideoComposition c) =>
+        c.Voice.PanEffects || c.Scenes.Any(s => s.Sounds.Any(x => x.Pan is { } p && p != 0)) ? 2 : 1;
+
+    /// <inheritdoc cref="Mix"/>
+    /// <param name="stems">Keep the voice, music and effects apart as well (null: as the composition says).</param>
+    public static SoundMix MixAll(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music,
+        IReadOnlySet<int>? asRecorded = null, IReadOnlyDictionary<string, PcmAudio>? soundFiles = null, bool? stems = null)
     {
         int rate = SoundTrack.SampleRate;
         var c = timeline.Composition;
+        bool apart = stems ?? c.Voice.Stems;
+        int channels = ChannelsFor(c);
         long samples = (long)Math.Ceiling(timeline.Duration * rate) + rate / 10;
-        if (samples > int.MaxValue / 2)
+        if (samples * channels > int.MaxValue / 2)
             throw new InvalidDataException($"The video would last {timeline.Duration / 3600:0.#} hours: too long for one sound track. Shorten its scenes or split it into a playlist.");
         int length = (int)samples;
+        // The voice has its own buffer. The effects and the music are added straight into it unless they are wanted
+        // apart (stems) or the effects are placed left and right (stereo), so a long video takes no more memory than it must.
         var voice = new float[length];
         var speaking = new bool[length];
+        var effects = apart || channels == 2 ? new float[length * channels] : voice;
+        var tune = apart ? new float[length] : voice;
         // Adds a sound at a time in seconds; whatever falls before the start or after the end is left out.
         (int From, int To, long At) Span(int count, double seconds)
         {
             long at = (long)Math.Floor(seconds * rate);
             return ((int)Math.Clamp(-at, 0, count), (int)Math.Clamp(length - at, 0, count), at);
         }
-        void Add(float[] sound, double seconds)
+        void Add(float[] sound, double seconds, double pan = 0, double volume = 1)
         {
             var (from, to, at) = Span(sound.Length, seconds);
-            for (int k = from; k < to; k++) voice[at + k] += sound[k];
+            if (channels == 1)
+            {
+                for (int k = from; k < to; k++) effects[at + k] += (float)(sound[k] * volume);
+                return;
+            }
+            // As loud wherever it is placed: in the middle, each side gets the sound at its own level.
+            double angle = (Math.Clamp(pan, -1, 1) + 1) * Math.PI / 4;
+            float left = (float)(Math.Cos(angle) * Math.Sqrt(2) * volume), right = (float)(Math.Sin(angle) * Math.Sqrt(2) * volume);
+            for (int k = from; k < to; k++)
+            {
+                effects[2 * (at + k)] += sound[k] * left;
+                effects[2 * (at + k) + 1] += sound[k] * right;
+            }
         }
-        void AddSpeech(short[] sound, double seconds)
+        void AddSpeech(float[] sound, double seconds)
         {
             var (from, to, at) = Span(sound.Length, seconds);
             for (int k = from; k < to; k++)
@@ -301,18 +343,21 @@ public static class CompositionSound
                 speaking[at + k] = true;
             }
         }
-        // Made once each: the same tick, chime, whoosh, pop and click every time they sound.
+        // Made once each: the same tick, chime, whoosh, pop, click and placed sound every time they sound.
         var made = new Dictionary<string, float[]>();
         float[] Made(string name, Func<float[]> make) => made.TryGetValue(name, out var s) ? s : made[name] = make();
+        bool follow = c.Voice.PanEffects;
         for (int i = 0; i < c.Scenes.Count; i++)
         {
+            var scene = c.Scenes[i];
             double start = timeline.Starts[i];
             if (narrations.TryGetValue(i, out var speech))
-                AddSpeech((asRecorded?.Contains(i) == true ? speech : speech.Normalize()).Resample(rate).Samples, start + c.Scenes[i].NarrationStart);
+                AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + scene.NarrationStart);
             int keyIndex = 0;
-            foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), start + at0);
+            double keys = follow ? KeysPan(timeline, i) : 0;
+            foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), start + at0, keys);
             // A countdown ticks once a second, like a clock, and a soft chime says time is up.
-            if (c.Scenes[i].Countdown is > 0 and var count)
+            if (scene.Countdown is > 0 and var count)
             {
                 double from = start + timeline.CountdownStart(i);
                 for (int second = 0; second < (int)Math.Ceiling(count); second++)
@@ -320,30 +365,175 @@ public static class CompositionSound
                 Add(Made("chime", () => Chime(rate)), from + count);
             }
             if (c.Voice.Effects)
-                foreach (var (when, effect) in EffectTimes(timeline, i))
-                    Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, start + when));
+                foreach (var (when, effect, pan) in EffectPlaces(timeline, i))
+                    Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, start + when), follow ? pan : 0);
+            foreach (var placed in scene.Sounds)
+            {
+                float[]? sound = placed.Effect is { Length: > 0 } name
+                    ? Made("effect:" + name.ToLowerInvariant(), () => SoundEffects.Make(name, rate) ?? Array.Empty<float>())
+                    : placed.File is { Length: > 0 } file && soundFiles?.TryGetValue(file, out var recorded) == true
+                        ? Made("file:" + file, () => ToFloat(recorded.Resample(rate).Samples))
+                        : null;
+                if (sound is { Length: > 0 }) Add(sound, start + placed.At, placed.Pan ?? 0, placed.Volume);
+            }
             if (!c.Voice.ClickSounds) continue;
-            foreach (var when in timeline.ClickTimes(i)) Add(Made("click", () => SoundTrack.Click(c.Voice.ClickVolume)), start + when);
+            // The mouse is heard at each ripple and each press of the hand (as ClickTimes lists them), from where it is.
+            var click = Made("click", () => SoundTrack.Click(c.Voice.ClickVolume));
+            foreach (var o in scene.Overlays.Where(o => o.Type == OverlayType.Ripple))
+                Add(click, start + o.Start, follow ? timeline.PanOf(i, o.X) : 0);
+            if (timeline.Hands[i] is { Visible: true } hand)
+                foreach (var press in hand.Presses)
+                    Add(click, start + press, follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
         }
-        if (music is { Samples.Length: > 0 } m && c.Music is { } layer)
+        var layer = c.Music ?? new MusicLayer();
+        if (MusicPlan(timeline, music, rate, length) is { } bed)
         {
-            var tune = m.Resample(rate).Samples;
             double gain = Math.Clamp(layer.Volume, 0, 1);
             // The duck level follows the voice smoothly (a quarter second down, half a second back up).
             double duck = 1, down = 1.0 / (0.25 * rate), up = 1.0 / (0.5 * rate);
-            int fade = rate; // one second in and out
-            for (int k = 0; k < length; k++)
+            int end = bed.End, fadeIn = rate, fadeOut = layer.EndOnTime ? rate * 3 / 10 : rate;
+            for (int k = 0; k < end; k++)
             {
                 double target = layer.Duck && Speaking(speaking, k, rate) ? 0.3 : 1;
                 duck = duck > target ? Math.Max(target, duck - down) : Math.Min(target, duck + up);
-                double edge = Math.Min(1, Math.Min(k / (double)fade, (length - k) / (double)fade));
-                voice[k] += (float)(tune[k % tune.Length] * gain * duck * edge);
+                double edge = Math.Min(1, Math.Min(k / (double)fadeIn, (end - k) / (double)fadeOut));
+                tune[k] += (float)(bed.At(k) * gain * duck * edge);
             }
         }
-        if (c.Voice.Loudness) Loudness.Even(voice, speaking);
-        var output = new short[length];
-        for (int k = 0; k < length; k++) output[k] = (short)Math.Clamp(Math.Round(voice[k]), short.MinValue, short.MaxValue);
+        // The mix: the voice's own buffer when everything went into it; otherwise voice, music and effects added up.
+        float[] mix = voice;
+        if (!ReferenceEquals(effects, voice) || !ReferenceEquals(tune, voice))
+        {
+            mix = new float[length * channels];
+            bool musicApart = !ReferenceEquals(tune, voice), effectsApart = !ReferenceEquals(effects, voice);
+            for (int k = 0; k < length; k++)
+            {
+                float centre = voice[k] + (musicApart ? tune[k] : 0);
+                for (int ch = 0; ch < channels; ch++)
+                    mix[k * channels + ch] = centre + (effectsApart ? effects[k * channels + ch] : 0);
+            }
+        }
+        double level = 1;
+        if (c.Voice.Loudness && Loudness.Gain(mix, speaking, channels) is { } g)
+        {
+            level = g;
+            Loudness.Round(mix, g);
+        }
+        if (c.Voice.Compressor) TruePeak.Limit(mix, rate, channels, -1);
+        return new SoundMix(ToShorts(mix, 1), channels,
+            apart ? ToShorts(voice, level) : null, apart ? ToShorts(tune, level) : null, apart ? ToShorts(effects, level) : null);
+    }
+
+    private static short[] ToShorts(float[] samples, double gain)
+    {
+        var output = new short[samples.Length];
+        for (int k = 0; k < samples.Length; k++) output[k] = (short)Math.Clamp(Math.Round(samples[k] * gain), short.MinValue, short.MaxValue);
         return output;
+    }
+
+    internal static float[] ToFloat(short[] samples)
+    {
+        var output = new float[samples.Length];
+        for (int k = 0; k < samples.Length; k++) output[k] = samples[k];
+        return output;
+    }
+
+    /// <summary>A scene's speech at the mix's rate, with the voice's finishing steps applied (each off unless asked for).</summary>
+    private static float[] Voiced(PcmAudio speech, VoiceLayer v, int rate)
+    {
+        var s = ToFloat(speech.Resample(rate).Samples);
+        if (v.Eq) VoicePolish.Eq(s, rate);
+        if (v.DeEsser) VoicePolish.DeEss(s, rate);
+        if (v.Compressor) VoicePolish.Compress(s, rate);
+        return s;
+    }
+
+    /// <summary>Where typing is heard: the middle of the first typing box in the scene, or the middle of the screen.</summary>
+    private static double KeysPan(CompositionTimeline timeline, int scene) =>
+        timeline.Composition.Scenes[scene].Overlays.FirstOrDefault(o => o.Type == OverlayType.Typing && o.X is not null) is { } box
+            ? timeline.PanOf(scene, box.X + (box.Width ?? 0) / 2) : 0;
+
+    /// <summary>The music before its volume and ducking: a sample at each moment up to <see cref="End"/>.</summary>
+    private sealed class MusicBedPlan(int end, Func<int, double> at)
+    {
+        public int End { get; } = end;
+        public double At(int k) => at(k);
+    }
+
+    /// <summary>
+    /// The music, moment by moment: the video's own music (a file fitted to the video, or music made here in its
+    /// style), and in scenes that name other music that instead (or quiet), each change faded across. Neighbouring
+    /// scenes with the same choice share one piece. Null when there is no music at all.
+    /// </summary>
+    private static MusicBedPlan? MusicPlan(CompositionTimeline timeline, PcmAudio? file, int rate, int length)
+    {
+        var c = timeline.Composition;
+        if (c.Music is null && c.Scenes.All(s => string.IsNullOrWhiteSpace(s.Music))) return null;
+        var layer = c.Music ?? new MusicLayer();
+        int end = (int)Math.Min(length, Math.Round(timeline.Duration * rate));
+        if (end <= 0) return null;
+        // The stretches of scenes that share a choice (null: the video's own music; "none": quiet).
+        var stretches = new List<(int From, int To, string? Choice)>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            string? choice = c.Scenes[i].Music is { } m && !string.IsNullOrWhiteSpace(m) ? (MusicLayer.IsNone(m) ? "none" : m.Trim().ToLowerInvariant()) : null;
+            int from = (int)Math.Clamp(Math.Round(timeline.Starts[i] * rate), 0, end);
+            if (stretches.Count > 0 && stretches[^1].Choice == choice) continue;
+            if (stretches.Count > 0) stretches[^1] = stretches[^1] with { To = from };
+            stretches.Add((from, end, choice));
+        }
+        stretches.RemoveAll(s => s.To <= s.From);
+        if (stretches.Count == 0) return null;
+        // The video's own music, fitted to the whole video so that its ending, if heard, lands on the video's end.
+        MusicFit.Fitted? main = null;
+        if (stretches.Any(s => s.Choice is null))
+        {
+            if (file is { Samples.Length: > 0 } f)
+            {
+                var samples = f.Resample(rate).Samples;
+                main = layer.EndOnTime ? MusicFit.Fit(samples, rate, end) : MusicFit.Looped(samples);
+            }
+            else if (layer.Style is { Length: > 0 } style)
+                main = MusicFit.Whole(MusicBed.Generate(style, end / (double)rate, rate, ending: layer.EndOnTime).Samples);
+        }
+        if (stretches.Count == 1)
+            return stretches[0].Choice is null && main is not null ? new MusicBedPlan(end, k => main.At(k)) : null;
+        // Each change fades across over the crossfade (never longer than the shortest stretch).
+        int half = (int)Math.Min(layer.Crossfade * rate, stretches.Min(s => s.To - s.From)) / 2;
+        var pieces = new (int From, int To, MusicFit.Fitted? Source, int Offset)[stretches.Count];
+        for (int s = 0; s < stretches.Count; s++)
+        {
+            var (from, to, choice) = stretches[s];
+            int a = s == 0 ? from : Math.Max(0, from - half), b = s == stretches.Count - 1 ? to : Math.Min(end, to + half);
+            var source = choice switch
+            {
+                null => main,
+                "none" => null,
+                _ => MusicFit.Whole(MusicBed.Generate(choice, (b - a) / (double)rate, rate, ending: layer.EndOnTime).Samples),
+            };
+            pieces[s] = (a, b, source, choice is null ? 0 : a);
+        }
+        double Weight(int s, int k)
+        {
+            var (from, to, _) = stretches[s];
+            if (s > 0 && half > 0 && k < from + half) return Math.Sin((k - (from - half)) / (2.0 * half) * Math.PI / 2);
+            if (s < stretches.Count - 1 && half > 0 && k >= to - half) return Math.Cos((k - (to - half)) / (2.0 * half) * Math.PI / 2);
+            return 1;
+        }
+        int current = 0;
+        return new MusicBedPlan(end, k =>
+        {
+            while (current < pieces.Length - 1 && pieces[current].To <= k) current++;
+            while (current > 0 && pieces[current].From > k) current--;
+            double v = 0;
+            for (int s = Math.Max(0, current - 1); s <= Math.Min(pieces.Length - 1, current + 1); s++)
+            {
+                var p = pieces[s];
+                if (p.Source is null || k < p.From || k >= p.To) continue;
+                v += p.Source.At(k - p.Offset) * Weight(s, k);
+            }
+            return v;
+        });
     }
 
     public enum SoundEffect { Whoosh, Pop }
@@ -352,14 +542,18 @@ public static class CompositionSound
     /// When a scene's sound effects play (seconds into the scene): a whoosh whose loudest moment meets the middle of a
     /// slide, zoom or wipe into the scene, and a pop as each call-out, text, key caps or picture overlay appears.
     /// </summary>
-    public static IEnumerable<(double At, SoundEffect Effect)> EffectTimes(CompositionTimeline timeline, int scene)
+    public static IEnumerable<(double At, SoundEffect Effect)> EffectTimes(CompositionTimeline timeline, int scene) =>
+        EffectPlaces(timeline, scene).Select(e => (e.At, e.Effect));
+
+    /// <summary>The same, with where each is heard (−0.8 left to 0.8 right): a pop from where its overlay appears.</summary>
+    private static IEnumerable<(double At, SoundEffect Effect, double Pan)> EffectPlaces(CompositionTimeline timeline, int scene)
     {
         var c = timeline.Composition;
         var s = c.Scenes[scene];
         if (scene > 0 && s.Transition is TransitionKind.Slide or TransitionKind.Zoom or TransitionKind.Wipe)
-            yield return (c.Canvas.TransitionSeconds / 2 - WhooshPeak, SoundEffect.Whoosh);
+            yield return (c.Canvas.TransitionSeconds / 2 - WhooshPeak, SoundEffect.Whoosh, 0);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Callout or OverlayType.Text or OverlayType.Keys or OverlayType.Image).OrderBy(o => o.Start))
-            yield return (o.Start, SoundEffect.Pop);
+            yield return (o.Start, SoundEffect.Pop, o.Type == OverlayType.Image ? timeline.PanOf(scene, o.X, share: true) : timeline.PanOf(scene, o.X + (o.Width ?? 0) / 2));
     }
 
     private const double WhooshPeak = 0.18;
@@ -387,10 +581,10 @@ public static class CompositionSound
         return samples;
     }
 
-    /// <summary>A light pop: a short rounded knock that drops in pitch and is gone in about 80 ms.</summary>
+    /// <summary>A light pop: a short rounded knock that drops in pitch and is gone in about 80 ms (its last 5 ms eased to silence, so it ends without a click).</summary>
     public static float[] Pop(int rate)
     {
-        int n = (int)(rate * 0.09);
+        int n = (int)(rate * 0.09), ease = Math.Max(1, rate / 200);
         var samples = new float[n];
         double phase = 0;
         for (int k = 0; k < n; k++)
@@ -398,8 +592,8 @@ public static class CompositionSound
             double t = k / (double)rate;
             double pitch = 380 + 520 * Math.Exp(-t * 60);
             phase += 2 * Math.PI * pitch / rate;
-            double attack = Math.Min(1, t / 0.003), decay = Math.Exp(-t * 48);
-            samples[k] = (float)(Math.Sin(phase) * attack * decay * 3800);
+            double attack = Math.Min(1, t / 0.003), decay = Math.Exp(-t * 48), end = Math.Min(1, (n - 1 - k) / (double)ease);
+            samples[k] = (float)(Math.Sin(phase) * attack * decay * end * 3800);
         }
         return samples;
     }
@@ -617,19 +811,35 @@ public static class Loudness
     /// <param name="speaking">Where the voice talks; null to measure everything above near-silence.</param>
     public static void Even(float[] samples, bool[]? speaking)
     {
+        if (Gain(samples, speaking) is { } gain) Round(samples, gain);
+    }
+
+    /// <summary>
+    /// The gain that brings the speech to the target level, measured where the voice talks (with two channels,
+    /// interleaved, on their average); null when there is too little sound to measure.
+    /// </summary>
+    public static double? Gain(float[] samples, bool[]? speaking, int channels = 1)
+    {
         double sum = 0;
         long count = 0;
-        for (int i = 0; i < samples.Length; i++)
+        int frames = samples.Length / channels;
+        for (int i = 0; i < frames; i++)
         {
-            bool counted = speaking is null ? Math.Abs(samples[i]) > 300 : speaking[i];
+            double v = channels == 1 ? samples[i] : (samples[2 * i] + samples[2 * i + 1]) / 2.0;
+            bool counted = speaking is null ? Math.Abs(v) > 300 : i < speaking.Length && speaking[i];
             if (!counted) continue;
-            sum += (double)samples[i] * samples[i];
+            sum += v * v;
             count++;
         }
-        if (count < 1000) return;
+        if (count < 1000) return null;
         double rms = Math.Sqrt(sum / count);
-        if (rms < 1) return;
-        double gain = Math.Clamp(TargetSpeechRms / rms, 0.25, 6);
+        if (rms < 1) return null;
+        return Math.Clamp(TargetSpeechRms / rms, 0.25, 6);
+    }
+
+    /// <summary>Applies <paramref name="gain"/> and rounds the peaks off softly below −1 dBFS.</summary>
+    public static void Round(float[] samples, double gain)
+    {
         double knee = Ceiling * 0.85, room = Ceiling - knee;
         for (int i = 0; i < samples.Length; i++)
         {
@@ -641,71 +851,118 @@ public static class Loudness
 }
 
 /// <summary>
-/// Background music made by ClickTrail itself (no files, nothing to license): a warm four-chord progression with a
-/// soft bass, and for "bright" a light arpeggio on top. It repeats seamlessly and sits under the voice.
+/// Background music made by ClickTrail itself (no files, nothing to license), in a mood: "calm" (soft chords),
+/// "bright" (the same with a light arpeggio), "upbeat" (quicker chords, a plucked arpeggio and a soft beat) and
+/// "focused" (slow, darker chords with a quiet steady pulse, to think along to). It repeats seamlessly and sits under
+/// the voice; with an ending, it comes home to its first chord and rings out as the video ends.
 /// </summary>
 public static class MusicBed
 {
-    public static readonly string[] Styles = { "calm", "bright" };
+    public static readonly string[] Styles = { "calm", "bright", "upbeat", "focused" };
+
+    private static readonly double[] C = { 261.63, 329.63, 392.00 }, G = { 246.94, 293.66, 392.00 }, Am = { 220.00, 261.63, 329.63 }, F = { 220.00, 261.63, 349.23 };
+
+    /// <summary>
+    /// A mood: its chords in order (the first is home) with the bass under each, how long each chord lasts, the gap
+    /// between arpeggio notes (0: none), the gap between soft beats (0: none), the gap between quiet pulse notes (0:
+    /// none), and how warm (dark) the sound is.
+    /// </summary>
+    private sealed record Mood(double[][] Chords, double[] Bass, double ChordSeconds, double Arpeggio, double Beat, double Pulse, float Warmth);
 
     // C – G – Am – F, one chord every 3 seconds (80 beats a minute, four beats a chord).
-    private static readonly double[][] Chords =
-    {
-        new[] { 261.63, 329.63, 392.00 },
-        new[] { 246.94, 293.66, 392.00 },
-        new[] { 220.00, 261.63, 329.63 },
-        new[] { 220.00, 261.63, 349.23 },
-    };
-    private static readonly double[] Bass = { 65.41, 98.00, 110.00, 87.31 };
-    private const double ChordSeconds = 3.0;
+    private static readonly Mood Calm = new(new[] { C, G, Am, F }, new[] { 65.41, 98.00, 110.00, 87.31 }, 3.0, 0, 0, 0, 0.35f);
+    private static readonly Mood Bright = Calm with { Arpeggio = 0.375 };
+    // C – Am – F – G at 120 beats a minute: a chord every 2 seconds, eighth notes and a soft beat on every beat.
+    private static readonly Mood Upbeat = new(new[] { C, Am, F, G }, new[] { 65.41, 110.00, 87.31, 98.00 }, 2.0, 0.25, 0.5, 0, 0.4f);
+    // Am – F – C – G, a chord every 4 seconds (60 beats a minute), a quiet note on every beat.
+    private static readonly Mood Focused = new(new[] { Am, F, C, G }, new[] { 110.00, 87.31, 65.41, 98.00 }, 4.0, 0, 0, 1.0, 0.25f);
 
-    public static PcmAudio Generate(string style, double seconds, int rate = 48_000)
+    private static Mood MoodOf(string style) => style.Trim().ToLowerInvariant() switch
     {
-        bool bright = string.Equals(style, "bright", StringComparison.OrdinalIgnoreCase);
+        "bright" => Bright,
+        "upbeat" => Upbeat,
+        "focused" => Focused,
+        _ => Calm,
+    };
+
+    /// <param name="ending">
+    /// End on time: the home chord starts on a chord change at least 2.5 s before the end and rings out to silence at
+    /// the very end. Off: the music simply stops (the mix fades it).
+    /// </param>
+    public static PcmAudio Generate(string style, double seconds, int rate = 48_000, bool ending = false)
+    {
+        var mood = MoodOf(style);
         int n = (int)Math.Ceiling(Math.Max(1, seconds) * rate);
+        double total = n / (double)rate, span = mood.ChordSeconds;
+        double home = ending ? span * Math.Floor(Math.Max(0, total - 2.5) / span) : double.PositiveInfinity;
+        int beforeHome = ending && home > 0 ? ((int)Math.Round(home / span) - 1) % mood.Chords.Length : -1;
         var mix = new float[n];
         for (int i = 0; i < n; i++)
         {
             double t = i / (double)rate;
-            int number = (int)(t / ChordSeconds), chord = number % Chords.Length;
-            double within = t - number * ChordSeconds;
+            bool last = t >= home;
+            int number = (int)(t / span);
+            double within = last ? t - home : t - number * span;
+            int chord = last ? 0 : number % mood.Chords.Length;
+            int before = last ? beforeHome : number > 0 ? (number - 1) % mood.Chords.Length : -1;
             // Each chord swells in while the one before fades out over the same 0.6 s, so a change has no step in it
             // (a step in the sound is heard as a click).
             double fadeIn = Math.Min(1, within / 0.6);
-            double v = fadeIn * ChordSound(chord, t);
-            if (number > 0 && fadeIn < 1) v += (1 - fadeIn) * ChordSound((number - 1) % Chords.Length, t);
-            if (bright)
+            double v = fadeIn * ChordSound(mood, chord, t);
+            if (before >= 0 && fadeIn < 1) v += (1 - fadeIn) * ChordSound(mood, before, t);
+            if (!last)
             {
-                // Eighth notes (0.375 s) up and down the chord, an octave higher, each one plucked and fading.
-                int step = (int)(within / 0.375);
-                double since = within - step * 0.375;
-                var notes = Chords[chord];
-                double f = notes[Arpeggio[step % 4]] * 2;
-                v += 0.16 * Math.Exp(-since * 7) * Math.Sin(2 * Math.PI * f * t);
+                var notes = mood.Chords[chord];
+                if (mood.Arpeggio > 0)
+                {
+                    // Up and down the chord an octave higher, each note plucked and fading.
+                    int step = (int)(within / mood.Arpeggio);
+                    double since = within - step * mood.Arpeggio;
+                    v += 0.16 * Math.Exp(-since * 7) * Math.Sin(2 * Math.PI * notes[ArpeggioOrder[step % 4]] * 2 * t);
+                }
+                if (mood.Beat > 0)
+                {
+                    // A soft, low beat: a short thump that drops in pitch.
+                    double since = within % mood.Beat;
+                    v += 0.45 * Math.Sin(2 * Math.PI * (50 * since + 2.0 * (1 - Math.Exp(-since * 30)))) * Math.Exp(-since * 14);
+                }
+                if (mood.Pulse > 0)
+                {
+                    double since = within % mood.Pulse;
+                    v += 0.1 * Math.Min(1, since / 0.01) * Math.Exp(-since * 4) * Math.Sin(2 * Math.PI * notes[0] * t);
+                }
+            }
+            else
+            {
+                // Home: the chord rings out, dying away to silence at the very end.
+                double u = Math.Clamp((t - home) / Math.Max(0.1, total - home), 0, 1), c = Math.Cos(u * Math.PI / 2);
+                v *= c * c;
             }
             mix[i] = (float)v;
         }
         // Gentle low-pass for warmth.
         float prev = 0;
-        for (int i = 0; i < n; i++) prev = mix[i] = prev + 0.35f * (mix[i] - prev);
-        float peak = mix.Max(x => Math.Abs(x));
+        for (int i = 0; i < n; i++) prev = mix[i] = prev + mood.Warmth * (mix[i] - prev);
+        float peak = 0;
+        for (int i = 0; i < n; i++) peak = Math.Max(peak, Math.Abs(mix[i]));
         var samples = new short[n];
         for (int i = 0; i < n; i++) samples[i] = (short)(mix[i] / Math.Max(1e-6f, peak) * 14000);
         return new PcmAudio(rate, samples);
     }
 
-    /// <summary>The order the bright style plays a chord's notes in: up and back down.</summary>
-    private static readonly int[] Arpeggio = { 0, 1, 2, 1 };
+    /// <summary>The order an arpeggio plays a chord's notes in: up and back down.</summary>
+    private static readonly int[] ArpeggioOrder = { 0, 1, 2, 1 };
 
     /// <summary>One chord at full level at time <paramref name="t"/>: its notes, each a little detuned, and its bass.</summary>
-    private static double ChordSound(int chord, double t)
+    private static double ChordSound(Mood mood, int chord, double t)
     {
         double v = 0;
-        foreach (var f in Chords[chord])
+        foreach (var f in mood.Chords[chord])
             v += Math.Sin(2 * Math.PI * f * t) * 0.6 + Math.Sin(2 * Math.PI * f * 1.003 * t) * 0.4 + 0.12 * Math.Sin(4 * Math.PI * f * t);
-        return v * 0.18 + 0.32 * Math.Sin(2 * Math.PI * Bass[chord] * t);
+        return v * 0.18 + 0.32 * Math.Sin(2 * Math.PI * mood.Bass[chord] * t);
     }
 }
+
 /// <summary>Measures a voice: how high it sits (its typical pitch), to find the built-in voice closest to someone's own.</summary>
 public static class VoiceAnalysis
 {

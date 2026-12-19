@@ -91,8 +91,15 @@ public sealed record ExportRequest(RecordingSession Session, string DestinationP
     Core.Video.VideoOptions? Video = null, string? Logo = null, int MaxImageWidth = 0, Core.Settings.MarkdownOptions? Markdown = null,
     Core.Video.VideoComposition? Composition = null, int JpegQuality = 0);
 
-/// <summary>A composed video's timeline and how long each scene's narration lasts (by scene index).</summary>
-public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds);
+/// <summary>
+/// A composed video's timeline and how long each scene's narration lasts (by scene index); the loudness report of its
+/// sound track; and the voice, music and effects on their own when they were asked for.
+/// </summary>
+public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds,
+    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null);
+
+/// <summary>One part of a sound track on its own ("voice", "music" or "effects"): 16-bit samples, channels interleaved.</summary>
+public sealed record SoundStem(string Name, short[] Samples, int Channels);
 
 /// <summary>Renders a <see cref="Core.Video.VideoComposition"/> (layers, voice-over, effects) as MP4, or its sound alone as WAV.</summary>
 public interface ICompositionWriter
@@ -535,17 +542,24 @@ public sealed class RecordingExporter : IExportService
                 if (request.Format == ExportFormat.Mp4 && made is not null)
                     AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
             });
-        if (request.Format == ExportFormat.Mp4 && made is not null)
+        if (made is not null)
         {
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
             try
             {
-                WriteCompanion(stem + ".chapters.vtt", made.Timeline.Chapters());
-                WriteCompanion(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
-                WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
-                WriteCompanion(stem + ".video.json", composition.ToJson());
+                if (request.Format == ExportFormat.Mp4)
+                {
+                    WriteCompanion(stem + ".chapters.vtt", made.Timeline.Chapters());
+                    WriteCompanion(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
+                    WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
+                    WriteCompanion(stem + ".video.json", composition.ToJson());
+                }
+                // How loud each chapter is, and the voice, music and effects on their own when asked for.
+                if (made.Loudness is { } loudness) WriteCompanion(stem + ".loudness.txt", loudness);
+                foreach (var part in made.Stems ?? Array.Empty<SoundStem>())
+                    ResilientIO.WriteAtomic(stem + "." + part.Name + ".wav", s => Core.Video.PcmAudio.WriteWav(s, part.Samples, Core.Video.SoundTrack.SampleRate, part.Channels));
             }
-            catch (IOException) { /* the video itself is saved; the extras are a bonus */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the video itself is saved; the extras are a bonus */ }
         }
         return result;
     }

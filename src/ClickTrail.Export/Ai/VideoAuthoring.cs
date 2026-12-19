@@ -108,9 +108,13 @@ public static class VideoAuthoring
               motionBlur (true by default: a soft blur behind the pointer while it moves fast), backdrop
               ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots).
             - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
-              (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default).
+              (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default),
+              panEffects (effects heard from where they happen, left or right; stereo), stems (voice, music and effects
+              also saved as WAV files). Voice finishing, each off unless the user asks for it: eq, compressor (with a
+              true-peak limiter), deEsser, and for the user's own recordings quietBreaths and gate.
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
-            - music: file (16-bit WAV), volume (0 to 1), duck (lower it under the voice).
+            - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
+              under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
             - scenes: kind "card" | "code" | "diagram" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom"), and per kind:
@@ -118,6 +122,10 @@ public static class VideoAuthoring
               - diagram: nodes [{ id, title, kind, lines, x, y, appear, color }], edges [{ from, to, style, label, appear }].
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
+              - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").
+              - sounds [{ effect | file, at, volume (0 to 2), pan (-1 left to 1 right) }]: effects placed by hand;
+                effect is "click", "pop", "whoosh", "swish", "riser" (builds 1.5 s to its peak), "hit", "ding",
+                "chime", "tick" or "tock".
               - overlays [{ type, start, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
                 "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "draw" or "keys".
                 "pointer": from "start" it glides to toX, toY (x, y: where it starts; leave them out to carry on from

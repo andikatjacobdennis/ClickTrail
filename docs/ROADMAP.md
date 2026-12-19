@@ -283,10 +283,11 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
 167. ⬜ Microphone and webcam layers; recorded cursor data
 
-## Batch 13 — What professional video editors use
+## Batch 13 — What professional video editors use 🔨
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
-above are not repeated. None of these is built yet; they land in tested batches, each checked frame by frame.
+above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
+Built so far: the sound group (228–240); every voice step in it is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -365,19 +366,19 @@ above are not repeated. None of these is built yet; they land in tested batches,
 
 ### Sound
 
-228. ⬜ Voice EQ: a gentle low cut and a presence lift for clearer speech
-229. ⬜ Compressor and limiter for the voice, with a true-peak ceiling
-230. ⬜ De-esser for sharp "s" sounds
-231. ⬜ Fewer breaths and mouth clicks in your own recordings
-232. ⬜ Noise gate with room tone filling the gaps
-233. ⬜ More sound effects made on this computer: risers, hits, dings, swishes, chimes
-234. ⬜ Sound effects placed by hand at any time, each with its own volume
-235. ⬜ Music that ends on time: the music is shortened at a phrase so it ends with the video
-236. ⬜ Music by mood made on this computer (calm, upbeat, focused), free to use
-237. ⬜ Crossfades of the sound between scenes
-238. ⬜ Effects panned left and right with the pointer's position
-239. ⬜ Loudness meter (loudness and true peak) for each section
-240. ⬜ Separate sound files: voice, music and effects each as its own WAV
+228. ✅ Voice EQ: a gentle low cut and a presence lift for clearer speech ("voice.eq", off by default)
+229. ✅ Compressor and limiter for the voice, with a true-peak ceiling ("voice.compressor": 3 : 1 compressor, limiter at −1 dBTP)
+230. ✅ De-esser for sharp "s" sounds ("voice.deEsser")
+231. ✅ Fewer breaths and mouth clicks in your own recordings ("voice.quietBreaths")
+232. ✅ Noise gate with room tone filling the gaps ("voice.gate")
+233. ✅ More sound effects made on this computer: risers, hits, dings, swishes, chimes
+234. ✅ Sound effects placed by hand at any time, each with its own volume (scene "sounds": effect or file, at, volume, pan)
+235. ✅ Music that ends on time: the music is shortened at a phrase so it ends with the video ("music.endOnTime", on by default; in whole bars when the music has a beat)
+236. ✅ Music by mood made on this computer (calm, upbeat, focused), free to use
+237. ✅ Crossfades of the sound between scenes (scene "music": another mood or "none", faded across over "music.crossfade")
+238. ✅ Effects panned left and right with the pointer's position ("voice.panEffects"; the sound track becomes stereo)
+239. ✅ Loudness meter (loudness and true peak) for each section (name.loudness.txt beside every video, per chapter)
+240. ✅ Separate sound files: voice, music and effects each as its own WAV ("voice.stems")
 241. ⬜ Voice marks in the script: stress a word, slower, softer, pause lengths
 
 ### Colour and finish

@@ -94,6 +94,8 @@ public sealed class VideoComposition
             s.Nodes ??= new();
             s.Edges ??= new();
             s.Points ??= new();
+            s.Sounds ??= new();
+            s.Sounds.RemoveAll(x => x is null);
             s.Zooms.RemoveAll(z => z is null);
             s.Overlays.RemoveAll(o => o is null);
             s.Nodes.RemoveAll(n => n is null);
@@ -137,6 +139,7 @@ public sealed class VideoComposition
         foreach (var colour in new[] { ("canvas.background", Canvas.Background), ("canvas.background2", Canvas.Background2), ("brand.accent", Brand.Accent) })
             if (colour.Item2 is { } v && Colour.Parse(v) is null) yield return $"\"{colour.Item1}\" must be a colour like \"#1E293B\".";
         if (Music is { } m && (m.Volume is < 0 or > 1)) yield return "\"music.volume\" must be between 0 and 1.";
+        if (Music is { } mc && (mc.Crossfade is < 0 or > 10)) yield return "\"music.crossfade\" must be 0 to 10 seconds.";
         if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
@@ -167,6 +170,18 @@ public sealed class VideoComposition
             if (s.Zooms.Any(z => z.Start is < 0 or > MaxSceneSeconds || z.End is > MaxSceneSeconds || z.Ease is < 0 or > 10))
                 yield return $"{at}: a zoom's times must be 0 to 600 seconds (and \"ease\" 0 to 10).";
             if (s.Overlays.Any(o => o.Start > MaxSceneSeconds || o.End is > MaxSceneSeconds)) yield return $"{at}: an overlay's times must be 0 to 600 seconds.";
+            if (s.Music is { } choice && !MusicLayer.IsNone(choice) && !MusicBed.Styles.Contains(choice, StringComparer.OrdinalIgnoreCase))
+                yield return $"{at}: \"music\" must be \"none\" or a style: " + string.Join(", ", MusicBed.Styles) + ".";
+            foreach (var sound in s.Sounds)
+            {
+                bool effect = !string.IsNullOrWhiteSpace(sound.Effect), file = !string.IsNullOrWhiteSpace(sound.File);
+                if (effect == file) yield return $"{at}: a sound needs either \"effect\" (" + string.Join(", ", SoundEffects.Names) + ") or \"file\" (a sound file), not both.";
+                else if (effect && !SoundEffects.Names.Contains(sound.Effect!, StringComparer.OrdinalIgnoreCase))
+                    yield return $"{at}: \"{sound.Effect}\" is not a sound effect; use one of " + string.Join(", ", SoundEffects.Names) + ".";
+                if (sound.At is < 0 or > MaxSceneSeconds) yield return $"{at}: a sound's \"at\" must be 0 to 600 seconds.";
+                if (sound.Volume is < 0 or > 2) yield return $"{at}: a sound's \"volume\" must be 0 to 2 (1 is its normal level).";
+                if (sound.Pan is < -1 or > 1) yield return $"{at}: a sound's \"pan\" must be -1 (left) to 1 (right).";
+            }
             switch (s.Kind)
             {
                 case SceneKind.Step when s.Step is null:
@@ -253,6 +268,7 @@ public sealed class VideoComposition
         {
             s.Image = Full(s.Image);
             s.NarrationFile = Full(s.NarrationFile);
+            foreach (var sound in s.Sounds) sound.File = Full(sound.File);
             foreach (var o in s.Overlays) o.Image = Full(o.Image);
             foreach (var n in s.Nodes) n.Image = Full(n.Image);
         }
@@ -393,6 +409,30 @@ public sealed class VoiceLayer
     /// subtitles keep the written words.
     /// </summary>
     public Dictionary<string, string>? Pronounce { get; set; }
+    /// <summary>
+    /// Voice EQ: a gentle low cut under 80 Hz and a 3 dB lift around 3.5 kHz for clearer speech. Off: the voice is
+    /// used exactly as it came. The same goes for each of the voice steps below; all of them are off unless asked for.
+    /// </summary>
+    public bool Eq { get; set; }
+    /// <summary>A compressor that evens out the voice, and a limiter that keeps the whole sound track's true peak under −1 dBTP.</summary>
+    public bool Compressor { get; set; }
+    /// <summary>Softens sharp "s" and "sh" sounds.</summary>
+    public bool DeEsser { get; set; }
+    /// <summary>Your own recordings: breaths between phrases turned down and mouth clicks in the pauses smoothed away.</summary>
+    public bool QuietBreaths { get; set; }
+    /// <summary>Your own recordings: background noise in the pauses turned down, the gaps filled with the room's own quiet sound.</summary>
+    public bool Gate { get; set; }
+    /// <summary>
+    /// Sound effects heard from where they happen: a click on the left of the screen from the left. The voice and the
+    /// music stay in the middle. Makes the sound track stereo.
+    /// </summary>
+    public bool PanEffects { get; set; }
+    /// <summary>Also save the voice, the music and the effects each as its own WAV file beside the video, at the levels used in the video.</summary>
+    public bool Stems { get; set; }
+
+    /// <summary>True when any of the voice's finishing steps is on.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Polished => Eq || Compressor || DeEsser;
 
     /// <summary>The text with each word in <see cref="Pronounce"/> replaced by how it is said (whole words, any case).</summary>
     public string Spoken(string text)
@@ -426,6 +466,18 @@ public sealed class MusicLayer
     public double Volume { get; set; } = 0.25;
     /// <summary>Lower the music while the voice speaks.</summary>
     public bool Duck { get; set; } = true;
+    /// <summary>
+    /// End with the video: music made here ends on its home chord as the video ends; a music file is shortened (or
+    /// repeated) at the join heard least, in step with its beat, so its own ending plays as the video ends. Off: the
+    /// music repeats from the start and fades out at the end.
+    /// </summary>
+    public bool EndOnTime { get; set; } = true;
+    /// <summary>Seconds over which the music fades from one to the next where a scene changes it.</summary>
+    public double Crossfade { get; set; } = 2;
+
+    /// <summary>True for a scene's music choice that means quiet.</summary>
+    public static bool IsNone(string choice) =>
+        string.Equals(choice, "none", StringComparison.OrdinalIgnoreCase) || string.Equals(choice, "off", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>A presenter character (a PNG with a transparent background) that bounces gently in time with the narration.</summary>
@@ -573,6 +625,29 @@ public sealed class Scene
     public TransitionKind Transition { get; set; } = TransitionKind.Fade;
     public List<Zoom> Zooms { get; set; } = new();
     public List<Overlay> Overlays { get; set; } = new();
+    /// <summary>Sound effects placed by hand: each at its own time in the scene, with its own volume and, if wished, its own place left or right.</summary>
+    public List<SceneSound> Sounds { get; set; } = new();
+    /// <summary>
+    /// This scene's music instead of the video's own: a style ("calm", "bright", "upbeat", "focused"), or "none" for
+    /// quiet (a quiz, say). Null keeps the video's own music. Neighbouring scenes with the same choice share one piece,
+    /// and each change fades across over "music.crossfade".
+    /// </summary>
+    public string? Music { get; set; }
+}
+
+/// <summary>A sound effect placed by hand in a scene.</summary>
+public sealed class SceneSound
+{
+    /// <summary>One of the sounds made on this computer: click, pop, whoosh, swish, riser, hit, ding, chime, tick, tock.</summary>
+    public string? Effect { get; set; }
+    /// <summary>Your own sound file (WAV, M4A or MP3) instead of an effect.</summary>
+    public string? File { get; set; }
+    /// <summary>Seconds into the scene when it starts (a riser peaks 1.5 s after it starts).</summary>
+    public double At { get; set; }
+    /// <summary>How loud, from 0 (silent) through 1 (its normal level, well under the voice) to 2.</summary>
+    public double Volume { get; set; } = 1;
+    /// <summary>Where it is heard, from -1 (left) to 1 (right); 0 is the middle. Any pan makes the sound track stereo.</summary>
+    public double? Pan { get; set; }
 }
 
 /// <summary>The camera moves in on a region (or the click) from <see cref="Start"/>, holds, and moves back out at <see cref="End"/>.</summary>
@@ -722,6 +797,7 @@ public sealed class CompositionTimeline
         Composition = composition;
         NarrationSeconds = narrationSeconds ?? new Dictionary<int, double>();
         _voiced = voiced;
+        _screenSize = screenSize;
         Hands = HandTrack.Build(composition, screenSize);
         var starts = new List<double>();
         var lengths = new List<double>();
@@ -851,6 +927,19 @@ public sealed class CompositionTimeline
     }
 
     private readonly IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? _voiced;
+    private readonly Func<int, (int Width, int Height)?>? _screenSize;
+
+    /// <summary>
+    /// Where a sound at <paramref name="x"/> in scene <paramref name="scene"/> is heard, from −0.8 (left) to 0.8
+    /// (right), never fully to one side: x in screenshot pixels, or with <paramref name="share"/> as a share of the
+    /// frame. 0 (the middle) when there is no x or the screen's width is not known.
+    /// </summary>
+    public double PanOf(int scene, double? x, bool share = false)
+    {
+        if (x is not { } v) return 0;
+        double fraction = share ? v : _screenSize?.Invoke(scene) is { Width: > 0 } size ? v / size.Width : double.NaN;
+        return double.IsNaN(fraction) ? 0 : Math.Clamp(fraction * 2 - 1, -1, 1) * 0.8;
+    }
     private readonly Dictionary<int, IReadOnlyList<TimedWord>> _words = new();
     private readonly Dictionary<int, List<CaptionChunk>> _chunks = new();
 

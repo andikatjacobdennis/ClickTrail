@@ -58,10 +58,20 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
             if (composition.RecordingFor(i) is not { } file) continue;
-            try { narrations[i] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult().SoftCuts(); }
+            try { narrations[i] = Cleaned(AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), composition.Voice).SoftCuts(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 throw new ExportException(ExportError.WriteFailed, $"The recording for scene {i + 1} could not be read ({ex.Message}).");
+            }
+        }
+        // Sounds placed by hand from files, read once each.
+        var soundFiles = new Dictionary<string, PcmAudio>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try { soundFiles[file] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new ExportException(ExportError.WriteFailed, $"The sound \"{Path.GetFileName(file)}\" could not be read ({ex.Message}).");
             }
         }
         // With "loudness" off, recordings keep the level they were made at.
@@ -110,20 +120,21 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 throw new ExportException(ExportError.WriteFailed, "The music could not be read (" + ex.Message + "). Use a 16-bit WAV file.");
             }
         }
-        else if (composition.Music is { Style: { Length: > 0 } style })
-        {
-            music = MusicBed.Generate(style, timeline.Duration + 1);
-        }
+        // Music in a style is made by the mix itself, to the video's length.
         // Every sound counts: voice, music, clicks, typing keys, a countdown's ticks and the sound effects. A video with
         // none of them gets no sound track at all.
-        short[]? sound = CompositionSound.Mix(timeline, narrations, music, asRecorded);
+        var mixed = CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles);
+        short[]? sound = mixed.Mix;
+        int channels = mixed.Channels;
         if (Array.TrueForAll(sound, s => s == 0)) sound = null;
+        string? loudness = sound is null ? null : LoudnessMeter.Report(sound, SoundTrack.SampleRate, channels, timeline.ChapterList(), composition.Title);
+        var stems = mixed.Voice is null ? null : new[] { new SoundStem("voice", mixed.Voice, 1), new SoundStem("music", mixed.Music!, 1), new SoundStem("effects", mixed.Effects!, channels) };
         if (soundOnly)
         {
             if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, music, clicks, typing or sound effects.");
-            destination.Write(new PcmAudio(SoundTrack.SampleRate, CleanEnd(sound, SoundTrack.SampleRate)).ToWav());
+            PcmAudio.WriteWav(destination, CleanEnd(sound, SoundTrack.SampleRate, channels: channels), SoundTrack.SampleRate, channels);
             progress?.Report(timeline.FrameCount);
-            return new ComposedVideo(timeline, seconds);
+            return new ComposedVideo(timeline, seconds, loudness, stems);
         }
 
         var clicksAt = new Dictionary<int, PixelPoint?>();
@@ -138,9 +149,22 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope));
         (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
         EncodeMp4Async(destination, drawers.Width, drawers.Height, composition.Canvas.Fps, timeline.FrameCount, drawers.RenderAsync, sound, progress, ct,
-                ahead: drawers.Ahead)
+                ahead: drawers.Ahead, channels: channels)
             .GetAwaiter().GetResult();
-        return new ComposedVideo(timeline, seconds);
+        return new ComposedVideo(timeline, seconds, loudness, stems);
+    }
+
+    /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>
+    internal static PcmAudio Cleaned(PcmAudio recording, VoiceLayer voice)
+    {
+        if (!voice.QuietBreaths && !voice.Gate || recording.Samples.Length == 0) return recording;
+        var samples = new float[recording.Samples.Length];
+        for (int k = 0; k < samples.Length; k++) samples[k] = recording.Samples[k];
+        if (voice.QuietBreaths) VoicePolish.QuietBreaths(samples, recording.SampleRate);
+        if (voice.Gate) VoicePolish.Gate(samples, recording.SampleRate);
+        var output = new short[samples.Length];
+        for (int k = 0; k < samples.Length; k++) output[k] = (short)Math.Clamp(Math.Round(samples[k]), short.MinValue, short.MaxValue);
+        return recording with { Samples = output };
     }
 
     public VideoWriter(INarrator? narrator = null) => _narrator = narrator;
@@ -197,18 +221,22 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     /// A sound track that stops soon after its last sound: the quiet after it cut to <paramref name="tail"/> seconds,
     /// the last tenth of a second faded out so the end is clean. A track with no quiet at its end is left as it is.
     /// </summary>
-    internal static short[] CleanEnd(short[] sound, int rate, double tail = 0.4)
+    internal static short[] CleanEnd(short[] sound, int rate, double tail = 0.4, int channels = 1)
     {
         const int quiet = 400; // about −38 dBFS
         int last = sound.Length - 1;
         while (last >= 0 && Math.Abs((int)sound[last]) < quiet) last--;
         if (last < 0) return sound;
-        int length = Math.Min(sound.Length, last + 1 + (int)(tail * rate));
+        int length = Math.Min(sound.Length, (last / channels + 1 + (int)(tail * rate)) * channels);
         if (length == sound.Length) return sound;
         var kept = sound[..length];
-        int fade = Math.Min(length, rate / 10);
+        int fade = Math.Min(length / channels, rate / 10);
         for (int i = 0; i < fade; i++)
-            kept[length - 1 - i] = (short)(kept[length - 1 - i] * (i / (double)fade));
+            for (int c = 0; c < channels; c++)
+            {
+                int k = length - (i + 1) * channels + c;
+                kept[k] = (short)(kept[k] * (i / (double)fade));
+            }
         return kept;
     }
 
@@ -231,7 +259,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1)
     {
         // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing
         // goes on while the encoder takes each finished frame.
@@ -250,7 +278,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         input.FrameRate.Numerator = (uint)fps;
         input.FrameRate.Denominator = 1;
         var videoStream = new VideoStreamDescriptor(input);
-        var audioStream = sound is null ? null : new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, 1, 16));
+        var audioStream = sound is null ? null : new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, (uint)channels, 16));
         var source = audioStream is null ? new MediaStreamSource(videoStream) : new MediaStreamSource(videoStream, audioStream);
         source.BufferTime = TimeSpan.Zero;
         source.Duration = TimeSpan.FromSeconds(frameCount / (double)fps);
@@ -266,7 +294,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             if (e.Request.StreamDescriptor is AudioStreamDescriptor)
             {
-                e.Request.Sample = sound is null || ct.IsCancellationRequested ? null : SoundPiece(sound, ref nextSound);
+                e.Request.Sample = sound is null || ct.IsCancellationRequested ? null : SoundPiece(sound, ref nextSound, channels);
                 return;
             }
             if (next >= frameCount || ct.IsCancellationRequested || Volatile.Read(ref failure) is not null)
@@ -317,7 +345,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         // H.264 encoders stop around 4096 × 2304; larger sizes (8K) need the HEVC encoder when it is installed.
         bool large = (long)w * h > 4096L * 2304;
         var profile = large ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
-        profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, 1, 128_000);
+        profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, channels == 2 ? 192_000u : 128_000u);
         profile.Video.Width = (uint)w;
         profile.Video.Height = (uint)h;
         profile.Video.FrameRate.Numerator = (uint)fps;
@@ -342,16 +370,16 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             throw new ExportException(ExportError.WriteFailed, $"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written.");
     }
 
-    /// <summary>The next tenth of a second of sound (16-bit mono PCM), timed by sample count; null at the end.</summary>
-    internal static MediaStreamSample? SoundPiece(short[] sound, ref int next)
+    /// <summary>The next tenth of a second of sound (16-bit PCM, channels interleaved), timed by sample count; null at the end.</summary>
+    internal static MediaStreamSample? SoundPiece(short[] sound, ref int next, int channels = 1)
     {
-        const int chunk = SoundTrack.SampleRate / 10;
+        int chunk = SoundTrack.SampleRate / 10 * channels;
         if (next >= sound.Length) return null;
         int count = Math.Min(chunk, sound.Length - next);
         var bytes = new byte[count * 2];
         Buffer.BlockCopy(sound, next * 2, bytes, 0, bytes.Length);
-        var piece = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks((long)next * TimeSpan.TicksPerSecond / SoundTrack.SampleRate));
-        piece.Duration = TimeSpan.FromTicks((long)count * TimeSpan.TicksPerSecond / SoundTrack.SampleRate);
+        var piece = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks((long)(next / channels) * TimeSpan.TicksPerSecond / SoundTrack.SampleRate));
+        piece.Duration = TimeSpan.FromTicks((long)(count / channels) * TimeSpan.TicksPerSecond / SoundTrack.SampleRate);
         next += count;
         return piece;
     }
