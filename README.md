@@ -271,11 +271,14 @@ and any AI assistant can write them for it.
   yourself can be done **a sentence at a time with retakes**, keeping the clearest take.
 * **Teaching code**: a **terminal** scene types each command with key sounds and prints what it printed, a few lines
   at a time, scrolling like a real console, in time with the sentences; lines in focus are marked and brought
-  closer (dark or light). A **memory diagram** shows the stack and heap after each line of code, with arrows from
-  references, null as a crossed box, and what changed flashing with an outline. A **change to code** strikes the old
-  lines through in orange and types the new ones in blue, marked with ✗ and ✓ so it never rests on colour alone. A
-  **countdown** ring can sit on any scene while viewers think, with its own words. **Key terms** show with their
-  meaning the first time they are said, and a `.glossary.txt` comes beside the video.
+  closer (dark or light). A **memory diagram** shows the stack and heap after each line of code, with arrows that
+  leave by the side of their frame and cross no other value, null as a crossed box, and what changed flashing with an
+  outline; it grows to fill the frame as code does, with the code beside it or above it, whichever is larger. A
+  **change to code** strikes the old lines through in orange and types the new ones in blue, marked with ✗ and ✓ so
+  it never rests on colour alone. A **countdown** ring can sit on any scene while viewers think, with its own words.
+  **Key terms** show with their meaning the first time they are said, and a `.glossary.txt` comes beside the video.
+  On code, console, memory and diagram scenes the window makes room for a corner countdown and for key-term labels,
+  so neither covers its title or its text.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

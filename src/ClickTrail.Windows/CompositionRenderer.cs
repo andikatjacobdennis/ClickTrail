@@ -529,7 +529,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 DrawCode(dc, index, s, local);
                 break;
             case SceneKind.Diagram:
-                DrawDiagram(dc, s, local);
+                DrawDiagram(dc, index, s, local);
                 break;
             case SceneKind.Terminal:
                 DrawTerminal(dc, index, s, local);
@@ -1809,12 +1809,10 @@ public sealed partial class CompositionRenderer : IDisposable
     private static readonly Typeface PlainCode = new(new FontFamily("Consolas, Cascadia Mono, Courier New"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     /// <summary>
-    /// A code window in a Windows look: a title bar with the file name and the minimise, maximise and close buttons.
-    /// "Dark": a dark editor with line numbers and syntax colours. "Plain": the light plain-text editor look — menu bar
-    /// (File, Edit, View), black text on white, no colours, and a status bar with the caret's line and column.
-    /// Code is typed in line by line when revealing, with a blinking caret.
+    /// Where a code scene's window goes in <paramref name="area"/> and how large its text is: as large as its longest
+    /// line and its number of lines allow, and no larger than reads well. A picture beside the code takes the right.
     /// </summary>
-    private void DrawCode(DrawingContext dc, int index, Scene s, double local)
+    private (Rect Panel, double Size, Rect PictureArea, string[] Lines) CodeWindowIn(int index, Scene s, Rect area)
     {
         var lines = CompositionTimeline.CodeLines(s);
         // A change to the code: room for the lines before and after, as they show while it happens.
@@ -1822,26 +1820,41 @@ public sealed partial class CompositionRenderer : IDisposable
         if (diff is not null) lines = diff.Lines.Select(l => l.Text).ToArray();
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
-        var area = ContentArea();
         // A picture beside the code (the screen the code makes, say): the code takes the left, the picture the right.
-        var picture = Image(s.Image, fix: FixOf(s));
         Rect pictureArea = default;
-        if (picture is not null)
+        if (Image(s.Image, fix: FixOf(s)) is not null)
         {
             double gap = 30 * U, share = 0.36;
             pictureArea = new Rect(area.Right - area.Width * share, area.Y, area.Width * share, area.Height);
-            area = new Rect(area.X, area.Y, area.Width * (1 - share) - gap, area.Height);
+            area = new Rect(area.X, area.Y, Math.Max(1, area.Width * (1 - share) - gap), area.Height);
         }
         bool menus = plain && C.Canvas.CodeMenus;
-        double titleBar = 44 * U, menuBar = menus ? 36 * U : 0, statusBar = menus ? 32 * U : 0;
-        double chrome = titleBar + menuBar;
+        double chrome = 44 * U + (menus ? 36 * U : 0), statusBar = menus ? 32 * U : 0;
         int longest = Math.Max(24, lines.Max(l => l.Length) + (plain ? 3 : 5));
         double size = Math.Min(46 * U, Math.Min((area.Height - chrome - statusBar - 40 * U) / (lines.Length * 1.5), (area.Width - 60 * U) / (longest * 0.6)));
         size = Math.Max(10 * U, size);
-        double lineHeight = size * 1.5;
         double panelW = Math.Min(area.Width, longest * size * 0.6 + (plain ? 50 : 100) * U);
-        double panelH = Math.Min(area.Height, chrome + lines.Length * lineHeight + 40 * U + statusBar);
-        var panel = new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH);
+        double panelH = Math.Min(area.Height, chrome + lines.Length * size * 1.5 + 40 * U + statusBar);
+        return (new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH), size, pictureArea, lines);
+    }
+
+    /// <summary>
+    /// A code window in a desktop look: a title bar with the file name and the minimise, maximise and close buttons.
+    /// "Dark": a dark editor with line numbers and syntax colours. "Plain": the light plain-text editor look — menu bar
+    /// (File, Edit, View), black text on white, no colours, and a status bar with the caret's line and column.
+    /// Code is typed in line by line when revealing, with a blinking caret.
+    /// </summary>
+    private void DrawCode(DrawingContext dc, int index, Scene s, double local)
+    {
+        var diff = s.Before is not null ? _timeline.Lesson(index)?.Diff : null;
+        bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
+        bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
+        var picture = Image(s.Image, fix: FixOf(s));
+        var (panel, size, pictureArea, lines) = CodeWindowIn(index, s, LessonArea(index));
+        bool menus = plain && C.Canvas.CodeMenus;
+        double titleBar = 44 * U, menuBar = menus ? 36 * U : 0, statusBar = menus ? 32 * U : 0;
+        double chrome = titleBar + menuBar;
+        double lineHeight = size * 1.5;
         double corner = 8 * U;
 
         DrawWindowShadow(dc, panel, corner);
@@ -2051,7 +2064,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// dependency and «create» (dashed, open arrow), composition (filled diamond) and aggregation (hollow diamond) at the
     /// owner, with multiplicities near the ends. Notes have a folded corner.
     /// </summary>
-    private void DrawDiagram(DrawingContext dc, Scene s, double local)
+    private void DrawDiagram(DrawingContext dc, int index, Scene s, double local)
     {
         if (s.Title is { Length: > 0 } heading)
         {
@@ -2060,7 +2073,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         // A diagram with few classes can be drawn larger: every size below grows with it.
         double U = this.U * Math.Clamp(s.Scale ?? 1, 0.5, 2);
-        var area = ContentArea();
+        var area = LessonArea(index);
         var boxes = new Dictionary<string, Rect>(StringComparer.Ordinal);
         var drawn = new List<(DiagramNode Node, Rect Box, FormattedText Title, List<List<FormattedText>> Compartments, Color Colour)>();
         var dark = new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27));

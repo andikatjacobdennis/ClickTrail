@@ -39,8 +39,8 @@ public sealed class VideoReviewTool
 
     /// <summary>
     /// With CT_PREVIEW_JSON set to a composition and CT_SNAPSHOT_DIR to a folder, saves a frame from the middle and
-    /// the end of every scene (narration timed at about 2.3 words a second), before any voice is made; with
-    /// CT_PREVIEW_SVG set to a folder, saves each SVG picture in it as a PNG.
+    /// the end of every scene (narration timed at about 2.3 words a second), before any voice is made, and one a
+    /// second into each key term's label and two into each countdown; with CT_PREVIEW_SVG set to a folder, saves each SVG picture in it as a PNG.
     /// </summary>
     [Fact]
     public async Task Frames_of_a_composition_and_pictures_before_rendering()
@@ -78,6 +78,26 @@ public sealed class VideoReviewTool
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4)));
                 using var fs = File.Create(Path.Combine(dir, $"scene-{i + 1:00}{name}.png"));
+                enc.Save(fs);
+            }
+        int t = 0;
+        foreach (var (_, at) in timeline.TermTimes())
+        {
+            if (at is not { } when) continue;
+            var px = await r.RenderAsync((int)((when + 1) * c.Canvas.Fps));
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4)));
+            using var fs = File.Create(Path.Combine(dir, $"term-{++t:00}.png"));
+            enc.Save(fs);
+        }
+        int rings = 0;
+        for (int i = 0; i < c.Scenes.Count; i++)
+            foreach (var mark in timeline.Countdowns(i))
+            {
+                var px = await r.RenderAsync((int)((timeline.Starts[i] + mark.Start + 2) * c.Canvas.Fps));
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4)));
+                using var fs = File.Create(Path.Combine(dir, $"countdown-{++rings:00}.png"));
                 enc.Save(fs);
             }
     }

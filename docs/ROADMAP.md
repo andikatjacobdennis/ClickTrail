@@ -477,6 +477,18 @@ Asked for by a series of programming lessons. Each is checked frame by frame at 
      ✓. Timed by a sentence, a word or seconds. Before and after only (not a list of edits)
 274. ✅ Highlights that do not rest on colour alone: every highlight overlay has a darker edge as well as its tint
 
+Found in a trial lesson and fixed:
+
+- A countdown in a corner of a code scene sat on the window's buttons and its words on the first line of code; a
+  key-term label covered the window's title. Code, console, memory and diagram scenes now keep room for both for the
+  whole scene (the window does not jump), taken from the side that leaves the text largest, and the content is then
+  moved back toward the middle as far as the label allows. A corner countdown keeps its words to its own column.
+- A memory diagram's arrow ran from the dot up across the values above it. Arrows now leave by the frame's side,
+  level with their row, and bend only in the gap between the stack and the heap; one object to another in the same
+  column goes out and back round the side.
+- A small memory diagram filled only a band across the middle (text 24 high). It is now measured at one size and
+  grown to fill the room (up to 1.8 times), with the code beside it or above it, whichever lets it be larger.
+
 ### Motion style
 
 275. ✅ Marked titles: `*word*` in a card's title (or the video's title, which the opening card shows) is drawn in a

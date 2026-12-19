@@ -45,7 +45,7 @@ public sealed partial class CompositionRenderer
         var back = light ? Color.FromRgb(0xFA, 0xFA, 0xFA) : Color.FromRgb(0x0C, 0x0C, 0x0C);
         var ink = light ? Color.FromRgb(0x1F, 0x23, 0x28) : Color.FromRgb(0xD4, 0xD4, 0xD4);
         var promptInk = light ? Color.FromRgb(0x05, 0x50, 0xAE) : Accent;
-        var area = ContentArea();
+        var area = LessonArea(index);
         double titleBar = 44 * U, corner = 8 * U, pad = 22 * U;
         var panel = area;
         DrawWindowShadow(dc, panel, corner);
@@ -213,71 +213,172 @@ public sealed partial class CompositionRenderer
 
     // ------------------------------------------------------------------ memory
 
-    private readonly Dictionary<Scene, (IReadOnlyList<MemoryState> States, IReadOnlyList<string> Places)> _memory = new();
+    private readonly Dictionary<Scene, (IReadOnlyList<MemoryState> States, IReadOnlyList<string> Places, MemoryNeeds Needs)> _memory = new();
+    private readonly Dictionary<Scene, MemoryLayout> _memoryLayouts = new();
+
+    /// <summary>
+    /// How much room a memory scene's parts need at the starting size (text 25 high, rows 48), from the most each ever
+    /// holds: the code, the stack, one heap object, and the heap's columns and rows.
+    /// </summary>
+    private sealed record MemoryNeeds(double CodeW, double CodeH, double StackW, double ObjectW, double Block, double Between, int HeapCols, int HeapRowsEach, double NoteRoom)
+    {
+        public double HeapW => HeapCols * ObjectW + (HeapCols - 1) * Apart;
+        public double Apart { get; init; }
+    }
+
+    /// <summary>
+    /// Where a memory scene's parts go and how large they are (<see cref="K"/> times the starting size): worked out
+    /// once for the scene, so nothing moves from step to step.
+    /// </summary>
+    private sealed record MemoryLayout(double K, Rect? Code, Rect Stack, Rect Heap, double Top, int HeapCols, double SlotW, double SlotH, double NoteRoom)
+    {
+        /// <summary>All of it: the code, the stack and the heap with their headings, and the room for a step's note under them.</summary>
+        public Rect Bounds
+        {
+            get
+            {
+                var all = new Rect(Stack.X, Top, Heap.Right - Stack.X, Stack.Bottom - Top + NoteRoom);
+                if (Code is { } c) all.Union(c);
+                return all;
+            }
+        }
+    }
+
+    private (IReadOnlyList<MemoryState> States, IReadOnlyList<string> Places, MemoryNeeds Needs) MemoryOf(Scene s)
+    {
+        if (_memory.TryGetValue(s, out var known)) return known;
+        var all = MemoryState.Of(s);
+        var places = MemoryState.Places(all);
+        return _memory[s] = (all, places, MeasureMemory(s, all, places));
+    }
+
+    private MemoryNeeds MeasureMemory(Scene s, IReadOnlyList<MemoryState> states, IReadOnlyList<string> places)
+    {
+        double rowH = 48 * U, font = 25 * U, gap = 14 * U, apart = 24 * U;
+        double Wide(string? text, double size, Typeface face) =>
+            string.IsNullOrEmpty(text) ? 0 : Text(text, size, Brushes.White, face, 100000, 1).WidthIncludingTrailingWhitespace;
+        // A row: its type and name on the left, its value in a box on the right (46% of the row, up to 220).
+        double Row(MemoryCell c)
+        {
+            double label = 14 * U + (c.Type is { Length: > 0 } t ? Wide(t, font * 0.85, Code) + 8 * U : 0) + Wide(c.Name, font, Code) + 6 * U;
+            double value = c.IsNull ? 46 * U + Wide("null", font * 0.85, Code) : c.IsReference ? 60 * U : Wide(c.Value, font, Code) + 28 * U;
+            // A little spare: text drawn larger is not quite that much wider in pixels, and a name is cut rather than overflow.
+            return Math.Max((label * 1.08 + 16 * U) / 0.54, Math.Min(value, 220 * U) * 1.08 / 0.46);
+        }
+        double stackW = 300 * U, objectW = 260 * U;
+        foreach (var state in states)
+        {
+            foreach (var frame in state.Stack)
+            {
+                stackW = Math.Max(stackW, 14 * U + Wide(frame.Name, font, Bold) + 24 * U);
+                foreach (var cell in frame.Variables) stackW = Math.Max(stackW, Row(cell));
+            }
+            foreach (var o in state.Heap)
+            {
+                objectW = Math.Max(objectW, 14 * U + Wide(o.Type, font, Bold) + 24 * U);
+                if (o.Value is { } value) objectW = Math.Max(objectW, Wide(value, font, Code) + 50 * U);
+                foreach (var cell in o.Fields) objectW = Math.Max(objectW, Row(cell));
+            }
+        }
+        int heapCols = places.Count > 4 ? 2 : 1;
+        int heapRowsEach = Math.Max(1, states.SelectMany(x => x.Heap).Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(2).Max());
+        int heapSlots = Math.Max(1, (places.Count + heapCols - 1) / heapCols);
+        double tallest = Math.Max(rowH, states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap);
+        double block = Math.Max(tallest, heapSlots * (heapRowsEach * rowH + apart) - apart);
+        // Room between the stack and the heap for the arrows to bend in, when there are any.
+        bool arrows = states.Any(x => Cells(x).Any(c => c.Cell.IsReference && !c.Cell.IsNull));
+        double codeW = 0, codeH = 0;
+        if (s.Code is { Length: > 0 })
+        {
+            var lines = CompositionTimeline.CodeLines(s);
+            int longest = Math.Max(20, lines.Max(l => l.Length) + 4);
+            codeW = longest * 0.6 * font + 1.6 * font;
+            codeH = lines.Length * 1.5 * font + 2 * font;
+        }
+        double noteRoom = s.Steps.Any(x => x.Note is { Length: > 0 }) ? 90 * U : 0;
+        return new MemoryNeeds(codeW, codeH, stackW, objectW, block, arrows ? 100 * U : 50 * U, heapCols, heapRowsEach, noteRoom) { Apart = 30 * U };
+    }
+
+    /// <summary>
+    /// A memory scene laid out in <paramref name="area"/>: everything measured at one size, then grown or shrunk
+    /// together to fill the room, as a code window's text is (up to 1.8 times, about the size code scenes reach). The
+    /// code goes beside the diagram, as most teaching tools show it, or above it when that lets everything be clearly
+    /// larger.
+    /// </summary>
+    private MemoryLayout LayOutMemory(MemoryNeeds n, Rect area)
+    {
+        double head = 44 * U, apart = 24 * U;
+        double diagramW = n.StackW + n.Between + n.HeapW, diagramH = head + n.Block;
+        double room = Math.Max(1, area.Height - n.NoteRoom);
+        double Scale(double w, double h) => Math.Clamp(Math.Min(area.Width / w, room / h), 0.2, 1.8);
+        bool code = n.CodeW > 0;
+        double beside = code ? Scale(n.CodeW + 40 * U + diagramW, Math.Max(n.CodeH, diagramH)) : Scale(diagramW, diagramH);
+        double above = code ? Scale(Math.Max(n.CodeW, diagramW), n.CodeH + 36 * U + diagramH) : 0;
+        bool stacked = above > beside * 1.1;
+        double k = stacked ? above : beside;
+        Rect? codeBox = null;
+        double x0, top;
+        if (!code)
+        {
+            x0 = area.X + (area.Width - k * diagramW) / 2;
+            top = area.Y + Math.Max(0, (room - k * diagramH) / 2);
+        }
+        else if (!stacked)
+        {
+            double w = k * (n.CodeW + 40 * U + diagramW), h = k * Math.Max(n.CodeH, diagramH);
+            double left = area.X + (area.Width - w) / 2, y0 = area.Y + Math.Max(0, (room - h) / 2);
+            codeBox = new Rect(left, y0 + (h - k * n.CodeH) / 2, k * n.CodeW, k * n.CodeH);
+            x0 = left + k * (n.CodeW + 40 * U);
+            top = y0 + (h - k * diagramH) / 2;
+        }
+        else
+        {
+            double h = k * (n.CodeH + 36 * U + diagramH), y0 = area.Y + Math.Max(0, (room - h) / 2);
+            codeBox = new Rect(area.X + (area.Width - k * n.CodeW) / 2, y0, k * n.CodeW, k * n.CodeH);
+            x0 = area.X + (area.Width - k * diagramW) / 2;
+            top = y0 + k * (n.CodeH + 36 * U);
+        }
+        var stack = new Rect(x0, top + k * head, k * n.StackW, k * n.Block);
+        var heap = new Rect(stack.Right + k * n.Between, stack.Y, k * n.HeapW, k * n.Block);
+        return new MemoryLayout(k, codeBox, stack, heap, top, n.HeapCols, k * n.ObjectW, k * (n.HeapRowsEach * 48 * U + apart), n.NoteRoom);
+    }
 
     /// <summary>
     /// The stack and the heap as a line of code leaves them: frames with their variables on the left (the newest on
     /// top), objects on the right in places they keep, arrows from references to the objects they point at, a crossed
     /// box for null. What changed in a step flashes with an outline; new objects pop in; objects let go fade out.
-    /// With code, the code is beside the diagram with the line just run marked.
+    /// With code, the code is beside the diagram (or above it) with the line just run marked.
     /// </summary>
     private void DrawMemory(DrawingContext dc, int index, Scene s, double local)
     {
         if (_timeline.Lesson(index) is not { } plan || s.Steps.Count == 0) return;
-        if (!_memory.TryGetValue(s, out var known))
-        {
-            var all = MemoryState.Of(s);
-            _memory[s] = known = (all, MemoryState.Places(all));
-        }
-        var (states, places) = known;
+        var (states, places, needs) = MemoryOf(s);
         int k = _poster ? states.Count - 1 : plan.StepAt(local);
         double since = _poster ? 10 : local - plan.Steps[k];
         var state = states[k];
         var before = k > 0 ? states[k - 1] : null;
-        var area = ContentArea();
+        var whole = LessonArea(index);
+        if (!_memoryLayouts.TryGetValue(s, out var lay)) _memoryLayouts[s] = lay = LayOutMemory(needs, whole);
         var note = s.Steps[k].Note;
-        double noteRoom = s.Steps.Any(x => x.Note is { Length: > 0 }) ? 70 * U : 0;
-        var whole = area;
-        Rect? codePanel = null;
-        if (s.Code is { Length: > 0 })
-        {
-            var codeBox = new Rect(area.X, area.Y, area.Width * 0.36, area.Height - noteRoom);
-            codePanel = DrawCodeBeside(dc, s, codeBox, s.Steps[k].CodeLine, since);
-            area = new Rect(codeBox.Right + 40 * U, area.Y, area.Right - codeBox.Right - 40 * U, area.Height);
-        }
+        double z = lay.K, rowH = 48 * U * z, font = 25 * U * z, gap = 14 * U * z, head = 44 * U * z;
+        Rect? codePanel = lay.Code is { } codeBox ? DrawCodeBeside(dc, s, codeBox, s.Steps[k].CodeLine, since, 25 * U * z) : null;
         var label = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
-        double head = 44 * U;
-        var stackBox = new Rect(area.X, area.Y + head, area.Width * 0.42, area.Height - head - noteRoom);
-        var heapBox = new Rect(stackBox.Right + 50 * U, stackBox.Y, area.Right - stackBox.Right - 50 * U, stackBox.Height);
-
-        // One size for every step, so nothing jumps: the most rows the stack and the heap ever hold must fit.
-        int stackRows = Math.Max(1, states.Max(x => x.Stack.Sum(f => f.Variables.Count + 1)));
-        int heapCols = places.Count > 4 ? 2 : 1;
-        int heapRowsEach = Math.Max(1, states.SelectMany(x => x.Heap).Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(2).Max());
-        int heapSlots = (places.Count + heapCols - 1) / heapCols;
-        double fit = Math.Min(1, Math.Min(stackBox.Height / (stackRows * 48 * U + states.Max(x => x.Stack.Count) * 14 * U),
-            heapBox.Height / Math.Max(1, heapSlots * (heapRowsEach * 48 * U + 24 * U))));
-        double rowH = 48 * U * fit, font = 25 * U * fit, gap = 14 * U * fit;
-        double slotW = (heapBox.Width - (heapCols - 1) * 30 * U) / heapCols, slotH = heapRowsEach * rowH + 24 * U * fit;
-
-        // The diagram is as tall as the most it ever holds, and sits in the middle of its side, level with the code:
-        // the same place at every step, so nothing jumps.
-        double tallest = states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap;
-        double block = Math.Min(stackBox.Height, Math.Max(tallest, heapSlots * slotH - 24 * U * fit));
-        double groupTop = area.Y + Math.Max(0, (area.Height - noteRoom - head - block) / 2);
-        stackBox = new Rect(stackBox.X, groupTop + head, stackBox.Width, block);
-        heapBox = new Rect(heapBox.X, groupTop + head, heapBox.Width, block);
+        var stackBox = lay.Stack;
+        var heapBox = lay.Heap;
+        double groupTop = lay.Top, slotW = lay.SlotW, slotH = lay.SlotH;
+        int heapCols = lay.HeapCols;
         foreach (var (word, box) in new[] { ("STACK", stackBox), ("HEAP", heapBox) })
         {
-            var t = Text(word, 22 * U, label, Bold, box.Width, 1);
-            dc.DrawText(t, new Point(box.X, groupTop + (head - t.Height) / 2 - 4 * U));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U), new Point(box.X, groupTop + head - 8 * U), new Point(box.Right, groupTop + head - 8 * U));
+            var t = Text(word, 22 * U * z, label, Bold, box.Width, 1);
+            dc.DrawText(t, new Point(box.X, groupTop + (head - t.Height) / 2 - 4 * U * z));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U * z), new Point(box.X, groupTop + head - 8 * U * z), new Point(box.Right, groupTop + head - 8 * U * z));
         }
 
-        // Where each cell's value sits (for arrows), by frame and name or object and field.
+        // Where each cell's value sits (for arrows), by frame and name or object and field, and the frame or object
+        // it is in (an arrow leaves by that box's side).
         var cellAt = new Dictionary<string, Rect>(StringComparer.Ordinal);
+        var holders = new Dictionary<string, Rect>(StringComparer.Ordinal);
         var objectAt = new Dictionary<string, Rect>(StringComparer.Ordinal);
-        var drawLater = new List<Action>();
         bool Changed(string key, string shown, IEnumerable<(string Key, string Shown)> old) =>
             before is not null && !old.Any(o => o.Key == key && o.Shown == shown);
         var oldCells = before is null ? new List<(string, string)>()
@@ -294,24 +395,26 @@ public sealed partial class CompositionRenderer
             double h = rowH * (frame.Variables.Count + 1);
             var box = new Rect(stackBox.X, y, stackBox.Width, h);
             y += h;
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x94, 0xA3, 0xB8)), 1.5 * U), box, 8 * U, 8 * U);
-            var name = Text(frame.Name, font, new SolidColorBrush(Accent), Bold, box.Width - 24 * U, 1);
-            dc.DrawText(name, new Point(box.X + 14 * U, box.Y + (rowH - name.Height) / 2));
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x94, 0xA3, 0xB8)), 1.5 * U * z), box, 8 * U * z, 8 * U * z);
+            var name = Text(frame.Name, font, new SolidColorBrush(Accent), Bold, box.Width - 24 * U * z, 1);
+            dc.DrawText(name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
             for (int v = 0; v < frame.Variables.Count; v++)
             {
                 var cell = frame.Variables[v];
                 var row = new Rect(box.X, box.Y + rowH * (v + 1), box.Width, rowH);
                 string key = keys[v].Key;
-                DrawCell(dc, cell, row, font, Changed(key, cell.Shown, oldCells) ? flash : 0, cellAt, key);
+                DrawCell(dc, cell, row, font, Changed(key, cell.Shown, oldCells) ? flash : 0, cellAt, key, z);
+                holders[key] = box;
             }
             y += gap;
         }
 
         // The heap: each object in its own place, kept from step to step.
+        var order = places.ToList();
         Rect Slot(string id)
         {
-            int p = places.ToList().IndexOf(id);
-            return new Rect(heapBox.X + p % heapCols * (slotW + 30 * U), heapBox.Y + p / heapCols * slotH, slotW, slotH - 24 * U * fit);
+            int p = order.IndexOf(id);
+            return new Rect(heapBox.X + p % heapCols * (slotW + 30 * U * z), heapBox.Y + p / heapCols * slotH, slotW, slotH - 24 * U * z);
         }
         var shownObjects = state.Heap.Select(o => (o, Fading: false)).ToList();
         if (before is not null && since < 0.6)
@@ -328,52 +431,53 @@ public sealed partial class CompositionRenderer
             double grow = fresh ? 0.85 + 0.15 * appear : 1;
             dc.PushOpacity(appear);
             dc.PushTransform(new ScaleTransform(grow, grow, box.X + box.Width / 2, box.Y + box.Height / 2));
-            var edge = fading ? new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0x94, 0xA3, 0xB8)), 1.5 * U) { DashStyle = DashStyles.Dash }
-                : new Pen(new SolidColorBrush(Color.FromArgb(0x90, Added.R, Added.G, Added.B)), 1.8 * U);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), edge, box, 8 * U, 8 * U);
-            var type = Text(o.Type, font, new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)), Bold, box.Width - 24 * U, 1);
-            dc.DrawText(type, new Point(box.X + 14 * U, box.Y + (rowH - type.Height) / 2));
+            var edge = fading ? new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0x94, 0xA3, 0xB8)), 1.5 * U * z) { DashStyle = DashStyles.Dash }
+                : new Pen(new SolidColorBrush(Color.FromArgb(0x90, Added.R, Added.G, Added.B)), 1.8 * U * z);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), edge, box, 8 * U * z, 8 * U * z);
+            var type = Text(o.Type, font, new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)), Bold, box.Width - 24 * U * z, 1);
+            dc.DrawText(type, new Point(box.X + 14 * U * z, box.Y + (rowH - type.Height) / 2));
             int r = 1;
             if (o.Value is { } value)
             {
                 var row = new Rect(box.X, box.Y + rowH, box.Width, rowH);
                 string key = "h:" + o.Id + ".=";
-                DrawCell(dc, new MemoryCell { Name = "", Value = value }, row, font, !fading && Changed(key, value, oldCells) && !fresh ? flash : 0, null, key);
+                DrawCell(dc, new MemoryCell { Name = "", Value = value }, row, font, !fading && Changed(key, value, oldCells) && !fresh ? flash : 0, null, key, z);
                 r++;
             }
             foreach (var (cell, key) in Named(o.Fields, "h:" + o.Id + "."))
             {
                 var row = new Rect(box.X, box.Y + rowH * r++, box.Width, rowH);
-                DrawCell(dc, cell, row, font, !fading && Changed(key, cell.Shown, oldCells) && !fresh ? flash : 0, fading ? null : cellAt, key);
+                DrawCell(dc, cell, row, font, !fading && Changed(key, cell.Shown, oldCells) && !fresh ? flash : 0, fading ? null : cellAt, key, z);
+                if (!fading) holders[key] = box;
             }
             dc.Pop();
             dc.Pop();
         }
 
-        // Arrows from each reference to its object, drawn over the boxes; a new or moved one grows in.
+        // Arrows from each reference to its object, drawn over the boxes; a new or moved one grows in. Each leaves its
+        // frame or object by the side that faces the object, level with its own row, so it runs over no other value on
+        // the way, and goes into the object's side as nearly level as the object allows.
         foreach (var (key, cell) in Cells(state))
         {
             if (!cell.IsReference || cell.IsNull || !cellAt.TryGetValue(key, out var from) || !objectAt.TryGetValue(cell.Ref!, out var to)) continue;
             bool moved = before is not null && Changed(key, cell.Shown, oldCells);
             double grow = moved ? VideoPlan.Ease(Math.Clamp(since / 0.45, 0, 1)) : 1;
-            var start = new Point(from.X + from.Width / 2, from.Y + from.Height / 2);
-            // Into the object's side as nearly level with the reference as the object allows: a curve up to its top
-            // corner would cut across the values above the reference.
-            double top = to.Y + rowH / 2, level = Math.Clamp(start.Y, top, Math.Max(top, to.Bottom - rowH / 2));
-            var end = to.X > start.X ? new Point(to.X, level) : new Point(to.Right, level);
-            DrawReference(dc, start, end, grow, moved && flash > 0);
+            var holder = holders.TryGetValue(key, out var held) ? held : from;
+            var (dot, exit, c1, c2, end) = ReferenceRoute(from, holder, to, rowH, 50 * U * z);
+            DrawReference(dc, dot, exit, c1, c2, end, grow, moved && flash > 0, z);
         }
 
         if (note is { Length: > 0 } words)
         {
             double a = _poster ? 1 : Math.Clamp(since / 0.3, 0, 1);
+            double nz = Math.Clamp(z, 1, 1.25);
             // Under the diagram and the code, across the middle, wherever they end.
-            var t = Text(words, 26 * U, Brushes.White, SemiBold, whole.Width - 60 * U, 2);
+            var t = Text(words, 26 * U * nz, Brushes.White, SemiBold, whole.Width - 60 * U, 2);
             double under = Math.Max(stackBox.Bottom, codePanel?.Bottom ?? 0) + 28 * U;
-            var box = new Rect(whole.X + (whole.Width - t.Width) / 2 - 22 * U, Math.Min(under, whole.Bottom - t.Height - 18 * U), t.Width + 44 * U, t.Height + 18 * U);
+            var box = new Rect(whole.X + (whole.Width - t.Width) / 2 - 22 * U * nz, Math.Min(under, whole.Bottom - t.Height - 18 * U * nz), t.Width + 44 * U * nz, t.Height + 18 * U * nz);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
-            dc.DrawText(t, new Point(box.X + 22 * U, box.Y + 9 * U));
+            dc.DrawText(t, new Point(box.X + 22 * U * nz, box.Y + 9 * U * nz));
             dc.Pop();
         }
     }
@@ -407,8 +511,10 @@ public sealed partial class CompositionRenderer
     }
 
     /// <summary>A variable or field: its type and name, then its value in a box (a dot for a reference, a crossed box for null).</summary>
-    private void DrawCell(DrawingContext dc, MemoryCell cell, Rect row, double font, double flash, Dictionary<string, Rect>? places, string key)
+    private void DrawCell(DrawingContext dc, MemoryCell cell, Rect row, double font, double flash, Dictionary<string, Rect>? places, string key, double z)
     {
+        // Every gap and line grows with the diagram (z times the starting size), as the text does.
+        double U = this.U * z;
         // Never a box of no size, however small the rows get.
         double valueW = Math.Max(1, Math.Min(row.Width * 0.46, 220 * U)), inset = Math.Min(6 * U, row.Height / 4);
         var valueBox = new Rect(row.Right - valueW - 10 * U, row.Y + inset, valueW, Math.Max(1, row.Height - 2 * inset));
@@ -459,31 +565,81 @@ public sealed partial class CompositionRenderer
         }
     }
 
-    /// <summary>A reference's arrow: a curve from the dot to the object, with a head; it grows along its way when new.</summary>
-    private void DrawReference(DrawingContext dc, Point from, Point to, double grow, bool bright)
+    /// <summary>
+    /// The way a reference's arrow goes, from the dot in its value box (<paramref name="from"/>, in the frame or object
+    /// <paramref name="holder"/>) to the object <paramref name="to"/>: straight to the holder's side, level with its
+    /// row, then a curve (through the two middle points) into the object's side, as nearly level as the object allows.
+    /// To the right it bends only in the gap between them, so it runs over no other value on the way.
+    /// </summary>
+    internal static (Point Dot, Point Exit, Point C1, Point C2, Point End) ReferenceRoute(Rect from, Rect holder, Rect to, double rowH, double reach)
+    {
+        var dot = new Point(from.X + from.Width / 2, from.Y + from.Height / 2);
+        double top = to.Y + rowH / 2, level = Math.Clamp(dot.Y, top, Math.Max(top, to.Bottom - rowH / 2));
+        if (to.X >= holder.Right - 1)
+        {
+            // To the right (the stack to the heap, one heap column to the next): across the gap between them.
+            var exit = new Point(holder.Right, dot.Y);
+            var end = new Point(to.X, level);
+            double d = Math.Max(reach * 0.8, (end.X - exit.X) * 0.5);
+            return (dot, exit, exit + new Vector(d, 0), end - new Vector(d, 0), end);
+        }
+        if (to.Right > holder.X + 1)
+        {
+            // Above or below in the same column (one object to another, or itself): out by the right side and back
+            // in round it.
+            var exit = new Point(holder.Right, dot.Y);
+            var end = new Point(to.Right, level);
+            double d = reach + Math.Abs(end.Y - exit.Y) * 0.15;
+            return (dot, exit, exit + new Vector(d, 0), end + new Vector(d, 0), end);
+        }
+        {
+            // To the left: from the dot into the object's right side.
+            var end = new Point(to.Right, level);
+            double d = Math.Max(reach * 0.8, (dot.X - end.X) * 0.45);
+            return (dot, dot, dot - new Vector(d, 0), end + new Vector(d, 0), end);
+        }
+    }
+
+    /// <summary>
+    /// A reference's arrow: straight from the dot to where it leaves its frame or object, then a curve (through
+    /// <paramref name="c1"/> and <paramref name="c2"/>) into the object it names, with a head. A new one grows along
+    /// its way, by length, so it moves at one speed.
+    /// </summary>
+    private void DrawReference(DrawingContext dc, Point dot, Point exit, Point c1, Point c2, Point end, double grow, bool bright, double z)
     {
         if (grow <= 0) return;
-        double d = Math.Max(40 * U, Math.Abs(to.X - from.X) * 0.45);
-        var c1 = new Point(from.X + (to.X >= from.X ? d : -d), from.Y);
-        var c2 = new Point(to.X + (to.X >= from.X ? -d : d), to.Y);
-        Point At(double t)
+        var points = new List<Point>(27) { dot };
+        if ((exit - dot).Length > 0.5) points.Add(exit);
+        for (int i = 1; i <= 24; i++)
         {
-            double u = 1 - t;
-            return new Point(u * u * u * from.X + 3 * u * u * t * c1.X + 3 * u * t * t * c2.X + t * t * t * to.X,
-                u * u * u * from.Y + 3 * u * u * t * c1.Y + 3 * u * t * t * c2.Y + t * t * t * to.Y);
+            double t = i / 24.0, u = 1 - t;
+            points.Add(new Point(u * u * u * exit.X + 3 * u * u * t * c1.X + 3 * u * t * t * c2.X + t * t * t * end.X,
+                u * u * u * exit.Y + 3 * u * u * t * c1.Y + 3 * u * t * t * c2.Y + t * t * t * end.Y));
         }
+        double left = 0;
+        for (int i = 1; i < points.Count; i++) left += (points[i] - points[i - 1]).Length;
+        left *= Math.Min(1, grow);
         var path = new StreamGeometry();
-        int steps = 24;
+        var tip = dot;
+        var dir = new Vector(0, 0);
         using (var g = path.Open())
         {
-            g.BeginFigure(from, false, false);
-            for (int i = 1; i <= steps; i++) g.LineTo(At(grow * i / steps), true, true);
+            g.BeginFigure(dot, false, false);
+            for (int i = 1; i < points.Count && left > 0; i++)
+            {
+                var step = points[i] - points[i - 1];
+                double length = step.Length;
+                if (length < 1e-6) continue;
+                dir = step;
+                tip = length <= left ? points[i] : points[i - 1] + step * (left / length);
+                left -= length;
+                g.LineTo(tip, true, true);
+            }
         }
+        // Lines no thinner than reads, however small the diagram.
+        double w = U * Math.Max(0.6, z);
         var colour = bright ? Amber : Color.FromRgb(0x93, 0xC5, 0xFD);
-        dc.DrawGeometry(null, new Pen(new SolidColorBrush(colour), 2.6 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, path);
-        var tip = At(grow);
-        var back = At(Math.Max(0, grow - 0.04));
-        var dir = tip - back;
+        dc.DrawGeometry(null, new Pen(new SolidColorBrush(colour), 2.6 * w) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, path);
         if (dir.Length < 0.001) return;
         dir.Normalize();
         var side = new Vector(-dir.Y, dir.X);
@@ -491,23 +647,24 @@ public sealed partial class CompositionRenderer
         using (var g = head.Open())
         {
             g.BeginFigure(tip, true, true);
-            g.LineTo(tip - dir * 14 * U + side * 7 * U, true, true);
-            g.LineTo(tip - dir * 14 * U - side * 7 * U, true, true);
+            g.LineTo(tip - dir * 14 * w + side * 7 * w, true, true);
+            g.LineTo(tip - dir * 14 * w - side * 7 * w, true, true);
         }
         dc.DrawGeometry(new SolidColorBrush(colour), null, head);
     }
 
-    /// <summary>Code beside a diagram: a small dark editor with the line just run marked.</summary>
-    private Rect DrawCodeBeside(DrawingContext dc, Scene s, Rect box, int? line, double since)
+    /// <summary>
+    /// Code beside a diagram: a small dark editor with the line just run marked, its text <paramref name="size"/> high
+    /// (the box was made to hold it at that size).
+    /// </summary>
+    private Rect DrawCodeBeside(DrawingContext dc, Scene s, Rect box, int? line, double since, double size)
     {
         var lines = CompositionTimeline.CodeLines(s);
-        int longest = Math.Max(20, lines.Max(l => l.Length) + 4);
-        double size = Math.Max(12 * U, Math.Min(30 * U, Math.Min((box.Height - 60 * U) / (lines.Length * 1.5), (box.Width - 40 * U) / (longest * 0.6))));
         double lineH = size * 1.5;
-        double h = Math.Min(box.Height, lines.Length * lineH + 50 * U);
+        double h = Math.Min(box.Height, lines.Length * lineH + 2 * size);
         var panel = new Rect(box.X, box.Y + (box.Height - h) / 2, box.Width, h);
         dc.DrawRoundedRectangle(new SolidColorBrush(CodeBack), new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, 8 * U, 8 * U);
-        double top = panel.Y + 25 * U, x = panel.X + 20 * U + size * 0.6 * 3;
+        double top = panel.Y + size, x = panel.X + 0.8 * size + size * 0.6 * 3;
         if (line is { } n && n >= 1 && n <= lines.Length)
             DrawLineMark(dc, new Rect(panel.X + 4 * U, top + (n - 1) * lineH - size * 0.15, panel.Width - 8 * U, lineH), _poster ? 1 : Math.Clamp(since / 0.25, 0, 1), false);
         var keywords = Keywords(s.Language);
@@ -624,13 +781,7 @@ public sealed partial class CompositionRenderer
                 : VideoPlan.Ease(Math.Clamp((elapsed + 0.5) / 0.4, 0, 1)) * Math.Clamp((mark.Seconds + 1.2 - elapsed) / 0.4, 0, 1);
             if (appear <= 0) continue;
             bool middle = mark.Place == TextPlace.Center;
-            double r = middle ? 150 * U : 74 * U;
-            double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : 60 * U);
-            var centre = middle
-                ? new Point(_width / 2, (SafeTop + bottom) / 2 - 20 * U)
-                : mark.Place is TextPlace.Top or TextPlace.TopRight
-                    ? new Point(SafeRight - 60 * U - r, TopMargin(44 * U) + r)
-                    : new Point(SafeRight - 60 * U - r, bottom - r - 56 * U);
+            var (centre, r, labelWidth, labelSize) = CountdownSpot(mark);
             if (middle)
             {
                 // Over the middle of the screen: the picture dims a little behind it, so the ring reads.
@@ -638,8 +789,182 @@ public sealed partial class CompositionRenderer
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x05, 0x08, 0x10)), null, new Rect(0, 0, _width, _height));
                 dc.Pop();
             }
-            DrawCountdownRing(dc, mark.Seconds, _poster ? -1 : elapsed, mark.Label, centre, r, appear, middle ? _width * 0.6 : 420 * U, middle ? 30 * U : 24 * U);
+            DrawCountdownRing(dc, mark.Seconds, _poster ? -1 : elapsed, mark.Label, centre, r, appear, labelWidth, labelSize);
         }
+    }
+
+    /// <summary>
+    /// Where a countdown's ring goes and how large, and the column its words take under it. A ring in a corner keeps
+    /// its words to its own narrow column (two lines at most), so the room it takes is small and known before it shows.
+    /// </summary>
+    private (Point Centre, double R, double LabelWidth, double LabelSize) CountdownSpot(CompositionTimeline.CountdownMark mark)
+    {
+        double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : 60 * U);
+        if (mark.Place == TextPlace.Center) return (new Point(_width / 2, (SafeTop + bottom) / 2 - 20 * U), 150 * U, _width * 0.6, 30 * U);
+        double r = 74 * U, column = 252 * U, size = 24 * U, x = SafeRight - 40 * U - column / 2;
+        if (mark.Place is TextPlace.Top or TextPlace.TopRight) return (new Point(x, TopMargin(44 * U) + r), r, column, size);
+        // At the bottom: high enough for its words, on one line or two, to end above the captions.
+        return (new Point(x, bottom - 12 * U - CountdownWordsHeight(mark, column, size) - 1.22 * r), r, column, size);
+    }
+
+    /// <summary>The most room a countdown's words take: its own, or each of the words it shows as it runs.</summary>
+    private double CountdownWordsHeight(CompositionTimeline.CountdownMark mark, double width, double size) =>
+        (mark.Label is { Length: > 0 } own ? new[] { own } : new[] { "Get ready to think", "Think it through", "Answer next" })
+            .Max(w => Text(w, size, Brushes.White, SemiBold, width, 2).Height);
+
+    /// <summary>What a countdown in a corner covers while it shows: its ring as it pulses, and its words on their band.</summary>
+    private Rect CountdownRoom(CompositionTimeline.CountdownMark mark)
+    {
+        var (centre, r, column, size) = CountdownSpot(mark);
+        double top = centre.Y - r * 1.12, bottom = centre.Y + r * 1.22 + CountdownWordsHeight(mark, column, size) + 4 * U;
+        return new Rect(centre.X - column / 2 - 14 * U, top, column + 28 * U, bottom - top);
+    }
+
+    // ------------------------------------------------------------------ room kept for labels
+
+    private readonly Dictionary<int, Rect> _lessonAreas = new();
+
+    /// <summary>
+    /// Where a code, console, memory or diagram scene draws: the content area, less the room taken by the key-term
+    /// labels and a countdown in a corner that show over it, so neither covers a window's title or its text. Worked out
+    /// once for the whole scene, so the window never jumps when a label comes or goes, and only when what the scene
+    /// holds would run under one; the room is taken from the side that leaves the content largest. Scenes in a row
+    /// that show the same window (one file with different lines marked) keep the room any of them needs, so the
+    /// window stays still from one to the next.
+    /// </summary>
+    private Rect LessonArea(int index)
+    {
+        if (_lessonAreas.TryGetValue(index, out var known)) return known;
+        var s = C.Scenes[index];
+        var area = ContentArea();
+        var rooms = new List<Rect>();
+        foreach (int i in SameWindow(index))
+        {
+            rooms.Add(TermRoom(i));
+            rooms.AddRange(_timeline.Countdowns(i).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom));
+        }
+        foreach (var room in rooms.Where(r => !r.IsEmpty))
+        {
+            var clear = room;
+            clear.Inflate(24 * U, 24 * U);
+            if (!Held(index, s, area).IntersectsWith(clear)) continue;
+            double midX = area.X + area.Width / 2, midY = area.Y + area.Height / 2;
+            var ways = new List<Rect>();
+            if (clear.Y <= midY && clear.Bottom < area.Bottom) ways.Add(new Rect(area.X, clear.Bottom, area.Width, area.Bottom - clear.Bottom));
+            if (clear.Bottom >= midY && clear.Y > area.Y) ways.Add(new Rect(area.X, area.Y, area.Width, clear.Y - area.Y));
+            if (clear.X <= midX && clear.Right < area.Right) ways.Add(new Rect(clear.Right, area.Y, area.Right - clear.Right, area.Height));
+            if (clear.Right >= midX && clear.X > area.X) ways.Add(new Rect(area.X, area.Y, clear.X - area.X, area.Height));
+            // Never so little room that the content is lost: then it stays, under the label for a moment.
+            ways.RemoveAll(w => w.Width < area.Width * 0.45 || w.Height < area.Height * 0.45);
+            if (ways.Count > 0) area = ways.MaxBy(w => Fill(index, s, w));
+        }
+        return _lessonAreas[index] = Centred(index, s, area, ContentArea(), rooms);
+    }
+
+    /// <summary>
+    /// Content moved aside for a label, brought back toward the middle of the whole room as far as it can go without
+    /// running under one: a window that only needed to clear a label at the left is not left off to the right.
+    /// </summary>
+    private Rect Centred(int index, Scene s, Rect area, Rect whole, List<Rect> rooms)
+    {
+        if (area == whole) return area;
+        var held = Held(index, s, area);
+        if (held == area) return area;   // content that fills its room (a console, a diagram) stays where it was put
+        var toMiddle = new Vector(whole.X + whole.Width / 2 - (held.X + held.Width / 2), whole.Y + whole.Height / 2 - (held.Y + held.Height / 2));
+        // Only along the side given up: back across the room taken, not into the room kept.
+        if (area.Width >= whole.Width - 0.5) toMiddle.X = 0;
+        if (area.Height >= whole.Height - 0.5) toMiddle.Y = 0;
+        for (double t = 1; t > 0.001; t -= 0.05)
+        {
+            var moved = held;
+            moved.Offset(toMiddle * t);
+            bool inside = moved.Left >= whole.Left - 0.5 && moved.Right <= whole.Right + 0.5 && moved.Top >= whole.Top - 0.5 && moved.Bottom <= whole.Bottom + 0.5;
+            bool clear = rooms.Where(r => !r.IsEmpty).All(r => { var c = r; c.Inflate(24 * U, 24 * U); return !moved.IntersectsWith(c); });
+            if (inside && clear) return Rect.Offset(area, toMiddle * t);
+        }
+        return area;
+    }
+
+    /// <summary>
+    /// The scenes in a row with <paramref name="index"/> that show the same window: code or a console of one title
+    /// (and a picture beside the code in all or none). Other scenes stand alone.
+    /// </summary>
+    private IEnumerable<int> SameWindow(int index)
+    {
+        var s = C.Scenes[index];
+        bool Same(int i) => i >= 0 && i < C.Scenes.Count && C.Scenes[i] is var o && o.Kind == s.Kind && s.Kind is SceneKind.Code or SceneKind.Terminal
+            && string.Equals(o.Title, s.Title, StringComparison.Ordinal) && string.IsNullOrEmpty(o.Image) == string.IsNullOrEmpty(s.Image);
+        int first = index, last = index;
+        while (Same(first - 1)) first--;
+        while (Same(last + 1)) last++;
+        return Enumerable.Range(first, last - first + 1);
+    }
+
+    /// <summary>What a scene's content covers when drawn in <paramref name="area"/>: a code window or a memory diagram only where it is, the rest all of it.</summary>
+    private Rect Held(int index, Scene s, Rect area)
+    {
+        switch (s.Kind)
+        {
+            case SceneKind.Code:
+                var (panel, _, picture, _) = CodeWindowIn(index, s, area);
+                if (!picture.IsEmpty && picture.Width > 0) panel.Union(picture);
+                return panel;
+            case SceneKind.Memory when s.Steps.Count > 0:
+                return LayOutMemory(MemoryOf(s).Needs, area).Bounds;
+            default:
+                return area;
+        }
+    }
+
+    /// <summary>How large a scene's content is in <paramref name="area"/>, to choose between ways round a label: a code window's text size, a memory diagram's scale, else the room itself.</summary>
+    private double Fill(int index, Scene s, Rect area) => s.Kind switch
+    {
+        SceneKind.Code => CodeWindowIn(index, s, area).Size,
+        SceneKind.Memory when s.Steps.Count > 0 => LayOutMemory(MemoryOf(s).Needs, area).K,
+        _ => area.Width * area.Height,
+    };
+
+    /// <summary>For checks: where a lesson scene draws, the rooms its labels take, what its content covers, and (for a memory scene) its scale.</summary>
+    internal (Rect Area, Rect Terms, IReadOnlyList<Rect> Countdowns, Rect Held, double Scale) RoomsOf(int index)
+    {
+        var s = C.Scenes[index];
+        var area = LessonArea(index);
+        return (area, TermRoom(index), _timeline.Countdowns(index).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom).ToList(),
+            Held(index, s, area), s.Kind == SceneKind.Memory && s.Steps.Count > 0 ? LayOutMemory(MemoryOf(s).Needs, area).K : 1);
+    }
+
+    /// <summary>The room the key-term labels take over a scene: at the most that show at once (empty when none shows).</summary>
+    private Rect TermRoom(int index)
+    {
+        if (C.Terms is not { Count: > 0 }) return Rect.Empty;
+        double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
+        var shown = _timeline.TermTimes().Where(x => x.At is { } at && at < end && at + KeyTerms.ShowSeconds > start).Select(x => (x.Term, At: x.At!.Value)).ToList();
+        var room = Rect.Empty;
+        foreach (var (_, at) in shown)
+        {
+            double when = Math.Clamp(at, start, end);
+            var together = shown.Where(x => x.At <= when && when < x.At + KeyTerms.ShowSeconds).Select(x => TermLabel(x.Term).Box).ToList();
+            if (together.Count == 0) continue;
+            // From where a label slides in from to where it stops, as wide as the widest.
+            room.Union(new Rect(16 * U, TermsTop(when, index), 24 * U + together.Max(b => b.Width), together.Sum(b => b.Height) + 12 * U * (together.Count - 1)));
+        }
+        return room;
+    }
+
+    /// <summary>A key term's label: the term, what it means, and the size of the box they sit in.</summary>
+    private (FormattedText Name, FormattedText Meaning, Size Box) TermLabel(KeyTerm term)
+    {
+        var name = Text(term.Term, 30 * U, Brushes.White, Bold, 560 * U, 1);
+        var meaning = Text(term.Meaning, 23 * U, new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)), Regular, 560 * U, 2);
+        double pad = 16 * U, bar = 6 * U;
+        return (name, meaning, new Size(bar + pad * 2 + Math.Max(name.Width, meaning.Width), pad * 1.6 + name.Height + meaning.Height));
+    }
+
+    /// <summary>Where the first key-term label sits at <paramref name="time"/>: below the chapter sign when one shows, and below the scene's own tag.</summary>
+    private double TermsTop(double time, int scene)
+    {
+        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
+        return TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
     }
 
     /// <summary>
@@ -709,18 +1034,16 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawTerms(DrawingContext dc, double time, int scene)
     {
-        // Below the chapter sign when one is showing (the same room the content leaves for it), else near the top.
-        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
-        double y = TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
+        // Below the chapter sign when one is showing, else near the top; a code, console, memory or diagram scene keeps
+        // this room clear (see LessonArea).
+        double y = TermsTop(time, scene);
         foreach (var (term, since) in _timeline.TermsAt(time))
         {
             double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((KeyTerms.ShowSeconds - since) / 0.35, 0, 1);
             if (a <= 0) continue;
-            var name = Text(term.Term, 30 * U, Brushes.White, Bold, 560 * U, 1);
-            var meaning = Text(term.Meaning, 23 * U, new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)), Regular, 560 * U, 2);
+            var (name, meaning, size) = TermLabel(term);
             double pad = 16 * U, bar = 6 * U;
-            var box = new Rect(40 * U - (1 - VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1))) * 24 * U, y,
-                bar + pad * 2 + Math.Max(name.Width, meaning.Width), pad * 1.6 + name.Height + meaning.Height);
+            var box = new Rect(40 * U - (1 - VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1))) * 24 * U, y, size.Width, size.Height);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, box, 12 * U, 12 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X, box.Y, bar, box.Height), 3 * U, 3 * U);
