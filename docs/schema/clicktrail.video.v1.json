@@ -23,6 +23,7 @@
         "describer": { "type": "string", "description": "The voice that reads the scenes' descriptions on the audio-description sound track; the narration's voice when not given." },
         "pause": { "type": "number", "minimum": 0, "default": 0.6 },
         "pace": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "description": "Speaking speed (0.9 is a little slower)." },
+        "wordsPerMinute": { "type": "number", "minimum": 80, "maximum": 250, "description": "The narration's target speed: check_video notes scenes far from it, with the pace that would bring them there (150 is a calm teaching pace)." },
         "recordings": { "type": "string", "description": "A folder of your own narration: scene-01.m4a, scene-02.wav, … replace the computer voice for those scenes." },
         "loudness": { "type": "boolean", "default": true, "description": "Bring every scene's speech to the same level and the whole sound to the loudness video sites expect. false: your own recordings are used at the level they were made (for finished voice files)." },
         "clickSounds": { "type": "boolean", "default": true },
@@ -146,6 +147,27 @@
         }
       }
     },
+    "coldOpen": {
+      "type": "object",
+      "description": "The best moment shown first as a hook, then the intro: a clip of one scene, labelled \"Coming up\".",
+      "required": ["scene"],
+      "properties": {
+        "scene": { "type": "integer", "minimum": 1, "description": "The scene to show (counted from 1)." },
+        "from": { "type": "number", "minimum": 0, "default": 0, "description": "Where in the scene's action to start (seconds)." },
+        "seconds": { "type": "number", "minimum": 1, "maximum": 30, "default": 5 },
+        "narration": { "type": "boolean", "default": false, "description": "Keep the scene's words (only with \"from\": 0); otherwise the action and the music alone." },
+        "label": { "type": "string", "description": "The tag in the corner; \"Coming up\" when not given, \"\" for none." }
+      }
+    },
+    "recap": {
+      "type": "object",
+      "description": "A recap card before the closing card: the chapter names, one at a time.",
+      "properties": {
+        "title": { "type": "string", "default": "What you learned" },
+        "say": { "type": "boolean", "default": false, "description": "Say the list aloud in the video's voice." },
+        "pointSeconds": { "type": "number", "minimum": 0.4, "maximum": 5, "default": 1.2 }
+      }
+    },
     "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } }
   },
   "$defs": {
@@ -188,6 +210,7 @@
           }
         },
         "captionPlace": { "enum": ["bottom", "top", "auto"], "default": "bottom", "description": "Where the captions sit. top: screens leave room above instead. auto: screens fill the room captions would keep, and each scene's captions sit at the bottom or top, whichever covers less of what it points at." },
+        "cutsOnBeat": { "type": "boolean", "default": false, "description": "Each cut lands on a beat of the music (a music style's beat, or your own music's, found by listening); scenes get a little longer, less than a beat, where needed." },
         "soundCues": { "type": "boolean", "default": false, "description": "Caption the sounds that matter for viewers who cannot hear: music starting, changing or stopping, typing, effects, a countdown, clicks heard while nobody speaks." },
         "readableFont": { "type": "boolean", "default": false },
         "hand": { "type": "boolean", "default": true, "description": "The pointer as a person's hand moves it: it stays on the screen, carries on from scene to scene, glides on gentle curves, clicks and draws. false: each pointer overlay appears, slides straight and disappears at its end." },
@@ -294,6 +317,48 @@
         "chapter": { "type": "string", "description": "Starts a chapter with this name; when any scene names one, only those start chapters." },
         "caption": { "type": "string" },
         "captionPlace": { "enum": ["bottom", "top", "auto"], "description": "Where this scene's narration captions sit, instead of the canvas's choice." },
+        "voiceEarly": { "type": "number", "minimum": 0, "maximum": 5, "description": "A J-cut: this scene's voice starts this many seconds before its picture, over the end of the scene before." },
+        "voiceCarry": { "type": "number", "minimum": 0, "maximum": 5, "description": "An L-cut: this scene's voice carries on this many seconds over the next scene's picture." },
+        "punchIn": {
+          "type": "object",
+          "description": "The picture jumps closer on a cut, hiding a jump within the same shot (use with \"transition\": \"cut\" on a scene that carries on from the same screen).",
+          "properties": {
+            "scale": { "type": "number", "minimum": 1.02, "maximum": 2, "default": 1.15 },
+            "at": { "type": "number", "minimum": 0, "default": 0, "description": "When, in seconds of the scene's action (0: on the cut)." },
+            "x": { "type": "number", "description": "What to keep in the middle, in screenshot pixels; the click or focus when not given." },
+            "y": { "type": "number" }
+          }
+        },
+        "freezes": {
+          "type": "array",
+          "description": "The picture stops while a call-out explains, then plays on. Times of overlays, zooms and the hand are of the action: a freeze moves everything after it later.",
+          "items": {
+            "type": "object",
+            "required": ["at"],
+            "properties": {
+              "at": { "type": "number", "minimum": 0 },
+              "seconds": { "type": "number", "minimum": 0.3, "maximum": 30, "default": 3 },
+              "text": { "type": "string", "maxLength": 160, "description": "What the call-out says." },
+              "x": { "type": "number", "description": "What the call-out points at, in screenshot pixels; low in the middle when not given." },
+              "y": { "type": "number" }
+            }
+          }
+        },
+        "speedUps": {
+          "type": "array",
+          "description": "Stretches of the action played faster, easing into and out of the speed, with a small badge. The narration keeps its own speed.",
+          "items": {
+            "type": "object",
+            "required": ["start", "end"],
+            "properties": {
+              "start": { "type": "number", "minimum": 0 },
+              "end": { "type": "number" },
+              "rate": { "type": "number", "minimum": 1.1, "maximum": 16, "default": 4 },
+              "ramp": { "type": "number", "minimum": 0, "maximum": 3, "default": 1, "description": "Seconds of the action spent easing up to speed and back; 0 jumps." },
+              "badge": { "type": "boolean", "default": true }
+            }
+          }
+        },
         "speaker": { "type": "string", "description": "Who speaks this scene: one of the video's \"speakers\"." },
         "description": { "type": "string", "maxLength": 600, "description": "What is on the screen, for viewers who cannot see it: said after the narration on the audio-description sound track (name.described.m4a, and inside the .mp4); the scene waits for it. Also in name.transcript.txt." },
         "translations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The narration in each of the video's \"languages\", by code: { \"fr\": \"Cliquez sur…\" }." },

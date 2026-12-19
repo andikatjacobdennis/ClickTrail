@@ -208,8 +208,8 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawHandBlur(DrawingContext dc, HandTrack hand, HandState now, double local, Func<double, double, Point> map)
     {
-        double shutter = 0.5 / Math.Max(1, C.Canvas.Fps);
-        if (hand.At(local - shutter) is not { } then) return;
+        double shutter = 0.5 / Math.Max(1, C.Canvas.Fps) * _actionRate;
+        if (shutter <= 0 || hand.At(local - shutter) is not { } then) return;
         double distance = (map(now.X, now.Y) - map(then.X, then.Y)).Length;
         if (distance < 6 * U) return;
         int copies = (int)Math.Clamp(Math.Ceiling(distance / (5 * U)), 2, 10);

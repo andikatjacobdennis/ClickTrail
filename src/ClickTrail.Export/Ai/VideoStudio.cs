@@ -7,7 +7,8 @@ using ClickTrail.Core.Video;
 namespace ClickTrail.Export.Ai;
 
 /// <summary>What to make from a composition: a preset for where it is going, another shape, or a short cut from it.</summary>
-public sealed record DeliveryChoice(string? Preset = null, VideoShape? Shape = null, ShortCut? Short = null);
+/// <param name="Teaser">Seconds of each chapter in a teaser made from the chapters; null for the whole video.</param>
+public sealed record DeliveryChoice(string? Preset = null, VideoShape? Shape = null, ShortCut? Short = null, double? Teaser = null);
 
 /// <summary>One video of a rendered playlist: its files.</summary>
 public sealed record PlaylistVideo(int Number, string Title, string Video, string Thumbnail, string Description);
@@ -49,8 +50,38 @@ public sealed class VideoStudio
             if (preset is not null && preset.Id != "short") c = DeliveryPresets.Apply(c, preset);
         }
         else if (preset is not null) c = DeliveryPresets.Apply(c, preset);
+        if (choice.Teaser is { } each) c = Teaser.Cut(c, each, notes);
         if (choice.Shape is { } shape) c = DeliveryPresets.Reshape(c, shape);
         return c;
+    }
+
+    /// <summary>
+    /// What to look at before rendering: the problems to fix, the pace (still pictures, a long intro, silences, places
+    /// for a break, words a minute) and plain language. Narration is timed from its words unless <paramref name="measure"/>
+    /// says to speak it (slower, exact).
+    /// </summary>
+    public string Check(VideoComposition composition, bool measure, CancellationToken ct = default)
+    {
+        var sb = new StringBuilder();
+        var problems = composition.Validate().ToList();
+        if (problems.Count > 0) sb.Append("Problems to fix:\n• ").Append(string.Join("\n• ", problems)).Append("\n\n");
+        var notes = new List<string>();
+        VideoComposition c;
+        try { c = Restructure.Apply(composition, notes); }
+        catch (InvalidDataException ex) { return sb.Append(ex.Message).ToString(); }
+        IReadOnlyDictionary<int, double> spoken = measure && problems.Count == 0
+            ? _composer.NarrationSeconds(c, ct) ?? new Dictionary<int, double>()
+            : Enumerable.Range(0, c.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(c.Scenes[i].Narration))
+                .ToDictionary(i => i, i => Pacing.ReadingSeconds(c.Scenes[i].Narration, c.Voice.WordsPerMinute ?? Pacing.UsualWordsPerMinute) / Math.Clamp(c.Scenes[i].Pace ?? c.Voice.Pace, 0.5, 2));
+        var t = new CompositionTimeline(c, spoken);
+        sb.Append(string.Create(CultureInfo.InvariantCulture, $"Length: about {(int)(t.Duration / 60)} min {(int)(t.Duration % 60)} s, {c.Scenes.Count} scenes"))
+          .Append(measure ? " (narration timed by speaking it).\n" : " (narration timed from its words; measure: true speaks it for exact times).\n");
+        foreach (var n in notes) sb.Append(n).Append("\n");
+        var pacing = Pacing.Check(t);
+        sb.Append(pacing.Count == 0 ? "\nPace: nothing to change.\n" : "\nPace:\n• " + string.Join("\n• ", pacing.Select(p => p.Text)) + "\n");
+        var plain = PlainLanguage.Check(c);
+        sb.Append(plain.Count == 0 ? "\nPlain language: nothing to change.\n" : "\nPlain language:\n• " + string.Join("\n• ", plain.Select(p => p.Text)) + "\n");
+        return sb.ToString();
     }
 
     /// <summary>Renders one composition to an .mp4 (with chapters, subtitles, description times and its .video.json beside it) or a .wav.</summary>

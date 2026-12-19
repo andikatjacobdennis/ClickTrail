@@ -180,6 +180,9 @@ public static class Shorts
         if (composition.Scenes.Count == 0) throw new InvalidDataException("The video has no scenes to cut a short from.");
         var (first, last) = Pick(composition, cut, spoken);
         var c = DeliveryPresets.Apply(composition, DeliveryPresets.Find("short")!);
+        // A hook and a recap belong to the long video: their scene numbers mean nothing in the short.
+        c.ColdOpen = null;
+        c.Recap = null;
         var timeline = new CompositionTimeline(composition, Seconds(composition, spoken));
         // The chapter the first scene sits in carries on into the short.
         string? chapter = timeline.ChapterAt(timeline.Starts[first] + 0.01) is { } at ? at.Label : null;

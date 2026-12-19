@@ -258,6 +258,14 @@ and any AI assistant can write them for it.
   and an **audio description** track says what is on the screen. Beside the MP4: `.srt`, styled `.vtt`, `.ttml`, a
   plain `.transcript.txt`, and each language's `.m4a` with its captions. Captions that go by **too fast to read**
   are flagged.
+* **Cutting and pacing**: **J-cuts and L-cuts** (a voice starting over the picture before, or carrying on over the
+  next), **freeze frames** with a call-out while the words explain, **speed-ups** that ease in and out with a small
+  badge, **punch-ins** that hide a jump in the same shot, and **cuts on the beat** of the music (found by listening
+  when it is your own). A **cold open** shows the best moment first, a **recap card** lists the chapters, and a
+  **teaser** is cut from the chapters. Before rendering, a **check** points out pictures that stay still too long, a
+  long intro, silences, stretches with nothing new, narration far from your **words-a-minute** target, long sentences,
+  words with a plainer form and idioms. A **rough cut** is made from a written script, and narration you record
+  yourself can be done **a sentence at a time with retakes**, keeping the clearest take.
 * **Playlists** (schema [`clicktrail.playlist.v1`](docs/schema/clicktrail.playlist.v1.json)): many videos sharing
   a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
   the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,
@@ -322,7 +330,9 @@ ClickTrail renders them.
   Tools: `list_recordings` (recent projects, or a folder), `get_recording` (JSON or Markdown), `search_steps`,
   `get_step_screenshot` and `read_screen_text` (the text in a screenshot, such as code). For videos:
   `get_video_guide` (the workflow, format, recipes, personas, templates and voices — read first), `list_personas`,
-  `list_templates`, `save_template`, `list_voices`, `draft_video`, `render_video` and `render_playlist`. Recordings
+  `list_templates`, `save_template`, `list_voices`, `draft_video`, `check_video` (problems, length, pace and plain
+  language before rendering), `rough_cut` (a first composition from a written script), `render_video` and
+  `render_playlist`. Recordings
   are only read; videos are written only where the assistant asks, as .mp4 or .wav, never over a file unless told. Texts are always masked, and a screenshot is only sent after its text was
   read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
   `--allow-unchecked-screenshots` to send screenshots on computers without text recognition).

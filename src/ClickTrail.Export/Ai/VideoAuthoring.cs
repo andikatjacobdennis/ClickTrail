@@ -33,7 +33,9 @@ public static class VideoAuthoring
                (schema clicktrail.playlist.v1). Put shared settings in the playlist's "defaults".
             4. Write all narration in the chosen persona's voice (below). The narration is the script: every scene's
                "narration" is spoken over it, and the scene lasts until it has been said.
-            5. Render with render_video or render_playlist. If ClickTrail reports problems, fix exactly those and render
+            5. Check it with check_video (problems, length, pace and plain language, without rendering) and act on what
+               it says. From a written script, rough_cut makes a first composition to start from.
+            6. Render with render_video or render_playlist. If ClickTrail reports problems, fix exactly those and render
                again.
 
             ## A shape that teaches why
@@ -169,6 +171,26 @@ public static class VideoAuthoring
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star. fix (below) on the presenter: { "key": "green" } makes
               the green screen behind a person see-through.
+            - Cutting and pacing:
+              - voiceEarly (a J-cut: the scene's voice starts this many seconds, up to 5, over the end of the scene
+                before) and voiceCarry (an L-cut: the voice carries on over the next scene's picture). Captions follow
+                the voice.
+              - freezes [{ at, seconds, text, x, y }]: the picture stops with a call-out pointing at x, y while the words
+                explain, then plays on. speedUps [{ start, end, rate (4), ramp (1 s of easing), badge }]: dull stretches
+                (typing, waiting, a long drag) played faster, easing in and out, with a small "4×" badge. Times of
+                overlays, zooms and the hand stay times of the action: a freeze moves everything after it later.
+              - punchIn { scale (1.15), at, x, y }: a jump closer on a cut, to hide a jump within the same shot.
+              - canvas.cutsOnBeat: every cut on a beat of the music (a style's beat, or your own music's, found by
+                listening; scenes grow by less than a beat).
+              - coldOpen { scene, from, seconds (5), narration, label }: that moment first, as a hook ("Coming up"), then
+                the intro. recap { title, say, pointSeconds }: a card before the closing card listing the chapter names.
+                render_video's teaser (seconds of each chapter) makes a short teaser from the chapters instead.
+              - voice.wordsPerMinute: the pace to aim for (150 is calm teaching); check_video says which scenes are far
+                from it and the "pace" that would fix them. It also flags pictures still for over 12 s, an intro over
+                20 s, silences of over 3 s with nothing new on the screen, stretches of 40 s with nothing new (add a
+                zoom, a picture or a new view), sentences over 22 words, words with a plainer form, and idioms.
+              - Narrating it yourself: record a sentence at a time (scene-02-1.wav, scene-02-2.wav), with retakes
+                (scene-02-1-take2.wav); the clearest take of each is kept, or the one named -best.
             - look (colour and finish), each off unless the user asks for it: preset ("clean", "warm", "cool",
               "cinematic"), exposure (-2 to 2 stops), contrast, saturation and temperature (-1 to 1), cube (a .cube look
               file) with cubeStrength (0 to 1), and for a film feel grain, vignette and lightLeaks (0 to 1; keep them

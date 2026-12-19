@@ -294,7 +294,28 @@ public sealed class McpServer
                     ("first_scene", "integer", "Cut a vertical short from this scene (counted from 1)...", false),
                     ("last_scene", "integer", "...to this one.", false),
                     ("from", "number", "Cut a vertical short from this many seconds into the video...", false),
-                    ("to", "number", "...to this many seconds.", false)),
+                    ("to", "number", "...to this many seconds.", false),
+                    ("teaser", "number", "Make a teaser instead: this many seconds (1.5 to 8) of each chapter, with a title, music and a closing card.", false)),
+            },
+            new JsonObject
+            {
+                ["name"] = "check_video",
+                ["description"] = "Checks a video composition before rendering, without rendering it: the problems to fix, its length, its pace " +
+                                  "(pictures that stay still too long, a long intro, long silences, where a zoom or picture would win attention " +
+                                  "back, words a minute against voice.wordsPerMinute) and plain language (long sentences, words with a plainer " +
+                                  "form, idioms). Use it on every composition before render_video.",
+                ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true),
+                    ("measure", "boolean", "Speak the narration to time it exactly (slower); otherwise it is timed from its words.", false)),
+            },
+            new JsonObject
+            {
+                ["name"] = "rough_cut",
+                ["description"] = "Makes a first composition from a written script: one placeholder scene per paragraph, read in the video's " +
+                                  "voice and timed by reading speed, a title card per heading (# Heading starts a chapter), and opening and " +
+                                  "closing cards. Render it to hear the pace, then replace the placeholders with screens.",
+                ["inputSchema"] = Schema(("script", "string", "The script: paragraphs separated by blank lines; # for headings.", true),
+                    ("title", "string", "The video's title (else the first # heading).", false),
+                    ("words_per_minute", "number", "Reading speed for timing the placeholders (150 when not given).", false)),
             },
             new JsonObject
             {
@@ -411,6 +432,9 @@ public sealed class McpServer
                 "stop_recording" => await RecorderAsync(new[] { "/stop", "/output", CheckedProjectOutput(Required(args, "output")) }, Required(args, "output"), ct).ConfigureAwait(false),
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
                 "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), Delivery(args), ct).ConfigureAwait(false),
+                "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromJson(JsonArgument(args, "composition")), Flag(args, "measure"), ct)),
+                "rough_cut" => Text(Core.Video.RoughCut.FromScript(args["script"]?.GetValue<string>() ?? throw new ArgumentException("\"script\" is required."),
+                    Optional(args, "title"), OptionalNumber(args, "words_per_minute") is { } wpm ? Math.Clamp(wpm, 80, 250) : Core.Video.Pacing.UsualWordsPerMinute).ToJson()),
                 "render_playlist" => await RenderPlaylistAsync(JsonArgument(args, "playlist"), Required(args, "folder"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
                 _ => throw new ArgumentException("Unknown tool: " + name),
             };
@@ -608,7 +632,9 @@ public sealed class McpServer
         var cut = chapter is not null || first is not null || last is not null || from is not null || to is not null
             ? new Core.Video.ShortCut { Chapter = chapter, FirstScene = first, LastScene = last, From = from, To = to }
             : null;
-        return preset is null && shape is null && cut is null ? null : new DeliveryChoice(preset, shape, cut);
+        double? teaser = OptionalNumber(args, "teaser");
+        if (teaser is not null && cut is not null) throw new ArgumentException("Make either a short or a teaser, not both at once.");
+        return preset is null && shape is null && cut is null && teaser is null ? null : new DeliveryChoice(preset, shape, cut, teaser);
     }
 
     private static double? OptionalNumber(JsonObject args, string name) => args[name] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;

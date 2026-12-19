@@ -287,25 +287,25 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
 above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
-Built so far: captions and languages (219–227), the sound group (228–240), the colour and finish group (242–249),
+Built so far: cutting and pacing (168–180, and most of 181), captions and languages (219–227), the sound group (228–240), the colour and finish group (242–249),
 formats and delivery (250–261) and most of speed and reliability (262, 263, 265, 266). Every voice step, look and fix in them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
-168. ⬜ J-cuts and L-cuts: the next scene's voice starts before its picture, or the voice carries on over the next picture
-169. ⬜ Speed ramps: ease into and out of a sped-up stretch instead of a sudden jump in speed
-170. ⬜ Punch-in zoom on a cut, to hide a jump within the same shot
-171. ⬜ Freeze frame with an explanation: the picture stops, a call-out explains, then it plays on
-172. ⬜ Pacing check before rendering: scenes that stay still too long, long intros, long silences
-173. ⬜ Cuts on the beat: scene changes moved to the nearest beat of the music
-174. ⬜ Attention breaks suggested every 20–40 seconds (a zoom, a picture, a new view)
-175. ⬜ Cold open: the best moment shown first as a hook, then the intro
-176. ⬜ A teaser cut made from the chapters
-177. ⬜ Recap card at the end, made from the chapter titles
-178. ⬜ Rough cut from a written script: one placeholder scene per paragraph, timed by reading speed
-179. ⬜ Reading time of each scene and a words-per-minute target for the narration
-180. ⬜ Plain-language check of the narration: long sentences, rare words, idioms
-181. ⬜ Retakes by sentence: record your narration a sentence at a time and keep the best take
+168. ✅ J-cuts and L-cuts: the next scene's voice starts before its picture, or the voice carries on over the next picture (a scene's "voiceEarly" and "voiceCarry", up to 5 s; captions, speaker names and caption files follow the voice)
+169. ✅ Speed ramps: ease into and out of a sped-up stretch instead of a sudden jump in speed (a scene's "speedUps" with rate and ramp, a "4×" badge; clicks, keys, zooms and the hand's blur follow the faster action; the narration keeps its own speed)
+170. ✅ Punch-in zoom on a cut, to hide a jump within the same shot (a scene's "punchIn": scale, moment and what to keep in view)
+171. ✅ Freeze frame with an explanation: the picture stops, a call-out explains, then it plays on (a scene's "freezes": a short flash, the picture dimmed, a pause mark and a call-out pointing at the place; everything after it comes later)
+172. ✅ Pacing check before rendering: scenes that stay still too long, long intros, long silences (check_video, and in the notes of every render; silences with something new on the screen, countdowns, end screens, freezes and speed-ups are not flagged)
+173. ✅ Cuts on the beat: scene changes moved to the nearest beat of the music ("canvas.cutsOnBeat"; exact for the music styles; for your own music the beat is found by listening, which suits music with a steady beat and is approximate where the music fits itself to the video's length)
+174. ✅ Attention breaks suggested every 20–40 seconds (a zoom, a picture, a new view) (check_video names stretches of 40 s with nothing new)
+175. ✅ Cold open: the best moment shown first as a hook, then the intro ("coldOpen": a scene, from where, how long, with or without its words, labelled "Coming up"; your recordings still find their scenes)
+176. ✅ A teaser cut made from the chapters (render_video's "teaser": a few seconds of each chapter's first screen, a title, upbeat music and a closing card)
+177. ✅ Recap card at the end, made from the chapter titles ("recap": the chapter names one at a time, before the closing card, said aloud if asked)
+178. ✅ Rough cut from a written script: one placeholder scene per paragraph, timed by reading speed (the rough_cut tool; headings become chapter cards)
+179. ✅ Reading time of each scene and a words-per-minute target for the narration ("voice.wordsPerMinute"; check_video names scenes far from it and the pace that would fix them)
+180. ✅ Plain-language check of the narration: long sentences, rare words, idioms (sentences over 22 words, a list of words with a plainer form, and common idioms; a word list, not a full grammar check)
+181. 🟡 Retakes by sentence: record your narration a sentence at a time and keep the best take (sentence files and numbered takes in the recordings folder; the clearest is kept, or the one marked -best, and they are joined with a natural gap; the recording script lists the sentence files. Not built: recording the takes inside ClickTrail, which needs the timeline editor)
 
 ### Timeline and editing tools
 

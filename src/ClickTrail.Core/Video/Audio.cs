@@ -360,12 +360,14 @@ public static class CompositionSound
             var scene = c.Scenes[i];
             double start = timeline.Starts[i];
             if (narrations.TryGetValue(i, out var speech))
-                AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + scene.NarrationStart);
+                AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + timeline.VoiceStart(i));
             if (descriptions?.TryGetValue(i, out var description) == true)
                 AddSpeech(Voiced(description.Normalize(), c.Voice, rate), start + timeline.DescriptionStart(i));
             int keyIndex = 0;
             double keys = follow ? KeysPan(timeline, i) : 0;
-            foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), start + at0, keys);
+            // Sounds of the action are heard when it is seen: later after a freeze, closer together when sped up.
+            double Seen(double action) => start + timeline.SeenTime(i, action);
+            foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), Seen(at0), keys);
             // A countdown ticks once a second, like a clock, and a soft chime says time is up.
             if (scene.Countdown is > 0 and var count)
             {
@@ -376,7 +378,7 @@ public static class CompositionSound
             }
             if (c.Voice.Effects)
                 foreach (var (when, effect, pan) in EffectPlaces(timeline, i))
-                    Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, start + when), follow ? pan : 0);
+                    Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, Seen(when)), follow ? pan : 0);
             foreach (var placed in scene.Sounds)
             {
                 float[]? sound = placed.Effect is { Length: > 0 } name
@@ -384,16 +386,16 @@ public static class CompositionSound
                     : placed.File is { Length: > 0 } file && soundFiles?.TryGetValue(file, out var recorded) == true
                         ? Made("file:" + file, () => ToFloat(recorded.Resample(rate).Samples))
                         : null;
-                if (sound is { Length: > 0 }) Add(sound, start + placed.At, placed.Pan ?? 0, placed.Volume);
+                if (sound is { Length: > 0 }) Add(sound, Seen(placed.At), placed.Pan ?? 0, placed.Volume);
             }
             if (!c.Voice.ClickSounds) continue;
             // The mouse is heard at each ripple and each press of the hand (as ClickTimes lists them), from where it is.
             var click = Made("click", () => SoundTrack.Click(c.Voice.ClickVolume));
             foreach (var o in scene.Overlays.Where(o => o.Type == OverlayType.Ripple))
-                Add(click, start + o.Start, follow ? timeline.PanOf(i, o.X) : 0);
+                Add(click, Seen(o.Start), follow ? timeline.PanOf(i, o.X) : 0);
             if (timeline.Hands[i] is { Visible: true } hand)
                 foreach (var press in hand.Presses)
-                    Add(click, start + press, follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
+                    Add(click, Seen(press), follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
         }
         var layer = c.Music ?? new MusicLayer();
         if (MusicPlan(timeline, music, rate, length) is { } bed)
@@ -515,13 +517,18 @@ public static class CompositionSound
         {
             var (from, to, choice) = stretches[s];
             int a = s == 0 ? from : Math.Max(0, from - half), b = s == stretches.Count - 1 ? to : Math.Min(end, to + half);
+            // A style's piece starts a whole number of beats before its first scene, so its beats fall on that
+            // scene's start (and cuts on the beat line up with them).
+            int offset = a;
+            if (choice is not (null or "none") && Beats.OfStyle(choice) is { } beat)
+                offset = from - (int)(Math.Ceiling((from - a) / (beat * rate) - 1e-9) * beat * rate);
             var source = choice switch
             {
                 null => main,
                 "none" => null,
-                _ => MusicFit.Whole(MusicBed.Generate(choice, (b - a) / (double)rate, rate, ending: layer.EndOnTime).Samples),
+                _ => MusicFit.Whole(MusicBed.Generate(choice, (b - offset) / (double)rate, rate, ending: layer.EndOnTime).Samples),
             };
-            pieces[s] = (a, b, source, choice is null ? 0 : a);
+            pieces[s] = (a, b, source, choice is null ? 0 : offset);
         }
         double Weight(int s, int k)
         {

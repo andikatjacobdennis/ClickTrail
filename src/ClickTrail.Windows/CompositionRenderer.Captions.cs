@@ -148,8 +148,10 @@ public sealed partial class CompositionRenderer
     /// The narration as a caption in the picture: large, plain, widely spaced text, at most two short lines, centred,
     /// in the video's caption look, at the bottom (above the progress bar) or the top.
     /// </summary>
-    private void DrawSubtitle(DrawingContext dc, string caption, (double Left, double Right)? presenter, int scene) =>
-        DrawCached(dc, ref _phraseDrawn, (caption, scene, presenter), g => DrawSubtitleNow(g, caption, presenter, scene));
+    /// <param name="scene">The scene showing: where its captions go.</param>
+    /// <param name="voice">The scene whose voice says the words (a neighbour's with J-cuts and L-cuts): who speaks.</param>
+    private void DrawSubtitle(DrawingContext dc, string caption, (double Left, double Right)? presenter, int scene, int voice) =>
+        DrawCached(dc, ref _phraseDrawn, (caption, scene, voice, presenter), g => DrawSubtitleNow(g, caption, presenter, scene, voice));
 
     /// <summary>
     /// A caption stays the same for many frames: it is drawn once, kept, and the same drawing is put in each frame
@@ -170,7 +172,7 @@ public sealed partial class CompositionRenderer
         dc.DrawDrawing(group);
     }
 
-    private void DrawSubtitleNow(DrawingContext dc, string caption, (double Left, double Right)? presenter, int scene)
+    private void DrawSubtitleNow(DrawingContext dc, string caption, (double Left, double Right)? presenter, int scene, int voice)
     {
         var look = Look;
         caption = Cased(caption, look);
@@ -221,7 +223,7 @@ public sealed partial class CompositionRenderer
             dc.DrawRoundedRectangle(new SolidColorBrush(ColourOf(look.Background, Color.FromArgb(0xD9, 0x14, 0x17, 0x1F))), null, box, 12 * U, 12 * U);
         else if (look.Preset == CaptionPreset.Highlight)
             DrawHighlighterBands(dc, t, origin, size, new SolidColorBrush(CaptionMark(look)));
-        DrawSpeaker(dc, scene, box, top);
+        DrawSpeaker(dc, voice, box, top);
         DrawCaptionText(dc, t, origin, emoji, look, size, ink);
     }
 
@@ -304,15 +306,15 @@ public sealed partial class CompositionRenderer
     /// outline, shadow and bold looks with no band, the word being said in the highlight colour; in the highlight look
     /// on bands of that colour, the word being said on a dark pill.
     /// </summary>
-    private void DrawWordCaption(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter, int scene)
+    private void DrawWordCaption(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter, int scene, int voice)
     {
         // The spoken word swells for its first 0.2 s; after that the caption stays the same until the next word.
-        if (caption.SpokenFor < 0.2) { DrawWordCaptionNow(dc, caption, presenter, scene); return; }
-        var key = (string.Join("\u0001", caption.Words.Select(w => w.Text)), caption.Spoken, scene, presenter);
-        DrawCached(dc, ref _wordsDrawn, key, g => DrawWordCaptionNow(g, caption, presenter, scene));
+        if (caption.SpokenFor < 0.2) { DrawWordCaptionNow(dc, caption, presenter, scene, voice); return; }
+        var key = (string.Join("\u0001", caption.Words.Select(w => w.Text)), caption.Spoken, scene, voice, presenter);
+        DrawCached(dc, ref _wordsDrawn, key, g => DrawWordCaptionNow(g, caption, presenter, scene, voice));
     }
 
-    private void DrawWordCaptionNow(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter, int scene)
+    private void DrawWordCaptionNow(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter, int scene, int voice)
     {
         var look = Look;
         bool top = CaptionOnTop(scene);
@@ -356,7 +358,7 @@ public sealed partial class CompositionRenderer
                 dc.DrawRoundedRectangle(band, null, r, size * 0.18, size * 0.18);
             }
         }
-        DrawSpeaker(dc, scene, box, top);
+        DrawSpeaker(dc, voice, box, top);
         Brush? pill = look.Preset switch
         {
             CaptionPreset.Box => new SolidColorBrush(mark),

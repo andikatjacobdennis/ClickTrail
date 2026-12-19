@@ -88,11 +88,17 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var narrations = new Dictionary<int, PcmAudio>();
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
-            if (composition.RecordingFor(i) is not { } file) continue;
-            try { narrations[i] = Cleaned(AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), composition.Voice).SoftCuts(); }
+            if (composition.RecordingParts(i) is not { Count: > 0 } parts) continue;
+            int number = composition.Scenes[i].Number ?? i + 1;
+            try
+            {
+                // One file, or a sentence a file: the best take of each, joined with a short natural gap.
+                var kept = Retakes.Choose(parts, composition.Scenes[i].Narration, file => AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), number, _takeNotes);
+                narrations[i] = Cleaned(Retakes.Join(kept), composition.Voice).SoftCuts();
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                throw new ExportException(ExportError.WriteFailed, $"The recording for scene {i + 1} could not be read ({ex.Message}).");
+                throw new ExportException(ExportError.WriteFailed, $"The recording for scene {number} could not be read ({ex.Message}).");
             }
         }
         var recorded = narrations.Keys.ToHashSet();
@@ -121,6 +127,9 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         }
         return (narrations, recorded);
     }
+
+    /// <summary>Which take was kept of each recording with more than one, for the render's notes.</summary>
+    private readonly List<string> _takeNotes = new();
 
     private static SpeakerLayer? SpeakerOf(VideoComposition c, Scene s) => s.Speaker is { Length: > 0 } name
         ? c.Speakers?.FirstOrDefault(x => string.Equals(x.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) : null;
@@ -204,6 +213,11 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
         if (problems.Count > 0)
             throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
+        // A cold open and a recap card become scenes of their own (each scene keeps its number for your recordings):
+        // first, as everything after counts scenes by their place.
+        var extraNotes = new List<string>();
+        try { composition = Restructure.Apply(composition, extraNotes); }
+        catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
         // The looks are made ready once for every drawer, before the long work: a look file that cannot be used stops
         // the video here, not after the voice is made.
         LookBook? looks = null;
@@ -213,9 +227,10 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
         }
 
+        _takeNotes.Clear();
         var (narrations, recorded) = Narrations(composition, progress, ct);
+        extraNotes.AddRange(_takeNotes.Distinct());
         // The other languages and the descriptions are said first too: scenes last long enough for them as well.
-        var extraNotes = new List<string>();
         var languages = OtherLanguages(composition, progress, extraNotes, ct);
         var descriptions = Descriptions(composition, extraNotes, ct);
         var longest = new Dictionary<int, double>();
@@ -239,15 +254,6 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var sizes = new Dictionary<string, (int Width, int Height)?>(StringComparer.OrdinalIgnoreCase);
         (int Width, int Height)? SizeOf(string? path) => path is null ? null
             : sizes.TryGetValue(path, out var known) ? known : sizes[path] = ImageSize(path);
-        // Where the voice is heard in each narration: captions and subtitles follow it word by word.
-        var voiced = narrations.ToDictionary(n => n.Key, n => SpeechTiming.Voiced(n.Value));
-        var timeline = new CompositionTimeline(composition, seconds, i => composition.Scenes[i] switch
-        {
-            { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
-            { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
-            _ => null,
-        }, voiced, extra);
-
         PcmAudio? music = null;
         if (composition.Music is { File.Length: > 0 } m)
         {
@@ -257,6 +263,21 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 throw new ExportException(ExportError.WriteFailed, "The music could not be read (" + ex.Message + "). Use a 16-bit WAV file.");
             }
         }
+        // Cuts on the beat of your own music: its beat is found from where it gets suddenly louder.
+        (double Origin, double Seconds)? beat = null;
+        if (composition.Canvas.CutsOnBeat && music is not null)
+        {
+            beat = Beats.Find(music);
+            if (beat is null) extraNotes.Add("No steady beat was found in the music, so the cuts are where the scenes end.");
+        }
+        // Where the voice is heard in each narration: captions and subtitles follow it word by word.
+        var voiced = narrations.ToDictionary(n => n.Key, n => SpeechTiming.Voiced(n.Value));
+        var timeline = new CompositionTimeline(composition, seconds, i => composition.Scenes[i] switch
+        {
+            { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
+            { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
+            _ => null,
+        }, voiced, extra, beat);
         // Music in a style is made by the mix itself, to the video's length.
         // Every sound counts: voice, music, clicks, typing keys, a countdown's ticks and the sound effects. A video with
         // none of them gets no sound track at all.
@@ -661,7 +682,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             var samples = audio.Samples;
             int per = Math.Max(1, audio.SampleRate / fps);
-            int first = (int)((timeline.Starts[scene] + timeline.Composition.Scenes[scene].NarrationStart) * fps);
+            int first = (int)Math.Floor((timeline.Starts[scene] + timeline.VoiceStart(scene)) * fps);
             for (int f = 0; f * per < samples.Length; f++)
             {
                 int from = f * per, to = Math.Min(samples.Length, from + per);

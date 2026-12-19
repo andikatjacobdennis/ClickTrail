@@ -303,9 +303,10 @@ public sealed partial class CompositionRenderer : IDisposable
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
             if (C.Canvas.Captions && C.Canvas.CaptionWords)
             {
-                if (_timeline.CaptionWordsAt(time) is { } words) DrawWordCaption(dc, words, PresenterSpan(scene), scene);
+                // With a J-cut or L-cut the words may be the next or the scene before's: their speaker is that scene's.
+                if (_timeline.CaptionWordsAndSceneAt(time) is { } words) DrawWordCaption(dc, (words.Words, words.Spoken, words.SpokenFor), PresenterSpan(scene), scene, words.Scene);
             }
-            else if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene), scene);
+            else if (C.Canvas.Captions && _timeline.CaptionPieceAt(time) is { } caption) DrawSubtitle(dc, caption.Text, PresenterSpan(scene), scene, caption.Scene);
             // A vertical video gets none: video sites draw their own over the bottom of it.
             if (C.Canvas.ProgressBar && _timeline.Duration > 0 && !Vertical)
             {
@@ -486,6 +487,11 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         var s = C.Scenes[index];
         _drawingFix = FixOf(s);
+        // The scene's action runs on its own clock when it is frozen or sped up; the scene's caption keeps the viewer's time.
+        double seen = local;
+        local = _timeline.ActionTime(index, seen);
+        _actionRate = _timeline.Clocks[index]?.Rate(seen) ?? 1;
+        _screenMap = null;
         switch (s.Kind)
         {
             case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
@@ -524,9 +530,86 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
         {
-            double a = Math.Clamp(local / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - local) / 0.3, 0, 1);
+            double a = Math.Clamp(seen / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.3, 0, 1);
             dc.PushOpacity(a);
             DrawCaption(dc, caption);
+            dc.Pop();
+        }
+        if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, clock, seen);
+        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, label, seen, _timeline.Lengths[index]);
+    }
+
+    /// <summary>A small tag at the top left while a clip plays: "Coming up" on a cold open, the chapter in a teaser.</summary>
+    private void DrawSceneLabel(DrawingContext dc, string label, double seen, double length)
+    {
+        double a = Math.Clamp(seen / 0.25, 0, 1) * Math.Clamp((length - seen) / 0.25, 0, 1);
+        if (a <= 0) return;
+        var t = Text(label, 28 * U, Brushes.White, SemiBold, _width * 0.5, 1);
+        double pad = 16 * U, dot = 10 * U;
+        var box = new Rect(40 * U, TopMargin(36 * U), pad + dot + 10 * U + t.Width + pad, t.Height + pad);
+        dc.PushOpacity(a);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
+        dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(box.X + pad + dot / 2, box.Y + box.Height / 2), dot / 2, dot / 2);
+        dc.DrawText(t, new Point(box.X + pad + dot + 10 * U, box.Y + pad / 2));
+        dc.Pop();
+    }
+
+    /// <summary>Where a screenshot pixel is in the frame, for the screen scene being drawn (null for other scenes).</summary>
+    private Func<double, double, Point>? _screenMap;
+    /// <summary>How fast the scene being drawn plays its action (0 frozen, 4 four times faster): a moving hand blurs by as much.</summary>
+    private double _actionRate = 1;
+
+    /// <summary>
+    /// A freeze: a soft flash as the picture stops, the picture dimmed a little, a pause mark, and the call-out
+    /// pointing at its place on the screen. A speed-up: a small badge with how much faster it plays.
+    /// </summary>
+    private void DrawClockMarks(DrawingContext dc, SceneClock clock, double seen)
+    {
+        var whole = new Rect(0, 0, _width, _height);
+        if (clock.FrozenAt(seen) is var (freeze, since))
+        {
+            double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((freeze.Seconds - since) / 0.25, 0, 1);
+            if (since < 0.2) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(80 * (1 - since / 0.2)), 255, 255, 255)), null, whole);
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(56 * a), 0, 0, 0)), null, whole);
+            dc.PushOpacity(a);
+            // Two bars, as on a paused player.
+            double bar = 9 * U, tall = 30 * U, x = SafeRight - 70 * U, y = TopMargin(40 * U);
+            var pill = new Rect(x - 16 * U, y - 12 * U, bar * 2 + 9 * U + 32 * U, tall + 24 * U);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, pill, 12 * U, 12 * U);
+            dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x, y, bar, tall), 2 * U, 2 * U);
+            dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x + bar + 9 * U, y, bar, tall), 2 * U, 2 * U);
+            if (freeze.Text is { Length: > 0 } text)
+            {
+                if (freeze.X is { } fx && freeze.Y is { } fy && _screenMap is { } map) DrawCallout(dc, map(fx, fy), text, Accent);
+                else DrawBanner(dc, new Overlay { Type = OverlayType.Text, Text = text, Place = TextPlace.Bottom }, null);
+            }
+            dc.Pop();
+        }
+        else if (clock.SpeedUpAt(seen) is { Badge: true } up)
+        {
+            // The badge comes in with the speed and goes with it.
+            double a = Math.Clamp((clock.Rate(seen) - 1) / Math.Max(0.1, up.Rate - 1) * 2, 0, 1);
+            if (a <= 0.02) return;
+            var t = Text(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{up.Rate:0.#}×"), 34 * U, Brushes.White, Bold, _width * 0.2, 1);
+            double tri = 16 * U, pad = 16 * U;
+            double w = pad + t.Width + 10 * U + tri * 2 + pad, h = t.Height + pad;
+            var box = new Rect(SafeRight - w - 40 * U, TopMargin(36 * U), w, h);
+            dc.PushOpacity(a);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, h / 2, h / 2);
+            dc.DrawText(t, new Point(box.X + pad, box.Y + pad / 2));
+            // Two arrowheads: fast forward.
+            double ax = box.X + pad + t.Width + 10 * U, cy = box.Y + h / 2;
+            var arrows = new StreamGeometry();
+            using (var g = arrows.Open())
+                for (int k = 0; k < 2; k++)
+                {
+                    double x0 = ax + k * tri;
+                    g.BeginFigure(new Point(x0, cy - tri * 0.7), true, true);
+                    g.LineTo(new Point(x0 + tri, cy), true, false);
+                    g.LineTo(new Point(x0, cy + tri * 0.7), true, false);
+                }
+            arrows.Freeze();
+            dc.DrawGeometry(new SolidColorBrush(Accent), null, arrows);
             dc.Pop();
         }
     }
@@ -1093,6 +1176,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var view = _timeline.Camera(index, local, image.PixelWidth, image.PixelHeight, click, shape);
         double scale = screen.Width / view.Width;
         Point Map(double px, double py) => new(screen.X + (px - view.X) * scale, screen.Y + (py - view.Y) * scale);
+        _screenMap = Map;
 
         dc.PushClip(new RectangleGeometry(screen, radius, radius));
         var placed = new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale);

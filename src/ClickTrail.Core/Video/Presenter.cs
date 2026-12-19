@@ -106,7 +106,7 @@ public sealed class PresenterDirector
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var scene = c.Scenes[i];
-            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, narrationSeconds?.GetValueOrDefault(i), calm);
+            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, narrationSeconds?.GetValueOrDefault(i), calm, timeline.VoiceStart(i));
             foreach (var cue in cues.OrderBy(q => q.Start)) _cues.Add((timeline.Starts[i] + cue.Start, cue));
         }
         _cues.Sort((a, b) => a.At.CompareTo(b.At));
@@ -169,7 +169,8 @@ public sealed class PresenterDirector
     /// Cues chosen from the scene and its narration, when the scene has none of its own. Calm (key moments only): it
     /// stays in its corner and reacts only to words that matter, not to every other sentence.
     /// </summary>
-    public static List<PresenterCue> Auto(Scene scene, int index, double? spokenSeconds, bool calm = false)
+    /// <param name="voiceStart">When the scene's voice starts (seconds into the scene; below 0 for a J-cut); its "narrationStart" when not given.</param>
+    public static List<PresenterCue> Auto(Scene scene, int index, double? spokenSeconds, bool calm = false, double? voiceStart = null)
     {
         var cues = new List<PresenterCue>();
         string what = ((scene.Chapter ?? "") + " " + (scene.Title ?? "") + " " + (scene.Role ?? "")).ToLowerInvariant();
@@ -206,7 +207,7 @@ public sealed class PresenterDirector
         if (!string.IsNullOrWhiteSpace(scene.Narration) && spokenSeconds is > 0)
         {
             var phrases = SpeechPhrasing.Phrases(scene.Narration.Replace("[pause]", " [pause] ", StringComparison.OrdinalIgnoreCase));
-            double total = phrases.Sum(p => p.Text.Length + 1.0), at = scene.NarrationStart;
+            double total = phrases.Sum(p => p.Text.Length + 1.0), at = voiceStart ?? scene.NarrationStart;
             int talkAfter = 0;
             foreach (var (text, _) in phrases)
             {

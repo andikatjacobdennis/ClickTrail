@@ -52,6 +52,10 @@ public sealed class VideoComposition
     public List<SpeakerLayer>? Speakers { get; set; }
     /// <summary>Other languages the narration is spoken in, each as its own sound track (the words from each scene's "translations").</summary>
     public List<LanguageLayer>? Languages { get; set; }
+    /// <summary>The best moment shown first as a hook, then the intro.</summary>
+    public ColdOpen? ColdOpen { get; set; }
+    /// <summary>A recap card before the closing card, made from the chapter titles.</summary>
+    public RecapCard? Recap { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -116,6 +120,10 @@ public sealed class VideoComposition
             s.Points ??= new();
             s.Sounds ??= new();
             s.Sounds.RemoveAll(x => x is null);
+            s.Freezes ??= new();
+            s.Freezes.RemoveAll(x => x is null);
+            s.SpeedUps ??= new();
+            s.SpeedUps.RemoveAll(x => x is null);
             s.Zooms.RemoveAll(z => z is null);
             s.Overlays.RemoveAll(o => o is null);
             s.Nodes.RemoveAll(n => n is null);
@@ -179,6 +187,7 @@ public sealed class VideoComposition
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
         foreach (var problem in CaptionProblems()) yield return problem;
+        foreach (var problem in CuttingProblems()) yield return problem;
         if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
         if (Voice.ClickVolume is < 0 or > 1) yield return "\"voice.clickVolume\" must be between 0 and 1.";
         if (Canvas.CornerRadius is < 0 or > 60) yield return "\"canvas.cornerRadius\" must be 0 to 60 pixels.";
@@ -296,6 +305,69 @@ public sealed class VideoComposition
     }
 
     /// <summary>What is wrong with the captions' look, the speakers, the languages and the descriptions.</summary>
+    /// <summary>J-cuts and L-cuts, punch-ins, freeze frames and speed-ups.</summary>
+    private IEnumerable<string> CuttingProblems()
+    {
+        if (ColdOpen is { } open)
+        {
+            if (open.Scene < 1 || open.Scene > Scenes.Count) yield return $"\"coldOpen.scene\" must be one of the scenes, 1 to {Scenes.Count}.";
+            if (open.From is < 0 or > MaxSceneSeconds) yield return "\"coldOpen.from\" must be 0 to 600 seconds.";
+            if (open.Seconds is < 1 or > 30) yield return "\"coldOpen.seconds\" must be 1 to 30.";
+            if (open.Narration && open.From > 0) yield return "\"coldOpen.narration\" can only be kept when the hook starts at the scene's beginning (\"from\": 0).";
+        }
+        if (Recap is { } recap)
+        {
+            if (recap.PointSeconds is < 0.4 or > 5) yield return "\"recap.pointSeconds\" must be 0.4 to 5.";
+            if (string.IsNullOrWhiteSpace(recap.Title)) yield return "\"recap.title\" needs some words.";
+            if (Scenes.Where(s => s.Chapter is { Length: > 0 }).Select(s => s.Chapter!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() < 2)
+                yield return "\"recap\" is made from the chapter names: give at least two scenes a \"chapter\".";
+        }
+        if (Voice.WordsPerMinute is < 80 or > 250) yield return "\"voice.wordsPerMinute\" must be 80 to 250 (150 is a calm teaching pace).";
+        if (Canvas.CutsOnBeat && Music is null && Scenes.All(s => string.IsNullOrWhiteSpace(s.Music) || MusicLayer.IsNone(s.Music)))
+            yield return "\"canvas.cutsOnBeat\" needs music to follow: add \"music\".";
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            var s = Scenes[i];
+            string at = $"Scene {i + 1}";
+            bool speaks = !string.IsNullOrWhiteSpace(s.Narration);
+            if (s.VoiceEarly is { } early)
+            {
+                if (early is < 0 or > 5) yield return $"{at}: \"voiceEarly\" must be 0 to 5 seconds.";
+                else if (i == 0) yield return $"{at}: the first scene has no scene before it for \"voiceEarly\" to start over.";
+                else if (!speaks) yield return $"{at}: \"voiceEarly\" needs narration to start early.";
+                else if (Scenes[i - 1].VoiceCarry is > 0) yield return $"{at}: the scene before carries its voice over this one, so this voice cannot start early as well.";
+            }
+            if (s.VoiceCarry is { } carry)
+            {
+                if (carry is < 0 or > 5) yield return $"{at}: \"voiceCarry\" must be 0 to 5 seconds.";
+                else if (i == Scenes.Count - 1) yield return $"{at}: the last scene has no scene after it for \"voiceCarry\" to carry over.";
+                else if (!speaks) yield return $"{at}: \"voiceCarry\" needs narration to carry on.";
+            }
+            if (s.PunchIn is { } punch)
+            {
+                if (punch.Scale is < 1.02 or > 2) yield return $"{at}: a punch-in's \"scale\" must be 1.02 to 2 (1.15 is 15 % closer).";
+                if (punch.At is < 0 or > MaxSceneSeconds) yield return $"{at}: a punch-in's \"at\" must be 0 to 600 seconds.";
+            }
+            foreach (var f in s.Freezes)
+            {
+                if (f.At is < 0 or > MaxSceneSeconds) yield return $"{at}: a freeze's \"at\" must be 0 to 600 seconds.";
+                if (f.Seconds is < 0.3 or > 30) yield return $"{at}: a freeze's \"seconds\" must be 0.3 to 30.";
+                if (f.Text is { Length: > 160 }) yield return $"{at}: a freeze's \"text\" is too long for a call-out (160 characters at most).";
+                if (s.SpeedUps.Any(u => f.At > u.Start && f.At < u.End)) yield return $"{at}: a freeze at {f.At:0.##} s falls inside a speed-up.";
+            }
+            if (s.Freezes.GroupBy(f => f.At).Any(g => g.Count() > 1)) yield return $"{at}: two freezes are at the same moment.";
+            var ups = s.SpeedUps.OrderBy(u => u.Start).ToList();
+            for (int k = 0; k < ups.Count; k++)
+            {
+                var u = ups[k];
+                if (u.Start < 0 || u.End > MaxSceneSeconds || u.End <= u.Start) yield return $"{at}: a speed-up needs \"start\" before \"end\", 0 to 600 seconds.";
+                if (u.Rate is < 1.1 or > 16) yield return $"{at}: a speed-up's \"rate\" must be 1.1 to 16 (4 is four times faster).";
+                if (u.Ramp is < 0 or > 3) yield return $"{at}: a speed-up's \"ramp\" must be 0 to 3 seconds.";
+                if (k > 0 && u.Start < ups[k - 1].End) yield return $"{at}: two speed-ups overlap.";
+            }
+        }
+    }
+
     private IEnumerable<string> CaptionProblems()
     {
         if (Canvas.CaptionLook is { } look)
@@ -391,17 +463,21 @@ public sealed class VideoComposition
     }
 
     /// <summary>Your own recording for scene <paramref name="index"/> (0-based): its narrationFile, or scene-NN.wav in the recordings folder.</summary>
-    public string? RecordingFor(int index)
+    public string? RecordingFor(int index) => RecordingParts(index) is { Count: 1 } one && one[0].Takes.Count == 1 ? one[0].Takes[0].Path : null;
+
+    /// <summary>
+    /// Your own recording of scene <paramref name="index"/> (0-based), as the files to join in order: its
+    /// narrationFile; or from the recordings folder scene-NN.wav, or one file a sentence: scene-NN-1.wav,
+    /// scene-NN-2.wav… Several takes of one (scene-NN-2-take2.wav) are compared and the best kept, unless one is
+    /// marked -best. Empty when there is none.
+    /// </summary>
+    public IReadOnlyList<RecordedPart> RecordingParts(int index)
     {
         var s = Scenes[index];
-        if (s.NarrationFile is { Length: > 0 } f && System.IO.File.Exists(f)) return f;
-        if (Voice.Recordings is { Length: > 0 } folder)
-            foreach (var ext in new[] { ".wav", ".m4a", ".mp3", ".wma", ".aac" })
-            {
-                var path = Path.Combine(folder, $"scene-{index + 1:00}{ext}");
-                if (System.IO.File.Exists(path)) return path;
-            }
-        return null;
+        if (s.NoRecording) return Array.Empty<RecordedPart>();
+        if (s.NarrationFile is { Length: > 0 } f && System.IO.File.Exists(f)) return new[] { new RecordedPart(0, new[] { new Take(f, 1, true) }) };
+        if (Voice.Recordings is not { Length: > 0 } folder || !Directory.Exists(folder)) return Array.Empty<RecordedPart>();
+        return Retakes.Find(folder, s.Number ?? index + 1);
     }
 
     /// <summary>What to read for each recording when you narrate the video yourself.</summary>
@@ -410,13 +486,22 @@ public sealed class VideoComposition
         var sb = new System.Text.StringBuilder();
         sb.Append("# Narration script: ").Append(Title ?? "video").Append("\n\n")
           .Append("Record each part as its own file (.m4a from the sound recorder, .wav or .mp3), named as shown, in one folder; then set \"voice\": { \"recordings\": \"that folder\" }.\n")
-          .Append("Pause briefly where you see [pause]. Scenes you do not record are spoken by the computer's voice.\n\n");
+          .Append("Pause briefly where you see [pause]. Scenes you do not record are spoken by the computer's voice.\n")
+          .Append("Or record a sentence at a time: scene-02-1.wav, scene-02-2.wav and so on (the numbers below). Record a sentence\n")
+          .Append("again as scene-02-1-take2.wav: the clearest take is kept (not clipped, not too quiet, the right length), or the\n")
+          .Append("one you name with -best (scene-02-1-take2-best.wav). The sentences are joined with a short natural gap.\n\n");
         for (int i = 0; i < Scenes.Count; i++)
         {
             if (string.IsNullOrWhiteSpace(Scenes[i].Narration)) continue;
-            sb.Append("## scene-").Append((i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture)).Append(".wav");
+            var number = (i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            sb.Append("## scene-").Append(number).Append(".wav");
             if ((Scenes[i].Chapter ?? Scenes[i].Title) is { Length: > 0 } t) sb.Append(" — ").Append(t);
             sb.Append("\n\n").Append(Scenes[i].Narration!.Trim()).Append("\n\n");
+            var sentences = Retakes.Sentences(Scenes[i].Narration);
+            if (sentences.Count > 1)
+                for (int k = 0; k < sentences.Count; k++)
+                    sb.Append("- scene-").Append(number).Append("-").Append(k + 1).Append(".wav: ").Append(sentences[k]).Append("\n");
+            if (sentences.Count > 1) sb.Append("\n");
         }
         return sb.ToString();
     }
@@ -462,6 +547,8 @@ public sealed class CanvasLayer
     /// two short lines at most. Helps viewers with dyslexia, viewers watching without sound, and everyone else.
     /// </summary>
     public bool Captions { get; set; }
+    /// <summary>Each cut lands on a beat of the music: scenes are made a little longer (less than a beat) where needed.</summary>
+    public bool CutsOnBeat { get; set; }
     /// <summary>A small "you are here" sign at the top: the chapter and how far through the lecture it is.</summary>
     public bool Signpost { get; set; }
     /// <summary>How the narration's captions look (box, outline, shadow, highlight or bold; colours, capitals, size). Left out: the box.</summary>
@@ -571,6 +658,8 @@ public sealed class VoiceLayer
     public double Pause { get; set; } = 0.6;
     /// <summary>How fast the voice speaks (1 = its natural pace; 0.85 slower, 1.1 faster). Scenes can set their own.</summary>
     public double Pace { get; set; } = 1;
+    /// <summary>The narration's target speed in words a minute (150 when not given): scenes far from it are noted, with the pace that would bring them there.</summary>
+    public double? WordsPerMinute { get; set; }
     /// <summary>
     /// A folder of your own recordings: scene-01.m4a (or .wav, .mp3), scene-02.m4a, … (numbered by scene). A scene with a recording
     /// uses it instead of the computer's voice; "ClickTrail video script" lists what to read for each file.
@@ -825,8 +914,31 @@ public sealed class Scene
     public string? Description { get; set; }
     /// <summary>The narration in each of the video's other "languages", by language code: {"fr": "Cliquez sur…"}.</summary>
     public Dictionary<string, string>? Translations { get; set; }
+    /// <summary>
+    /// A J-cut: seconds this scene's voice starts before its picture, heard over the end of the scene before (which
+    /// stays on screen long enough for it).
+    /// </summary>
+    public double? VoiceEarly { get; set; }
+    /// <summary>An L-cut: seconds this scene's voice carries on over the next scene's picture (whose own voice waits for it).</summary>
+    public double? VoiceCarry { get; set; }
+    /// <summary>The picture jumps closer on a cut (see <see cref="Video.PunchIn"/>).</summary>
+    public PunchIn? PunchIn { get; set; }
+    /// <summary>Moments where the picture stops while a call-out explains, then plays on (the scene lasts longer by each).</summary>
+    public List<FreezeFrame> Freezes { get; set; } = new();
+    /// <summary>Stretches of the action played faster, easing in and out (the scene is shorter by the time saved).</summary>
+    public List<SpeedUp> SpeedUps { get; set; } = new();
     /// <summary>The scene's shortest length; it grows to fit its narration.</summary>
     public double Seconds { get; set; } = 4;
+    /// <summary>The scene's number in the composition as written (1 = first), kept when a cold open or recap moves it: your recording scene-NN and thumbnails find it by this.</summary>
+    [JsonIgnore] public int? Number { get; set; }
+    /// <summary>Where the scene's action starts (seconds): a cold open or teaser shows a scene from its best moment.</summary>
+    [JsonIgnore] public double? ActionFrom { get; set; }
+    /// <summary>The scene ends here whatever else it holds (a cold open's or teaser's clip).</summary>
+    [JsonIgnore] public double? CutAt { get; set; }
+    /// <summary>A copy of a scene shown without its words: your recording is not used for it.</summary>
+    [JsonIgnore] public bool NoRecording { get; set; }
+    /// <summary>A small tag in the corner while the scene shows ("Coming up", a teaser's chapter).</summary>
+    [JsonIgnore] public string? Label { get; set; }
     /// <summary>How this scene appears after the one before.</summary>
     public TransitionKind Transition { get; set; } = TransitionKind.Fade;
     public List<Zoom> Zooms { get; set; } = new();
@@ -1006,9 +1118,10 @@ public sealed class CompositionTimeline
     /// <param name="screenSize">The size of a scene's screenshot or image (scene index), when known: the pointer's pace and whether it carries on from scene to scene depend on it.</param>
     /// <param name="voiced">Where the voice is heard in each scene's narration (seconds from its start; see <see cref="SpeechTiming.Voiced"/>), when known: captions then follow the voice word by word.</param>
     /// <param name="extra">Speech heard on the other sound tracks (other languages, audio description), which scenes wait for too.</param>
+    /// <param name="musicBeat">Where the beats of the video's own recorded music fall, for cuts on the beat.</param>
     public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null,
         Func<int, (int Width, int Height)?>? screenSize = null, IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? voiced = null,
-        ExtraSpeech? extra = null)
+        ExtraSpeech? extra = null, (double Origin, double Seconds)? musicBeat = null)
     {
         Composition = composition;
         Extra = extra ?? new ExtraSpeech();
@@ -1016,37 +1129,72 @@ public sealed class CompositionTimeline
         _voiced = voiced;
         _screenSize = screenSize;
         Hands = HandTrack.Build(composition, screenSize);
+        var clocks = composition.Scenes.Select(SceneClock.For).ToList();
+        Clocks = clocks;
         var starts = new List<double>();
         var lengths = new List<double>();
-        double t = 0;
+        var voices = new double[composition.Scenes.Count];
+        double t = 0, carried = 0;
+        // Cuts on the beat: the music playing in each scene, and where its piece began (a scene's own style starts
+        // its piece where the run of scenes sharing it starts; the video's own music starts with the video).
+        string? playing = null;
+        double pieceStart = 0;
+        bool Speaks(int i) => narrationSeconds?.ContainsKey(i) == true && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration);
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
             var s = composition.Scenes[i];
-            double length = s.Seconds;
-            if (narrationSeconds?.TryGetValue(i, out var spoken) == true)
-                length = Math.Max(length, s.NarrationStart + spoken + (s.PauseAfter ?? composition.Voice.Pause));
-            // The narration in another language may take longer to say, and a description is said after the narration.
-            if (Extra.Longest?.TryGetValue(i, out var other) == true)
-                length = Math.Max(length, s.NarrationStart + other + (s.PauseAfter ?? composition.Voice.Pause));
+            var clock = clocks[i];
+            // Times of the action (overlays, zooms, the hand) as the viewer sees them, once frozen or sped up.
+            double Seen(double action) => clock?.Seen(action) ?? action;
+            double pause = s.PauseAfter ?? composition.Voice.Pause;
+            // Where the voice starts: before the picture for a J-cut, and never before the voice carried over from the
+            // scene before (an L-cut) has finished and paused.
+            double voice = i > 0 && s.VoiceEarly is > 0 and var early && Speaks(i) ? -early : s.NarrationStart;
+            if (carried > 0) voice = Math.Max(voice, carried);
+            voices[i] = voice;
+            double nextEarly = i + 1 < composition.Scenes.Count && composition.Scenes[i + 1].VoiceEarly is > 0 and var e1 && Speaks(i + 1) ? e1 : 0;
+            double carry = i + 1 < composition.Scenes.Count && s.VoiceCarry is > 0 and var c1 ? c1 : 0;
+            double length = s.Seconds, said = 0;
+            if (narrationSeconds?.TryGetValue(i, out var spoken) == true) said = spoken;
+            // The narration in another language may take longer to say.
+            if (Extra.Longest?.TryGetValue(i, out var other) == true) said = Math.Max(said, other);
+            if (said > 0)
+            {
+                // An L-cut changes the picture while the voice carries on; a J-cut on the next scene keeps this
+                // picture on while the next voice begins; otherwise the scene lasts until its voice ends, then pauses.
+                length = Math.Max(length, carry > 0 ? voice + said - carry : voice + said + pause + nextEarly);
+            }
+            // A description is said after the narration.
             if (Extra.Described?.TryGetValue(i, out var described) == true)
-                length = Math.Max(length, DescriptionAt(s, i, narrationSeconds) + described + (s.PauseAfter ?? composition.Voice.Pause));
+                length = Math.Max(length, DescriptionAt(voice, i, narrationSeconds) + described + pause);
             // Thinking time after the question: the countdown runs after the words, then the scene's pause.
             if (s.Countdown is > 0 and var count)
-                length = Math.Max(length, CountdownAt(s, i, narrationSeconds) + count + (s.PauseAfter ?? composition.Voice.Pause));
+                length = Math.Max(length, CountdownAt(voice, i, narrationSeconds) + count + pause);
             // Overlays and zooms that end later keep the scene going too.
-            foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, e);
-            foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, e + z.Ease);
-            if (s.Reveal && s.TypingSeconds is { } typing) length = Math.Max(length, 0.3 + typing + 1);
-            foreach (var n in s.Nodes) length = Math.Max(length, n.Appear + 1.2);
-            foreach (var d in s.Edges) length = Math.Max(length, d.Appear + 1.2);
-            foreach (var p in s.Points) if (p.Start is { } at) length = Math.Max(length, at + 1.5);
+            foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, Seen(e));
+            foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, Seen(e + z.Ease));
+            if (s.Reveal && s.TypingSeconds is { } typing) length = Math.Max(length, Seen(0.3 + typing) + 1);
+            foreach (var n in s.Nodes) length = Math.Max(length, Seen(n.Appear) + 1.2);
+            foreach (var d in s.Edges) length = Math.Max(length, Seen(d.Appear) + 1.2);
+            foreach (var p in s.Points) if (p.Start is { } at) length = Math.Max(length, Seen(at) + 1.5);
             // The hand finishes its moves, clicks and drawings, with a moment to see the result.
-            if (Hands[i] is { } hand) length = Math.Max(length, hand.Busy + (hand.Strokes.Count > 0 ? 1.2 : 0.6));
+            if (Hands[i] is { } hand) length = Math.Max(length, Seen(hand.Busy) + (hand.Strokes.Count > 0 ? 1.2 : 0.6));
+            // Each freeze plays out whole, with a moment after it.
+            if (clock is not null) foreach (var f in clock.Freezes) length = Math.Max(length, Seen(f.At) + f.Seconds + 0.4);
             if (s.Kind == SceneKind.Card && s.Layout == CardLayout.EndScreen) length = Math.Max(length, EndScreenSeconds);
+            // A clip of a scene (a cold open, a teaser) ends where it is cut.
+            if (s.CutAt is > 0 and var cutAt) length = Math.Min(length, cutAt);
+            string choice = s.Music is { } own && !string.IsNullOrWhiteSpace(own) ? (MusicLayer.IsNone(own) ? "none" : own.Trim().ToLowerInvariant()) : "";
+            if (i == 0 || choice != playing) { playing = choice; pieceStart = t; }
+            if (composition.Canvas.CutsOnBeat && i + 1 < composition.Scenes.Count && BeatOf(composition, choice, pieceStart, musicBeat) is var (origin, beat))
+                length = Beats.Next(t + length, origin, beat) - t;
+            // The voice still to come after the picture changes, and its pause: the next voice waits for both.
+            carried = said > 0 ? Math.Max(0, voice + said + pause - length) : 0;
             starts.Add(t);
             lengths.Add(length);
             t += length;
         }
+        _voices = voices;
         Starts = starts;
         Lengths = lengths;
         Duration = t;
@@ -1074,16 +1222,43 @@ public sealed class CompositionTimeline
     public ExtraSpeech Extra { get; }
 
     /// <summary>When a scene's description is said on the audio-description track (seconds into the scene): just after its narration.</summary>
-    public double DescriptionStart(int scene) => DescriptionAt(Composition.Scenes[scene], scene, NarrationSeconds);
+    public double DescriptionStart(int scene) => DescriptionAt(_voices[scene], scene, NarrationSeconds);
 
-    private static double DescriptionAt(Scene s, int index, IReadOnlyDictionary<int, double>? spoken) =>
-        spoken?.TryGetValue(index, out var n) == true ? s.NarrationStart + n + 0.4 : s.NarrationStart;
+    /// <summary>The beat grid of the music in a scene: its own style's from where its piece began; the video's own from the start.</summary>
+    private static (double Origin, double Seconds)? BeatOf(VideoComposition c, string choice, double pieceStart, (double Origin, double Seconds)? recorded)
+    {
+        if (choice == "none") return null;
+        if (choice.Length > 0) return Beats.OfStyle(choice) is { } own ? (pieceStart, own) : null;
+        if (c.Music is not { } music) return null;
+        if (music.File is { Length: > 0 }) return recorded;
+        return Beats.OfStyle(music.Style) is { } beat ? (0, beat) : null;
+    }
+
+    private static double DescriptionAt(double voice, int index, IReadOnlyDictionary<int, double>? spoken) =>
+        spoken?.TryGetValue(index, out var n) == true ? voice + n + 0.4 : Math.Max(0, voice);
 
     /// <summary>When a scene's countdown starts (seconds into the scene): just after its words end.</summary>
-    public double CountdownStart(int scene) => CountdownAt(Composition.Scenes[scene], scene, NarrationSeconds);
+    public double CountdownStart(int scene) => CountdownAt(_voices[scene], scene, NarrationSeconds);
 
-    private static double CountdownAt(Scene s, int index, IReadOnlyDictionary<int, double>? spoken) =>
-        s.NarrationStart + (spoken?.TryGetValue(index, out var n) == true ? n + 0.3 : 0);
+    private static double CountdownAt(double voice, int index, IReadOnlyDictionary<int, double>? spoken) =>
+        spoken?.TryGetValue(index, out var n) == true ? voice + n + 0.3 : Math.Max(0, voice);
+
+    private readonly double[] _voices;
+
+    /// <summary>
+    /// When a scene's voice starts, in seconds from the scene's start: below 0 for a J-cut (over the scene before),
+    /// later than "narrationStart" after an L-cut from the scene before.
+    /// </summary>
+    public double VoiceStart(int scene) => _voices[scene];
+
+    /// <summary>Each scene's own clock (null where the action plays as it is): freeze frames and speed-ups.</summary>
+    public IReadOnlyList<SceneClock?> Clocks { get; }
+
+    /// <summary>The time of the scene's action (overlays, zooms, the hand) at <paramref name="seen"/> seconds into the scene.</summary>
+    public double ActionTime(int scene, double seen) => Clocks[scene]?.Action(seen) ?? seen;
+
+    /// <summary>When the viewer sees the scene's action at <paramref name="action"/> (seconds into the scene).</summary>
+    public double SeenTime(int scene, double action) => Clocks[scene]?.Seen(action) ?? action;
 
     /// <summary>
     /// The countdown at <paramref name="time"/>: the scene, its whole seconds left and how far through the current
@@ -1103,21 +1278,40 @@ public sealed class CompositionTimeline
     {
         var s = Composition.Scenes[scene];
         if (s.Points[point].Start is { } own) return own;
-        double spoken = NarrationSeconds.TryGetValue(scene, out var n) ? n : Math.Max(1, Lengths[scene] - s.NarrationStart - 1);
-        return s.NarrationStart + 0.4 + spoken * point / Math.Max(1, s.Points.Count);
+        double voice = Math.Max(0, _voices[scene]);
+        double spoken = NarrationSeconds.TryGetValue(scene, out var n) ? n : Math.Max(1, Lengths[scene] - voice - 1);
+        return voice + 0.4 + spoken * point / Math.Max(1, s.Points.Count);
     }
 
     /// <summary>The caption to show at <paramref name="time"/>: the piece of narration being spoken, or null between them.</summary>
-    public string? CaptionAt(double time)
+    public string? CaptionAt(double time) => CaptionPieceAt(time)?.Text;
+
+    /// <summary>The caption to show at <paramref name="time"/> and the scene whose voice says it (with J-cuts and L-cuts, a neighbour's).</summary>
+    public (string Text, int Scene)? CaptionPieceAt(double time)
+    {
+        foreach (var (scene, local) in VoicesAround(time))
+        {
+            List<(string Text, double Start, double End)>? times;
+            // Worked out once per scene: this is asked for every frame.
+            lock (_captionTimes)
+                if (!_captionTimes.TryGetValue(scene, out times)) _captionTimes[scene] = times = CaptionTimes(scene);
+            foreach (var (text, start, end) in times)
+                if (local >= start && local < end) return (text, scene);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The scene showing at <paramref name="time"/>, then its neighbours, each with the time into it: a voice can be
+    /// heard over the scene before (a J-cut) or after (an L-cut). A neighbour's words only match when its voice
+    /// really runs into this scene.
+    /// </summary>
+    private IEnumerable<(int Scene, double Local)> VoicesAround(double time)
     {
         var (scene, local) = At(time);
-        List<(string Text, double Start, double End)>? times;
-        // Worked out once per scene: this is asked for every frame.
-        lock (_captionTimes)
-            if (!_captionTimes.TryGetValue(scene, out times)) _captionTimes[scene] = times = CaptionTimes(scene);
-        foreach (var (text, start, end) in times)
-            if (local >= start && local < end) return text;
-        return null;
+        yield return (scene, local);
+        if (scene + 1 < Starts.Count) yield return (scene + 1, time - Starts[scene + 1]);
+        if (scene > 0) yield return (scene - 1, time - Starts[scene - 1]);
     }
 
     private readonly Dictionary<int, List<(string Text, double Start, double End)>> _captionTimes = new();
@@ -1133,7 +1327,7 @@ public sealed class CompositionTimeline
             return new List<(string, double, double)>();
         // The voice's own timing counts only for the narration it was measured on.
         bool timed = _voiced?.ContainsKey(scene) == true && NarrationSeconds.TryGetValue(scene, out var measured) && measured == spoken;
-        return CaptionFiles.PieceTimes(s.Narration, s.NarrationStart, spoken, timed ? _voiced![scene] : null);
+        return CaptionFiles.PieceTimes(s.Narration, _voices[scene], spoken, timed ? _voiced![scene] : null);
     }
 
     private readonly IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? _voiced;
@@ -1166,7 +1360,7 @@ public sealed class CompositionTimeline
             IReadOnlyList<TimedWord> words = Array.Empty<TimedWord>();
             if (!string.IsNullOrWhiteSpace(s.Narration) && NarrationSeconds.TryGetValue(scene, out var spoken))
                 words = SpeechTiming.Words(s.Narration, spoken, _voiced?.GetValueOrDefault(scene))
-                    .Select(w => w with { Start = w.Start + s.NarrationStart, End = w.End + s.NarrationStart }).ToList();
+                    .Select(w => w with { Start = w.Start + _voices[scene], End = w.End + _voices[scene] }).ToList();
             return _words[scene] = words;
         }
     }
@@ -1175,20 +1369,26 @@ public sealed class CompositionTimeline
     /// The words captions show at <paramref name="time"/> (a few at a time, broken where the sentence breaks) and which
     /// of them is being said (−1 before the first), or null between them.
     /// </summary>
-    public (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor)? CaptionWordsAt(double time)
+    public (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor)? CaptionWordsAt(double time) =>
+        CaptionWordsAndSceneAt(time) is { } w ? (w.Words, w.Spoken, w.SpokenFor) : null;
+
+    /// <summary>As <see cref="CaptionWordsAt"/>, with the scene whose voice says them (with J-cuts and L-cuts, a neighbour's).</summary>
+    public (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor, int Scene)? CaptionWordsAndSceneAt(double time)
     {
-        var (scene, local) = At(time);
-        List<CaptionChunk> chunks;
-        lock (_chunks)
+        foreach (var (scene, local) in VoicesAround(time))
         {
-            if (!_chunks.TryGetValue(scene, out chunks!)) _chunks[scene] = chunks = Chunks(NarrationWords(scene));
-        }
-        foreach (var c in chunks)
-        {
-            if (local < c.Show || local >= c.Hide) continue;
-            int spoken = -1;
-            for (int i = 0; i < c.Words.Count; i++) if (local >= c.Words[i].Start) spoken = i;
-            return (c.Words, spoken, spoken < 0 ? 0 : local - c.Words[spoken].Start);
+            List<CaptionChunk> chunks;
+            lock (_chunks)
+            {
+                if (!_chunks.TryGetValue(scene, out chunks!)) _chunks[scene] = chunks = Chunks(NarrationWords(scene));
+            }
+            foreach (var c in chunks)
+            {
+                if (local < c.Show || local >= c.Hide) continue;
+                int spoken = -1;
+                for (int i = 0; i < c.Words.Count; i++) if (local >= c.Words[i].Start) spoken = i;
+                return (c.Words, spoken, spoken < 0 ? 0 : local - c.Words[spoken].Start, scene);
+            }
         }
         return null;
     }
@@ -1413,6 +1613,13 @@ public sealed class CompositionTimeline
                 : local < end + ease ? VideoPlan.Ease(1 - (local - end) / ease)
                 : 0;
             if (amount > 0) view = ViewRect.Lerp(view, target, amount);
+        }
+        // A punch-in: on its moment the picture jumps closer, around its point (or the scene's focus), and stays there.
+        if (s.PunchIn is { Scale: > 1 } punch && local >= punch.At)
+        {
+            var focus = punch.X is { } px && punch.Y is { } py ? new PixelPoint((int)Math.Round(px), (int)Math.Round(py)) : Focus(scene, full, click);
+            double w = view.Width / punch.Scale, h = view.Height / punch.Scale;
+            view = new ViewRect(Math.Clamp(focus.X - w / 2, view.X, view.X + view.Width - w), Math.Clamp(focus.Y - h / 2, view.Y, view.Y + view.Height - h), w, h);
         }
         return view;
     }

@@ -242,7 +242,7 @@ public static class CaptionFiles
         {
             if (!spoken.TryGetValue(i, out var seconds)) continue;
             bool atTop = (c.Scenes[i].CaptionPlace ?? c.Canvas.CaptionPlace) == CaptionPlace.Top;
-            foreach (var (text, start, end) in PieceTimes(narration(i), c.Scenes[i].NarrationStart, seconds, voiced?.GetValueOrDefault(i)))
+            foreach (var (text, start, end) in PieceTimes(narration(i), t.VoiceStart(i), seconds, voiced?.GetValueOrDefault(i)))
                 list.Add(new CaptionCue(t.Starts[i] + start, t.Starts[i] + end, text, c.Scenes[i].Speaker, atTop, false, i));
         }
         return list;
@@ -594,13 +594,13 @@ public static class SoundCues
 
         // Speech in each scene, so clicks heard under it are left out (the words say what happens).
         bool Speaking(int scene, double local) =>
-            spoken.TryGetValue(scene, out var s) && local >= c.Scenes[scene].NarrationStart - 0.2 && local <= c.Scenes[scene].NarrationStart + s + 0.2;
+            spoken.TryGetValue(scene, out var s) && local >= t.VoiceStart(scene) - 0.2 && local <= t.VoiceStart(scene) + s + 0.2;
         double lastClick = double.MinValue;
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var s = c.Scenes[i];
             double start = t.Starts[i];
-            if (t.KeyTimes(i) is { Count: > 0 } keys) cues.Add((start + keys[0], "[typing]"));
+            if (t.KeyTimes(i) is { Count: > 0 } keys) cues.Add((start + t.SeenTime(i, keys[0]), "[typing]"));
             if (s.Countdown is > 0 and var count)
             {
                 double from = start + t.CountdownStart(i);
@@ -608,9 +608,9 @@ public static class SoundCues
                 cues.Add((from + count, "[chime]"));
             }
             foreach (var placed in s.Sounds)
-                cues.Add((start + placed.At, placed.Effect is { Length: > 0 } name ? EffectLabel(name) : "[sound effect]"));
+                cues.Add((start + t.SeenTime(i, placed.At), placed.Effect is { Length: > 0 } name ? EffectLabel(name) : "[sound effect]"));
             if (!c.Voice.ClickSounds || c.Voice.ClickVolume <= 0) continue;
-            foreach (var at in t.ClickTimes(i).OrderBy(x => x))
+            foreach (var at in t.ClickTimes(i).Select(x => t.SeenTime(i, x)).OrderBy(x => x))
             {
                 if (Speaking(i, at)) continue;
                 double when = start + at;
