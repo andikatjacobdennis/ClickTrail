@@ -282,3 +282,135 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 165f. ✅ A modern look ("modern" template): titles that arrive a word at a time, glowing backdrop, word-by-word captions, an end-screen card with room for end-screen links, quiet whooshes and pops, motion blur on the moving pointer
 166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
 167. ⬜ Microphone and webcam layers; recorded cursor data
+
+## Batch 13 — What professional video editors use
+
+Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
+above are not repeated. None of these is built yet; they land in tested batches, each checked frame by frame.
+
+### Cutting and pacing
+
+168. ⬜ J-cuts and L-cuts: the next scene's voice starts before its picture, or the voice carries on over the next picture
+169. ⬜ Speed ramps: ease into and out of a sped-up stretch instead of a sudden jump in speed
+170. ⬜ Punch-in zoom on a cut, to hide a jump within the same shot
+171. ⬜ Freeze frame with an explanation: the picture stops, a call-out explains, then it plays on
+172. ⬜ Pacing check before rendering: scenes that stay still too long, long intros, long silences
+173. ⬜ Cuts on the beat: scene changes moved to the nearest beat of the music
+174. ⬜ Attention breaks suggested every 20–40 seconds (a zoom, a picture, a new view)
+175. ⬜ Cold open: the best moment shown first as a hook, then the intro
+176. ⬜ A teaser cut made from the chapters
+177. ⬜ Recap card at the end, made from the chapter titles
+178. ⬜ Rough cut from a written script: one placeholder scene per paragraph, timed by reading speed
+179. ⬜ Reading time of each scene and a words-per-minute target for the narration
+180. ⬜ Plain-language check of the narration: long sentences, rare words, idioms
+181. ⬜ Retakes by sentence: record your narration a sentence at a time and keep the best take
+
+### Timeline and editing tools
+
+182. ⬜ Ripple delete, roll, slip and slide trims in the timeline editor
+183. ⬜ Markers and notes on the timeline, kept in the composition
+184. ⬜ Play backwards and forwards with keys, in and out marks, and frame stepping in the preview
+185. ⬜ Proxy previews: quick low-resolution renders while editing
+186. ⬜ Keyframes for any overlay property (position, size, opacity, rotation) with easing curves
+187. ⬜ Curved motion paths for overlays
+188. ⬜ Adjustment layers: a look, blur or zoom applied to everything beneath for a stretch of time
+189. ⬜ Nested scenes: a group of scenes reused in several videos as one block
+190. ⬜ Shape masks with soft edges, and mattes
+191. ⬜ Overlay blend modes (screen, multiply, overlay) and opacity
+192. ⬜ Version history of a composition, with a side-by-side compare
+193. ⬜ Collect project: copy every picture, sound and recording a video uses into one folder
+194. ⬜ Find missing media and relink it
+
+### Layouts and scenes
+
+195. ⬜ Picture-in-picture: a second screen or clip in a corner window
+196. ⬜ Split screen: two screens side by side, such as before and after
+197. ⬜ Before-and-after slider wiping across one picture
+198. ⬜ Cut-away track: pictures or clips shown over the narration
+199. ⬜ Device frames around a screen: laptop, monitor, phone, browser window
+200. ⬜ 3D tilt of the screen (the floating-screen look) with a depth shadow
+201. ⬜ Depth on cards: layers that move at different speeds
+202. ⬜ Frosted-glass panels behind text
+203. ⬜ Code change scenes: added and removed lines animate in green and red between two versions
+204. ⬜ Terminal scenes: commands typed, output appearing line by line
+205. ⬜ Animated charts built from data: bars grow, lines draw
+206. ⬜ Counters that count up to a number
+207. ⬜ Animated step badges (1, 2, 3) placed on the screen
+208. ⬜ Motion tracking: a label or blur follows a moving element on the screen
+
+### Text and titles
+
+209. ⬜ Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal
+210. ⬜ Arrows and underlines that draw themselves
+211. ⬜ Your own font files in a template
+212. ⬜ Keyword emphasis: words marked in the script appear larger or in the accent colour on screen
+213. ⬜ Countdown and timer overlays
+214. ⬜ Animated logo reveal for intros
+215. ⬜ Progress bar in segments, one per chapter
+216. ⬜ A small animated like-and-subscribe reminder, timed, off by default
+217. ⬜ Emoji and sticker overlays from a local library
+218. ⬜ Lower-third styles (name, role, link) with entrance and exit animations
+
+### Captions and languages
+
+219. ⬜ Caption style presets: outline, shadow, box, highlight colour, all capitals
+220. ⬜ Caption position per scene, kept clear of what the scene shows
+221. ⬜ Emoji in captions where the script has them, in colour
+222. ⬜ Narration in other languages with voices on this computer (extra sound tracks)
+223. ⬜ Sound cues in captions ([music], [click]) for viewers who cannot hear
+224. ⬜ Audio description: a second narration that says what is on the screen
+225. ⬜ Speaker names in captions when two voices speak
+226. ⬜ Reading-speed check: captions that go by too fast are flagged
+227. ⬜ More caption formats: styled WebVTT, plain transcript, TTML
+
+### Sound
+
+228. ⬜ Voice EQ: a gentle low cut and a presence lift for clearer speech
+229. ⬜ Compressor and limiter for the voice, with a true-peak ceiling
+230. ⬜ De-esser for sharp "s" sounds
+231. ⬜ Fewer breaths and mouth clicks in your own recordings
+232. ⬜ Noise gate with room tone filling the gaps
+233. ⬜ More sound effects made on this computer: risers, hits, dings, swishes, chimes
+234. ⬜ Sound effects placed by hand at any time, each with its own volume
+235. ⬜ Music that ends on time: the music is shortened at a phrase so it ends with the video
+236. ⬜ Music by mood made on this computer (calm, upbeat, focused), free to use
+237. ⬜ Crossfades of the sound between scenes
+238. ⬜ Effects panned left and right with the pointer's position
+239. ⬜ Loudness meter (loudness and true peak) for each section
+240. ⬜ Separate sound files: voice, music and effects each as its own WAV
+241. ⬜ Voice marks in the script: stress a word, slower, softer, pause lengths
+
+### Colour and finish
+
+242. ⬜ Colour adjustments: exposure, contrast, saturation, temperature
+243. ⬜ Colour look files (.cube) for the whole video or a stretch of it
+244. ⬜ Look presets: clean, warm, cool, cinematic
+245. ⬜ Subtle finishing: film grain, vignette, light leaks (off by default)
+246. ⬜ Sharpen and denoise for recorded footage
+247. ⬜ Colour keying for presenter footage shot against a green or blue background
+248. ⬜ Automatic exposure and white balance for webcam footage
+249. ⬜ Safe-area guides for titles and for the buttons video sites draw over vertical videos
+
+### Formats and delivery
+
+250. ⬜ Short vertical videos cut from a long one: pick a moment, reframe, add big captions
+251. ⬜ Square (1:1) and portrait (4:5) versions from the same composition
+252. ⬜ Layout changes per shape (titles moved, captions larger) for each aspect ratio
+253. ⬜ Export presets per destination: long video, vertical short, square post, 4K master
+254. ⬜ HEVC and AV1 export, 10-bit colour
+255. ⬜ Two-pass encoding with a quality target
+256. ⬜ Details written into the MP4: title, description, chapters, cover picture
+257. ⬜ Thumbnail editor: big text with an outline, a cropped screen, a preview at small sizes
+258. ⬜ Two or three thumbnail versions to compare
+259. ⬜ Description helper: chapters, links, hashtags, key words in the first lines, title length check
+260. ⬜ Card and end-screen times written out, ready to copy into the video site
+261. ⬜ Credits for the music, pictures and fonts used, ready for the description
+
+### Speed and reliability for long projects
+
+262. ⬜ Only changed scenes drawn again: finished scenes kept and reused between renders
+263. ⬜ Resumable renders: a long render carries on from where it stopped after a crash or restart
+264. ⬜ Frames drawn on the graphics card
+265. ⬜ Watch the finished part of a video while the rest is still rendering
+266. ⬜ A sound-and-picture sync check after every render (frame count, drift)
+267. ⬜ Autosave and crash recovery for compositions in the editor
