@@ -220,7 +220,7 @@ internal static class CommandLine
                     if (problems.Count > 0) return Print("The composition has problems:\n• " + string.Join("\n• ", problems), Failed);
                     var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
                         new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
-                    return Print("Saved " + result.OutputPath);
+                    return Print("Saved " + result.OutputPath + (result.Note is { } note ? "\n" + note : ""));
                 }
                 case "playlist":
                 {

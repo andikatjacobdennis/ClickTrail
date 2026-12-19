@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ClickTrail.Windows;
 
@@ -30,6 +33,24 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
         && _pictures.Length == other._pictures.Length && _pictures.Zip(other._pictures).All(p => ReferenceEquals(p.First, p.Second));
 
     public override bool Equals(object? obj) => Equals(obj as DrawingKey);
+
+    /// <summary>
+    /// The key as a fingerprint that is the same in every run, so a frame can be known again in a later render: the
+    /// drawing's instructions, and each picture by what is in it (see <see cref="PictureFingerprint"/>). Null when a
+    /// picture cannot be fingerprinted. <paramref name="fresh"/> grows by the bytes of pictures fingerprinted for the
+    /// first time.
+    /// </summary>
+    public byte[]? Fingerprint(ref long fresh)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(_bytes);
+        foreach (var p in _pictures)
+        {
+            if (PictureFingerprint.Of((ImageSource)p, ref fresh) is not { } id) return null;
+            hash.AppendData(id);
+        }
+        return hash.GetHashAndReset();
+    }
     public override int GetHashCode() => _bytes.Length;
 
     private sealed class Writer
@@ -106,11 +127,26 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
             return true;
         }
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> FontVersions = new();
+
+        /// <summary>The font file's size and when it last changed, so a font updated in place gives frames a new key.</summary>
+        private static string FontVersion(Uri font) => FontVersions.GetOrAdd(font.AbsoluteUri, _ =>
+        {
+            try
+            {
+                if (!font.IsFile) return "";
+                var file = new FileInfo(font.LocalPath);
+                return file.Exists ? FormattableString.Invariant($"{file.Length}@{file.LastWriteTimeUtc.Ticks}") : "";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return ""; }
+        });
+
         private bool Glyphs(GlyphRun? run)
         {
             _w.Write(run is not null);
             if (run is null) return true;
             _w.Write(run.GlyphTypeface.FontUri.AbsoluteUri);
+            _w.Write(FontVersion(run.GlyphTypeface.FontUri));
             _w.Write((int)run.GlyphTypeface.StyleSimulations);
             D(run.FontRenderingEmSize);
             D(run.PixelsPerDip);
@@ -243,5 +279,57 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
         }
 
         private void Points(PointCollection points) { _w.Write(points.Count); foreach (var p in points) P(p); }
+    }
+}
+
+/// <summary>
+/// A picture's fingerprint: a hash of its size, pixel format and every pixel (a drawn picture by its drawing). Worked
+/// out once for each picture, however many frames show it.
+/// </summary>
+internal static class PictureFingerprint
+{
+    private static readonly ConditionalWeakTable<ImageSource, byte[]> Known = new();
+
+    /// <summary>
+    /// A tiny picture standing in for one whose fingerprint is known without making it: its fingerprint is that of
+    /// <paramref name="madeFrom"/>, a full description of everything the real picture is made from.
+    /// </summary>
+    public static BitmapSource StandIn(string madeFrom)
+    {
+        var stand = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Pbgra32, null, new byte[4], 4);
+        stand.Freeze();
+        Known.AddOrUpdate(stand, SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("stand-in|" + madeFrom)));
+        return stand;
+    }
+
+    public static byte[]? Of(ImageSource source, ref long fresh)
+    {
+        if (Known.TryGetValue(source, out var known)) return known;
+        byte[]? id;
+        switch (source)
+        {
+            case BitmapSource bitmap:
+            {
+                int stride = (bitmap.PixelWidth * bitmap.Format.BitsPerPixel + 7) / 8;
+                var pixels = GC.AllocateUninitializedArray<byte>(stride * bitmap.PixelHeight);
+                bitmap.CopyPixels(pixels, stride, 0);
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hash.AppendData(System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant(
+                    $"bitmap {bitmap.PixelWidth}x{bitmap.PixelHeight} {bitmap.Format} {bitmap.DpiX} {bitmap.DpiY} ")));
+                if (bitmap.Palette is { } palette)
+                    foreach (var c in palette.Colors) hash.AppendData(new[] { c.A, c.R, c.G, c.B });
+                hash.AppendData(pixels);
+                id = hash.GetHashAndReset();
+                fresh += pixels.Length;
+                break;
+            }
+            case DrawingImage drawn when DrawingKey.Of(drawn.Drawing) is { } key && key.Fingerprint(ref fresh) is { } inner:
+                id = SHA256.HashData(inner.Concat("drawing"u8.ToArray()).ToArray());
+                break;
+            default:
+                return null;
+        }
+        Known.AddOrUpdate(source, id);
+        return id;
     }
 }

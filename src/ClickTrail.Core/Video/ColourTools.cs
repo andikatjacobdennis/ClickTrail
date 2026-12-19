@@ -717,6 +717,7 @@ public sealed class LookBook
 {
     private readonly Dictionary<LookLayer, ColourLut?> _tables = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LookLayer, ToneCurves?> _curves = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LookLayer, string> _ids = new(ReferenceEqualityComparer.Instance);
     private readonly VideoComposition _composition;
 
     private LookBook(VideoComposition composition) => _composition = composition;
@@ -726,14 +727,21 @@ public sealed class LookBook
     {
         var book = new LookBook(composition);
         var cubes = new Dictionary<string, CubeLook>(StringComparer.OrdinalIgnoreCase);
+        var cubeIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var look in new[] { composition.Look }.Concat(composition.Scenes.Select(s => s.Look)).OfType<LookLayer>())
         {
             if (book._tables.ContainsKey(look)) continue;
             CubeLook? cube = null;
             if (look.Cube is { Length: > 0 } path && look.CubeStrength > 0 && !cubes.TryGetValue(path, out cube))
+            {
                 cubes[path] = cube = CubeLook.Load(path);
+                cubeIds[path] = FileId(path);
+            }
             book._tables[look] = Looks.Table(look, cube);
             book._curves[look] = Looks.Curves(look);
+            // What the look does, written out: its settings, and its look file by what is in it (not where it is).
+            book._ids[look] = System.Text.Json.JsonSerializer.Serialize(look, VideoComposition.Json) + "|" +
+                              (cube is not null ? cubeIds[look.Cube!] : "");
         }
         return book;
     }
@@ -745,6 +753,23 @@ public sealed class LookBook
 
     /// <summary>The quicker way through a look without a look file (null for a look that needs its table).</summary>
     public ToneCurves? CurvesOf(LookLayer? look) => look is not null && _curves.TryGetValue(look, out var curves) ? curves : null;
+
+    /// <summary>
+    /// What <paramref name="look"/> does to a frame, written out the same in every run (the look file by its contents),
+    /// so a frame drawn under it can be known again in a later render.
+    /// </summary>
+    public string IdOf(LookLayer? look) => look is not null && _ids.TryGetValue(look, out var id) ? id : "";
+
+    /// <summary>A file's contents as a short fingerprint.</summary>
+    public static string FileId(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "unreadable " + path; }
+    }
 
     /// <summary>True when some scene's frames are changed at all (colour or finish).</summary>
     public bool Any => _tables.Count > 0 && _tables.Keys.Any(l => Looks.ChangesColour(l) || FrameFinish.Wanted(l));

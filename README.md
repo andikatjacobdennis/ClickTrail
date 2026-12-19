@@ -331,6 +331,12 @@ ClickTrail help | --version
 
 Exit codes: 0 done, 1 wrong usage, 2 failed. No window opens for these commands.
 
+A composed video is made in pieces of about 6 seconds. While it renders, `<name>.so-far.mp4` beside it holds every
+finished piece with its sound and can be watched; it is removed when the video is done. Finished pieces are kept in
+`%LOCALAPPDATA%\ClickTrail\Cache\Video` (tidied after 30 days or past 8 GB), so rendering again after a small change,
+or after a render was stopped, draws only what is new. Every video is read back before it is saved: all its frames
+there, the picture the right length, the sound as long as it was made.
+
 Only one ClickTrail runs per user. Launching it again hands the arguments to the running copy:
 
 ```

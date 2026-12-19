@@ -12,6 +12,9 @@ public interface IRenderProgress : IProgress<int>
 {
     /// <summary>A new step starts: its name ("voice", "frames"), what it counts ("scenes", "frames") and how many there are.</summary>
     void Begin(string step, string unit, int total);
+
+    /// <summary>Something worth knowing about the render, in a sentence (where to watch it so far, what was used again).</summary>
+    void Note(string text) { }
 }
 
 /// <summary>
@@ -44,6 +47,11 @@ public sealed class RenderProgressWriter : IRenderProgress
             _started = _clock();
             if (total > 0) Write(0);
         }
+    }
+
+    public void Note(string text)
+    {
+        lock (_gate) _write(text);
     }
 
     public void Report(int value)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using ClickTrail.Core.Model;
@@ -93,11 +94,12 @@ public sealed record ExportRequest(RecordingSession Session, string DestinationP
 
 /// <summary>
 /// A composed video's timeline and how long each scene's narration lasts (by scene index); the loudness report of its
-/// sound track; the voice, music and effects on their own when they were asked for; and, for a check render, the text
-/// outside the safe areas.
+/// sound track; the voice, music and effects on their own when they were asked for; for a check render, the text
+/// outside the safe areas; how long its sound track is (null for none, to check the finished file against); and how
+/// many seconds of it were made before and used again.
 /// </summary>
 public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds,
-    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null);
+    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null, double? SoundSeconds = null, double ReusedSeconds = 0);
 
 /// <summary>One part of a sound track on its own ("voice", "music" or "effects"): 16-bit samples, channels interleaved.</summary>
 public sealed record SoundStem(string Name, short[] Samples, int Channels);
@@ -110,8 +112,9 @@ public interface ICompositionWriter
 
     /// <param name="session">The recording the step scenes come from (null when there are none).</param>
     /// <param name="screenshots">Screenshot files by step number.</param>
+    /// <param name="watch">Where to keep the video made so far while the rest is made (deleted at the end); null for nowhere.</param>
     ComposedVideo WriteComposition(Stream destination, Core.Video.VideoComposition composition, RecordingSession? session,
-        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct);
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null);
 
     /// <summary>A 1280 × 720 PNG thumbnail in the composition's look: a large title (and a smaller line above it).</summary>
     void WriteThumbnail(Stream png, Core.Video.VideoComposition composition, string title, string? subtitle);
@@ -130,7 +133,8 @@ public interface IImageResizer
 }
 
 /// <param name="OutputPath">The Markdown file, ZIP file, or MHT ZIP that was created.</param>
-public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot);
+/// <param name="Note">Something worth knowing about how the file was made, in a sentence (part of a video used again, say).</param>
+public sealed record ExportResult(string OutputPath, int ScreenshotsWritten, int StepsWithoutScreenshot, string? Note = null);
 
 public enum ExportError { DestinationExists, FolderUnavailable, AccessDenied, DiskFull, InvalidName, WriteFailed }
 
@@ -536,13 +540,22 @@ public sealed class RecordingExporter : IExportService
             }
         }
         ComposedVideo? made = null;
+        var target = path.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? path : path + ext;
+        var watch = request.Format == ExportFormat.Mp4
+            ? Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target) + ".so-far.mp4") : null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
-            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct), ct,
+            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct, watch), ct,
             temp =>
             {
-                if (request.Format == ExportFormat.Mp4 && made is not null)
-                    AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
+                if (request.Format != ExportFormat.Mp4 || made is null) return;
+                AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
+                // Sound and picture checked in the file as it will be saved: every frame there, and the sound as long as made.
+                if (Core.Video.Mp4Pieces.SyncProblem(temp, made.Timeline.FrameCount, composition.Canvas.Fps, made.SoundSeconds) is { } problem)
+                    throw new ExportException(ExportError.WriteFailed, "The video was made but failed its final check: " + problem);
             });
+        if (made is { ReusedSeconds: > 0 } again)
+            result = result with { Note = string.Create(CultureInfo.InvariantCulture,
+                $"{Math.Round(again.ReusedSeconds):0} of {Math.Round(again.Timeline.FrameCount / (double)composition.Canvas.Fps):0} seconds of the video were already made and were used again.") };
         if (made is not null)
         {
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));

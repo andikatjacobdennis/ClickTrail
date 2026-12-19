@@ -21,10 +21,11 @@ internal sealed class FrameWorkers : IDisposable
     public static int ForThisComputer => Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
 
     /// <summary>
-    /// Frames' worth of memory a drawer uses: the run it has finished and is waiting to hand over, and its own
-    /// pictures (the frame it draws into, the backdrops, the scene before, the screenshot at several sizes).
+    /// Frames' worth of memory a drawer uses: the run it has finished and is waiting to hand over, its own pictures
+    /// (the frame it draws into, the backdrops, the scene before, the screenshot at several sizes), and the pictures of
+    /// drawings it keeps between describing a frame and painting it (two frames' worth at most).
     /// </summary>
-    private const int FramesPerDrawer = Run + 12;
+    private const int FramesPerDrawer = Run + 14;
 
     /// <summary>
     /// How many drawers fit both the computer's threads and its memory for frames of this size: about a quarter of
@@ -48,6 +49,15 @@ internal sealed class FrameWorkers : IDisposable
 
     /// <summary>Frames must be asked for in order, as the encoder does: each drawer then gets its frames in order.</summary>
     public Task<byte[]> RenderAsync(int frame) => _drawers[frame / Run % _drawers.Length].RenderAsync(frame);
+
+    /// <summary>The frame's fingerprint (see <see cref="CompositionRenderer.DescribeAsync"/>), worked out by the drawer that will paint it.</summary>
+    public Task<byte[]?> DescribeAsync(int frame) => _drawers[frame / Run % _drawers.Length].DescribeAsync(frame);
+
+    /// <summary>Drawings kept for frames <paramref name="from"/> to <paramref name="to"/> are let go: those frames are not needed.</summary>
+    public void Forget(int from, int to)
+    {
+        foreach (var d in _drawers) d.Forget(from, to);
+    }
 
     public int Reused => _drawers.Sum(d => d.Reused);
 

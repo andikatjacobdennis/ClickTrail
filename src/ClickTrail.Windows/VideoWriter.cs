@@ -46,7 +46,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
     public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
-        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct)
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null)
     {
         var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
         if (problems.Count > 0)
@@ -144,6 +144,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             progress?.Report(timeline.FrameCount);
             return new ComposedVideo(timeline, seconds, loudness, stems);
         }
+        double? soundSeconds = sound is null ? null : sound.Length / (double)channels / SoundTrack.SampleRate;
 
         var clicksAt = new Dictionary<int, PixelPoint?>();
         if (session is not null)
@@ -151,14 +152,32 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
                     clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
         // Several drawers share out the frames in short runs and work ahead of the encoder. Inside a run, a frame that
-        // repeats the one before is copied, not drawn again.
+        // repeats the one before is copied, not drawn again. The video is made in pieces of a few seconds: pieces made
+        // before (in an earlier render, or before a crash) are used again rather than drawn.
         var envelope = SpeechEnvelope(timeline, narrations);
-        using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
-            () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks));
-        (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
-        EncodeMp4Async(destination, drawers.Width, drawers.Height, composition.Canvas.Fps, timeline.FrameCount, drawers.RenderAsync, sound, progress, ct,
-                ahead: drawers.Ahead, channels: channels)
-            .GetAwaiter().GetResult();
+        double reused;
+        {
+            var cache = CacheFolder;
+            var render = cache is null ? null : RenderFingerprint.Of(composition, screenshots, narrations, timeline.FrameCount);
+            while (true)
+            {
+                using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
+                    () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks));
+                (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
+                var pieces = new VideoPieces(drawers, composition.Canvas.Fps, timeline.FrameCount, cache, render, progress);
+                try
+                {
+                    pieces.WriteAsync(destination, sound, channels, watch, ct).GetAwaiter().GetResult();
+                    reused = pieces.ReusedSeconds;
+                    break;
+                }
+                catch (Mp4MismatchException) when (cache is not null)
+                {
+                    // Pieces kept from before were coded differently and have been let go: made again whole, keeping nothing.
+                    (cache, render) = (null, null);
+                }
+            }
+        }
         // A check render: where the text crosses the safe-area guides.
         string? safe = null;
         if (composition.Canvas.SafeAreas)
@@ -166,7 +185,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             using var checker = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
             safe = SafeAreaCheck.Report(timeline, checker);
         }
-        return new ComposedVideo(timeline, seconds, loudness, stems, safe);
+        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused);
     }
 
     /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>
@@ -186,6 +205,9 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>How many threads draw a composed video's frames (null: chosen for this computer).</summary>
     public int? Drawers { get; set; }
+
+    /// <summary>Where pieces of composed videos are kept between renders (null: nothing is kept).</summary>
+    public string? CacheFolder { get; set; } = RenderCache.DefaultFolder;
 
     public VideoPlan Write(Stream destination, RecordingSession session, IReadOnlyDictionary<int, string> screenshots, ExportFormat format,
         VideoOptions options, IProgress<int>? progress, CancellationToken ct)
@@ -274,8 +296,9 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null)
     {
+        // <taken> is told each time the encoder is done with a frame (made into a sample, or not drawn).
         // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing
         // goes on while the encoder takes each finished frame.
         var pending = new Dictionary<int, Task<byte[]>>();
@@ -352,6 +375,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 }
                 finally
                 {
+                    taken?.Invoke();
                     deferral.Complete();
                 }
             }, TaskScheduler.Default);
@@ -383,6 +407,33 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             throw failed is ExportException ? failed : new ExportException(ExportError.WriteFailed, $"Frame {Volatile.Read(ref sent) + 1} of the video could not be drawn ({failed.Message}).");
         if (Volatile.Read(ref sent) != frameCount)
             throw new ExportException(ExportError.WriteFailed, $"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written.");
+    }
+
+    /// <summary>Codes a sound track (48 kHz, 16-bit, channels interleaved) on its own, as AAC in an .m4a.</summary>
+    internal static async Task EncodeSoundAsync(Stream destination, short[] sound, int channels, CancellationToken ct)
+    {
+        var audioStream = new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, (uint)channels, 16));
+        var source = new MediaStreamSource(audioStream)
+        {
+            BufferTime = TimeSpan.Zero,
+            Duration = TimeSpan.FromSeconds(sound.Length / (double)channels / SoundTrack.SampleRate),
+            CanSeek = false,
+        };
+        int next = 0;
+        source.SampleRequested += (_, e) => e.Request.Sample = ct.IsCancellationRequested ? null : SoundPiece(sound, ref next, channels);
+        var profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
+        profile.Audio = AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, channels == 2 ? 192_000u : 128_000u);
+        // Not disposed: that would close the caller's file before it is flushed.
+        var output = destination.AsRandomAccessStream();
+        var transcoder = new MediaTranscoder();
+        var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile).AsTask(ct).ConfigureAwait(false);
+        if (!prepared.CanTranscode)
+            throw new ExportException(ExportError.WriteFailed, "This computer's sound encoder could not be started (" + prepared.FailureReason + ").");
+        await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
+        await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (next < sound.Length)
+            throw new ExportException(ExportError.WriteFailed, "The sound track was not all coded.");
     }
 
     /// <summary>The next tenth of a second of sound (16-bit PCM, channels interleaved), timed by sample count; null at the end.</summary>

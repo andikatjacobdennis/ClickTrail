@@ -67,11 +67,106 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             // Stopping: frames still queued are given up rather than drawn for nobody.
             if (_stopping) { tcs.SetCanceled(); return; }
-            try { tcs.SetResult(Render(frame / (double)_timeline.Composition.Canvas.Fps)); }
+            try
+            {
+                double time = frame / (double)_timeline.Composition.Canvas.Fps;
+                // A frame described a moment ago is painted from the drawing kept then, not drawn again.
+                Built? built = null;
+                if (_kept.Remove(frame, out var kept)) (built, _keptBytes) = (kept.Built, _keptBytes - kept.Bytes);
+                tcs.SetResult(Paint(built ?? Build(time, ReuseRepeats), time));
+            }
             catch (Exception ex) { tcs.SetException(ex); }
         });
         return tcs.Task;
     }
+
+    /// <summary>
+    /// The frame's fingerprint, the same in every run for the same picture (its drawing, its pictures by their pixels,
+    /// the look, and the frame number where grain or light leaks move), or null when it cannot be known exactly. The
+    /// drawing is kept for <see cref="RenderAsync"/>, unless it holds large pictures of its own (a scene change drawn
+    /// as pictures): that frame is drawn again when it is painted, so memory stays low.
+    /// </summary>
+    public Task<byte[]?> DescribeAsync(int frame)
+    {
+        var tcs = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _work.Add(() =>
+        {
+            if (_stopping) { tcs.SetCanceled(); return; }
+            try { tcs.SetResult(Describe(frame)); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
+        return tcs.Task;
+    }
+
+    /// <summary>Lets go of drawings kept for frames <paramref name="from"/> to <paramref name="to"/> (not included): they will not be painted.</summary>
+    public void Forget(int from, int to)
+    {
+        if (_stopping) return;
+        try
+        {
+            _work.Add(() =>
+            {
+                foreach (var f in _kept.Keys.Where(f => f >= from && f < to).ToList())
+                    if (_kept.Remove(f, out var kept)) _keptBytes -= kept.Bytes;
+            });
+        }
+        catch (InvalidOperationException) { } // stopping
+    }
+
+    /// <summary>Drawings described and waiting to be painted, by frame.</summary>
+    private readonly Dictionary<int, (Built Built, long Bytes)> _kept = new();
+
+    /// <summary>Bytes of pictures made for kept drawings alone; kept below <see cref="KeepAtMost"/>.</summary>
+    private long _keptBytes;
+
+    /// <summary>
+    /// The most memory a drawer gives to pictures of kept drawings: two frames' worth (see <see cref="FrameWorkers.For"/>).
+    /// Past it, a described frame is drawn again when it is painted.
+    /// </summary>
+    private long KeepAtMost => 2L * _width * _height * 4;
+
+    /// <summary>Pictures larger than this, made for one frame alone, are not kept with its drawing.</summary>
+    private const long KeepPicturesUpTo = 4L << 20;
+
+    private byte[]? Describe(int frame)
+    {
+        double time = frame / (double)C.Canvas.Fps;
+        Built built;
+        (_describing, _standIn) = (true, false);
+        try { built = Build(time, wantKey: true); }
+        finally { _describing = false; }
+        byte[]? id = null;
+        long fresh = 0;
+        if (built.Key?.Fingerprint(ref fresh) is { } drawing)
+        {
+            var look = LookAt(time);
+            bool moving = FrameFinish.Moves(look.Grain, look.Leaks);
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            hash.AppendData(drawing);
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(look.Id + "|" + (moving ? frame.ToString(System.Globalization.CultureInfo.InvariantCulture) : "still")));
+            id = hash.GetHashAndReset();
+        }
+        // A drawing with a stand-in for the presenter cannot be painted: that frame is drawn again when it is painted.
+        if (!_standIn && fresh <= KeepPicturesUpTo && _keptBytes + fresh <= KeepAtMost)
+        {
+            if (_kept.Remove(frame, out var old)) _keptBytes -= old.Bytes;
+            _kept[frame] = (built, fresh);
+            _keptBytes += fresh;
+        }
+        return id;
+    }
+
+    /// <summary>A frame's drawing, and its key when one was wanted (null when it cannot be compared exactly).</summary>
+    private sealed record Built(DrawingVisual Visual, DrawingKey? Key);
+
+    /// <summary>
+    /// True while a frame is only being described: the 3D presenter, which takes most of the time of building a frame,
+    /// is then not drawn. A stand-in takes its place, known by everything the presenter's picture is made from.
+    /// </summary>
+    private bool _describing;
+
+    /// <summary>True when the frame just described used a stand-in for the presenter.</summary>
+    private bool _standIn;
 
     private volatile bool _stopping;
 
@@ -94,11 +189,12 @@ public sealed partial class CompositionRenderer : IDisposable
     private double U => _height / 1080.0;
     private Color Accent => ColourOf(C.Brand.Accent, Color.FromRgb(0xF5, 0xC2, 0x3D));
 
-    internal byte[] Render(double time)
+    internal byte[] Render(double time) => Paint(Build(time, ReuseRepeats), time);
+
+    private Built Build(double time, bool wantKey)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         _shadowDrawn = null;
-        var look = LookAt(time);
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
@@ -226,12 +322,19 @@ public sealed partial class CompositionRenderer : IDisposable
             if (kept.CanFreeze) kept.Freeze();
             LastDrawing = kept;
         }
-        // A frame drawn from exactly the same instructions as the one before is the same picture: copy it.
-        var key = ReuseRepeats ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
+        var key = wantKey ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
+        Stages[1] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        return new Built(visual, key);
+    }
+
+    private byte[] Paint(Built built, double time)
+    {
+        var (visual, key) = built;
+        var look = LookAt(time);
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-        Stages[1] += t1 - t0;
         byte[] pixels;
-        if (key is not null && key.Equals(_lastKey) && _lastPixels is not null && look.SameStill(_lastLook))
+        // A frame drawn from exactly the same instructions as the one before is the same picture: copy it.
+        if (ReuseRepeats && key is not null && key.Equals(_lastKey) && _lastPixels is not null && look.SameStill(_lastLook))
         {
             // The same array again: frames handed out are only read, never changed.
             Reused++;
@@ -277,7 +380,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>
     /// What the look does to one frame: its colour (curves, or a table and the table's version), and the finishing touches.
     /// </summary>
-    private readonly record struct FrameLook(ColourLut? Table, int Version, double Vignette, double Grain, double Leaks, ToneCurves? Curves = null)
+    private readonly record struct FrameLook(ColourLut? Table, int Version, double Vignette, double Grain, double Leaks, ToneCurves? Curves = null, string Id = "")
     {
         /// <summary>True when a still frame drawn under <paramref name="other"/> looks the same under this.</summary>
         public bool SameStill(FrameLook other) =>
@@ -309,12 +412,13 @@ public sealed partial class CompositionRenderer : IDisposable
             }
             double Mix(double a, double b) => a + (b - a) * e;
             return new FrameLook(table, table?.Version ?? 0, Mix(before?.Vignette ?? 0, now?.Vignette ?? 0),
-                Mix(before?.Grain ?? 0, now?.Grain ?? 0), Mix(before?.LightLeaks ?? 0, now?.LightLeaks ?? 0));
+                Mix(before?.Grain ?? 0, now?.Grain ?? 0), Mix(before?.LightLeaks ?? 0, now?.LightLeaks ?? 0),
+                Id: _looks.IdOf(before) + ">" + _looks.IdOf(now) + "@" + e.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
         }
         // Within one look: its curves when it has no look file (quicker, and exact), otherwise its table.
         var curves = _looks.CurvesOf(now);
         var own = curves is null ? _looks.TableOf(now) : null;
-        return new FrameLook(own, own?.Version ?? 0, now?.Vignette ?? 0, now?.Grain ?? 0, now?.LightLeaks ?? 0, curves);
+        return new FrameLook(own, own?.Version ?? 0, now?.Vignette ?? 0, now?.Grain ?? 0, now?.LightLeaks ?? 0, curves, _looks.IdOf(now));
     }
 
     /// <summary>A table of the given size that does what <paramref name="table"/> does (no change for none), made once.</summary>
@@ -540,12 +644,22 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence)
     {
-        _mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label);
         double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
         double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
-        var frame = _mascot.Render(pixels, time, speaking, hop, pose);
+        BitmapSource frame;
+        if (_describing)
+        {
+            // The presenter's picture follows from these alone (the 3D presenter keeps nothing from frame to frame).
+            var f = pose.Face;
+            frame = PictureFingerprint.StandIn(FormattableString.Invariant(
+                $"presenter 3d|{ColourOf(p.Shirt, Accent)}|{Accent}|{p.Label}|{pixels}|{time:R}|{speaking:R}|{hop:R}|") +
+                FormattableString.Invariant($"{pose.X:R}|{pose.Walking}|{pose.WalkPhase:R}|{pose.Facing}|{pose.Action}|{pose.ActionTime:R}|{pose.Emotion}|") +
+                FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}"));
+            _standIn = true;
+        }
+        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose);
         double w = h;
         double margin = 18 * U;
         double centre = pose.X > 0 ? pose.X * _width : (p.Corner is Corner.BottomLeft or Corner.TopLeft ? margin + w / 2 : _width - w / 2 - margin);

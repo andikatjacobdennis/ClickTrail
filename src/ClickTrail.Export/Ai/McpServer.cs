@@ -278,7 +278,9 @@ public sealed class McpServer
             {
                 ["name"] = "render_video",
                 ["description"] = "Renders a video composition (clicktrail.video.v1) to an .mp4 (with chapters, subtitles, description times and the " +
-                                  "composition beside it) or its sound to a .wav. Returns the files, or the problems to fix.",
+                                  "composition beside it) or its sound to a .wav. Returns the files, or the problems to fix. While an .mp4 " +
+                                  "renders, <name>.so-far.mp4 beside it can be watched. Rendering again after a small change, or after a " +
+                                  "render was stopped, draws only what changed or was not finished.",
                 ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true), ("output", "string", "Full path of the .mp4 or .wav to write.", true),
                     ("overwrite", "boolean", "Replace an existing file.", false)),
             },
@@ -572,7 +574,7 @@ public sealed class McpServer
         var result = await Studio.RenderVideoAsync(composition, CheckedOutput(output), overwrite, null, ct).ConfigureAwait(false);
         var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
         var extras = new[] { ".chapters.vtt", ".srt", ".chapters.txt", ".video.json" }.Select(e => stem + e).Where(File.Exists);
-        return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)));
+        return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + (result.Note is { } note ? "\n" + note : ""));
     }
 
     private async Task<JsonObject> RenderPlaylistAsync(string json, string folder, bool overwrite, CancellationToken ct)

@@ -287,8 +287,8 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
 above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
-Built so far: the sound group (228–240) and the colour and finish group (242–249). Every voice step, look and fix in
-them is off unless the composition asks for it.
+Built so far: the sound group (228–240), the colour and finish group (242–249) and most of speed and reliability (262,
+263, 265, 266). Every voice step, look and fix in them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -410,9 +410,21 @@ them is off unless the composition asks for it.
 
 ### Speed and reliability for long projects
 
-262. ⬜ Only changed scenes drawn again: finished scenes kept and reused between renders
-263. ⬜ Resumable renders: a long render carries on from where it stopped after a crash or restart
-264. ⬜ Frames drawn on the graphics card
-265. ⬜ Watch the finished part of a video while the rest is still rendering
-266. ⬜ A sound-and-picture sync check after every render (frame count, drift)
-267. ⬜ Autosave and crash recovery for compositions in the editor
+262. ✅ Only changed scenes drawn again: the video is made in pieces of about 6 seconds, each known by exactly what its
+     frames show (the drawing, every picture by its pixels, the look). A piece made before is used again without being
+     drawn or coded, so a small change draws only its own pieces (and the next one, when that opens with a transition
+     from it). Kept pieces are tidied after 30 days or past 8 GB
+263. ✅ Resumable renders: each finished piece is kept as soon as it is made, under a temporary name until it is whole.
+     Started again with the same composition, files and voice, a render stopped by a crash, a restart or Cancel carries
+     on from where it stopped. A kept piece that is damaged is drawn again; one coded differently (after a system
+     update to the encoder) makes the render start again whole
+264. ⬜ Frames drawn on the graphics card — not built: frames are drawn by a drawing layer that only uses the processor,
+     and moving them to the graphics card means replacing that layer. Coding the video already uses the graphics card
+     where there is one
+265. ✅ Watch the finished part of a video while the rest is still rendering: `<name>.so-far.mp4` beside the video holds
+     every finished piece with its sound, says how long it is so far, and is removed when the video is done
+266. ✅ A sound-and-picture sync check after every render: the finished file is read back before it is saved: the frame
+     count, the picture's length (within half a frame), a whole picture first, the sound's length and where it starts.
+     A file that fails is not saved, and the error says what is wrong
+267. ⬜ Autosave and crash recovery for compositions in the editor — waits for the timeline editor (166): the app has no
+     editor for compositions yet. Renders themselves already recover (263)
