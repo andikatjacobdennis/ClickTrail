@@ -62,6 +62,7 @@ public sealed class VideoReliabilityTests : IDisposable
     [InlineData("\"countdown\":5000", "countdown")]
     [InlineData("\"overlays\":[{\"type\":\"text\",\"text\":\"Hi\",\"start\":0,\"end\":99999}]", "overlay's times")]
     [InlineData("\"zooms\":[{\"start\":0,\"end\":5000,\"x\":0,\"y\":0,\"width\":10,\"height\":10}]", "zoom's times")]
+    [InlineData("\"zooms\":[{\"start\":-5000,\"x\":0,\"y\":0,\"width\":10,\"height\":10}]", "zoom's times")]
     [InlineData("\"nodes\":[{\"id\":\"a\",\"x\":0.5,\"y\":0.5,\"appear\":-2}]", "appear")]
     public void Times_inside_a_scene_must_be_within_its_longest_length(string field, string named)
     {
@@ -69,6 +70,17 @@ public sealed class VideoReliabilityTests : IDisposable
         Assert.Contains(c.Validate(), p => p.Contains(named));
         var pause = Read("""{"schema":"clicktrail.video.v1","voice":{"pause":20},"scenes":[{"kind":"card","title":"A"}]}""");
         Assert.Contains(pause.Validate(), p => p.Contains("voice.pause"));
+    }
+
+    [Fact]
+    public void A_close_up_carried_on_from_the_scene_before_is_valid_and_already_in_on_the_first_frame()
+    {
+        // The schema's own example: a zoom that starts at -2 began before its scene, so the camera is already in.
+        var c = Read("""{"schema":"clicktrail.video.v1","scenes":[{"kind":"card","title":"A","seconds":3,"zooms":[{"start":-2,"ease":0.6,"x":0,"y":0,"width":960,"height":540}]}]}""");
+        Assert.DoesNotContain(c.Validate(), p => p.Contains("zoom"));
+        var view = new CompositionTimeline(c).Camera(0, 0, 1920, 1080, null);
+        Assert.Equal(960, view.Width, 3);
+        Assert.Equal(540, view.Height, 3);
     }
 
     // ------------------------------------------------------------------ sound

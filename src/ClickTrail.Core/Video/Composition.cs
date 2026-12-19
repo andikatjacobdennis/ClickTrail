@@ -174,8 +174,10 @@ public sealed class VideoComposition
             if (s.Points.Any(p => p.Start is < 0 or > MaxSceneSeconds)) yield return $"{at}: a point's \"start\" must be 0 to 600 seconds.";
             if (s.Nodes.Any(n => n.Appear is < 0 or > MaxSceneSeconds) || s.Edges.Any(e => e.Appear is < 0 or > MaxSceneSeconds))
                 yield return $"{at}: \"appear\" must be 0 to 600 seconds.";
-            if (s.Zooms.Any(z => z.Start is < 0 or > MaxSceneSeconds || z.End is > MaxSceneSeconds || z.Ease is < 0 or > 10))
-                yield return $"{at}: a zoom's times must be 0 to 600 seconds (and \"ease\" 0 to 10).";
+            // A zoom may start before its scene (say -2): the camera is then already in on the first frame, a close-up
+            // carried on from the scene before.
+            if (s.Zooms.Any(z => z.Start is < -MaxSceneSeconds or > MaxSceneSeconds || z.End is > MaxSceneSeconds || z.Ease is < 0 or > 10))
+                yield return $"{at}: a zoom's times must be -600 to 600 seconds (below 0: already in on the first frame), and \"ease\" 0 to 10.";
             if (s.Overlays.Any(o => o.Start > MaxSceneSeconds || o.End is > MaxSceneSeconds)) yield return $"{at}: an overlay's times must be 0 to 600 seconds.";
             foreach (var problem in LookProblems("look", s.Look)) yield return $"{at}: {problem}";
             foreach (var problem in FixProblems("fix", s.Fix)) yield return $"{at}: {problem}";
