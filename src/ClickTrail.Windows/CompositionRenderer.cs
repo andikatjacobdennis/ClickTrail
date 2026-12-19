@@ -554,6 +554,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Memory:
                 DrawMemory(dc, index, s, local);
                 break;
+            case SceneKind.Math:
+                DrawMath(dc, index, s, local);
+                break;
             default:
                 var image = s.Kind == SceneKind.Step
                     ? (s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null)
@@ -1114,7 +1117,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>The screenshot a scene shows, if it shows one.</summary>
     private BitmapSource? ScreenImage(Scene s) => s.Kind switch
     {
-        SceneKind.Card or SceneKind.Code or SceneKind.Diagram => null,
+        SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math => null,
         SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null,
         _ => Image(s.Image, fix: FixOf(s)),
     };

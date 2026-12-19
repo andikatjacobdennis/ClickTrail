@@ -279,6 +279,9 @@ public sealed record TerminalRow(string Prompt, string Text, int Step, int Line,
 /// <summary>A focus on lines of a terminal, as times: rows <see cref="From"/> to <see cref="To"/> (indexes in the rows).</summary>
 public sealed record FocusSpan(int From, int To, double Start, double End, bool Zoom);
 
+/// <summary>When a named part of a formula is shown (null: from its line's start) and lit or circled.</summary>
+public sealed record PartTimes(string Name, double? Show, double? Mark, double? MarkEnd, bool Circle);
+
 /// <summary>
 /// When the parts of a terminal, memory or code-change scene happen, worked out from its narration: each step with
 /// its sentence (or its own moment), a command typed and its output printed, the code changed.
@@ -297,8 +300,12 @@ public sealed class LessonSchedule
         End = end;
     }
 
-    /// <summary>When each step starts (seconds into the scene).</summary>
+    /// <summary>When each step starts (seconds into the scene); for a maths scene, when each line appears.</summary>
     public IReadOnlyList<double> Steps { get; }
+    /// <summary>Maths scenes: when each named part is shown and lit (seconds into the scene).</summary>
+    public IReadOnlyList<PartTimes> Parts { get; private init; } = Array.Empty<PartTimes>();
+    /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
+    public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
     public IReadOnlyList<FocusSpan> Focus { get; }
     public DiffPlan? Diff { get; }
@@ -325,6 +332,43 @@ public sealed class LessonSchedule
         {
             case SceneKind.Terminal:
                 return Terminal(s, words, sentences);
+            case SceneKind.Math when s.Math is { Count: > 0 } formulae:
+            {
+                // Line N comes with sentence N, as memory steps do; named parts at their words.
+                var lines = new List<double>();
+                for (int k = 0; k < formulae.Count; k++)
+                {
+                    double? own = Time(formulae[k].At, words);
+                    double at = own ?? (k == 0 ? 0 : k < sentences.Count ? sentences[k] : lines[^1] + 2.5);
+                    if (k > 0) at = Math.Max(at, lines[^1] + 0.6);
+                    lines.Add(at);
+                }
+                var parts = (s.Parts ?? new List<MathPart>()).Select(p =>
+                {
+                    double? mark = Time(p.Mark, words);
+                    return new PartTimes(p.Name, Time(p.Show, words), mark, Time(p.MarkEnd, words) ?? (mark is { } m ? m + 2.5 : null), p.Circle);
+                }).ToList();
+                // Written symbol by symbol: typed quickly, or more slowly by hand; each line done before the next starts.
+                var writing = new List<(double Start, double Length)>();
+                var keys = new List<double>();
+                if (s.Write is { } how)
+                {
+                    double each = how == "type" ? 0.07 : 0.16;
+                    for (int k = 0; k < formulae.Count; k++)
+                    {
+                        int marks = MathNotation.Problem(formulae[k].Tex) is null ? MathNotation.Marks(MathNotation.Parse(formulae[k].Tex)) : 1;
+                        double start = lines[k] + 0.1;
+                        double room = k + 1 < formulae.Count ? lines[k + 1] - 0.3 - start : double.PositiveInfinity;
+                        double length = Math.Max(0.4, Math.Min(Math.Max(1, marks) * each, room));
+                        writing.Add((start, length));
+                        if (how == "type")
+                            for (int i = 0; i < marks; i++) keys.Add(start + i * length / Math.Max(1, marks));
+                    }
+                }
+                double last = Math.Max(lines[^1], parts.Select(p => Math.Max(p.Show ?? 0, p.MarkEnd ?? 0)).DefaultIfEmpty(0).Max());
+                if (writing.Count > 0) last = Math.Max(last, writing[^1].Start + writing[^1].Length);
+                return new LessonSchedule(lines, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, keys, last + 1.2) { Parts = parts, Writing = writing };
+            }
             case SceneKind.Memory:
             {
                 var steps = new List<double>();

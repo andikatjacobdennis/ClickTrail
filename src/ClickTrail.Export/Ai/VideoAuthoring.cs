@@ -118,7 +118,7 @@ public static class VideoAuthoring
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus), and per kind:
               In a card's title (or the video's title, shown on the opening card), *word* is the accent: a slanted
@@ -201,6 +201,14 @@ public static class VideoAuthoring
                 that leaves out stack or heap keeps the last one. Step N comes with sentence N; what changed flashes
                 with an outline, new objects pop in, objects let go fade out. Show a value type copied by giving the
                 copy its own value; show boxing as a new heap object.
+              - math scenes: math [{ tex, at, note }], formulae in the usual backslash notation ("x = \frac{-b \pm
+                \sqrt{b^2-4ac}}{2a}"), one line under another with the equals signs lined up; line N comes with
+                sentence N. A line that keeps most of the one before is a step of working and what changed is lit.
+                Name a part with \class{name}{…}: it keeps its colour and underline on every line and moves to its
+                place on the next. parts [{ name, show, mark, markEnd, circle }] show it, light it or circle it at
+                its words. numbered: true numbers the lines as a proof, each note its reason. write: "type" (symbol
+                by symbol, with key sounds), "pen", "chalk", "brush" or "crayon" (written by hand, the tool shown);
+                board: "chalkboard" or "whiteboard" behind it. In JSON write each backslash twice.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn
                 orange, are struck through and marked ✗, then close up; the new lines open and type in, blue with a ✓.
                 It happens at changeAt (seconds or { "word": … }), else with the second sentence.

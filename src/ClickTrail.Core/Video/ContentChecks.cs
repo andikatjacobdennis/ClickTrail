@@ -432,6 +432,15 @@ public static partial class ContentChecks
             {
                 foreach (var row in lesson.Rows.Where(r => r.TypeEnd > r.TypeStart)) spans.Add((Seen(row.TypeStart), Seen(row.TypeEnd), "a command being typed"));
                 if (s.Kind == SceneKind.Memory) foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.6, "the memory diagram"));
+                if (s.Kind == SceneKind.Math)
+                {
+                    foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.8, "a line of working"));
+                    foreach (var p in lesson.Parts)
+                    {
+                        if (p.Show is { } shown) spans.Add((Seen(shown), Seen(shown) + 0.5, "a part of the formula"));
+                        if (p.Mark is { } marked) spans.Add((Seen(marked), Seen(marked) + 0.5, "a part of the formula being marked"));
+                    }
+                }
                 foreach (var f in lesson.Focus) spans.Add((Seen(f.Start), Seen(f.Start) + 0.6, "a line being marked"));
                 if (lesson.Diff is { } diff) spans.Add((Seen(diff.ChangeAt), Seen(diff.ChangeAt) + 1.2, "the code change"));
             }

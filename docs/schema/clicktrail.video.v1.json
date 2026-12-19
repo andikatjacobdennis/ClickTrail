@@ -322,7 +322,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -369,6 +369,35 @@
         "before": { "type": "string", "description": "Code scenes: the code before a change. Lines taken out turn orange, are struck through and close up; new lines type in, blue with a tick." },
         "wrong": { "type": "string", "description": "Code scenes: the code written the wrong way, in a window of its own marked Avoid this; the scene's code comes in beside it (or under it, when that gives larger text) marked Do this. Both use one text size." },
         "try": { "type": "boolean", "description": "Cards: pause and try. A pause mark, the task (the title) and its hints (the points), held for the scene's seconds while a bar shows the time left; a chapter of its own (Try it) unless one is named." },
+        "math": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "description": "Maths scenes: formulae in the usual backslash notation (a^2 + b^2 = c^2, \\frac{1}{2}, \\sqrt{x}, \\sum_{i=1}^{n}, \\int_0^1, \\begin{pmatrix}…\\end{pmatrix}, Greek letters, set and logic symbols), one line under another with their equals signs lined up. Line N comes with sentence N unless it has its own at. A line that keeps most of the one before is a step of working: what changed is lit as it comes in. Name a part with \\class{name}{…}: it keeps one colour and underline on every line and moves to its place on the next line.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["tex"],
+            "properties": {
+              "tex": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "at": { "$ref": "#/$defs/moment" },
+              "note": { "type": "string", "maxLength": 120, "description": "Words beside the line: the step's reason." }
+            }
+          }
+        },
+        "parts": {
+          "type": "array",
+          "description": "Maths scenes: named parts (\\class{name}{…}) shown, lit or circled as the words reach them.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "show": { "$ref": "#/$defs/moment", "description": "Hidden until then (its space kept)." },
+              "mark": { "$ref": "#/$defs/moment", "description": "Lit (or circled) from then." },
+              "markEnd": { "$ref": "#/$defs/moment", "description": "Until then: 2.5 s after mark when not given." },
+              "circle": { "type": "boolean", "default": false, "description": "Circled by the pen instead of lit." }
+            }
+          }
+        },
+        "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
+        "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
+        "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
         "asked": { "type": "string", "maxLength": 40, "description": "Cards: a viewer's question (the title) in a speech bubble, with who asked (an empty string for A viewer). The first of a row starts the chapter Your questions unless one is named." },
         "ticks": { "type": "boolean", "description": "Cards with points: each point is ticked off as it shows, a tick in place of its number." },
         "choices": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "maxLength": 120 }, "description": "Cards: a question with choices, the title being the question. The choices show one after another, marked A, B, C; after the thinking time (countdown, or 4 s) the right one is marked with a tick and the rest dim with a cross." },

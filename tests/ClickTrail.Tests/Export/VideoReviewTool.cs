@@ -71,8 +71,12 @@ public sealed class VideoReviewTool
         using var r = new ClickTrail.Windows.CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
             speech: new float[timeline.FrameCount + 1]);
         var (w, h) = c.Size;
+        // CT_PREVIEW_AT: where in each scene to take frames, as parts of its length ("0.2,0.5,0.95"); a and b by default.
+        var points = Environment.GetEnvironmentVariable("CT_PREVIEW_AT") is { Length: > 0 } list
+            ? list.Split(',').Select((p, k) => (((char)('a' + k)).ToString(), double.Parse(p, System.Globalization.CultureInfo.InvariantCulture))).ToArray()
+            : new[] { ("a", 0.5), ("b", 0.95) };
         for (int i = 0; i < c.Scenes.Count; i++)
-            foreach (var (name, at) in new[] { ("a", 0.5), ("b", 0.95) })
+            foreach (var (name, at) in points)
             {
                 double time = timeline.Starts[i] + timeline.Lengths[i] * at;
                 var px = await r.RenderAsync((int)(time * c.Canvas.Fps));

@@ -720,20 +720,23 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 ### Maths, symbols and notation
 
-418. ⬜ Formulae typeset from the usual backslash notation (fractions, powers, indexes, roots, sums, integrals, limits,
-     matrices, brackets that grow with their contents), drawn as sharp shapes at any size
-419. ⬜ Greek letters, operators, arrows, set and logic symbols, with a picker in the app
-420. ⬜ Formulae built up part by part in time with the words, and parts lit or circled as they are said
-421. ⬜ Worked steps: each line of working under the last, equals signs lined up, the part that changes marked
-422. ⬜ Terms that move: a term travels from one line to the next (across the equals sign, cancelled, collected), so
-     the viewer sees where it went
-423. ⬜ Colour-coded terms that keep their colour (and a mark, for viewers who see colour differently) through every step
+418. ✅ Formulae typeset from the usual backslash notation (fractions, powers, indexes, roots, sums, integrals, limits,
+     matrices, brackets that grow with their contents), drawn as sharp shapes at any size (`"kind": "math"`, `math`)
+419. 🟡 Greek letters, operators, arrows, set and logic symbols, with a picker in the app (the symbols are in; the
+     picker in the app is not yet)
+420. ✅ Formulae built up part by part in time with the words, and parts lit or circled as they are said (each line
+     with its sentence; `\class{name}{…}` parts with `parts` show, mark, markEnd, circle)
+421. ✅ Worked steps: each line of working under the last, equals signs lined up, the part that changes marked
+422. ✅ Terms that move: a term travels from one line to the next (across the equals sign, cancelled, collected), so
+     the viewer sees where it went (a named part moves; `\cancel` crosses one out)
+423. ✅ Colour-coded terms that keep their colour (and a mark, for viewers who see colour differently) through every step
+     (each named part has its colour and its own underline: solid, dashed, dotted or double)
 424. ⬜ Formulae inside cards, captions, code comments and diagram labels, not only on their own
 425. ⬜ Big-O notation with its growth curves, and a table of operations and their costs
 426. ⬜ Truth tables and logic gates built up row by row
 427. ⬜ Geometry: points, lines, angles, circles and polygons with their measures, constructions drawn by the pen
 428. ⬜ Automata: states and transitions, with an input read one symbol at a time and the current state lit
-429. ⬜ Proofs: numbered statements with their reasons, each shown as it is said
+429. ✅ Proofs: numbered statements with their reasons, each shown as it is said (`numbered`, each line's `note`)
 430. ⬜ Numbers and units written the viewer's way: digit grouping, the decimal mark, units spaced
 
 ### Writing and checking them
@@ -744,3 +747,408 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      overlap, labels too small for a phone
 433. ⬜ A diagram or formula saved as a sharp picture (SVG and PNG) for the description, slides or notes
 434. ⬜ Formulae and symbols said in plain words for the voice ("x squared over two"), which the author can change
+
+## Batch 16 — Teaching any technical subject ⬜
+
+One hundred more, for what tutorial channels teach around the code itself: software design, version control, cloud
+and delivery pipelines, databases, networks and systems, and whole courses. Items already listed above are not
+repeated. Each lands in a tested batch, checked frame by frame at full size; every look in them is off unless the
+composition asks for it.
+
+### Software design and patterns
+
+435. ⬜ Design pattern scenes: the pattern's class diagram beside its code, each class lit as its code is shown
+436. ⬜ Refactoring before and after: the problem in the code marked, then the change made line by line, with the class
+     diagram changing with it
+437. ⬜ Principle cards: a design rule with a small broken example and its fixed version side by side
+438. ⬜ Which class uses which, worked out from the code and drawn as arrows over it
+439. ⬜ Call flow: an arrow jumps from a call to the method it runs and back again, across files
+440. ⬜ Several files at once: tabs that switch, the file being talked about in front
+441. ⬜ Object life: objects appear when made and fade when nothing uses them, beside the code that makes them
+442. ⬜ One call, two classes: the same call with another class behind it gives another result, side by side
+443. ⬜ Layers of an application (screens, logic, data) as bands, with a request going down and the answer coming up
+444. ⬜ How tightly classes depend on each other, drawn as thicker or thinner lines, before and after a change
+445. ⬜ Code review scenes: comments beside lines, answered one at a time
+446. ⬜ Test first: the failing test (red), the least code that passes (green), then the tidy-up, as three marked steps
+447. ⬜ Test results as a list that fills with ticks and crosses as the tests run
+448. ⬜ Which lines the tests ran, shown as a bar beside each line; lines never run are marked
+449. ⬜ An error travelling up the call stack, frame by frame, until something catches it
+450. ⬜ Pattern quiz: a problem told in words, three patterns to choose from, the answer with its reason
+
+### Version control
+
+451. ⬜ Commit history as a graph: commits as dots, branches as coloured lanes, built up as each command is typed
+452. ⬜ Branch and merge: a new lane splits off, commits land on it, and it joins back
+453. ⬜ Rebase: commits lift off and land again, one by one, on the new base
+454. ⬜ The three places a change can be (working files, staged, committed) as boxes, files moving as commands run
+455. ⬜ Merge conflicts: both sides with their markers, then the result chosen
+456. ⬜ Local and remote copies side by side, push and pull moving commits across
+457. ⬜ Tags and "you are here" as labels that move along the graph
+458. ⬜ A file's history: the file at each commit, the lines that changed marked
+459. ⬜ Undoing: what each undo command changes, shown on the graph and the three places
+460. ⬜ Pull request scenes: the change, the comments, the checks, then the merge
+461. ⬜ Commit messages typed from a template, with a check of the first line's length
+462. ⬜ Ignored files greyed out in a folder tree, each with the rule that ignores it
+463. ⬜ Who last changed each line, beside the code, with the date
+464. ⬜ The graph read from a real repository folder, so it matches the commands shown
+
+### Cloud, delivery pipelines and operations
+
+465. ⬜ Pipeline scenes: stages and jobs as boxes that light up as they run, with their times and results
+466. ⬜ The pipeline file beside the pipeline, each block lit as its stage runs
+467. ⬜ Releases going through environments (test, staging, live) as lanes, approvals as gates that open
+468. ⬜ Infrastructure written as code: the file on one side, each resource appearing on the other as its block is read
+469. ⬜ Containers: an image built layer by layer, then started as running boxes with their ports
+470. ⬜ Scaling: copies of a service added and taken away as the load on a small chart rises and falls
+471. ⬜ Logs that scroll with the lines that matter lit, and a filter typed to find them
+472. ⬜ Dashboards built from given numbers: tiles and charts, the value that matters called out
+473. ⬜ Alerts: a limit line on a chart, crossed, then the alert arriving
+474. ⬜ The running cost beside an architecture diagram, for cloud lessons
+475. ⬜ Secrets shown only by name, their values always as dots, in code, consoles and portals
+476. ⬜ One request followed through every service it touches, with the time spent at each
+477. ⬜ Recorded portal screens tidied: account names, ids and keys hidden automatically
+478. ⬜ Long outputs of cloud commands folded to the lines that matter, with "… 40 lines" between
+479. ⬜ Health of each service as a dot that turns green or red as the story goes
+480. ⬜ Rolling back: a release goes out, the problem shows, and the earlier release comes back
+
+### Databases and data
+
+481. ⬜ Tables as grids with their keys; rows added, changed and taken away in colour
+482. ⬜ A query typed, its result filling in, and the rows it matched lit in the table they came from
+483. ⬜ Joins: both tables side by side, lines between matching rows; each kind of join compared
+484. ⬜ Grouping: rows slide into their groups, then each group folds into its total
+485. ⬜ Indexes: the tree beside the table, a lookup walking down it, compared with reading every row
+486. ⬜ Transactions: steps in a box that all happen or are all undone, with two users at once
+487. ⬜ Query plans as a tree of steps with what each costs
+488. ⬜ Empty, missing and zero values told apart in cells
+489. ⬜ Normalising: a table split step by step, the repeated data each split removes marked
+490. ⬜ Documents and key–value data as nested boxes, beside the same data as a table
+491. ⬜ Data files (comma-separated, JSON) opened as tables with each column's type
+492. ⬜ Cleaning data: before and after for each step, the cells it changed marked
+493. ⬜ A query explained clause by clause, each clause lit as it is said
+
+### Networks, systems and running things at once
+
+494. ⬜ Messages moving between computers along a path, their headers opened up
+495. ⬜ The layers of a network message wrapping on the way down and unwrapping on the way up
+496. ⬜ Looking up a name: followed from server to server until the address comes back
+497. ⬜ Handshakes played step by step (connect, secure, ask, answer)
+498. ⬜ Web requests and answers as cards with their headers and body, status codes in colour
+499. ⬜ Threads as lanes on a timeline, with locks, waits, and the moment two threads clash
+500. ⬜ Waiting code: tasks starting, waiting and finishing on a timeline beside the code, the waiting points marked
+501. ⬜ Memory pages: mapped, a page missing, and brought in
+502. ⬜ Processes taking turns on the cores, with how long each waits
+503. ⬜ Deadlock: two threads each holding what the other wants, the circle drawn, then the fix
+504. ⬜ A queue between a producer and a consumer that fills and empties
+505. ⬜ Caches: hits and misses lit, with the time each costs
+506. ⬜ Binary, hexadecimal and decimal side by side, bits flipping as a value changes
+507. ⬜ Bitwise operations worked bit by bit
+508. ⬜ Character codes: a letter, its number and its bytes, for text in any script
+
+### Whole courses and learning
+
+509. ⬜ A course map: every video as a box, with what each needs first drawn as arrows
+510. ⬜ Where a video sits in its course, at its start ("video 4 of 12: what you know so far")
+511. ⬜ Recaps that bring back terms from earlier videos at growing gaps, so they are remembered
+512. ⬜ Printable flashcards from a course's key terms
+513. ⬜ A short quiz at the end of each chapter, with the answers in a comment ready to pin
+514. ⬜ A course test in the description, each answer linked to its time in the video
+515. ⬜ A difficulty mark on each chapter, so viewers can skip what they know
+516. ⬜ Exercises that get harder step by step, the first one worked through
+517. ⬜ The common mistakes of each topic, gathered at the end of a course
+518. ⬜ A course glossary with each term's video and time, and how to say it
+519. ⬜ A printable page to mark finishing a course
+520. ⬜ Length and pace suggested from a lesson's topic and level
+521. ⬜ Links for each chapter, each checked to open before rendering
+522. ⬜ A short revision copy of a lesson, made from its recap and key scenes
+
+### Reach and the app
+
+523. ⬜ Diagrams and formulae described in words for viewers who cannot see them, as an extra sound track
+524. ⬜ A high-contrast copy of a video, rendered from the same composition
+525. ⬜ Easy-to-read captions: a clear font, more space, never all capitals
+526. ⬜ Maths and code in captions written so they read right (symbols in words where needed)
+527. ⬜ A signer's video placed in a corner, kept clear of the content
+528. ⬜ A slower narration track for viewers learning in a second language (the same video, the voice at 85 %)
+529. ⬜ The app in other languages, its words in one file to translate
+530. ⬜ Every save of a composition kept: compare two versions and go back to one
+531. ⬜ A start page with recent compositions, templates and the scene gallery
+532. ⬜ Search across every composition on the computer: find the video that explained a term
+533. ⬜ A check for new versions that says what is new and never installs without asking
+534. ⬜ A problem report that gathers the logs and the composition (private text masked) ready to send
+
+## Batch 17 — Chemistry and 3D ⬜
+
+For science lessons and anything that reads better in three dimensions: chemical formulae and reactions written in a
+short notation of their own, structures drawn as chemists draw them, and shapes, plots and molecules that turn in
+3D. Drawn sharp at any size and built up step by step in time with the words. (Simple formulae such as H₂O already
+work in maths scenes.)
+
+### Chemistry
+
+535. ⬜ Chemical formulae in a short notation (`H2O`, `SO4^2-`, `Fe^3+`, `CuSO4.5H2O`): numbers become subscripts,
+     charges go up, and elements stay upright
+536. ⬜ Reaction equations: reactants, products and arrows (→, ⇌, ↑ for a gas given off, ↓ for a solid formed), with
+     state marks (s), (l), (g), (aq) and conditions written over the arrow
+537. ⬜ Balancing shown step by step: the count of each element on both sides in a small table, the numbers in front
+     changed one at a time until the counts match
+538. ⬜ Checks before rendering: an element that does not exist, a charge written wrongly, an equation that does not
+     balance
+539. ⬜ Structure drawings: atoms and bonds (single, double, triple, wedge and dash), laid out for you from a short
+     description, with rings drawn as rings
+540. ⬜ Common groups ready to use (benzene ring, hydroxyl, carboxyl, amine), drawn the usual way
+541. ⬜ Reaction mechanisms: curly arrows drawn by the pen from a bond or lone pair to where the electrons go
+542. ⬜ Electron shells and dot-and-cross diagrams, built up electron by electron
+543. ⬜ Orbital boxes filled with up and down arrows in order
+544. ⬜ A periodic table scene: the whole table, groups and periods lit, an element opened to its card
+545. ⬜ Lab set-ups from ready-made line drawings (beaker, flask, burette, condenser, burner), joined and labelled
+546. ⬜ Amounts worked out step by step (moles, mass, concentration) with the units carried through each line
+547. ⬜ Energy profiles: the curve of a reaction with its peak, the energy change marked, a catalyst's lower peak
+     compared
+548. ⬜ Names said right by the voice: formulae read the way chemists say them ("H two O", "sulfate two minus")
+
+### 3D
+
+549. ⬜ 3D scenes drawn by the computer's graphics: a camera, a light, and shapes that cast soft shadows, kept sharp
+     at any size
+550. ⬜ Ready-made shapes (cube, sphere, cylinder, cone, prism, pyramid, torus) with sizes, colours and labels
+551. ⬜ Turning, moving and scaling in time with the words, with the camera circling or pushing in smoothly
+552. ⬜ Labels and arrows that point at a place on a 3D shape and stay readable as it turns
+553. ⬜ 3D graphs of functions as surfaces with a grid, coloured by height, and slices through them
+554. ⬜ 3D points and lines: vectors from the origin, planes, and where they meet, with axes and ticks
+555. ⬜ Molecules in 3D from their structure: balls and sticks or space filling, turning slowly, atoms coloured the
+     usual way
+556. ⬜ Crystal lattices and repeating cells built up layer by layer
+557. ⬜ Cut-away views: a shape opened to show its inside, the cut drawn as a flat face
+558. ⬜ Unfolding: a solid opens into its flat net, and folds back
+559. ⬜ Volumes of revolution: a curve turned round an axis into a solid, step by step
+560. ⬜ 3D models from files (common 3D model formats), lit and turned, with parts named and lit as they are said
+561. ⬜ Architecture in 3D: servers, racks and data centres as simple blocks, with connections drawn between them
+562. ⬜ A still or a short loop of any 3D scene saved as a picture for notes and thumbnails
+
+### Textures and rendering looks
+
+563. ⬜ Textured surfaces from picture files (PNG, JPEG), wrapped round shapes and tiled, sharp up close
+564. ⬜ Materials ready to use: metal, glass, plastic, rubber, wood, stone, paper, cloth, each with its shine and
+     roughness
+565. ⬜ Bump and surface-detail maps, so a flat face shows grain, scratches or tiles without more shapes
+566. ⬜ Realistic lighting: soft shadows, light bouncing off nearby faces, and shaded corners
+567. ⬜ Reflections and see-through parts (glass, water) that show what is behind and around them
+568. ⬜ Light from a picture of a room or the sky, for natural light and reflections
+569. ⬜ Render looks for a whole scene: realistic, flat colours, clay, blueprint, and pencil sketch
+570. ⬜ Outlines round shapes and along their edges, for a clean diagram look in 3D
+571. ⬜ Depth of field and motion blur on camera moves, kept light so text stays readable
+572. ⬜ A ground that fades into the backdrop, with the shape's soft shadow and reflection on it
+
+### Shaders
+
+573. ⬜ Ready-made effects: cartoon shading with outlines, glow round bright parts, frosted glass, water ripples,
+     heat haze
+574. ⬜ Textures made by the computer instead of from pictures (wood, marble, noise, stripes, checks), with their
+     settings
+575. ⬜ Shader effects on 2D scenes: a ripple, a lens over the pointer, a glow on an accent word, a film grain
+576. ⬜ Shader transitions between scenes (dissolve through noise, a page turn, a ripple out from a click)
+577. ⬜ Your own shader files for 3D shapes, 2D scenes and transitions, with their values set from the composition
+     and changed over time
+578. ⬜ Shaders checked before rendering: one that will not build says the line and why; one too slow for the frame
+     rate is named
+579. ⬜ A fallback when the computer's graphics cannot run a shader: the scene renders plainly and the render notes say
+     so
+580. ⬜ A gallery of the effects on one sample scene, each with its settings, to start from
+
+## Batch 18 — Writing on the board, and charts 🔨
+
+The way a teacher writes on a board, and charts that build up with the words. Writing comes first: a formula typed in
+or written by hand, in chalk, brush or crayon, on a board that a duster wipes clean. Charts come in 2D and 3D and
+build on item 405.
+
+### Writing and boards
+
+581. ✅ Typed formulae: each line typed symbol by symbol in reading order, a key sound for each, a caret
+     (`write: "type"`)
+582. ✅ Formulae written by hand: each symbol traced as the marker moves, the marker shown in the hand
+     (`write: "pen"`)
+583. ✅ Chalk, brush and crayon: grainy chalk with dusty edges, a brush with bristle lines and ink pooled at the edges,
+     waxy crayon in streaks, each with its tool in the hand (`write: "chalk" | "brush" | "crayon"`)
+584. ✅ A chalkboard or whiteboard behind the working, in its frame, with the ink chosen to read on it (`board`)
+585. ⬜ The same writing and looks for diagrams, arrows, labels and the draw overlay, not only for formulae
+586. ⬜ A duster that wipes the board: a cloth (a felt eraser on a whiteboard) sweeps across, the writing in its path
+     goes, faint smudges stay and a puff of chalk dust rises; between scenes, or to clear chosen lines
+587. ⬜ Smoke: soft layers that drift over the stage or a part of it, with amount, colour, wind and speed; the same on
+     every render
+588. ⬜ Chalk dust that falls as the stick writes, and the tap and scratch of chalk or a marker on the board
+589. ⬜ Working that stays on the board from one scene to the next, so a long derivation fills the board as a
+     teacher's would, until the duster clears it
+590. ⬜ Handwriting for the words beside the working too (notes, labels), with each letter a little different
+
+### Charts in 2D and 3D
+
+591. ⬜ Pie and donut charts: the slices grow in turn, one pulls out and its value is said and shown
+592. ⬜ Bar and column charts, grouped and stacked: bars rise in turn, a value is labelled as it is said
+593. ⬜ Line and area charts: the line draws itself left to right with the words, points marked as they are named
+594. ⬜ Scatter plots and histograms, with a trend line drawn in
+595. ⬜ 3D charts: bars with depth on a floor grid, a tilted pie with slices that pull out, a scatter that turns, the
+     camera moving round them
+596. ⬜ Chart figures from a table in the composition or a CSV file: change the figures and the chart follows
+597. ⬜ Charts checked before rendering: too many slices, labels that overlap, colours that cannot be told apart, a bar
+     axis that does not start at zero
+
+## Batch 19 — Effects for pictures, clips and the stage ⬜
+
+From a list of 100 effects video editors use. 29 are in already (exposure, contrast, saturation, warmth, colour
+tables, grain, vignette, light leaks, sharpening, green-screen keying, crop and reframe, zooms, speed-ups with ramps,
+freeze frames, fade, slide, zoom and focus transitions, the pixelating blur, word-by-word captions, typing, drawn
+strokes) and 25 are on earlier items (picture in picture 195, split screen 196, kinetic text 315, lower thirds 218,
+masks 190, blend modes 191, tracking 208, counters 206, shaders 573–577). These are the rest. The ones for filmed clips
+need item 151, video clips in a composition.
+
+598. ⬜ Highlights and shadows each brought up or down, and a tint beside the warmth control
+599. ⬜ Colour curves in the composition (points on a curve for brightness, red, green and blue), not only from a
+     colour table file
+600. ⬜ One colour range changed on its own (a blue made teal) with the rest left as it was
+601. ⬜ The colours of one picture matched to another, so screenshots from two machines sit well together
+602. ⬜ Black and white with a choice of how bright each colour turns, and a tint (warm brown, cool blue)
+603. ⬜ A tilted photo straightened, and a slide or screen photographed at an angle pulled square by its four corners
+604. ⬜ Camera shake on purpose: a slow handheld drift, or a jolt on an impact, with its strength and length
+605. ⬜ Time effects for clips: slow motion with frames made in between, reverse, a back-and-forth loop, a stutter, a
+     stop-motion look on twos or threes
+606. ⬜ Motion trails for anything that moves (a card, an arrow, a sprite), not only the pointer
+607. ⬜ More transitions: through black, through white, a wipe in any direction with a soft or shaped edge, a fast
+     sideways swing with motion blur, a wipe behind something passing close to the camera
+608. ⬜ Blurs for the whole frame or a shape: along a direction, spinning round a point, rushing toward a point, and a
+     tilt-shift band that makes a wide view look like a model
+609. ⬜ Lens flare and light streaks placed at a light in the picture, moving with it
+610. ⬜ Film looks: dust and scratches, flicker, a slight frame wobble, a warm glow round bright edges
+611. ⬜ Old tape and old television looks: colour bleed, soft detail, tracking noise, scan lines and a curved screen
+612. ⬜ Glitches: colour channels split apart and strips of the frame shifted in short bursts, with a sound to match
+613. ⬜ Bending the picture: fisheye, mirror, kaleidoscope, fewer colours (posterize), each changeable over time
+614. ⬜ A brightness key: dark or bright parts made clear, so sparks shot on black sit over a scene
+615. ⬜ Text behind a subject: a title placed between the background and a cut-out subject in a picture
+616. ⬜ Text filled with a picture or a moving clip, and 3D titles with depth, light and shadow that turn (with 549)
+617. ⬜ Weather and air: rain, snow, fog and floating dust, with size, amount, direction and speed, the same on every
+     render (smoke is 587)
+618. ⬜ Sparks and embers from a point, a fire or a title (with 328)
+619. ⬜ For filmed clips: a shaky shot steadied, noise cleaned across frames, flicker taken out, lens bending
+     corrected, an object painted out, a sky replaced
+620. ⬜ Camera tracking: text and shapes placed in a filmed clip stay in place as the camera moves
+
+## Batch 20 — Keys on the screen ⬜
+
+Keycaps for shortcuts are in already (item 68: a keys overlay shows a chord such as Ctrl + Shift + S in a corner).
+These make them show each press as it happens.
+
+621. ⬜ Each key of a shortcut pressed in turn: the cap goes down and comes back up with a key sound, timed to the
+     step or to a word
+622. ⬜ Symbols on the caps where they read better (arrows, Enter, Backspace, Tab, the system key, the command and
+     option keys), and names for a PC keyboard or a command-key keyboard, chosen in the composition
+623. ⬜ A key sequence (Ctrl+K, then Ctrl+C) shown as two groups with "then" between them
+624. ⬜ The command's name beside the keys ("Comment selection"), with item 69
+625. ⬜ Where the keys show (a corner, the bottom centre above the captions, beside the pointer) and their look
+     (light, dark, the brand's accent) and size
+626. ⬜ Keys kept on screen for a set time, and the last few shortcuts stacked up, for a lesson about shortcuts
+627. ⬜ Keys in terminal and code scenes: a shortcut pressed while code is typed (save, run, comment) shows its caps
+628. ⬜ Keys from a recording shown on their steps by themselves, and a check that warns when two shortcuts overlap
+
+## Batch 21 — Movement you control ⬜
+
+From a list of 100 tools animators use to make and control movement. In already: word cues as markers, gaps that move
+later action along, freeze frames, speed-ups that keep their timing, a draw path that slows at its corners,
+templates whose values a composition overrides, fixed entrance times that keep their speed when a scene is held
+longer, and rough cuts to hear the pace. On earlier items: keyframes (186), curved paths (187), easings (278),
+staggered entrances (279), shapes that change into others (323), nested scenes (189), depth layers (201, 325), the
+timeline editor (166), loop preview (184), the render queue (365), the storyboard (376) and the sound wave (380).
+These are the rest.
+
+629. ⬜ Spring motion on any entrance or move, with its stiffness and how quickly it settles
+630. ⬜ The point a thing turns and grows from (a door's hinge, a clock's centre, an elbow)
+631. ⬜ Across and up moved on their own (a ball rolls forward while it bounces), and a thing turned to face the way it
+     travels along a path
+632. ⬜ A scene's action played at another speed by a curve, held, or run backward, not only frozen or sped up
+633. ⬜ Letters and words animated over a chosen range: a phrase lit, letters that rise in turn, a range that moves
+     along the sentence
+634. ⬜ Copies of a shape in a line, a ring or a grid (ticks on a dial, spokes, a moving pattern)
+635. ⬜ A value worked out from another (the second gear turns twice as fast as the first), written as a short formula
+636. ⬜ A gentle random drift for any value, from a seed, so it is the same on every render
+637. ⬜ Values that follow the sound: a shape that grows on each drum beat, a glow that follows the voice
+638. ⬜ Markers with notes in the composition (beats, cues, review notes) that moments can be set from and snap to
+639. ⬜ For 3D scenes: the camera's lens (wide or close), the distance in focus, and lights that move and change
+     colour
+640. ⬜ Things that fall, bounce, roll and stack by their weight (tumbling letters, falling blocks), worked out once
+     and the same on every render
+641. ⬜ Soft things that wobble and settle, a flag or a curtain in the wind, ropes and strands that swing
+642. ⬜ Particles from a point, a line or a shape (how many, how fast, how long they live) pushed by wind, pull and
+     swirl
+643. ⬜ Follow-through and squash and stretch for cards, icons and labels, not only the presenter
+644. ⬜ A video with a see-through background, to lay a title or a character over another video
+645. ⬜ Every frame saved as a numbered picture, to check or change single frames
+646. ⬜ On the check page: the wide, square and tall frames side by side, the path a moving thing took frame by
+     frame, and one layer shown alone
+647. ⬜ In the timeline editor (with 166): a graph of each value and of its speed, all the keys of a scene in one view,
+     keys recorded as things are moved, and snapping to frames, markers and keys
+
+## Batch 22 — Characters and sprites ⬜
+
+Moving characters for stories and games-style lessons. Today the presenter is a 3D pen with arms and legs that has
+30 actions and 40 faces, walks to a place, blinks, squashes and stretches, and opens its mouth with the loudness of
+the voice; a picture presenter bounces with the voice. Characters and sprites here come from the author's own art or
+from packs whose licence allows it. ClickTrail comes with simple sample sprites of its own, not copies of any game's
+characters, levels or music.
+
+### Sprites and game-style scenes
+
+648. ⬜ Sprite sheets: a grid of frames cut into named moves (stand, walk, run, jump, climb, celebrate), each with its
+     speed, its holds and whether it loops
+649. ⬜ Pixel art kept sharp: grown by whole steps with no blur and moved by whole pixels, with the old television look
+     (611) if wanted
+650. ⬜ Tile maps: a level built from a tile set on a grid, scrolling side-on with background layers at different
+     depths
+651. ⬜ Maps seen from above at an angle: units that walk in eight directions from their sprite sheets, along paths
+     across the grid, buildings that rise
+652. ⬜ Game-style motion: a jump with gravity, a run that speeds up, pickups that spin, a score that counts up, a
+     health bar, a hit that flashes
+653. ⬜ A sprite directed in the composition: walk to here, jump, wait, turn round, play a move, in time with the words
+654. ⬜ Sounds for sprite moves (steps, a jump, a pickup) from the sound effects library, made by ClickTrail itself
+
+### 2D characters
+
+655. ⬜ Cut-out characters from layered artwork: parts from a layered file or separate pictures, joined at their pivots
+     and moved together
+656. ⬜ Bones inside a 2D character: a hand or foot that reaches a point while the arm or leg bends, and bends for
+     tails, sleeves and soft parts
+657. ⬜ Drawings swapped at a moment: hand shapes, the front, three-quarter, side and back views as the character turns,
+     and an arm that goes from behind the body to in front
+658. ⬜ Mouth shapes from the speech sounds of the voice (closed lips for m, b and p), for the presenter and drawn
+     characters, with any shape changed by hand
+659. ⬜ Eyes aimed at a point or a thing on the screen; blinks, winks and each eyebrow set by a cue; faces mixed and
+     blended from one to the next
+660. ⬜ Gestures that land on the stressed words and pauses of the voice
+661. ⬜ Walk and run cycles, in place or travelling, with the feet staying on the ground as the body passes over them
+662. ⬜ Acting: a dip before a jump, parts that settle after the body stops, stretched frames on a fast move, poses
+     mirrored, saved and used again
+663. ⬜ Props held in a hand and passed on; two characters on screen together, talking to each other, shaking hands
+664. ⬜ A change of clothes or colours in a scene, keeping the poses and timing
+665. ⬜ Moves layered and blended: the arms wave while the legs walk, a walk eases into a stop, and listening, talking
+     and reacting chosen from the voice
+666. ⬜ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
+     or three frames
+667. ⬜ A character moved by the author's face in front of a webcam, worked out on the computer, nothing sent away
+
+### 3D characters
+
+668. ⬜ 3D characters from model files with their skeleton and skin, posed by their joints in the composition
+669. ⬜ Hands and feet that reach a point with the whole body helping, elbows and knees pointed, feet that roll from
+     heel to toe, fingers that curl round a prop
+670. ⬜ The body's weight: a bend through the spine, the hips over the foot on the ground, a hand fixed to a rail while
+     the body moves
+671. ⬜ Faces: shapes mixed by amount, eyes that meet on a point, lids that follow the eyes, a jaw, lips, teeth and a
+     tongue, moved by the voice and changed by hand
+672. ⬜ Motion-capture files: a recorded movement put on a character of other proportions, cleaned, with feet kept from
+     sliding
+673. ⬜ Moves joined and layered: a walk into a stop, a nod on top of a walk, the distance travelled and the step
+     length fitted to the scene
+674. ⬜ Cloth, hair, soft bodies, tails, wings and four-legged walks; a fall worked out by physics that blends into a
+     move to stand up again
+675. ⬜ Two characters in contact: a lift, a dance, a handshake
+
+Left out: weight painting, twist bones, corrective shapes and other rigging work belong in a modelling program.
+ClickTrail reads characters rigged there (668).

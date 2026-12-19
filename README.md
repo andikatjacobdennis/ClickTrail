@@ -279,6 +279,13 @@ and any AI assistant can write them for it.
   **Key terms** show with their meaning the first time they are said, and a `.glossary.txt` comes beside the video.
   On code, console, memory and diagram scenes the window makes room for a corner countdown and for key-term labels,
   so neither covers its title or its text.
+* **Teaching maths**: a **maths scene** typesets formulae from the usual backslash notation (fractions, powers, roots,
+  sums, integrals, limits, matrices, Greek letters, set and logic symbols) as sharp shapes, one line of working under
+  another with the equals signs lined up, each line with its sentence. What a step changed is lit; a named part keeps
+  its colour and its own underline on every line, moves from one line to the next, and is lit or circled as it is
+  said. Proofs number their lines with their reasons. Lines can fade in, be **typed** symbol by symbol with key
+  sounds, or be **written by hand** with a marker, chalk, a brush or a crayon, the tool shown in the hand, on the
+  stage or on a **chalkboard** or **whiteboard**.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

@@ -311,6 +311,9 @@ public sealed class VideoComposition
                 case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
                     yield return $"{at}: a {s.Kind.ToString().ToLowerInvariant()} scene needs \"steps\".";
                     break;
+                case SceneKind.Math when s.Math is not { Count: > 0 }:
+                    yield return $"{at}: a maths scene needs \"math\": its formulae, one line each ({{ \"tex\": \"a^2 + b^2 = c^2\" }}).";
+                    break;
             }
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var n in s.Nodes)
@@ -501,6 +504,32 @@ public sealed class VideoComposition
             }
             if (s.Steps.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Memory))
                 yield return $"{at}: \"steps\" belong to terminal and memory scenes.";
+            if ((s.Math is not null || s.Parts is not null || s.Numbered || s.Write is not null || s.Board is not null) && s.Kind != SceneKind.Math)
+                yield return $"{at}: \"math\", \"parts\", \"numbered\", \"write\" and \"board\" belong to maths scenes (\"kind\": \"math\").";
+            if (s.Write is { } write && write is not ("type" or "pen" or "chalk" or "brush" or "crayon"))
+                yield return $"{at}: \"write\" must be \"type\", \"pen\", \"chalk\", \"brush\" or \"crayon\".";
+            if (s.Board is { } board && board is not ("chalkboard" or "whiteboard"))
+                yield return $"{at}: \"board\" must be \"chalkboard\" or \"whiteboard\".";
+            if (s.Kind == SceneKind.Math && s.Math is { Count: > 0 } formulae)
+            {
+                if (formulae.Count > 12) yield return $"{at}: a maths scene shows up to 12 lines: split the working over two scenes.";
+                var named = new HashSet<string>(StringComparer.Ordinal);
+                for (int k = 0; k < formulae.Count; k++)
+                {
+                    string which = $"{at}: maths line {k + 1}";
+                    if (MathNotation.Problem(formulae[k].Tex) is { } problem) yield return $"{which}: {problem}";
+                    else foreach (var name in MathNotation.Names(MathNotation.Parse(formulae[k].Tex))) named.Add(name);
+                    if (MomentProblem(formulae[k].At, which + "'s \"at\"") is { } lineProblem) yield return lineProblem;
+                    if (formulae[k].Note is { Length: > 120 }) yield return $"{which}: the \"note\" must be up to 120 characters.";
+                }
+                foreach (var part in s.Parts ?? new List<MathPart>())
+                {
+                    if (!named.Contains(part.Name))
+                        yield return $"{at}: the part \"{part.Name}\" is not named in the formulae: write \\class{{{part.Name}}}{{…}} around it.";
+                    foreach (var (moment, field) in new[] { (part.Show, "show"), (part.Mark, "mark"), (part.MarkEnd, "markEnd") })
+                        if (MomentProblem(moment, $"{at}: part \"{part.Name}\"'s \"{field}\"") is { } partProblem) yield return partProblem;
+                }
+            }
             if (s.Focus.Count > 0 && s.Kind != SceneKind.Terminal) yield return $"{at}: \"focus\" belongs to terminal scenes.";
             if (s.Theme is { } theme && theme is not ("dark" or "light")) yield return $"{at}: \"theme\" must be \"dark\" or \"light\".";
             if (s.Before is not null && s.Kind != SceneKind.Code) yield return $"{at}: \"before\" belongs to code scenes.";
@@ -1010,7 +1039,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
@@ -1111,6 +1140,25 @@ public sealed class Scene
     /// starts a chapter of its own ("Your questions") unless it names one; the scenes after it give the answer.
     /// </summary>
     public string? Asked { get; set; }
+    /// <summary>
+    /// Maths scenes: formulae in the usual backslash notation ("a^2 + b^2 = c^2", "\\frac{1}{2}"), one line under
+    /// another with their equals signs lined up. Without "at", line N comes with sentence N of the narration.
+    /// </summary>
+    public List<MathLine>? Math { get; set; }
+    /// <summary>
+    /// Maths scenes: parts named in the formulae (\class{name}{…}) shown, lit or circled as the words reach them. A
+    /// named part keeps one colour (and its own underline) on every line, and moves to its place on the next line.
+    /// </summary>
+    public List<MathPart>? Parts { get; set; }
+    /// <summary>Maths scenes: number the lines (1, 2, 3…), as in a proof, with each line's "note" as its reason.</summary>
+    public bool Numbered { get; set; }
+    /// <summary>
+    /// Maths scenes: how each line is written: "type" (symbol by symbol, with key sounds), "pen" (each symbol traced
+    /// by hand), or by hand in "chalk", "brush" or "crayon". Without it, each line fades in.
+    /// </summary>
+    public string? Write { get; set; }
+    /// <summary>Maths scenes: a board behind the working: "chalkboard" or "whiteboard".</summary>
+    public string? Board { get; set; }
     /// <summary>
     /// Terminal scenes: each command and what it printed. Memory scenes: the stack and heap after each line of code.
     /// Without "at", step N comes with sentence N of the narration.
@@ -1320,6 +1368,25 @@ public sealed class Overlay
     /// <see cref="Image"/>, the screen changes to that picture as the button comes up, as a program answers a click.
     /// </summary>
     public PointerClick? Click { get; set; }
+}
+
+/// <summary>A line of a maths scene: its formula, when it appears, and a note beside it (the step's reason).</summary>
+public sealed class MathLine
+{
+    public string Tex { get; set; } = "";
+    public Moment? At { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>A named part of a maths scene's formulae: hidden until "show", lit from "mark" to "markEnd", or circled.</summary>
+public sealed class MathPart
+{
+    public string Name { get; set; } = "";
+    public Moment? Show { get; set; }
+    public Moment? Mark { get; set; }
+    public Moment? MarkEnd { get; set; }
+    /// <summary>Circle the part as the pen would, instead of lighting it.</summary>
+    public bool Circle { get; set; }
 }
 
 /// <summary>A box in a diagram: positioned by its centre as shares of the frame (0.5, 0.5 is the middle).</summary>
