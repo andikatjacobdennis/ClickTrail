@@ -75,7 +75,7 @@ public static class VideoAuthoring
               a word). Recorded drags already carry their points with times, so they keep the rhythm they were drawn
               with; for your own shapes give a few points and "smooth": true. "cursor": "pen" or "cross" suits drawing.
             - Recap: a card or text overlays with the three key points, then a closing card with a small practice task.
-            - Output: a code scene with "language": "console" (a "> dotnet run" prompt line, then the output) typed in.
+            - Output: a terminal scene (below) types each command and prints what it printed, in time with the words.
             - Chapters: give the first scene of each part a "chapter" name ("Step 2: The concrete products"); the video's
               chapters and description times then follow those names.
             - Cards can carry timed "text" overlays with "place": "bottom" that underline each point as the voice makes it.
@@ -117,7 +117,7 @@ public static class VideoAuthoring
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom"), and per kind:
               - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound.
@@ -144,6 +144,7 @@ public static class VideoAuthoring
                 compare or absorb something; keep it short when the next scene goes on with the same thought.
               - countdown: thinking time in seconds after a question card's words: a ring ticks down with a soft
                 tick each second and a chime, then the next scene gives the answer. Good for interview practice.
+                countdownLabel: the ring's own words ("Say it out loud") instead of ready, think, answer next.
               - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
               - diagrams: scale draws few boxes larger; a node's highlights [{ start, end, text }] glow the box or
                 mark the members containing text, timed to the words ("look at the return types").
@@ -171,6 +172,31 @@ public static class VideoAuthoring
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star. fix (below) on the presenter: { "key": "green" } makes
               the green screen behind a person see-through.
+            - Teaching code:
+              - A countdown on any scene: an overlay { "type": "countdown", "seconds": 3 to 6, "text": its words,
+                "place": "top-right" | "bottom-right" | "center", "start" } keeps the code or picture on the screen
+                while viewers think. Without a start it begins after the words, and the scene waits for it. Quiet ticks;
+                the last three seconds turn amber with a thicker ring, so the change is seen without colour too.
+              - terminal scenes: title, prompt ("> " by default), theme ("dark" or "light") and steps [{ command,
+                output: [lines] or outputFile (a saved run; colour codes are taken out), at }]. Each command types with
+                key sounds, then its output prints a few lines at a time and scrolls like a real console. Step N comes
+                with sentence N of the narration unless "at" gives seconds or { "word": "run", "occurrence": 1 }.
+                focus [{ step, lines ("2" or "1-3"; 0 is the command), at, end, zoom (true) }] marks output lines with a
+                tint, an outline and a bar, and brings them closer; it ends at the next focus or the next command, and
+                scrolls back to lines that have gone up out of the window.
+              - memory scenes: code and language beside a diagram, and steps [{ codeLine, stack: [{ name, variables:
+                [{ name, type, value | ref }] }], heap: [{ id, type, value, fields: [{ name, type, value | ref }] }],
+                note, at }]. A ref names a heap object's id (an arrow is drawn to it) or "null" (a crossed box). A step
+                that leaves out stack or heap keeps the last one. Step N comes with sentence N; what changed flashes
+                with an outline, new objects pop in, objects let go fade out. Show a value type copied by giving the
+                copy its own value; show boxing as a new heap object.
+              - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn
+                orange, are struck through and marked ✗, then close up; the new lines open and type in, blue with a ✓.
+                It happens at changeAt (seconds or { "word": … }), else with the second sentence.
+              - terms [{ term, meaning (3 to 8 words), say }]: the first time a term is said ("say" if it is spoken
+                differently, like "list of T" for List<T>), a small label shows it and its meaning at the top left for
+                2.5 s. Beside the .mp4 comes name.glossary.txt, the terms in the order they are said.
+              - Highlight overlays have a darker edge as well as their tint.
             - Cutting and pacing:
               - voiceEarly (a J-cut: the scene's voice starts this many seconds, up to 5, over the end of the scene
                 before) and voiceCarry (an L-cut: the voice carries on over the next scene's picture). Captions follow
@@ -226,6 +252,18 @@ public static class VideoAuthoring
             { "schema": "clicktrail.playlist.v1", "title": …, "description": …, "tags": […],
               "defaults": { "canvas": {…}, "voice": {…}, "brand": {…}, "music": {…} },
               "videos": [ composition, composition, … ] }
+
+            ## Compilation (clicktrail.compile.v1)
+
+            One long video from parts of others: a whole course, or every lesson's recap. compile_video (or
+            "ClickTrail video compile list.json --out all.mp4") takes
+            { "schema": "clicktrail.compile.v1", "title": …, "titleCards": true,
+              "sources": [ { "video": "lesson-01/video.json", "chapters": ["Recap"] | "scenes": "3-7" (or none: all),
+                             "id": "START-010", "title": … }, … ] }.
+            Paths are found next to the compilation; pictures next to each video. Each part gets a title card (its
+            title, with its id under it) and its chapters are named "<id> <chapter>". A chapter runs to the next one
+            but not into a video's closing card. Spoken narration is reused from the cache; the look, voice and music
+            are the first video's.
 
             ## Writing narration
 

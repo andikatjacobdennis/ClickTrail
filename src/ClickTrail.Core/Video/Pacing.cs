@@ -61,6 +61,7 @@ public static class Pacing
         {
             var s = c.Scenes[i];
             if (s.Kind == SceneKind.Card && (s.Layout == CardLayout.EndScreen || s.Countdown is > 0)) continue;
+            if (s.Overlays.Any(o => o.Type == OverlayType.Countdown)) continue;
             double from = t.Starts[i], to = from + t.Lengths[i];
             var inside = changes.Where(x => x.At >= from && x.At < to).Select(x => x.At).Append(from).Append(to).Distinct().OrderBy(x => x).ToList();
             for (int k = 1; k < inside.Count; k++)
@@ -90,7 +91,8 @@ public static class Pacing
             if (gap <= SilenceSeconds) continue;
             // Quiet on purpose: a countdown, an end screen, a freeze to read, or a stretch with music and action.
             bool meant = Enumerable.Range(voice[k - 1].Scene, voice[k].Scene - voice[k - 1].Scene + 1).Any(i =>
-                c.Scenes[i].Countdown is > 0 || c.Scenes[i].Layout == CardLayout.EndScreen || c.Scenes[i].Freezes.Count > 0 || c.Scenes[i].SpeedUps.Count > 0);
+                c.Scenes[i].Countdown is > 0 || c.Scenes[i].Layout == CardLayout.EndScreen || c.Scenes[i].Freezes.Count > 0 || c.Scenes[i].SpeedUps.Count > 0
+                || c.Scenes[i].Overlays.Any(o => o.Type == OverlayType.Countdown));
             if (meant) continue;
             // Something appearing on the screen while nobody speaks is showing, not dead air: what counts is the
             // longest stretch with neither words nor anything new.
@@ -152,6 +154,13 @@ public static class Pacing
             foreach (var p in s.Points) if (p.Start is { } at) list.Add((Seen(at), false));
             for (int k = 0; k < s.Points.Count; k++) list.Add((start + t.PointStart(i, k), false));
             foreach (var n in s.Nodes) list.Add((Seen(n.Appear), false));
+            // Terminal and memory steps, and a code change, are something new on the screen.
+            if (t.Lesson(i) is { } lesson)
+            {
+                foreach (var at in lesson.Steps) list.Add((Seen(at), false));
+                foreach (var f in lesson.Focus) list.Add((Seen(f.Start), f.Zoom));
+                if (lesson.Diff is { } diff) list.Add((Seen(diff.ChangeAt), false));
+            }
             // The hand moving: every second of its moves counts as something happening.
             if (t.Hands[i] is { } hand)
                 for (double at = 0; at < hand.Busy; at += 1) list.Add((Seen(at), false));
@@ -339,6 +348,7 @@ public static class Restructure
                 hook.Description = null;
             }
             hook.Countdown = null;
+            hook.Overlays.RemoveAll(o => o.Type == OverlayType.Countdown);   // a short clip has no time to think in
             hook.Role = null;
             hook.Chapter = composition.Scenes.Any(s => s.Chapter is { Length: > 0 }) ? "Coming up" : null;
             hook.Transition = TransitionKind.Cut;
@@ -410,6 +420,7 @@ public static class Teaser
             s.Translations = null;
             s.Description = null;
             s.Countdown = null;
+            s.Overlays.RemoveAll(o => o.Type == OverlayType.Countdown);
             s.Chapter = null;
             s.Role = null;
             s.Label = name;

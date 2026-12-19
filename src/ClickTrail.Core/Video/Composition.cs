@@ -56,6 +56,8 @@ public sealed class VideoComposition
     public ColdOpen? ColdOpen { get; set; }
     /// <summary>A recap card before the closing card, made from the chapter titles.</summary>
     public RecapCard? Recap { get; set; }
+    /// <summary>Key terms: each shown in a small label the first time it is said, and listed in name.glossary.txt.</summary>
+    public List<KeyTerm>? Terms { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -109,6 +111,8 @@ public sealed class VideoComposition
         if (c.Presenter is not null) c.Presenter.Image ??= "";
         if (c.Voice.Pronounce is { } said)
             foreach (var key in said.Where(p => p.Value is null).Select(p => p.Key).ToList()) said.Remove(key);
+        c.Terms?.RemoveAll(t => t is null);
+        foreach (var term in c.Terms ?? new()) { term.Term ??= ""; term.Meaning ??= ""; }
         c.Scenes ??= new();
         c.Scenes.RemoveAll(s => s is null);
         foreach (var s in c.Scenes)
@@ -124,6 +128,31 @@ public sealed class VideoComposition
             s.Freezes.RemoveAll(x => x is null);
             s.SpeedUps ??= new();
             s.SpeedUps.RemoveAll(x => x is null);
+            s.Steps ??= new();
+            s.Steps.RemoveAll(x => x is null);
+            foreach (var step in s.Steps)
+            {
+                step.Output?.RemoveAll(l => l is null);
+                step.Stack?.RemoveAll(f => f is null);
+                step.Heap?.RemoveAll(o => o is null);
+                foreach (var f in step.Stack ?? new())
+                {
+                    f.Name ??= "";
+                    f.Variables ??= new();
+                    f.Variables.RemoveAll(v => v is null);
+                    foreach (var v in f.Variables) v.Name ??= "";
+                }
+                foreach (var o in step.Heap ?? new())
+                {
+                    o.Id ??= "";
+                    o.Type ??= "";
+                    o.Fields ??= new();
+                    o.Fields.RemoveAll(v => v is null);
+                    foreach (var v in o.Fields) v.Name ??= "";
+                }
+            }
+            s.Focus ??= new();
+            s.Focus.RemoveAll(x => x is null);
             s.Zooms.RemoveAll(z => z is null);
             s.Overlays.RemoveAll(o => o is null);
             s.Nodes.RemoveAll(n => n is null);
@@ -188,6 +217,7 @@ public sealed class VideoComposition
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
         foreach (var problem in CaptionProblems()) yield return problem;
         foreach (var problem in CuttingProblems()) yield return problem;
+        foreach (var problem in LessonProblems()) yield return problem;
         if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
         if (Voice.ClickVolume is < 0 or > 1) yield return "\"voice.clickVolume\" must be between 0 and 1.";
         if (Canvas.CornerRadius is < 0 or > 60) yield return "\"canvas.cornerRadius\" must be 0 to 60 pixels.";
@@ -254,6 +284,9 @@ public sealed class VideoComposition
                 case SceneKind.Diagram when s.Nodes.Count == 0:
                     yield return $"{at}: a diagram scene needs \"nodes\".";
                     break;
+                case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
+                    yield return $"{at}: a {s.Kind.ToString().ToLowerInvariant()} scene needs \"steps\".";
+                    break;
             }
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var n in s.Nodes)
@@ -304,7 +337,6 @@ public sealed class VideoComposition
         }
     }
 
-    /// <summary>What is wrong with the captions' look, the speakers, the languages and the descriptions.</summary>
     /// <summary>J-cuts and L-cuts, punch-ins, freeze frames and speed-ups.</summary>
     private IEnumerable<string> CuttingProblems()
     {
@@ -368,6 +400,103 @@ public sealed class VideoComposition
         }
     }
 
+    /// <summary>Terminal and memory scenes, code changes, countdowns and key terms.</summary>
+    private IEnumerable<string> LessonProblems()
+    {
+        static string? MomentProblem(Moment? m, string what) => m switch
+        {
+            null => null,
+            { Word: { } w } when string.IsNullOrWhiteSpace(w) => $"{what}: its \"word\" is empty.",
+            { Occurrence: < 1 } => $"{what}: \"occurrence\" must be 1 or more.",
+            { Seconds: { } sec } when !double.IsFinite(sec) || sec < 0 || sec > MaxSceneSeconds => $"{what} must be 0 to 600 seconds.",
+            { Word: null, Seconds: null } => $"{what} needs seconds or a word.",
+            _ => null,
+        };
+        var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in Terms ?? new())
+        {
+            if (string.IsNullOrWhiteSpace(t.Term)) { yield return "Every key term needs \"term\"."; continue; }
+            if (!terms.Add(t.Term.Trim())) yield return $"The key term \"{t.Term}\" is listed twice.";
+            if (string.IsNullOrWhiteSpace(t.Meaning) || t.Meaning.Length > 80) yield return $"The key term \"{t.Term}\" needs a short \"meaning\" (up to 80 characters).";
+            if (t.Term.Length > 40) yield return $"The key term \"{t.Term}\" is too long for its label (up to 40 characters).";
+        }
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            var s = Scenes[i];
+            string at = $"Scene {i + 1}";
+            if (s.CountdownLabel is { Length: > 60 }) yield return $"{at}: \"countdownLabel\" must be up to 60 characters.";
+            foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Countdown))
+            {
+                if (o.Seconds is not (>= 1 and <= 60)) yield return $"{at}: a countdown overlay needs \"seconds\": 1 to 60.";
+                if (o.Text is { Length: > 60 }) yield return $"{at}: a countdown's \"text\" (the words under it) must be up to 60 characters.";
+            }
+            if (s.Steps.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Memory))
+                yield return $"{at}: \"steps\" belong to terminal and memory scenes.";
+            if (s.Focus.Count > 0 && s.Kind != SceneKind.Terminal) yield return $"{at}: \"focus\" belongs to terminal scenes.";
+            if (s.Theme is { } theme && theme is not ("dark" or "light")) yield return $"{at}: \"theme\" must be \"dark\" or \"light\".";
+            if (s.Before is not null && s.Kind != SceneKind.Code) yield return $"{at}: \"before\" belongs to code scenes.";
+            if (s.Before is not null && s.Reveal) yield return $"{at}: \"before\" and \"reveal\" cannot be used together: the change types the new lines in.";
+            if (s.ChangeAt is not null && s.Before is null) yield return $"{at}: \"changeAt\" needs \"before\" (the code before the change).";
+            if (MomentProblem(s.ChangeAt, $"{at}: \"changeAt\"") is { } changeProblem) yield return changeProblem;
+            for (int k = 0; k < s.Steps.Count; k++)
+            {
+                var step = s.Steps[k];
+                string which = $"{at}: step {k + 1}";
+                if (MomentProblem(step.At, which + "'s \"at\"") is { } stepProblem) yield return stepProblem;
+                if (s.Kind == SceneKind.Terminal)
+                {
+                    if (string.IsNullOrEmpty(step.Command) && step.Output is null && string.IsNullOrWhiteSpace(step.OutputFile))
+                        yield return $"{which} needs a \"command\", \"output\" or \"outputFile\".";
+                    if (step.Output is not null && !string.IsNullOrWhiteSpace(step.OutputFile))
+                        yield return $"{which}: give \"output\" or \"outputFile\", not both.";
+                    if (step.OutputFile is { Length: > 0 } file && !System.IO.File.Exists(file))
+                        yield return $"{which}: \"outputFile\" was not found: {file}";
+                    else if (step.OutputLines().Count > 2000) yield return $"{which} prints more than 2000 lines: show the part that matters.";
+                    if (step.Command is { Length: > 400 }) yield return $"{which}: the command is too long to type (up to 400 characters).";
+                }
+            }
+            if (s.Kind == SceneKind.Terminal)
+                foreach (var f in s.Focus)
+                {
+                    if (f.Step < 1 || f.Step > s.Steps.Count) { yield return $"{at}: a focus's \"step\" must be 1 to {s.Steps.Count}."; continue; }
+                    int printed = s.Steps[f.Step - 1].OutputLines().Count;
+                    if (f.Range(printed) is not var (from, to) || from < 0 || to > printed || (from == 0 && string.IsNullOrEmpty(s.Steps[f.Step - 1].Command)))
+                        yield return $"{at}: a focus's \"lines\" must be like \"2\" or \"1-3\", within step {f.Step}'s {printed} lines (0 is the command).";
+                    if (MomentProblem(f.At, $"{at}: a focus's \"at\"") is { } focusProblem) yield return focusProblem;
+                    if (f.End is { } end && end is < 0 or > MaxSceneSeconds) yield return $"{at}: a focus's \"end\" must be 0 to 600 seconds.";
+                }
+            if (s.Kind == SceneKind.Memory && s.Steps.Count > 0)
+            {
+                var states = MemoryState.Of(s);
+                if (states[0].Stack.Count == 0 && states[0].Heap.Count == 0) yield return $"{at}: step 1 needs a \"stack\" or a \"heap\".";
+                int codeLines = string.IsNullOrWhiteSpace(s.Code) ? 0 : CompositionTimeline.CodeLines(s).Length;
+                for (int k = 0; k < states.Count; k++)
+                {
+                    string which = $"{at}: step {k + 1}";
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var o in states[k].Heap)
+                        if (string.IsNullOrWhiteSpace(o.Id) || !ids.Add(o.Id)) yield return $"{which}: every heap object needs its own \"id\".";
+                    var cells = states[k].Stack.SelectMany(f => f.Variables).Concat(states[k].Heap.SelectMany(o => o.Fields));
+                    foreach (var cell in cells.Where(x => x.IsReference && !x.IsNull && !ids.Contains(x.Ref!)))
+                        yield return $"{which}: \"{cell.Name}\" refers to \"{cell.Ref}\", which is not on the heap in this step.";
+                    if (states[k].Stack.Sum(f => f.Variables.Count + 1) > 16) yield return $"{which}: the stack holds too much to read (up to 16 rows, frames included).";
+                    if (states[k].Heap.Count > 12) yield return $"{which}: the heap holds too many objects to read (up to 12).";
+                    if (s.Steps[k].CodeLine is { } line && (line < 1 || line > codeLines))
+                        yield return codeLines == 0 ? $"{which}: \"codeLine\" needs the scene's \"code\"." : $"{which}: \"codeLine\" must be 1 to {codeLines}.";
+                    if (s.Steps[k].Note is { Length: > 120 }) yield return $"{which}: the \"note\" must be up to 120 characters.";
+                }
+                // Every object keeps its own place for the whole scene, in one column (two past four objects), each
+                // place as tall as the tallest object: past about 24 lines the text would be too small to read.
+                int places = MemoryState.Places(states).Count;
+                int slots = (places + (places > 4 ? 1 : 0)) / (places > 4 ? 2 : 1);
+                int tallest = states.SelectMany(x => x.Heap).Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(0).Max();
+                if (slots * tallest > MaxHeapLines)
+                    yield return $"{at}: the heap needs {slots * tallest} lines to show its {places} objects, too many to read (up to {MaxHeapLines}). Show fewer objects or fields, or split the scene.";
+            }
+        }
+    }
+
+    /// <summary>What is wrong with the captions' look, the speakers, the languages and the descriptions.</summary>
     private IEnumerable<string> CaptionProblems()
     {
         if (Canvas.CaptionLook is { } look)
@@ -417,6 +546,9 @@ public sealed class VideoComposition
     /// <summary>The longest a scene may last, and the latest any time inside one may be.</summary>
     public const double MaxSceneSeconds = 600;
 
+    /// <summary>The most lines a memory diagram's heap may need (objects in their places, each as tall as the tallest) and still be read.</summary>
+    public const int MaxHeapLines = 24;
+
     private static IEnumerable<string> LookProblems(string name, LookLayer? look)
     {
         if (look is null) yield break;
@@ -456,6 +588,7 @@ public sealed class VideoComposition
             s.Image = Full(s.Image);
             if (s.Look is { } own) own.Cube = Full(own.Cube);
             s.NarrationFile = Full(s.NarrationFile);
+            foreach (var step in s.Steps) step.OutputFile = Full(step.OutputFile);
             foreach (var sound in s.Sounds) sound.File = Full(sound.File);
             foreach (var o in s.Overlays) o.Image = Full(o.Image);
             foreach (var n in s.Nodes) n.Image = Full(n.Image);
@@ -795,7 +928,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
@@ -813,7 +946,7 @@ public enum ZoomTarget { Region, Click }
 /// <para>Draw: the hand draws along <see cref="Overlay.Points"/> with the button held, and the drawing appears under
 /// the pen as it goes (see <see cref="RevealKind"/>).</para>
 /// </summary>
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw, Countdown }
 
 /// <summary>
 /// How a drawn stroke appears. Stroke: the finished picture (<see cref="Overlay.Step"/> or <see cref="Overlay.Image"/>)
@@ -829,7 +962,8 @@ public enum CursorShape { Arrow, Cross, Pen, Beam }
 
 /// <summary>A click made when the pointer arrives: a press with a ripple and a click sound (two for a double-click).</summary>
 public enum PointerClick { Left, Double, Right }
-public enum TextPlace { Top, Center, Bottom }
+/// <summary>Where a text overlay or a countdown sits: a countdown at the top or bottom sits at the right.</summary>
+public enum TextPlace { Top, Center, Bottom, TopRight, BottomRight }
 
 public sealed class Scene
 {
@@ -853,6 +987,23 @@ public sealed class Scene
     /// soft tick each second, before the next scene gives the answer.
     /// </summary>
     public double? Countdown { get; set; }
+    /// <summary>The words under the countdown ring, instead of "Get ready to think", "Think it through" and "Answer next".</summary>
+    public string? CountdownLabel { get; set; }
+    /// <summary>
+    /// Terminal scenes: each command and what it printed. Memory scenes: the stack and heap after each line of code.
+    /// Without "at", step N comes with sentence N of the narration.
+    /// </summary>
+    public List<SceneStep> Steps { get; set; } = new();
+    /// <summary>Terminal scenes: the prompt before each command ("C:\\work>", "$"); "> " when not given.</summary>
+    public string? Prompt { get; set; }
+    /// <summary>Terminal scenes: "dark" (light text on black, the usual) or "light" (dark text on white).</summary>
+    public string? Theme { get; set; }
+    /// <summary>Terminal scenes: output lines marked, and brought closer, while the voice explains them.</summary>
+    public List<LineFocus> Focus { get; set; } = new();
+    /// <summary>Code scenes: the code before a change. It shows first; then the lines taken out are marked and close up, and the new lines are typed in.</summary>
+    public string? Before { get; set; }
+    /// <summary>Code scenes with "before": when the change happens; with the second sentence of the narration when not given.</summary>
+    public Moment? ChangeAt { get; set; }
     /// <summary>Diagrams: text and boxes this much larger (1.3 = 30% larger), for diagrams with few classes.</summary>
     public double? Scale { get; set; }
     /// <summary>This card's layout, instead of the canvas's.</summary>
@@ -1014,8 +1165,10 @@ public sealed class Overlay
     /// Draw: the finished drawing. Pointer: the screen after the click.
     /// </summary>
     public string? Image { get; set; }
-    /// <summary>Where a text overlay sits when it has no x, y.</summary>
+    /// <summary>Where a text overlay sits when it has no x, y; where a countdown sits (at the top or bottom, the right).</summary>
     public TextPlace Place { get; set; } = TextPlace.Top;
+    /// <summary>Countdown: the thinking time in seconds. It starts at "start", or just after the words when start is 0, and the scene waits for it.</summary>
+    public double? Seconds { get; set; }
     /// <summary>Who made an image overlay's picture, for the description's credits.</summary>
     public string? Credit { get; set; }
     /// <summary>Defaults to the brand's accent colour.</summary>
@@ -1134,6 +1287,7 @@ public sealed class CompositionTimeline
         var starts = new List<double>();
         var lengths = new List<double>();
         var voices = new double[composition.Scenes.Count];
+        var lessons = new LessonSchedule?[composition.Scenes.Count];
         double t = 0, carried = 0;
         // Cuts on the beat: the music playing in each scene, and where its piece began (a scene's own style starts
         // its piece where the run of scenes sharing it starts; the video's own music starts with the video).
@@ -1170,6 +1324,19 @@ public sealed class CompositionTimeline
             // Thinking time after the question: the countdown runs after the words, then the scene's pause.
             if (s.Countdown is > 0 and var count)
                 length = Math.Max(length, CountdownAt(voice, i, narrationSeconds) + count + pause);
+            // Countdowns placed as overlays (on code, a picture, any scene): from their start, or just after the words.
+            foreach (var o in s.Overlays)
+                if (o.Type == OverlayType.Countdown && o.Seconds is > 0 and var thinking)
+                    length = Math.Max(length, (o.Start > 0 ? Seen(o.Start) : CountdownAt(voice, i, narrationSeconds)) + thinking + pause);
+            // Terminal, memory and code-change scenes: each step with its sentence; the scene waits for the last of it.
+            // The words are heard on the viewer's clock; the steps run on the action's (a freeze holds them back too).
+            double Act(double seen) => clock?.Action(seen) ?? seen;
+            var heard = narrationSeconds?.TryGetValue(i, out var narrated) == true && !string.IsNullOrWhiteSpace(s.Narration)
+                ? SpeechTiming.Words(s.Narration!, narrated, voiced?.GetValueOrDefault(i)).Select(w => w with { Start = Act(w.Start + voice), End = Act(w.End + voice) }).ToList()
+                : new List<TimedWord>();
+            var lesson = LessonSchedule.For(s, heard, Act(voice));
+            lessons[i] = lesson;
+            if (lesson is not null) length = Math.Max(length, Seen(lesson.End) + 1.2);
             // Overlays and zooms that end later keep the scene going too.
             foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, Seen(e));
             foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, Seen(e + z.Ease));
@@ -1195,6 +1362,7 @@ public sealed class CompositionTimeline
             t += length;
         }
         _voices = voices;
+        _lessons = lessons;
         Starts = starts;
         Lengths = lengths;
         Duration = t;
@@ -1244,6 +1412,50 @@ public sealed class CompositionTimeline
         spoken?.TryGetValue(index, out var n) == true ? voice + n + 0.3 : Math.Max(0, voice);
 
     private readonly double[] _voices;
+    private readonly LessonSchedule?[] _lessons;
+
+    /// <summary>When the parts of a terminal, memory or code-change scene happen; null for other scenes.</summary>
+    public LessonSchedule? Lesson(int scene) => _lessons[scene];
+
+    /// <summary>A countdown in a scene: when it starts (seconds into the scene), how long, its words and where it sits; Card for a question card's own ring.</summary>
+    public sealed record CountdownMark(double Start, double Seconds, string? Label, TextPlace Place, bool Card);
+
+    /// <summary>The scene's countdowns: a question card's own ring, and countdowns placed as overlays.</summary>
+    public IReadOnlyList<CountdownMark> Countdowns(int scene)
+    {
+        var s = Composition.Scenes[scene];
+        var list = new List<CountdownMark>();
+        if (s.Countdown is > 0 and var count) list.Add(new(CountdownStart(scene), count, s.CountdownLabel, TextPlace.BottomRight, true));
+        foreach (var o in s.Overlays)
+            if (o.Type == OverlayType.Countdown && o.Seconds is > 0 and var seconds)
+                list.Add(new(o.Start > 0 ? SeenTime(scene, o.Start) : CountdownStart(scene), seconds, o.Text, o.Place, false));
+        return list;
+    }
+
+    private readonly object _termLock = new();
+    private IReadOnlyList<(KeyTerm Term, double? At)>? _terms;
+
+    /// <summary>Each key term with when it is first said (seconds into the video), or null if it is never said.</summary>
+    public IReadOnlyList<(KeyTerm Term, double? At)> TermTimes()
+    {
+        lock (_termLock)
+        {
+            if (_terms is { } known) return known;
+            var list = new List<(KeyTerm, double?)>();
+            foreach (var term in Composition.Terms ?? new())
+            {
+                double? when = null;
+                for (int i = 0; i < Composition.Scenes.Count && when is null; i++)
+                    if (LessonSchedule.WordTime(NarrationWords(i), term.Say is { Length: > 0 } said ? said : term.Term) is { } at) when = Starts[i] + at;
+                list.Add((term, when));
+            }
+            return _terms = list;
+        }
+    }
+
+    /// <summary>The key terms whose label shows at <paramref name="time"/>, with how long each has shown.</summary>
+    public IEnumerable<(KeyTerm Term, double Since)> TermsAt(double time) =>
+        TermTimes().Where(x => x.At is { } at && time >= at && time < at + KeyTerms.ShowSeconds).Select(x => (x.Term, time - x.At!.Value));
 
     /// <summary>
     /// When a scene's voice starts, in seconds from the scene's start: below 0 for a J-cut (over the scene before),
@@ -1267,10 +1479,13 @@ public sealed class CompositionTimeline
     public (int Scene, int Left, double Fraction, double Elapsed)? CountdownAt(double time)
     {
         var (scene, local) = At(time);
-        if (Composition.Scenes[scene].Countdown is not (> 0 and var total)) return null;
-        double elapsed = local - CountdownStart(scene);
-        if (elapsed < 0 || elapsed >= total) return null;
-        return (scene, (int)Math.Ceiling(total - elapsed), elapsed - Math.Floor(elapsed), elapsed);
+        foreach (var mark in Countdowns(scene))
+        {
+            double elapsed = local - mark.Start;
+            if (elapsed < 0 || elapsed >= mark.Seconds) continue;
+            return (scene, (int)Math.Ceiling(mark.Seconds - elapsed), elapsed - Math.Floor(elapsed), elapsed);
+        }
+        return null;
     }
 
     /// <summary>When a card's point appears: its own start, or in step with the narration, evenly spread over it.</summary>
@@ -1489,7 +1704,7 @@ public sealed class CompositionTimeline
     {
         var s = Composition.Scenes[scene];
         int lines = CodeLines(s).Length;
-        if (!s.Reveal) return lines;
+        if (!s.Reveal || s.Before is not null) return lines;
         double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
         return lines * Math.Clamp((local - 0.3) / span, 0, 1);
     }
@@ -1516,7 +1731,9 @@ public sealed class CompositionTimeline
                     gap = at[c];
                 }
             }
-        if (s.Kind != SceneKind.Code || !s.Reveal || !s.TypingSound) return times;
+        // Commands typed in a terminal, and the new lines of a code change.
+        if (_lessons[scene] is { } lesson) times.AddRange(lesson.Keys);
+        if (s.Kind != SceneKind.Code || !s.Reveal || !s.TypingSound || s.Before is not null) return times;
         var lines = CodeLines(s);
         double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
         double last = -1;

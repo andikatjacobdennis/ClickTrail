@@ -369,12 +369,12 @@ public static class CompositionSound
             double Seen(double action) => start + timeline.SeenTime(i, action);
             foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), Seen(at0), keys);
             // A countdown ticks once a second, like a clock, and a soft chime says time is up.
-            if (scene.Countdown is > 0 and var count)
+            foreach (var mark in timeline.Countdowns(i))
             {
-                double from = start + timeline.CountdownStart(i);
-                for (int second = 0; second < (int)Math.Ceiling(count); second++)
+                double from = start + mark.Start;
+                for (int second = 0; second < (int)Math.Ceiling(mark.Seconds); second++)
                     Add(second % 2 == 0 ? Made("tick", () => Tick(rate, true)) : Made("tock", () => Tick(rate, false)), from + second);
-                Add(Made("chime", () => Chime(rate)), from + count);
+                Add(Made("chime", () => Chime(rate)), from + mark.Seconds);
             }
             if (c.Voice.Effects)
                 foreach (var (when, effect, pan) in EffectPlaces(timeline, i))

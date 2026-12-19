@@ -288,7 +288,7 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
 above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
 Built so far: cutting and pacing (168–180, and most of 181), captions and languages (219–227), the sound group (228–240), the colour and finish group (242–249),
-formats and delivery (250–261) and most of speed and reliability (262, 263, 265, 266). Every voice step, look and fix in them is off unless the composition asks for it.
+formats and delivery (250–261), most of speed and reliability (262, 263, 265, 266) and teaching code (268–274). Every voice step, look and fix in them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -346,7 +346,7 @@ formats and delivery (250–261) and most of speed and reliability (262, 263, 26
 210. ⬜ Arrows and underlines that draw themselves
 211. ⬜ Your own font files in a template
 212. ⬜ Keyword emphasis: words marked in the script appear larger or in the accent colour on screen
-213. ⬜ Countdown and timer overlays
+213. 🟡 Countdown and timer overlays — countdowns are built (268); a timer that counts up is not yet
 214. ⬜ Animated logo reveal for intros
 215. ⬜ Progress bar in segments, one per chapter
 216. ⬜ A small animated like-and-subscribe reminder, timed, off by default
@@ -441,3 +441,37 @@ formats and delivery (250–261) and most of speed and reliability (262, 263, 26
      A file that fails is not saved, and the error says what is wrong
 267. ⬜ Autosave and crash recovery for compositions in the editor — waits for the timeline editor (166): the app has no
      editor for compositions yet. Renders themselves already recover (263)
+
+### Teaching code
+
+Asked for by a series of programming lessons. Each is checked frame by frame at full size.
+
+268. ✅ A countdown on any scene: a ring over code or a picture (top right, bottom right or the middle) with its own
+     words, while viewers think; the scene waits for it. Quiet ticks; the last three seconds turn amber with a thicker
+     ring and a stronger pulse, so the change is seen without colour. A question card's ring now shows on every card
+     layout but the picture one (which has it beside the words), with its own words too. A countdown given its own
+     start does not hold the voice back: the scene just grows to fit it
+269. ✅ Terminal scenes: each command typed after the prompt with key sounds, its output printed three lines at a time
+     (in at most 2 seconds) and scrolled like a real console; step N comes with sentence N, or at a time or a word.
+     Output from a saved file loses its colour codes. Lines in focus get a tint, an outline and a bar and are brought
+     closer; a focus ends at the next focus or the next command, and the console scrolls back to lines that have gone
+     up out of the window. Large enough to read on a phone (lines wrap rather than shrink); dark or light. A line a
+     program rewrote (a progress bar) shows as it ended; links and other console codes are taken out. Steps keep
+     pace with the voice through freezes and speed-ups
+270. ✅ One video from parts of others (schema `clicktrail.compile.v1`, `compile_video`, `video compile`): chapters
+     by name or runs of scenes from each video, a title card for each part, chapters named "<id> <chapter>", and one
+     set of chapters, captions and description. Spoken narration comes from the cache. Not yet: the drawn pieces of
+     each video are not reused (every frame is drawn again), and narration recorded a sentence at a time is not
+     carried into a compilation (whole-scene recordings are). A voice that ran past a part's last scene (or began
+     before its first) is cut at the part's edge
+271. ✅ Memory diagrams: stack frames with their variables and the heap's objects with their fields, arrows from
+     references, null as a crossed box, the line of code just run marked beside it. A step may leave out the stack or
+     the heap to keep the last one (not a list of single changes). What changed flashes with an outline, new objects
+     pop in and objects let go fade out with a dashed edge. A method calling itself keeps each frame's values apart.
+     A heap too big to read (over 24 lines) is refused before rendering; one built some other way still draws
+272. ✅ Key terms: the first time a term (or how it is said) is spoken, a label with its meaning shows at the top left
+     for 2.5 s; `name.glossary.txt` beside the video lists them in the order they are said
+273. ✅ A change to code: before and after, compared line by line. Lines taken out are tinted orange, struck through
+     from left to right and marked ✗, then close up; new lines open one at a time, type in and stay tinted blue with a
+     ✓. Timed by a sentence, a word or seconds. Before and after only (not a list of edits)
+274. ✅ Highlights that do not rest on colour alone: every highlight overlay has a darker edge as well as its tint

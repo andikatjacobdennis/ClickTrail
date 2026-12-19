@@ -266,6 +266,16 @@ and any AI assistant can write them for it.
   long intro, silences, stretches with nothing new, narration far from your **words-a-minute** target, long sentences,
   words with a plainer form and idioms. A **rough cut** is made from a written script, and narration you record
   yourself can be done **a sentence at a time with retakes**, keeping the clearest take.
+* **Teaching code**: a **terminal** scene types each command with key sounds and prints what it printed, a few lines
+  at a time, scrolling like a real console, in time with the sentences; lines in focus are marked and brought
+  closer (dark or light). A **memory diagram** shows the stack and heap after each line of code, with arrows from
+  references, null as a crossed box, and what changed flashing with an outline. A **change to code** strikes the old
+  lines through in orange and types the new ones in blue, marked with ✗ and ✓ so it never rests on colour alone. A
+  **countdown** ring can sit on any scene while viewers think, with its own words. **Key terms** show with their
+  meaning the first time they are said, and a `.glossary.txt` comes beside the video.
+* **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
+  chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
+  chapters named with each part's id.
 * **Playlists** (schema [`clicktrail.playlist.v1`](docs/schema/clicktrail.playlist.v1.json)): many videos sharing
   a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
   the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,
@@ -331,8 +341,8 @@ ClickTrail renders them.
   `get_step_screenshot` and `read_screen_text` (the text in a screenshot, such as code). For videos:
   `get_video_guide` (the workflow, format, recipes, personas, templates and voices — read first), `list_personas`,
   `list_templates`, `save_template`, `list_voices`, `draft_video`, `check_video` (problems, length, pace and plain
-  language before rendering), `rough_cut` (a first composition from a written script), `render_video` and
-  `render_playlist`. Recordings
+  language before rendering), `rough_cut` (a first composition from a written script), `render_video`,
+  `compile_video` (one video from parts of others) and `render_playlist`. Recordings
   are only read; videos are written only where the assistant asks, as .mp4 or .wav, never over a file unless told. Texts are always masked, and a screenshot is only sent after its text was
   read on this computer and nothing private was found (otherwise the assistant is told to hide it first; start with
   `--allow-unchecked-screenshots` to send screenshots on computers without text recognition).
@@ -353,6 +363,7 @@ ClickTrail video guide|personas|templates|voices
 ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
 ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset long|short|square|portrait|master]
        [--shape wide|square|portrait|vertical] [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>] [--overwrite]
+ClickTrail video compile <compilation.json> --out <file.mp4> [--overwrite]
 ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
 ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
 ClickTrail index <folder>

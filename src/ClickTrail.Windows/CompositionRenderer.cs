@@ -301,6 +301,7 @@ public sealed partial class CompositionRenderer : IDisposable
             }
             DrawBrand(dc);
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
+            if (C.Terms is { Count: > 0 }) DrawTerms(dc, time, scene);
             if (C.Canvas.Captions && C.Canvas.CaptionWords)
             {
                 // With a J-cut or L-cut the words may be the next or the scene before's: their speaker is that scene's.
@@ -510,6 +511,12 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Diagram:
                 DrawDiagram(dc, s, local);
                 break;
+            case SceneKind.Terminal:
+                DrawTerminal(dc, index, s, local);
+                break;
+            case SceneKind.Memory:
+                DrawMemory(dc, index, s, local);
+                break;
             default:
                 var image = s.Kind == SceneKind.Step
                     ? (s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null)
@@ -528,6 +535,7 @@ public sealed partial class CompositionRenderer : IDisposable
             else DrawBanner(dc, o, null);
             dc.Pop();
         }
+        DrawCountdowns(dc, index, s, seen);
         if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
         {
             double a = Math.Clamp(seen / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.3, 0, 1);
@@ -994,6 +1002,39 @@ public sealed partial class CompositionRenderer : IDisposable
         }
     }
 
+    private static readonly Brush ShadowLayer = Frozen(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)));
+
+    /// <summary>
+    /// The soft shadow under a window that covers its own area (a code editor, a console): the same layers as
+    /// <see cref="DrawShadow"/>, but each drawn only as a ring outside the window, reaching just under its soft edge.
+    /// The window hides the rest, so a large window costs a few rings rather than eight see-through layers over its
+    /// whole area (most of a frame's drawing time before).
+    /// </summary>
+    private void DrawWindowShadow(DrawingContext dc, Rect panel, double corner)
+    {
+        var hole = panel;
+        hole.Inflate(-1.5 * U, -1.5 * U);
+        if (hole.Width <= 0 || hole.Height <= 0)
+        {
+            DrawShadow(dc, panel, corner);
+            return;
+        }
+        double inner = Math.Max(0, corner - 1.5 * U);
+        var under = new RectangleGeometry(hole, inner, inner);
+        under.Freeze();
+        for (int i = 1; i <= 8; i++)
+        {
+            var r = panel;
+            r.Inflate(i * 3 * U, i * 3 * U);
+            r.Offset(0, i * 1.5 * U);
+            var ring = new GeometryGroup { FillRule = FillRule.EvenOdd };
+            ring.Children.Add(new RectangleGeometry(r, corner + i * 3 * U, corner + i * 3 * U));
+            ring.Children.Add(under);
+            ring.Freeze();
+            dc.DrawGeometry(ShadowLayer, null, ring);
+        }
+    }
+
     /// <summary>The screenshot a scene shows, if it shows one.</summary>
     private BitmapSource? ScreenImage(Scene s) => s.Kind switch
     {
@@ -1222,7 +1263,10 @@ public sealed partial class CompositionRenderer : IDisposable
                     dc.Pop();
                     break;
                 case OverlayType.Highlight:
-                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(80 * a), accent.R, accent.G, accent.B)), null, rect, 6 * U, 6 * U);
+                    // A tint and a darker edge: the mark is seen by its outline, not only its colour.
+                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(80 * a), accent.R, accent.G, accent.B)),
+                        new Pen(new SolidColorBrush(Color.FromArgb((byte)(255 * a), (byte)(accent.R * 0.7), (byte)(accent.G * 0.7), (byte)(accent.B * 0.7))), 2 * U),
+                        rect, 6 * U, 6 * U);
                     break;
                 case OverlayType.Spotlight:
                     var hole = rect;
@@ -1659,59 +1703,15 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.Pop();
     }
 
-    /// <summary>
-    /// Thinking time on a question card: a ring that empties as the seconds tick down, the seconds left in the middle
-    /// (a small pulse on each tick, amber for the last three). While the question is asked it shows a question mark;
-    /// when time is up, a prompt that the answer is next.
-    /// </summary>
+    /// <summary>Thinking time on a question card in the picture layout: a large ring beside the words.</summary>
     private void DrawCountdown(DrawingContext dc, int index, Scene s, double local, Rect area)
     {
         double total = s.Countdown ?? 0;
-        double elapsed = local - _timeline.CountdownStart(index);
-        if (_poster) elapsed = -1;
+        double elapsed = _poster ? -1 : local - _timeline.CountdownStart(index);
         double r = Math.Min(area.Width, area.Height) * 0.32;
         var centre = new Point(area.X + area.Width / 2, area.Y + area.Height / 2 - 20 * U);
         double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - 0.2) / 0.6, 0, 1));
-        var amber = Color.FromRgb(0xFB, 0xBF, 0x24);
-        double left = Math.Clamp(1 - elapsed / total, 0, 1);
-        bool running = elapsed >= 0 && elapsed < total;
-        int seconds = running ? (int)Math.Ceiling(total - elapsed) : elapsed < 0 ? (int)Math.Ceiling(total) : 0;
-        var colour = running && seconds <= 3 ? amber : Accent;
-        double into = running ? elapsed - Math.Floor(elapsed) : 1;
-        double pulse = running ? 1 + 0.07 * Math.Pow(1 - Math.Min(1, into / 0.35), 2) : 1;
-
-        dc.PushOpacity(appear);
-        dc.PushTransform(new ScaleTransform(pulse * (0.9 + 0.1 * appear), pulse * (0.9 + 0.1 * appear), centre.X, centre.Y));
-        var glow = new RadialGradientBrush(Color.FromArgb(0x40, colour.R, colour.G, colour.B), Color.FromArgb(0, colour.R, colour.G, colour.B));
-        dc.DrawEllipse(glow, null, centre, r * 1.55, r * 1.55);
-        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0xE0, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), 18 * U), centre, r, r);
-        if (left > 0.001)
-        {
-            var pen = new Pen(new SolidColorBrush(colour), 18 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            if (left >= 0.999) dc.DrawEllipse(null, pen, centre, r, r);
-            else
-            {
-                // From twelve o'clock, clockwise, as much of the ring as there is time left.
-                double angle = 2 * Math.PI * left;
-                var start = new Point(centre.X, centre.Y - r);
-                var end = new Point(centre.X + r * Math.Sin(angle), centre.Y - r * Math.Cos(angle));
-                var arc = new StreamGeometry();
-                using (var g = arc.Open())
-                {
-                    g.BeginFigure(start, false, false);
-                    g.ArcTo(end, new Size(r, r), 0, angle > Math.PI, SweepDirection.Clockwise, true, true);
-                }
-                dc.DrawGeometry(null, pen, arc);
-            }
-        }
-        string middle = elapsed < 0 ? "?" : running ? seconds.ToString(CultureInfo.InvariantCulture) : "0";
-        var number = Text(middle, r * 0.9, new SolidColorBrush(Colors.White), Bold, r * 2, 1);
-        dc.DrawText(number, new Point(centre.X - number.Width / 2, centre.Y - number.Height / 2));
-        dc.Pop();
-        string label = elapsed < 0 ? "Get ready to think" : running ? "Think it through" : "Answer next";
-        var caption = Text(label, 30 * U, new SolidColorBrush(running ? colour : Color.FromRgb(0xCB, 0xD5, 0xE1)), SemiBold, area.Width, 1);
-        dc.DrawText(caption, new Point(centre.X - caption.Width / 2, centre.Y + r * 1.25));
-        dc.Pop();
+        DrawCountdownRing(dc, total, elapsed, s.CountdownLabel, centre, r, appear, area.Width, 30 * U);
     }
 
     private static readonly Color CodeBack = Color.FromRgb(0x0D, 0x11, 0x17);
@@ -1734,6 +1734,9 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawCode(DrawingContext dc, int index, Scene s, double local)
     {
         var lines = CompositionTimeline.CodeLines(s);
+        // A change to the code: room for the lines before and after, as they show while it happens.
+        var diff = s.Before is not null ? _timeline.Lesson(index)?.Diff : null;
+        if (diff is not null) lines = diff.Lines.Select(l => l.Text).ToArray();
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var area = ContentArea();
@@ -1758,13 +1761,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var panel = new Rect(area.X + (area.Width - panelW) / 2, area.Y + (area.Height - panelH) / 2, panelW, panelH);
         double corner = 8 * U;
 
-        for (int i = 1; i <= 8; i++)
-        {
-            var r = panel;
-            r.Inflate(i * 3 * U, i * 3 * U);
-            r.Offset(0, i * 1.5 * U);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, corner + i * 3 * U, corner + i * 3 * U);
-        }
+        DrawWindowShadow(dc, panel, corner);
         var frameColour = plain ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1F, 0x1F, 0x1F);
         var editorColour = plain ? Colors.White : CodeBack;
         var chromeText = plain ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xE8, 0xE8, 0xE8);
@@ -1818,7 +1815,12 @@ public sealed partial class CompositionRenderer : IDisposable
         var highlight = s.HighlightLines ?? new List<int>();
         var keywords = Keywords(s.Language);
         int caretLine = 1, caretCol = 1;
-        for (int i = 0; i < lines.Length; i++)
+        if (diff is not null)
+        {
+            DrawDiffLines(dc, diff, local, panel, top, codeX, size, lineHeight, plain, keywords, s.FirstLineNumber ?? 1);
+            (caretLine, caretCol) = (CompositionTimeline.CodeLines(s).Length, CompositionTimeline.CodeLines(s)[^1].Length + 1);
+        }
+        for (int i = 0; i < (diff is null ? lines.Length : 0); i++)
         {
             double y = top + i * lineHeight;
             if (highlight.Contains(i + 1))

@@ -609,6 +609,9 @@ public sealed class RecordingExporter : IExportService
                     WriteCompanion(stem + ".vtt", Core.Video.CaptionFiles.WebVtt(cues, composition));
                     WriteCompanion(stem + ".ttml", Core.Video.CaptionFiles.Ttml(cues, composition));
                     WriteCompanion(stem + ".transcript.txt", Core.Video.CaptionFiles.Transcript(made.Timeline));
+                    // The key terms and what they mean, for the description.
+                    if (composition.Terms is { Count: > 0 })
+                        WriteCompanion(stem + ".glossary.txt", Core.Video.KeyTerms.Glossary(made.Timeline.TermTimes()));
                     // Each other sound track as a file of its own too (video sites take extra languages as separate
                     // sound files), with its captions.
                     foreach (var extra in made.Extras ?? Array.Empty<ExtraSound>())

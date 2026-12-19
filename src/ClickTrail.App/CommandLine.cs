@@ -96,6 +96,9 @@ internal static class CommandLine
               --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20).
           ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
               Renders every video of a playlist with thumbnails, descriptions and playlist.md.
+          ClickTrail video compile <compilation.json> --out <file.mp4> [--overwrite]
+              Joins chapters or scenes of several videos into one long video (a whole course, every recap),
+              each part's chapters named with its id.
 
           ClickTrail <project.ctrail>
               Opens the project in ClickTrail (in the running copy if there is one).
@@ -252,6 +255,20 @@ internal static class CommandLine
                     if (preset is not null || reshape is not null || cut is not null)
                         c = studio.ForDelivery(c, new DeliveryChoice(preset, reshape, cut), out notes);
                     var result = studio.RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
+                        new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
+                    return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
+                }
+                case "compile":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name an existing compilation (.json) to render.", Usage);
+                    if (output is null) return Print("Add --out <file.mp4>.", Usage);
+                    if (!policy.AllowsFormat("mp4")) return Print("Your organisation does not allow saving videos.", Failed);
+                    var list = Core.Video.CompileList.FromJson(File.ReadAllText(input));
+                    var notes = new List<string>();
+                    var c = Core.Video.Compiler.Join(list, Path.GetDirectoryName(Path.GetFullPath(input))!, notes);
+                    var problems = c.Validate().ToList();
+                    if (problems.Count > 0) return Print("The joined video has problems:\n• " + string.Join("\n• ", problems), Failed);
+                    var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
                         new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
                 }

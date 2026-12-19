@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clicktrail.compile.v1",
+  "title": "ClickTrail compilation",
+  "description": "One long video joined from parts of other videos: a whole course from its lessons, or every lesson's recap. Paths are found next to the compilation; each video's pictures next to that video. The look, voice and music are the first video's.",
+  "type": "object",
+  "required": ["sources"],
+  "properties": {
+    "schema": { "const": "clicktrail.compile.v1" },
+    "title": { "type": "string", "description": "The joined video's title." },
+    "titleCards": { "type": "boolean", "default": true, "description": "A title card before each part, with its title and id." },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["video"],
+        "properties": {
+          "video": { "type": "string", "description": "A video composition (clicktrail.video.v1)." },
+          "chapters": { "type": "array", "items": { "type": "string" }, "description": "Chapters to take, by name, in this order. A chapter runs to the next one, but not into the video's closing card." },
+          "scenes": { "type": "string", "pattern": "^\\s*\\d+(\\s*-\\s*\\d+)?(\\s*,\\s*\\d+(\\s*-\\s*\\d+)?)*\\s*$", "description": "Scenes to take, counted from 1: \"3-7\" or \"1,3,5-6\". Not with chapters. Neither: the whole video." },
+          "id": { "type": "string", "description": "A short name put before the part's chapter names (\"START-010 Recap\") and on its title card." },
+          "title": { "type": "string", "description": "The title on the part's card; the video's own title when not given." }
+        }
+      }
+    }
+  }
+}

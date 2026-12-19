@@ -601,11 +601,11 @@ public static class SoundCues
             var s = c.Scenes[i];
             double start = t.Starts[i];
             if (t.KeyTimes(i) is { Count: > 0 } keys) cues.Add((start + t.SeenTime(i, keys[0]), "[typing]"));
-            if (s.Countdown is > 0 and var count)
+            foreach (var mark in t.Countdowns(i))
             {
-                double from = start + t.CountdownStart(i);
+                double from = start + mark.Start;
                 cues.Add((from, "[clock ticking]"));
-                cues.Add((from + count, "[chime]"));
+                cues.Add((from + mark.Seconds, "[chime]"));
             }
             foreach (var placed in s.Sounds)
                 cues.Add((start + t.SeenTime(i, placed.At), placed.Effect is { Length: > 0 } name ? EffectLabel(name) : "[sound effect]"));

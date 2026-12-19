@@ -96,6 +96,19 @@
       }
     },
     "credits": { "type": "array", "items": { "type": "string" }, "description": "Credits for the description beyond those given with the music, pictures and sounds, one line each." },
+    "terms": {
+      "type": "array",
+      "description": "Key terms: the first time one is said, a label shows it and its meaning at the top left for 2.5 s; name.glossary.txt beside the video lists them.",
+      "items": {
+        "type": "object",
+        "required": ["term", "meaning"],
+        "properties": {
+          "term": { "type": "string", "maxLength": 40 },
+          "meaning": { "type": "string", "maxLength": 80, "description": "Three to eight words." },
+          "say": { "type": "string", "description": "How the term is spoken, when that differs (\"list of T\" for List<T>)." }
+        }
+      }
+    },
     "thumbnails": {
       "type": "array",
       "maxItems": 3,
@@ -174,6 +187,39 @@
     "colour": { "type": "string", "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$" },
     "credit": { "type": "string", "description": "Who made it, and its licence, for the description's credits." },
     "corner": { "enum": ["top-left", "top-right", "bottom-left", "bottom-right"] },
+    "moment": {
+      "description": "A time in the scene: seconds, or when a word or phrase is said.",
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        { "type": "string", "description": "A word or phrase of the narration." },
+        { "type": "object", "properties": { "seconds": { "type": "number", "minimum": 0 }, "word": { "type": "string" }, "occurrence": { "type": "integer", "minimum": 1, "default": 1 } } }
+      ]
+    },
+    "memoryCell": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "value": { "type": "string", "description": "What it holds, shown in its box (a value type is copied, so give the copy its own value)." },
+        "ref": { "type": "string", "description": "The id of the heap object it refers to (an arrow is drawn), or \"null\" (a crossed box)." }
+      }
+    },
+    "memoryFrame": {
+      "type": "object",
+      "required": ["name"],
+      "properties": { "name": { "type": "string" }, "variables": { "type": "array", "items": { "$ref": "#/$defs/memoryCell" } } }
+    },
+    "heapObject": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "value": { "type": "string", "description": "A simple object's value (a string's text, a boxed number)." },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/memoryCell" } }
+      }
+    },
     "canvas": {
       "type": "object",
       "properties": {
@@ -258,7 +304,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -301,6 +347,43 @@
         "scale": { "type": "number", "minimum": 0.5, "maximum": 2, "description": "Diagrams: boxes and text this much larger." },
         "countdown": { "type": "number", "minimum": 0, "description": "Cards: thinking time in seconds after the words; a ring ticks down (a tick each second, a chime at the end) before the next scene answers." },
         "imageAt": { "type": "number", "minimum": 0, "description": "Code scenes: seconds into the scene when the picture beside the code (image) pops in; default 0.4." },
+        "countdownLabel": { "type": "string", "maxLength": 60, "description": "Cards with a countdown: the words under the ring, instead of ready, think, answer next." },
+        "before": { "type": "string", "description": "Code scenes: the code before a change. Lines taken out turn orange, are struck through and close up; new lines type in, blue with a tick." },
+        "changeAt": { "$ref": "#/$defs/moment", "description": "Code scenes with before: when the change happens (default: with the second sentence)." },
+        "prompt": { "type": "string", "description": "Terminal scenes: the prompt before each command (default \"> \")." },
+        "theme": { "enum": ["dark", "light"], "default": "dark", "description": "Terminal scenes: the console's colours." },
+        "steps": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Terminal scenes: commands and what they printed. Memory scenes: the stack and heap after each line of code. Step N comes with sentence N of the narration unless at says otherwise.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "string", "maxLength": 400 },
+              "output": { "type": "array", "items": { "type": "string" }, "maxItems": 2000 },
+              "outputFile": { "type": "string", "description": "A text file of what the command printed (colour codes are taken out)." },
+              "stack": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/memoryFrame" }, "description": "Left out: the stack stays as the step before left it." },
+              "heap": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/heapObject" }, "description": "Left out: the heap stays as the step before left it." },
+              "codeLine": { "type": "integer", "minimum": 1, "description": "The line of code just run, marked beside the diagram." },
+              "note": { "type": "string", "maxLength": 120 },
+              "at": { "$ref": "#/$defs/moment" }
+            }
+          }
+        },
+        "focus": {
+          "type": "array",
+          "description": "Terminal scenes: lines marked (a tint, an outline and a bar) and brought closer. It lasts until the next focus or the next command.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": { "type": "integer", "minimum": 1, "default": 1 },
+              "lines": { "type": "string", "description": "\"2\" or \"1-3\", counting the step's output from 1; 0 is the command line." },
+              "at": { "$ref": "#/$defs/moment" },
+              "end": { "type": "number", "minimum": 0 },
+              "zoom": { "type": "boolean", "default": true }
+            }
+          }
+        },
         "presenter": {
           "type": "array",
           "description": "The presenter's cues in this scene; without them it follows the scene and the words.",
@@ -384,7 +467,8 @@
             "type": "object",
             "required": ["type"],
             "properties": {
-              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw"] },
+              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw", "countdown"] },
+              "seconds": { "type": "number", "minimum": 1, "maximum": 60, "description": "Countdown: the thinking time. It starts at start, or after the words when start is 0; the scene waits for it." },
               "click": { "enum": ["left", "double", "right"], "description": "Pointer: click on arrival (a press, a ripple and a click sound); with step or image the screen changes to that picture as the button comes up." },
               "cursor": { "enum": ["arrow", "cross", "pen", "beam"], "description": "Pointer and draw: the pointer's look from this overlay on." },
               "credit": { "$ref": "#/$defs/credit" },
@@ -403,7 +487,7 @@
               "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" },
               "toX": { "type": "number" }, "toY": { "type": "number" },
               "text": { "type": "string" },
-              "place": { "enum": ["top", "center", "bottom"] },
+              "place": { "enum": ["top", "center", "bottom", "top-right", "bottom-right"], "description": "Text: where it sits. Countdown: top-right (default), bottom-right or center." },
               "color": { "$ref": "#/$defs/colour" }
             }
           }

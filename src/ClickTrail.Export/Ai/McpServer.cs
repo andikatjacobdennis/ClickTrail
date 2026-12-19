@@ -299,6 +299,20 @@ public sealed class McpServer
             },
             new JsonObject
             {
+                ["name"] = "compile_video",
+                ["description"] = "Joins chapters or runs of scenes from several video compositions into one long video: a whole course from " +
+                                  "its lessons, or each lesson's recap or interview chapter. The compilation (schema clicktrail.compile.v1): " +
+                                  "{ title, titleCards (a card before each part, default true), sources: [{ video (a composition's .json), " +
+                                  "chapters: [names] or scenes: \"3-7\", id (put before its chapter names), title }] }. The first video's look, " +
+                                  "voice and music are used; pictures are found next to each video. Writes the .mp4 with its chapters, captions, " +
+                                  "description and glossary beside it.",
+                ["inputSchema"] = Schema(("compilation", "string", "The compilation as JSON, with each video's full path.", false),
+                    ("compilation_file", "string", "Or the path of the compilation's .json (relative video paths are found next to it).", false),
+                    ("output", "string", "Where to save the .mp4.", true),
+                    ("overwrite", "boolean", "Replace the file if it exists.", false)),
+            },
+            new JsonObject
+            {
                 ["name"] = "check_video",
                 ["description"] = "Checks a video composition before rendering, without rendering it: the problems to fix, its length, its pace " +
                                   "(pictures that stay still too long, a long intro, long silences, where a zoom or picture would win attention " +
@@ -432,6 +446,7 @@ public sealed class McpServer
                 "stop_recording" => await RecorderAsync(new[] { "/stop", "/output", CheckedProjectOutput(Required(args, "output")) }, Required(args, "output"), ct).ConfigureAwait(false),
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
                 "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), Delivery(args), ct).ConfigureAwait(false),
+                "compile_video" => await CompileVideoAsync(args, ct).ConfigureAwait(false),
                 "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromJson(JsonArgument(args, "composition")), Flag(args, "measure"), ct)),
                 "rough_cut" => Text(Core.Video.RoughCut.FromScript(args["script"]?.GetValue<string>() ?? throw new ArgumentException("\"script\" is required."),
                     Optional(args, "title"), OptionalNumber(args, "words_per_minute") is { } wpm ? Math.Clamp(wpm, 80, 250) : Core.Video.Pacing.UsualWordsPerMinute).ToJson()),
@@ -613,11 +628,40 @@ public sealed class McpServer
         var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
         var other = (composition.Languages ?? new List<Core.Video.LanguageLayer>()).Select(l => "." + l.Code).Append(".described")
             .SelectMany(tag => new[] { tag + ".m4a", tag + ".srt", tag + ".vtt" });
-        var extras = new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt",
+        var extras = new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".glossary.txt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt",
                 ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" }
             .Concat(other).Select(e => stem + e).Where(File.Exists);
         return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + string.Concat(notes.Select(n => "\n" + n))
                     + (result.Note is { } note ? "\n" + note : ""));
+    }
+
+    private async Task<JsonObject> CompileVideoAsync(JsonObject args, CancellationToken ct)
+    {
+        Core.Video.CompileList list;
+        string folder;
+        if (Optional(args, "compilation_file") is { Length: > 0 } file)
+        {
+            if (!Path.IsPathFullyQualified(file)) return ToolError("Give the compilation file's full path.");
+            if (!File.Exists(file)) return ToolError("The compilation file was not found: " + file);
+            list = Core.Video.CompileList.FromJson(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
+            folder = Path.GetDirectoryName(file)!;
+        }
+        else
+        {
+            if (args["compilation"] is null) throw new ArgumentException("Give \"compilation\" (JSON) or \"compilation_file\" (a path).");
+            list = Core.Video.CompileList.FromJson(JsonArgument(args, "compilation"));
+            // Without a file there is no folder to find relative paths in: the server's own folder would be a guess.
+            if (list.Sources.FirstOrDefault(s => !Path.IsPathFullyQualified(s.Video ?? "")) is { } loose)
+                return ToolError($"Give each video's full path (\"{loose.Video}\" is not), or pass the compilation as compilation_file.");
+            folder = Environment.CurrentDirectory;
+        }
+        var notes = new List<string>();
+        var composition = Core.Video.Compiler.Join(list, folder, notes);
+        var problems = composition.Validate().ToList();
+        if (problems.Count > 0) return ToolError("The joined video has problems:\n• " + string.Join("\n• ", problems));
+        var result = await Studio.RenderVideoAsync(composition, CheckedOutput(args["output"]?.GetValue<string>() ?? throw new ArgumentException("\"output\" is required.")),
+            Flag(args, "overwrite"), null, ct).ConfigureAwait(false);
+        return Text("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
     }
 
     /// <summary>The preset, shape and part to cut asked for; null when none is.</summary>
