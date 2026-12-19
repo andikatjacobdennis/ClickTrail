@@ -385,6 +385,12 @@ public static class CompositionSound
                 var key = SoundTrack.Key(keyIndex++);
                 if (Heard(Seen(at0))) Add(key, Seen(at0), keys);
             }
+            // Each key of a shortcut, as it goes down.
+            foreach (var at0 in timeline.ShortcutTimes(i))
+            {
+                var key = SoundTrack.Key(keyIndex++);
+                if (Heard(Seen(at0))) Add(key, Seen(at0), keys);
+            }
             // A countdown ticks once a second, like a clock, and a soft chime says time is up.
             foreach (var mark in timeline.Countdowns(i))
             {
@@ -601,7 +607,8 @@ public static class CompositionSound
         if (scene > 0 && s.Transition == TransitionKind.Duster) yield return (0, SoundEffect.RubIn, 0);
         if (timeline.Lesson(scene) is { } lesson)
             foreach (var wipe in lesson.Wipes) yield return (wipe.At, SoundEffect.Rub, 0);
-        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Callout or OverlayType.Text or OverlayType.Keys or OverlayType.Image).OrderBy(o => o.Start))
+        // (A shortcut's keys are heard as key presses instead.)
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Callout or OverlayType.Text or OverlayType.Image).OrderBy(o => o.Start))
             yield return (o.Start, SoundEffect.Pop, o.Type == OverlayType.Image ? timeline.PanOf(scene, o.X, share: true) : timeline.PanOf(scene, o.X + (o.Width ?? 0) / 2));
     }
 

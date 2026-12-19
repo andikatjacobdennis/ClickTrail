@@ -88,6 +88,8 @@ public sealed class VideoStudio
             new("Too much at once", ContentChecks.Busy(t), "never more than " + ContentChecks.MostAtOnce + " things move at once"),
             new("Colours", ContentChecks.ColourBlind(c), "the marks of each scene can be told apart by people with colour blindness too"),
         };
+        if (c.Scenes.Any(x => x.Overlays.Any(o => o.Type == OverlayType.Keys)))
+            sections.Add(new("Shortcuts", ContentChecks.Shortcuts(t), "each shortcut has time to be seen"));
         var spelling = _composer.Spelling(c.Language);
         sections.Add(new("Spelling", ContentChecks.Spellings(c).Concat(ContentChecks.Misspellings(c, spelling)).ToList(),
             spelling is null ? "every word is written one way (no spelling checker for the language on this computer)" : "every word is known and written one way"));

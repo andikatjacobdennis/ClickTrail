@@ -1033,22 +1033,25 @@ need item 151, video clips in a composition.
      corrected, an object painted out, a sky replaced
 620. ⬜ Camera tracking: text and shapes placed in a filmed clip stay in place as the camera moves
 
-## Batch 20 — Keys on the screen ⬜
+## Batch 20 — Keys on the screen ✅
 
 Keycaps for shortcuts are in already (item 68: a keys overlay shows a chord such as Ctrl + Shift + S in a corner).
 These make them show each press as it happens.
 
-621. ⬜ Each key of a shortcut pressed in turn: the cap goes down and comes back up with a key sound, timed to the
+621. ✅ Each key of a shortcut pressed in turn: the cap goes down and comes back up with a key sound, timed to the
      step or to a word
-622. ⬜ Symbols on the caps where they read better (arrows, Enter, Backspace, Tab, the system key, the command and
+622. ✅ Symbols on the caps where they read better (arrows, Enter, Backspace, Tab, the system key, the command and
      option keys), and names for a PC keyboard or a command-key keyboard, chosen in the composition
-623. ⬜ A key sequence (Ctrl+K, then Ctrl+C) shown as two groups with "then" between them
-624. ⬜ The command's name beside the keys ("Comment selection"), with item 69
-625. ⬜ Where the keys show (a corner, the bottom centre above the captions, beside the pointer) and their look
+623. ✅ A key sequence (Ctrl+K, then Ctrl+C) shown as two groups with "then" between them
+624. ✅ The command's name under the keys ("Comment selection"), with item 69
+625. ✅ Where the keys show (a corner, the bottom centre above the captions, beside the pointer) and their look
      (light, dark, the brand's accent) and size
-626. ⬜ Keys kept on screen for a set time, and the last few shortcuts stacked up, for a lesson about shortcuts
-627. ⬜ Keys in terminal and code scenes: a shortcut pressed while code is typed (save, run, comment) shows its caps
-628. ⬜ Keys from a recording shown on their steps by themselves, and a check that warns when two shortcuts overlap
+626. ✅ Keys kept on screen for a set time, and the last few shortcuts stacked up, for a lesson about shortcuts
+627. ✅ Keys in terminal and code scenes: a shortcut pressed while code is typed (save, run, comment) shows its caps
+628. ✅ Keys from a recording shown on their steps by themselves, and a check that warns when two shortcuts overlap
+     (or more than three show at once in one place)
+
+The system key is shown as "Win" only when the author writes it; no logo is drawn on the cap.
 
 ## Batch 21 — Movement you control ⬜
 

@@ -205,7 +205,9 @@ and any AI assistant can write them for it.
     contains and calls arrows drawing themselves — ideal for design patterns);
   * camera **zooms** to the click or any region, eased in and out;
   * overlays: box, highlight, arrow (drawn on), spotlight, blur, text banner, call-out, click ripple, animated
-    pointer, key caps;
+    pointer, key caps (each key goes down in turn with a key sound; symbols on the caps for a PC or command-key
+    keyboard; key sequences with "then"; the command's name under the keys; beside the pointer, in a corner or at
+    the bottom; recent shortcuts stack up, and a check names shortcuts that come too fast to read);
   * transitions: fade, cut, slide, zoom, wipe, focus (the old scene goes soft, the new one comes into focus);
     caption bar, pill or minimal captions; a progress bar;
   * **marked titles**: `*word*` is the accent (a slanted serif in the accent colour) and `==words==` get a

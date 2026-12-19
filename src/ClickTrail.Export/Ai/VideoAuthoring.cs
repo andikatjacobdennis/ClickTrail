@@ -109,7 +109,8 @@ public static class VideoAuthoring
               false: each pointer overlay appears, slides straight to its target and disappears at its "end"),
               motionBlur (true by default: a soft blur behind the pointer while it moves fast), backdrop
               ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots, "stage": a faint grid of
-              lines under a soft pool of light), drift (the dots or grid move slowly; off by default, as renders take longer).
+              lines under a soft pool of light), drift (the dots or grid move slowly; off by default, as renders take longer),
+              keyboard ("pc", the usual, or "command": how shortcuts are named, Ctrl or ⌘).
             - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
               (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default),
               panEffects (effects heard from where they happen, left or right; stereo), stems (voice, music and effects
@@ -136,7 +137,7 @@ public static class VideoAuthoring
               - sounds [{ effect | file, at, volume (0 to 2), pan (-1 left to 1 right) }]: effects placed by hand;
                 effect is "click", "pop", "whoosh", "swish", "riser" (builds 1.5 s to its peak), "hit", "ding",
                 "chime", "tick" or "tock".
-              - overlays [{ type, start, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
+              - overlays [{ type, start, at, end, x, y, width, height, toX, toY, text, place, color }] with type "box",
                 "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "draw" or "keys".
                 "pointer": from "start" it glides to toX, toY (x, y: where it starts; leave them out to carry on from
                 where it is), arriving at "end" or in a person's time; "click": "left" | "double" | "right";
@@ -145,7 +146,12 @@ public static class VideoAuthoring
                 brush's width in pixels), color, cursor; "start" is when the pen goes down (the hand gets there first),
                 "end" when it lifts.
                 Positions are screenshot pixels and follow the camera; "text" with no x, y sits at "place"
-                ("top", "center", "bottom"); "keys" shows a shortcut as key caps ("Ctrl+Shift+P"); "image" places a
+                ("top", "center", "bottom"); "at" (seconds or { word }) starts any overlay on a word of the narration.
+                "keys" shows a shortcut as key caps, each going down in turn with a key sound: text "Ctrl+Shift+P", a
+                sequence "Ctrl+K, Ctrl+C", "Mod+S" for Ctrl or ⌘ by canvas.keyboard; command (its name under the keys,
+                "Comment selection"), place ("top-right", "bottom-right", "bottom", "center", "pointer": beside it),
+                theme ("light", "dark"), size (0.5 to 2). It stays 2.5 s after its keys come up unless it has an end;
+                up to 3 stack up in one place; leave about a second between shortcuts. "image" places a
                 picture (PNG, JPEG or SVG; x, y its centre and width its width as shares of the frame) that pops in.
               - narrationFile: your own recording for the scene; showPresenter: true or false for this scene.
               - pauseAfter: the silence after the words. Give a full beat (1 s or more) when viewers must spot,

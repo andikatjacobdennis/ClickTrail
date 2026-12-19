@@ -550,14 +550,14 @@ public sealed class LessonFeaturesTests : IDisposable
         var schema = File.ReadAllText(Path.Combine(docs, "clicktrail.video.v1.json"));
         foreach (var name in new[] { "terms", "countdownLabel", "before", "changeAt", "prompt", "theme", "steps", "focus", "outputFile",
                                      "codeLine", "memoryCell", "heapObject", "moment", "terminal", "memory", "countdown", "top-right", "bottom-right",
-                                     "choices", "answer", "answerNote", "gap", "bug", "level", "needs", "goals", "ticks", "chapterTitle", "wrong", "try", "asked", "cheatSheet", "practice", "math", "tex", "parts", "markEnd", "circle", "numbered", "write", "board", "wipes", "lines", "duster", "smoke", "statics" })
+                                     "choices", "answer", "answerNote", "gap", "bug", "level", "needs", "goals", "ticks", "chapterTitle", "wrong", "try", "asked", "cheatSheet", "practice", "math", "tex", "parts", "markEnd", "circle", "numbered", "write", "board", "wipes", "lines", "duster", "smoke", "statics", "keyboard", "command" })
             Assert.Contains($"\"{name}\"", schema);
         var compile = File.ReadAllText(Path.Combine(docs, "clicktrail.compile.v1.json"));
         foreach (var name in new[] { "clicktrail.compile.v1", "titleCards", "sources", "chapters", "scenes", "id" })
             Assert.Contains($"\"{name}\"", compile);
         var guide = VideoAuthoring.Guide(Personas.BuiltIn, Array.Empty<string>());
         foreach (var words in new[] { "terminal scenes", "memory scenes", "\"type\": \"countdown\"", "countdownLabel", "changeAt", "terms [{ term", "clicktrail.compile.v1",
-                                      "a card with choices", "gap { line, text }", "bug: true", "goals { items", "chapters: true", "wrong: \"the code done", "try: true", "asked: \"Priya\"", "cheatSheet: true", "math scenes: math [{ tex", "\\class{name}", "write: \"type\"", "board: \"chalkboard\"", "wipes [{ at, lines }]", "\"duster\"", "\"type\": \"smoke\"", "statics: [{ name", "[{ lines (\"4-6\"), at, end, zoom (true) }]" })
+                                      "a card with choices", "gap { line, text }", "bug: true", "goals { items", "chapters: true", "wrong: \"the code done", "try: true", "asked: \"Priya\"", "cheatSheet: true", "math scenes: math [{ tex", "\\class{name}", "write: \"type\"", "board: \"chalkboard\"", "wipes [{ at, lines }]", "\"duster\"", "\"type\": \"smoke\"", "statics: [{ name", "[{ lines (\"4-6\"), at, end, zoom (true) }]", "sequence \"Ctrl+K, Ctrl+C\"", "keyboard (\"pc\"" })
             Assert.Contains(words, guide);
     }
 

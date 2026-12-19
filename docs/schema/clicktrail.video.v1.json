@@ -251,6 +251,7 @@
         "backdrop": { "enum": ["gradient", "mesh", "dots", "stage"], "default": "gradient", "description": "Behind cards and screens: mesh adds soft glows of the accent colour, dots a faint grid of dots, stage a faint grid of lines under a soft pool of light." },
         "drift": { "type": "boolean", "default": false, "description": "The dots or grid of the backdrop move slowly. Renders take longer, as still moments are drawn again." },
         "captionStyle": { "enum": ["bar", "pill", "minimal"] },
+        "keyboard": { "enum": ["pc", "command"], "default": "pc", "description": "The keyboard shortcuts are named for: pc (Ctrl, Alt) or command (⌘, ⌥ Option). \"Mod\" in a keys overlay is Ctrl on the one and ⌘ on the other." },
         "transitionSeconds": { "type": "number", "minimum": 0.1, "maximum": 3, "default": 0.5 },
         "padding": { "type": "number", "minimum": 0, "maximum": 0.3, "default": 0.06 },
         "cornerRadius": { "type": "number", "minimum": 0, "maximum": 60, "default": 6, "description": "Rounded corners of the screen, in pixels at 1080 lines. A deeper curve cuts off what sits in a window's corners." },
@@ -535,7 +536,7 @@
             "type": "object",
             "required": ["type"],
             "properties": {
-              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw", "countdown", "smoke"], "description": "smoke: soft puffs that drift over the frame, or the part of it given by x, y (its centre), width and height as shares of the frame; they rise, or drift toward toX, toY; size is how thick (0 to 1); color its colour. It thickens and thins over a second." },
+              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw", "countdown", "smoke"], "description": "keys: a shortcut as key caps, each going down in turn with a key sound; it stays 2.5 s after its keys come up unless it has an end, and up to 3 stack up in one place. smoke: soft puffs that drift over the frame, or the part of it given by x, y (its centre), width and height as shares of the frame; they rise, or drift toward toX, toY; size is how thick (0 to 1); color its colour. It thickens and thins over a second." },
               "seconds": { "type": "number", "minimum": 1, "maximum": 60, "description": "Countdown: the thinking time. It starts at start, or after the words when start is 0; the scene waits for it." },
               "click": { "enum": ["left", "double", "right"], "description": "Pointer: click on arrival (a press, a ripple and a click sound); with step or image the screen changes to that picture as the button comes up." },
               "cursor": { "enum": ["arrow", "cross", "pen", "beam"], "description": "Pointer and draw: the pointer's look from this overlay on." },
@@ -548,14 +549,17 @@
               "smooth": { "type": "boolean", "default": false, "description": "Draw: a smooth curve through the points." },
               "step": { "type": "integer", "minimum": 1, "description": "Draw: the step whose screenshot shows the finished drawing. Pointer (with click): the step whose screenshot shows the screen after the click." },
               "reveal": { "enum": ["stroke", "stretch", "ink", "none"], "description": "Draw: how the drawing appears (default stroke with a finished picture, ink without one)." },
-              "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400, "description": "Draw: the brush's width in screenshot pixels (1 or more). Smoke: how thick it is, above 0 and up to 1." },
+              "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400, "description": "Draw: the brush's width in screenshot pixels (1 or more). Smoke: how thick it is, above 0 and up to 1. Keys: 0.5 to 2 (1 is the usual size)." },
               "image": { "type": "string", "description": "For image overlays: a picture (PNG, JPEG or SVG); x, y are its centre and width its width, as shares of the frame. Draw: the finished drawing. Pointer (with click): the screen after the click." },
               "start": { "type": "number", "minimum": 0 },
               "end": { "type": "number" },
               "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" },
               "toX": { "type": "number" }, "toY": { "type": "number" },
-              "text": { "type": "string" },
-              "place": { "enum": ["top", "center", "bottom", "top-right", "bottom-right"], "description": "Text: where it sits. Countdown: top-right (default), bottom-right or center." },
+              "text": { "type": "string", "description": "Text and call-out: the words. Keys: the shortcut, as \"Ctrl+Shift+S\", or a sequence of up to 4 groups as \"Ctrl+K, Ctrl+C\" (or \"Ctrl+K then Ctrl+C\"), up to 5 keys a group; \"Ctrl++\" is the plus key and \"Ctrl+,\" the comma key." },
+              "at": { "$ref": "#/$defs/moment", "description": "When it starts: seconds, or a word of the narration. It sets start." },
+              "command": { "type": "string", "maxLength": 40, "description": "Keys: the command's name, shown under the keys." },
+              "theme": { "enum": ["light", "dark"], "description": "Keys: light caps (the usual) or dark ones." },
+              "place": { "enum": ["top", "center", "bottom", "top-right", "bottom-right", "pointer"], "description": "Text: where it sits. Countdown: top-right (default), bottom-right or center. Keys: top-right (default), bottom-right, bottom (above the captions), center or pointer (beside the pointer)." },
               "color": { "$ref": "#/$defs/colour" }
             }
           }

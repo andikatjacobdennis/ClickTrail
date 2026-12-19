@@ -404,7 +404,43 @@ public static partial class ContentChecks
     /// pointer, typing, points, labels, countdowns, console lines, a code change): the eye cannot follow them all. The
     /// busiest few are listed, with what moves.
     /// </summary>
-    public static IReadOnlyList<ContentNote> Busy(CompositionTimeline t)
+    public static IReadOnlyList<ContentNote> Busy(CompositionTimeline t) => BusyMoments(t);
+
+    /// <summary>The most shortcuts shown at once in one place (the renderer leaves older ones out).</summary>
+    public const int MostShortcuts = 3;
+
+    /// <summary>
+    /// Shortcuts that come too fast to follow: one that starts before the keys of the one before are all pressed, and
+    /// moments when more than <see cref="MostShortcuts"/> show at once in one place (the oldest are left out).
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Shortcuts(CompositionTimeline t)
+    {
+        var notes = new List<ContentNote>();
+        var c = t.Composition;
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var keys = c.Scenes[i].Overlays.Where(o => o.Type == OverlayType.Keys && !string.IsNullOrWhiteSpace(o.Text)).ToList();
+            foreach (var place in keys.GroupBy(o => o.Place is TextPlace.Bottom or TextPlace.BottomRight or TextPlace.Center or TextPlace.Pointer ? o.Place : TextPlace.TopRight))
+            {
+                var list = place.OrderBy(o => o.Start).ToList();
+                for (int k = 1; k < list.Count; k++)
+                    if (list[k].Start < KeyStrokes.Done(list[k - 1].Text, list[k - 1].Start))
+                        notes.Add(new(i, "shortcuts", $"\"{list[k].Text}\" starts before the keys of \"{list[k - 1].Text}\" are all pressed: leave about a second between shortcuts.", list[k].Start));
+                foreach (var o in list)
+                {
+                    int together = list.Count(x => x.Start <= o.Start && t.OverlayEnd(i, x) > o.Start);
+                    if (together > MostShortcuts)
+                    {
+                        notes.Add(new(i, "shortcuts", $"{together} shortcuts show at once when \"{o.Text}\" comes: only the newest {MostShortcuts} are shown. Give the others an \"end\".", o.Start));
+                        break;
+                    }
+                }
+            }
+        }
+        return notes;
+    }
+
+    private static IReadOnlyList<ContentNote> BusyMoments(CompositionTimeline t)
     {
         var c = t.Composition;
         var spans = new List<(double From, double To, string What)>();

@@ -335,8 +335,18 @@ public sealed class VideoComposition
             foreach (var o in s.Overlays)
             {
                 if (o.Start < 0 || (o.End is { } e && e <= o.Start)) yield return $"{at}: an overlay must start at 0 or later and end after it starts.";
-                if (o.Type is OverlayType.Text or OverlayType.Callout or OverlayType.Keys && string.IsNullOrWhiteSpace(o.Text))
+                if (o.Type is OverlayType.Text or OverlayType.Callout && string.IsNullOrWhiteSpace(o.Text))
                     yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs \"text\".";
+                if (o.Place == TextPlace.Pointer && o.Type != OverlayType.Keys)
+                    yield return $"{at}: \"place\": \"pointer\" is for keys overlays.";
+                if (o.Type == OverlayType.Keys)
+                {
+                    if (KeyStrokes.Problem(o.Text) is { } keysProblem) yield return $"{at}: a keys overlay {keysProblem}.";
+                    if (o.Command is { Length: > 40 }) yield return $"{at}: a keys overlay's \"command\" must be up to 40 characters.";
+                    if (o.Theme is { } keysTheme && keysTheme is not ("light" or "dark")) yield return $"{at}: a keys overlay's \"theme\" must be \"light\" or \"dark\".";
+                    if (o.Size is not (null or (>= 0.5 and <= 2))) yield return $"{at}: a keys overlay's \"size\" must be 0.5 to 2 (1 is the usual size).";
+                }
+                if (MomentProblem(o.At, $"{at}: an overlay's \"at\"") is { } overlayMoment) yield return overlayMoment;
                 if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur && (o.Width is not > 0 || o.Height is not > 0))
                     yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs x, y, width and height.";
                 if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
@@ -447,18 +457,20 @@ public sealed class VideoComposition
         }
     }
 
+    /// <summary>What is wrong with a moment (seconds, or a word of the narration), or null.</summary>
+    private static string? MomentProblem(Moment? m, string what) => m switch
+    {
+        null => null,
+        { Word: { } w } when string.IsNullOrWhiteSpace(w) => $"{what}: its \"word\" is empty.",
+        { Occurrence: < 1 } => $"{what}: \"occurrence\" must be 1 or more.",
+        { Seconds: { } sec } when !double.IsFinite(sec) || sec < 0 || sec > MaxSceneSeconds => $"{what} must be 0 to 600 seconds.",
+        { Word: null, Seconds: null } => $"{what} needs seconds or a word.",
+        _ => null,
+    };
+
     /// <summary>Terminal and memory scenes, code changes, countdowns and key terms.</summary>
     private IEnumerable<string> LessonProblems()
     {
-        static string? MomentProblem(Moment? m, string what) => m switch
-        {
-            null => null,
-            { Word: { } w } when string.IsNullOrWhiteSpace(w) => $"{what}: its \"word\" is empty.",
-            { Occurrence: < 1 } => $"{what}: \"occurrence\" must be 1 or more.",
-            { Seconds: { } sec } when !double.IsFinite(sec) || sec < 0 || sec > MaxSceneSeconds => $"{what} must be 0 to 600 seconds.",
-            { Word: null, Seconds: null } => $"{what} needs seconds or a word.",
-            _ => null,
-        };
         var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in Terms ?? new())
         {
@@ -788,6 +800,11 @@ public sealed class CanvasLayer
     /// <summary>How a card's text arrives.</summary>
     public CardAnimation CardAnimation { get; set; } = CardAnimation.Rise;
     public CaptionStyle CaptionStyle { get; set; } = CaptionStyle.Bar;
+    /// <summary>
+    /// The keyboard shortcuts are named for: "pc" (Ctrl, Alt) or "command" (⌘, ⌥ Option). "Mod" in a keys overlay
+    /// is Ctrl on the one and ⌘ on the other.
+    /// </summary>
+    public KeyboardKind Keyboard { get; set; } = KeyboardKind.Pc;
     /// <summary>How long transitions between scenes take.</summary>
     public double TransitionSeconds { get; set; } = 0.5;
     /// <summary>Space around the screen as a share of the frame (0 = edge to edge, 0.06 = a framed, "floating" screen).</summary>
@@ -1106,7 +1123,7 @@ public enum CursorShape { Arrow, Cross, Pen, Beam }
 /// <summary>A click made when the pointer arrives: a press with a ripple and a click sound (two for a double-click).</summary>
 public enum PointerClick { Left, Double, Right }
 /// <summary>Where a text overlay or a countdown sits: a countdown at the top or bottom sits at the right.</summary>
-public enum TextPlace { Top, Center, Bottom, TopRight, BottomRight }
+public enum TextPlace { Top, Center, Bottom, TopRight, BottomRight, Pointer }
 
 public sealed class Scene
 {
@@ -1366,14 +1383,27 @@ public sealed class Overlay
     /// <summary>The arrow's point (x, y is its tail); the pointer's destination.</summary>
     public double? ToX { get; set; }
     public double? ToY { get; set; }
+    /// <summary>
+    /// The words of a text or callout overlay; the keys of a keys overlay, as "Ctrl+Shift+S", or a sequence of groups
+    /// as "Ctrl+K, Ctrl+C" (or "Ctrl+K then Ctrl+C").
+    /// </summary>
     public string? Text { get; set; }
+    /// <summary>When it starts, as seconds or a word of the narration ({ "word": "save" }): it sets "start".</summary>
+    public Moment? At { get; set; }
+    /// <summary>Keys: the command's name, shown under the keys ("Comment selection").</summary>
+    public string? Command { get; set; }
+    /// <summary>Keys: "light" caps (the usual) or "dark" ones.</summary>
+    public string? Theme { get; set; }
     /// <summary>
     /// The picture of an "image" overlay (PNG or JPEG). Image overlays are placed in shares of the frame: x and y
     /// are its centre (0.5, 0.5 is the middle) and width its width (0.2 = a fifth of the frame); it pops in and floats gently.
     /// Draw: the finished drawing. Pointer: the screen after the click.
     /// </summary>
     public string? Image { get; set; }
-    /// <summary>Where a text overlay sits when it has no x, y; where a countdown sits (at the top or bottom, the right).</summary>
+    /// <summary>
+    /// Where a text overlay sits when it has no x, y; where a countdown sits (at the top or bottom, the right); where a
+    /// keys overlay sits (top-right, the usual; bottom-right; bottom, above the captions; center; or pointer, beside it).
+    /// </summary>
     public TextPlace Place { get; set; } = TextPlace.Top;
     /// <summary>Countdown: the thinking time in seconds. It starts at "start", or just after the words when start is 0, and the scene waits for it.</summary>
     public double? Seconds { get; set; }
@@ -1582,6 +1612,11 @@ public sealed class CompositionTimeline
             var heard = narrationSeconds?.TryGetValue(i, out var narrated) == true && !string.IsNullOrWhiteSpace(s.Narration)
                 ? SpeechTiming.Words(s.Narration!, narrated, voiced?.GetValueOrDefault(i)).Select(w => w with { Start = Act(w.Start + voice), End = Act(w.End + voice) }).ToList()
                 : new List<TimedWord>();
+            // An overlay given a moment starts then; shortcuts are pressed in full before the scene ends.
+            foreach (var o in s.Overlays)
+                if (o.At is not null && LessonSchedule.Time(o.At, heard) is { } when) o.Start = Math.Max(0, when);
+            foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Keys))
+                length = Math.Max(length, Seen(KeyStrokes.Done(o.Text, o.Start)) + 0.8);
             var lesson = LessonSchedule.For(s, heard, Act(voice));
             lessons[i] = lesson;
             if (lesson is not null) length = Math.Max(length, Seen(lesson.End) + 1.2);
@@ -1974,6 +2009,11 @@ public sealed class CompositionTimeline
     /// When the keys sound while code is typed (seconds into the scene): one per visible character, at most about
     /// fourteen a second so fast typing still sounds like typing.
     /// </summary>
+    /// <summary>When each key of a scene's shortcuts goes down (seconds into the scene): each is heard as a key press.</summary>
+    public IReadOnlyList<double> ShortcutTimes(int scene) =>
+        Composition.Scenes[scene].Overlays.Where(o => o.Type == OverlayType.Keys)
+            .SelectMany(o => KeyStrokes.Plan(o.Text, o.Start)).Select(k => k.Down).OrderBy(x => x).ToList();
+
     public IReadOnlyList<double> KeyTimes(int scene)
     {
         var s = Composition.Scenes[scene];
@@ -2058,9 +2098,16 @@ public sealed class CompositionTimeline
     /// How visible an overlay is at <paramref name="local"/>: fades in and out over a fifth of a second. A blur hides
     /// something private, so it never fades: it covers the scene's first frame, and the last one a transition shows.
     /// </summary>
+    /// <summary>
+    /// When an overlay goes (seconds into the scene): its own end, else the scene's; a shortcut goes
+    /// <see cref="KeyStrokes.KeepSeconds"/> after its keys come up.
+    /// </summary>
+    public double OverlayEnd(int scene, Overlay o) => o.End
+        ?? (o.Type == OverlayType.Keys ? Math.Min(Lengths[scene], KeyStrokes.Done(o.Text, o.Start) + KeyStrokes.KeepSeconds) : Lengths[scene]);
+
     public double OverlayOpacity(int scene, Overlay o, double local)
     {
-        double end = o.End ?? Lengths[scene];
+        double end = OverlayEnd(scene, o);
         if (local < o.Start || local > end) return 0;
         if (o.Type == OverlayType.Blur) return 1;
         return Math.Clamp((local - o.Start) / 0.2, 0, 1) * Math.Clamp((end - local) / 0.2, 0, 1);

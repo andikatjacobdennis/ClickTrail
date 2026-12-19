@@ -510,6 +510,7 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawScene(DrawingContext dc, int index, double local)
     {
         var s = C.Scenes[index];
+        _pointerTip = null;
         _drawingFix = FixOf(s);
         // The scene's action runs on its own clock when it is frozen or sped up; the scene's caption keeps the viewer's time.
         double seen = local;
@@ -570,15 +571,15 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Image)) DrawPicture(dc, index, o, local);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Smoke)) DrawSmokeOverlay(dc, index, o, local);
-        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Text or OverlayType.Keys))
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Text))
         {
             double a = _timeline.OverlayOpacity(index, o, local);
             if (a <= 0) continue;
             dc.PushOpacity(a);
-            if (o.Type == OverlayType.Keys) DrawKeys(dc, o.Text ?? "");
-            else DrawBanner(dc, o, null);
+            DrawBanner(dc, o, null);
             dc.Pop();
         }
+        DrawShortcuts(dc, index, s, local);
         DrawCountdowns(dc, index, s, seen);
         if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
         {
@@ -1425,7 +1426,8 @@ public sealed partial class CompositionRenderer : IDisposable
                 double py = (o.Y ?? 0) + ((o.ToY ?? o.Y ?? 0) - (o.Y ?? 0)) * p;
                 bool pressed = local > moveEnd && local < moveEnd + 0.15;
                 dc.PushOpacity(a);
-                DrawPointer(dc, Map(px, py), pressed ? 0.85 : 1);
+                _pointerTip = Map(px, py);
+                DrawPointer(dc, _pointerTip.Value, pressed ? 0.85 : 1);
                 dc.Pop();
             }
             else
@@ -1438,7 +1440,8 @@ public sealed partial class CompositionRenderer : IDisposable
         if (hands && hand!.At(local) is { } state)
         {
             if (C.Canvas.MotionBlur) DrawHandBlur(dc, hand, state, local, Map);
-            DrawHand(dc, state, Map(state.X, state.Y));
+            _pointerTip = Map(state.X, state.Y);
+            DrawHand(dc, state, _pointerTip.Value);
         }
     }
 
@@ -1538,29 +1541,6 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, box, 14 * U, 14 * U);
         dc.DrawRectangle(new SolidColorBrush(ColourOf(o.Color, Accent)), null, new Rect(box.X, box.Y + 10 * U, 6 * U, box.Height - 20 * U));
         dc.DrawText(t, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
-    }
-
-    private void DrawKeys(DrawingContext dc, string chord)
-    {
-        var keys = chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var texts = keys.Select(k => Text(k, 38 * U, new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27)), Bold, _width * 0.3, 1)).ToList();
-        double pad = 18 * U, gap = 40 * U;
-        double total = texts.Sum(t => t.Width + pad * 2) + gap * (texts.Count - 1);
-        double x = _width - total - 60 * U, y = 50 * U;
-        for (int i = 0; i < texts.Count; i++)
-        {
-            var t = texts[i];
-            var cap = new Rect(x, y, t.Width + pad * 2, t.Height + pad);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)), null, new Rect(cap.X, cap.Y + 5 * U, cap.Width, cap.Height), 10 * U, 10 * U);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)), new Pen(new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)), 2 * U), cap, 10 * U, 10 * U);
-            dc.DrawText(t, new Point(cap.X + pad, cap.Y + pad / 2));
-            x += cap.Width + gap;
-            if (i < texts.Count - 1)
-            {
-                var plus = Text("+", 34 * U, Brushes.White, Bold, 100, 1);
-                dc.DrawText(plus, new Point(x - gap / 2 - plus.Width / 2, y + (cap.Height - plus.Height) / 2));
-            }
-        }
     }
 
     private void DrawCaption(DrawingContext dc, string caption)
