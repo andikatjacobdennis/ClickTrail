@@ -154,10 +154,7 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
     /// <summary>The page address shown in a browser's address bar (the first edit box of the browser window).</summary>
     private string? BrowserAddress(AutomationElement element, int processId)
     {
-        string? process;
-        try { process = System.Diagnostics.Process.GetProcessById(processId).ProcessName; }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return null; }
-        if (!Browsers.Contains(process)) return null;
+        if (ProcessNames.Of(processId) is not { } process || !Browsers.Contains(process)) return null;
         var walker = TreeWalker.ControlViewWalker;
         AutomationElement? window = element;
         for (int i = 0; i < 40 && window is not null; i++)

@@ -40,6 +40,9 @@ public interface IReviewEditor
     bool Undo(RecordingSession session);
     bool Redo(RecordingSession session);
     void ClearHistory(RecordingSession session);
+
+    /// <summary>The screenshot files that undo or redo could bring back into the recording.</summary>
+    IReadOnlyCollection<string> FilesInHistory(RecordingSession session) => Array.Empty<string>();
 }
 
 public sealed class ReviewEditor : IReviewEditor
@@ -113,6 +116,11 @@ public sealed class ReviewEditor : IReviewEditor
     }
 
     public void ClearHistory(RecordingSession session) => _histories.Remove(session.Id);
+
+    public IReadOnlyCollection<string> FilesInHistory(RecordingSession session) =>
+        _histories.TryGetValue(session.Id, out var h)
+            ? h.Undo.Concat(h.Redo).SelectMany(s => s.Steps).Select(s => s.ScreenshotFile).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : Array.Empty<string>();
 
     public bool EditDescription(RecordingSession session, int stepNumber, string text)
     {

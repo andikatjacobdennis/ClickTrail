@@ -27,7 +27,7 @@ public partial class App : PrismApplication
     protected override void OnInitialized()
     {
         base.OnInitialized();
-        _instance?.Listen(args => Dispatcher.BeginInvoke(() => HandleArguments(args)));
+        _instance?.Listen(args => Dispatcher.BeginInvoke(() => HandleArguments(args)), AppLog.Error);
         if (_startArgs.Length > 0 && MainWindow is { } shell)
             shell.ContentRendered += (_, _) => HandleArguments(_startArgs);
         var settingsService = Container.Resolve<Core.Settings.ISettingsService>();
@@ -46,7 +46,7 @@ public partial class App : PrismApplication
     }
 
     private bool _commandLineOnly;
-    private SingleInstance? _instance;
+    private Presentation.Services.SingleInstance? _instance;
     private string[] _startArgs = Array.Empty<string>();
 
     /// <summary>Runs what a launch asked for in the window's view model, and brings the window forward.</summary>
@@ -81,11 +81,21 @@ public partial class App : PrismApplication
         }
 
         // One ClickTrail per user: a second launch (double-click on a project, /start, /stop...) hands over and exits.
-        _instance = SingleInstance.Claim();
+        _instance = Presentation.Services.SingleInstance.Claim();
         if (!_instance.IsFirst && _instance.Forward(e.Args))
         {
             _commandLineOnly = true;
             Shutdown(0);
+            return;
+        }
+        // The running copy did not answer. It may be closing: wait for it a little. If it is still there, it is
+        // busy; a second copy beside it would record into the same folders, so say so and stop here.
+        if (!_instance.TakeOver(TimeSpan.FromSeconds(5)))
+        {
+            _commandLineOnly = true;
+            MessageBox.Show("ClickTrail is already open but is not answering right now. Wait a moment and try again.",
+                "ClickTrail", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(1);
             return;
         }
         _startArgs = e.Args;

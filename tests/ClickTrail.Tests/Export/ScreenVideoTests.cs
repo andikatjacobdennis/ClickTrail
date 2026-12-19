@@ -46,7 +46,12 @@ public sealed class ScreenVideoTests : IDisposable
         var area = DisplayInfo.GetMonitors()[0].Bounds;
         recorder.Start(path, area, VideoOptions.Defaults with { Resolution = "VGA", FramesPerSecond = 15 });
         Assert.True(recorder.IsRecording);
-        await Task.Delay(1500);
+        await Task.Delay(300);
+        // The screen as it is now, for the uprightness check below: taken a moment after the video's first frame,
+        // which it is compared with, so whatever else changes on the screen while tests run changes neither.
+        byte[] now;
+        using (var grabber = new ScreenVideoRecorder.GdiFrameGrabber(area, 640, 480, cursor: false)) now = grabber.Grab();
+        await Task.Delay(1200);
         recorder.Pause();
         await Task.Delay(1500);
         recorder.Resume();
@@ -64,15 +69,15 @@ public sealed class ScreenVideoTests : IDisposable
         // Upright: the brightness of horizontal bands in the video matches a fresh capture of the screen top to bottom.
         var composition = new global::Windows.Media.Editing.MediaComposition();
         composition.Clips.Add(clip);
-        using var thumb = await composition.GetThumbnailAsync(TimeSpan.FromSeconds(1), 640, 480, global::Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+        // The first frame: a key frame, so it is always found. (Asked for exactly, a frame after a pause is sometimes
+        // refused as a bad parameter, though the video plays through.)
+        using var thumb = await composition.GetThumbnailAsync(TimeSpan.Zero, 640, 480, global::Windows.Media.Editing.VideoFramePrecision.NearestKeyFrame);
         using var stream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(thumb);
         var image = new System.Windows.Media.Imaging.FormatConvertedBitmap(
             System.Windows.Media.Imaging.BitmapDecoder.Create(stream, System.Windows.Media.Imaging.BitmapCreateOptions.None,
                 System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
         var video = new byte[image.PixelWidth * image.PixelHeight * 4];
         image.CopyPixels(video, image.PixelWidth * 4, 0);
-        byte[] now;
-        using (var grabber = new ScreenVideoRecorder.GdiFrameGrabber(area, 640, 480, cursor: false)) now = grabber.Grab();
         // The grabber's rows run bottom first; flip its profile to read top first like the decoded thumbnail.
         var live = Bands(now, 640, 480).Reverse().ToArray();
         var shot = Bands(video, image.PixelWidth, image.PixelHeight);

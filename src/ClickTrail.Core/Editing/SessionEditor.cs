@@ -24,6 +24,18 @@ public interface ISessionEditor
     int PurgeRemovedScreenshots(RecordingSession session) => 0;
 
     /// <summary>
+    /// As <see cref="PurgeRemovedScreenshots(RecordingSession)"/>, but keeps <paramref name="stillNeeded"/>: files of
+    /// removed steps that undo can still bring back.
+    /// </summary>
+    int PurgeRemovedScreenshots(RecordingSession session, IReadOnlyCollection<string> stillNeeded) => PurgeRemovedScreenshots(session);
+
+    /// <summary>
+    /// Lets go of what is kept for a recording the review is done with: its list of removed screenshots, and the
+    /// earlier versions of its edited screenshots (their files are deleted).
+    /// </summary>
+    void Forget(RecordingSession session) { }
+
+    /// <summary>
     /// Permanently covers areas of a step's screenshot with solid black. Rectangles are in image pixels.
     /// The original pixels are not kept anywhere.
     /// </summary>
@@ -85,18 +97,28 @@ public sealed class SessionEditor : ISessionEditor
         return true;
     }
 
-    public int PurgeRemovedScreenshots(RecordingSession session)
+    public int PurgeRemovedScreenshots(RecordingSession session) => PurgeRemovedScreenshots(session, Array.Empty<string>());
+
+    public int PurgeRemovedScreenshots(RecordingSession session, IReadOnlyCollection<string> stillNeeded)
     {
         if (!_removedFiles.TryGetValue(session.Id, out var set)) return 0;
         var referenced = session.Steps.Select(s => s.ScreenshotFile).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keep = new HashSet<string>(referenced.Concat(stillNeeded), StringComparer.OrdinalIgnoreCase);
         int deleted = 0;
-        foreach (var file in set.Where(f => !referenced.Contains(f)).ToList())
+        foreach (var file in set.Where(f => !keep.Contains(f)).ToList())
         {
             try { _store.DeleteScreenshot(session.Id, file); deleted++; set.Remove(file); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with the session later */ }
         }
+        // Back in a step (undone): no longer removed. Kept only for undo: still removed, purged once undo is gone.
         set.RemoveWhere(referenced.Contains);
         return deleted;
+    }
+
+    public void Forget(RecordingSession session)
+    {
+        _removedFiles.Remove(session.Id);
+        foreach (var key in _versions.Keys.Where(k => k.Session == session.Id).ToList()) DropVersions(key.Session, key.File);
     }
 
     public bool Redact(RecordingSession session, int stepNumber, IReadOnlyList<PixelRect> imageRects)

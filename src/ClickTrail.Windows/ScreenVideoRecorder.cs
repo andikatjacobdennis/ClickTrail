@@ -29,9 +29,17 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     private bool _finalSent;
     private TimeSpan _stoppedAt;
 
-    public bool IsRecording => _transcode is { IsCompleted: false };
+    /// <summary>
+    /// From Start until StopAsync, even when the encoder has failed on the way: stopping is what lets go of the file
+    /// and the screen copy, so it must still be called.
+    /// </summary>
+    public bool IsRecording => _started;
+    private volatile bool _started;
     public double Seconds => _active.Elapsed.TotalSeconds;
     public event EventHandler<Exception>? Failed;
+
+    /// <summary>How a frame is copied from the screen (tests make it fail part way).</summary>
+    internal Func<GdiFrameGrabber, byte[]> GrabFrame { get; init; } = g => g.Grab();
 
     public void Start(string path, PixelRect area, VideoOptions options)
     {
@@ -45,8 +53,24 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         _finalSent = false;
         _stopping = false;
         _running.Set();
-        _grabber = new GdiFrameGrabber(area, res.Width, res.Height, options.ShowCursorInVideo);
+        Release();   // anything left from a recording that failed
+        // The file first: when it cannot be made, nothing else has been made yet to let go of.
         _file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        try
+        {
+            _grabber = new GdiFrameGrabber(area, res.Width, res.Height, options.ShowCursorInVideo);
+            Begin(res);
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
+        _started = true;
+    }
+
+    private void Begin(VideoResolution res)
+    {
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)res.Width, (uint)res.Height);
         input.FrameRate.Numerator = (uint)_fps;
         input.FrameRate.Denominator = 1;
@@ -61,7 +85,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         profile.Video.FrameRate.Denominator = 1;
         profile.Video.Bitrate = (uint)Math.Clamp((long)res.Width * res.Height * _fps * 8 / 100, 1_000_000, 100_000_000);
 
-        var output = _file.AsRandomAccessStream();
+        var output = _file!.AsRandomAccessStream();
         var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
         _active.Restart();
         _transcode = Task.Run(async () =>
@@ -73,6 +97,18 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         });
         _transcode.ContinueWith(t => { if (t.Exception?.GetBaseException() is { } ex) Failed?.Invoke(this, ex); },
             TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>Lets go of the file and the screen copy.</summary>
+    private void Release()
+    {
+        _file?.Dispose();
+        _file = null;
+        lock (_gate)
+        {
+            _grabber?.Dispose();
+            _grabber = null;
+        }
     }
 
     /// <summary>The encoder asks for the next frame: wait for its moment on the active clock, then copy the screen.</summary>
@@ -116,7 +152,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 }
                 _frames = index + 1;
                 byte[] pixels;
-                lock (_gate) pixels = _grabber!.Grab();
+                lock (_gate) pixels = GrabFrame(_grabber!);
                 var sample = MediaStreamSample.CreateFromBuffer(pixels.AsBuffer(), due);
                 sample.Duration = TimeSpan.FromTicks(frameTicks);
                 sample.KeyFrame = index % (_fps * 2) == 0;
@@ -153,20 +189,26 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         _stopping = true;
         _running.Set();
         _active.Stop();
+        var transcode = _transcode;
+        bool unfinished = false;
         try
         {
-            if (_transcode is { } t) await t.ConfigureAwait(false);
+            if (transcode is not null) await transcode.ConfigureAwait(false);
+        }
+        catch (Exception) when (transcode!.IsFaulted)
+        {
+            // The encoder failed while recording (already said through Failed): the file was never finished and
+            // cannot be played, so it is not kept.
+            unfinished = true;
         }
         finally
         {
+            var path = _file?.Name;
             _transcode = null;
-            _file?.Dispose();
-            _file = null;
-            lock (_gate)
-            {
-                _grabber?.Dispose();
-                _grabber = null;
-            }
+            _started = false;
+            Release();
+            if (unfinished && path is not null)
+                try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return seconds;
     }
@@ -174,6 +216,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     public void Dispose()
     {
         if (IsRecording) StopAsync().GetAwaiter().GetResult();
+        Release();
         _running.Dispose();
     }
 

@@ -19,13 +19,7 @@ public sealed class WpfClickAnnotationRenderer : IClickAnnotationRenderer, Click
 
     public WpfClickAnnotationRenderer()
     {
-        _thread = new Thread(() =>
-        {
-            foreach (var a in _work.GetConsumingEnumerable()) a();
-        })
-        { IsBackground = true, Name = "ClickTrail annotation renderer" };
-        _thread.SetApartmentState(ApartmentState.STA);
-        _thread.Start();
+        _thread = StaThreads.Start(_work, "ClickTrail annotation renderer");
     }
 
     public void Render(CapturedFrame frame, AnnotationPlan plan)

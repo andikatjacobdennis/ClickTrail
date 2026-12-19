@@ -444,13 +444,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         public FrameRenderer(IReadOnlyDictionary<int, string> screenshots)
         {
             _screenshots = screenshots;
-            _thread = new Thread(() => { foreach (var a in _work.GetConsumingEnumerable()) a(); })
-            {
-                IsBackground = true,
-                Name = "ClickTrail video renderer",
-            };
-            _thread.SetApartmentState(ApartmentState.STA);
-            _thread.Start();
+            _thread = StaThreads.Start(_work, "ClickTrail video renderer");
         }
 
         public Task<byte[]> RenderAsync(VideoPlan plan, int frame, int width, int height)

@@ -48,9 +48,7 @@ public sealed partial class CompositionRenderer : IDisposable
         _screenshots = screenshots;
         _clicks = clicks;
         (_width, _height) = timeline.Composition.Size;
-        _thread = new Thread(() => { foreach (var a in _work.GetConsumingEnumerable()) a(); }) { IsBackground = true, Name = "ClickTrail composition renderer" };
-        _thread.SetApartmentState(ApartmentState.STA);
-        _thread.Start();
+        _thread = StaThreads.Start(_work, "ClickTrail composition renderer");
     }
 
     public int Width => _width;
@@ -65,15 +63,26 @@ public sealed partial class CompositionRenderer : IDisposable
         var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         _work.Add(() =>
         {
+            // Stopping: frames still queued are given up rather than drawn for nobody.
+            if (_stopping) { tcs.SetCanceled(); return; }
             try { tcs.SetResult(Render(frame / (double)_timeline.Composition.Canvas.Fps)); }
             catch (Exception ex) { tcs.SetException(ex); }
         });
         return tcs.Task;
     }
 
+    private volatile bool _stopping;
+
+    /// <summary>Asks the drawer to stop without waiting for it: frames not yet begun are given up.</summary>
+    public void BeginStop()
+    {
+        _stopping = true;
+        _work.CompleteAdding();
+    }
+
     public void Dispose()
     {
-        _work.CompleteAdding();
+        BeginStop();
         _thread.Join(TimeSpan.FromSeconds(5));
     }
 

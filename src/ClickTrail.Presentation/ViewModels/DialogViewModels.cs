@@ -493,11 +493,11 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         }
         catch (OperationCanceledException)
         {
-            _messages.ShowInformation("The download was stopped. Nothing was kept.");
+            if (!_closed) _messages.ShowInformation("The download was stopped. Nothing was kept.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or InvalidDataException)
         {
-            _messages.ShowError("The natural voices could not be downloaded: " + ex.Message);
+            if (!_closed) _messages.ShowError("The natural voices could not be downloaded: " + ex.Message);
         }
         finally
         {
@@ -781,9 +781,22 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     }
 
     public bool CanCloseDialog() => true;
-    public void OnDialogClosed() { }
+
+    /// <summary>
+    /// A download still going stops with the window: its progress shows only here, and a large download running on
+    /// unseen, then popping up a message later, would surprise.
+    /// </summary>
+    public void OnDialogClosed()
+    {
+        _closed = true;
+        _download?.Cancel();
+    }
+
+    private bool _closed;
+
     public void OnDialogOpened(IDialogParameters parameters)
     {
+        _closed = false;
         Load(_settings.Current);
         if (parameters.TryGetValue<int>("page", out var page)) SelectedPage = page;
     }

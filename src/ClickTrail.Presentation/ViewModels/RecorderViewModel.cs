@@ -1251,6 +1251,8 @@ public sealed class RecorderViewModel : BindableBase
 
     private void BuildReview(RecordingSession session)
     {
+        if (_reviewed is { } previous && previous.Id != session.Id) LetGo(previous, purge: true);
+        _reviewed = session;
         if (session.Id != _reviewSessionId)
         {
             _privacyChecked = false;
@@ -1829,7 +1831,8 @@ public sealed class RecorderViewModel : BindableBase
             _recent?.Add(result.OutputPath);
             _uiState?.Update(s => s with { LastSavePath = result.OutputPath });
             AfterSave(result.OutputPath);
-            _editor.PurgeRemovedScreenshots(session);
+            // Screenshots of removed steps go now, except those undo can still bring back (they go with the history).
+            _editor.PurgeRemovedScreenshots(session, _review.FilesInHistory(session));
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));
             return true;
@@ -2026,8 +2029,26 @@ public sealed class RecorderViewModel : BindableBase
 
     private void TryCloseSession(bool deleteData)
     {
+        var closing = _recording.Session;
         try { _recording.CloseSession(deleteData); }
-        catch (InvalidOperationException) { /* still active; nothing to close */ }
+        catch (InvalidOperationException) { return; /* still active; nothing to close */ }
+        if (closing is not null) LetGo(closing, purge: !deleteData);
+    }
+
+    /// <summary>The recording the review shows (or showed last).</summary>
+    private RecordingSession? _reviewed;
+
+    /// <summary>
+    /// The review is done with a recording: its undo history goes, and with it the screenshots of the steps removed
+    /// from it, which only that history could have brought back. Earlier versions of edited screenshots go too.
+    /// Kept, they would stay in memory (and on disk) for as long as ClickTrail runs.
+    /// </summary>
+    private void LetGo(RecordingSession session, bool purge)
+    {
+        _review.ClearHistory(session);
+        if (purge) _editor.PurgeRemovedScreenshots(session);
+        _editor.Forget(session);
+        if (ReferenceEquals(_reviewed, session)) _reviewed = null;
     }
 
     /// <summary>Called when the window is asked to close. Returns true when closing may proceed.</summary>

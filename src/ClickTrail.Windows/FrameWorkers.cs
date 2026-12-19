@@ -53,6 +53,8 @@ internal sealed class FrameWorkers : IDisposable
 
     public void Dispose()
     {
+        // All are told to stop first, so they wind down together rather than one after another.
+        foreach (var d in _drawers) d.BeginStop();
         foreach (var d in _drawers) d.Dispose();
     }
 }
