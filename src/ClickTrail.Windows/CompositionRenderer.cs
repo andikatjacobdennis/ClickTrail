@@ -999,18 +999,28 @@ public sealed partial class CompositionRenderer : IDisposable
         }
     }
 
+    /// <summary>
+    /// A blurred (pixelated) part of a picture, made once and kept: the same picture object frame after frame lets a
+    /// still frame be found the same as the one before and reused, instead of drawn again.
+    /// </summary>
     private BitmapSource? Pixelated(BitmapSource image, double x, double y, double w, double h)
     {
         var r = new Int32Rect((int)Math.Max(0, x), (int)Math.Max(0, y), 0, 0);
         r.Width = (int)Math.Min(image.PixelWidth - r.X, w);
         r.Height = (int)Math.Min(image.PixelHeight - r.Y, h);
         if (r.Width < 2 || r.Height < 2) return null;
+        foreach (var (source, area, made) in _pixelated)
+            if (ReferenceEquals(source, image) && area == r) return made;
         var crop = new CroppedBitmap(image, r);
         double k = Math.Max(1.0 / Math.Max(r.Width, r.Height), 1.0 / 14); // blocks of about 14 pixels
         var small = new TransformedBitmap(crop, new ScaleTransform(Math.Max(k, 2.0 / r.Width), Math.Max(k, 2.0 / r.Height)));
         small.Freeze();
+        if (_pixelated.Count >= 8) _pixelated.RemoveAt(0);
+        _pixelated.Add((image, r, small));
         return small;
     }
+
+    private readonly List<(BitmapSource Source, Int32Rect Area, BitmapSource Made)> _pixelated = new();
 
     // ------------------------------------------------------------------ overlays drawn in frame space
 
@@ -1142,7 +1152,7 @@ public sealed partial class CompositionRenderer : IDisposable
 
     private void DrawBrand(DrawingContext dc)
     {
-        if (Image(C.Brand.Logo) is { } logo)
+        if (Image(C.Brand.Logo, LogoSize) is { } logo)
         {
             double h = 64 * U, w = h * logo.PixelWidth / Math.Max(1, logo.PixelHeight);
             var p = CornerPoint(C.Brand.LogoCorner, w, h, 30 * U);
@@ -1514,8 +1524,9 @@ public sealed partial class CompositionRenderer : IDisposable
             if (i >= Math.Ceiling(shown)) continue;
             if (!plain)
             {
-                var number = Text((i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1);
-                dc.DrawText(number, new Point(codeX - number.Width - size, y));
+                var digits = (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture);
+                var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), Code, 200, 1), 0)]);
+                DrawLaid(dc, number, new Point(codeX - number.Width - size, y));
             }
             var line = lines[i];
             int visible = i < Math.Floor(shown) ? line.Length : (int)(line.Length * (shown - Math.Floor(shown)));
@@ -1565,11 +1576,43 @@ public sealed partial class CompositionRenderer : IDisposable
     private double DrawPlainLine(DrawingContext dc, string line, Point at, double size)
     {
         if (line.Length == 0) return at.X;
-        var t = Text(line, size, new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)), PlainCode, 10000, 1);
-        t.Trimming = TextTrimming.None;
-        dc.DrawText(t, at);
-        return at.X + t.WidthIncludingTrailingWhitespace;
+        var laid = Laid((line, size, true, null), () =>
+        {
+            var t = Text(line, size, new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)), PlainCode, 10000, 1);
+            t.Trimming = TextTrimming.None;
+            return [(t, 0)];
+        });
+        return DrawLaid(dc, laid, at);
     }
+
+    /// <summary>
+    /// A line of code drawn once and kept: the drawing of its pieces of text (glyphs already placed) and its width.
+    /// Code stands still for most of a scene, and laying out and shaping every piece of every line again on every
+    /// frame was most of the work of drawing it.
+    /// </summary>
+    private (Drawing Drawing, double Width) Laid((string Line, double Size, bool Plain, HashSet<string>? Words) key,
+        Func<List<(FormattedText Text, double X)>> layOut)
+    {
+        if (_laid.TryGetValue(key, out var laid)) return laid;
+        var pieces = layOut();
+        double width = pieces.Count == 0 ? 0 : pieces[^1].X + pieces[^1].Text.WidthIncludingTrailingWhitespace;
+        var group = new DrawingGroup();
+        using (var g = group.Open())
+            foreach (var (text, x) in pieces) g.DrawText(text, new Point(x, 0));
+        group.Freeze();
+        if (_laid.Count >= 2000) _laid.Clear();   // more lines than any scene shows: start again
+        return _laid[key] = (group, width);
+    }
+
+    private static double DrawLaid(DrawingContext dc, (Drawing Drawing, double Width) laid, Point at)
+    {
+        dc.PushTransform(new TranslateTransform(at.X, at.Y));
+        dc.DrawDrawing(laid.Drawing);
+        dc.Pop();
+        return at.X + laid.Width;
+    }
+
+    private readonly Dictionary<(string Line, double Size, bool Plain, HashSet<string>? Words), (Drawing Drawing, double Width)> _laid = new();
 
     /// <summary>A prompt line: "> …", "$ …", "C:\folder> …" or "PS C:\folder> …".</summary>
     internal static bool IsPrompt(string line)
@@ -1581,19 +1624,24 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <returns>Where the line ends (for the caret).</returns>
     private double DrawCodeLine(DrawingContext dc, string line, Point at, double size, HashSet<string> keywords)
     {
-        double x = at.X;
-        // Console output: plain terminal text, the prompt line ("> …" or "$ …") in the accent colour.
-        var pieces = ReferenceEquals(keywords, ConsoleWords)
-            ? new[] { (line, IsPrompt(line) ? Accent : CodeConsole) }
-            : Tokens(line, keywords);
-        foreach (var (text, colour) in pieces)
+        var laid = Laid((line, size, false, keywords), () =>
         {
-            var t = Text(text, size, new SolidColorBrush(colour), Code, 10000, 1);
-            t.Trimming = TextTrimming.None;
-            dc.DrawText(t, new Point(x, at.Y));
-            x += t.WidthIncludingTrailingWhitespace;
-        }
-        return x;
+            // Console output: plain terminal text, the prompt line ("> …" or "$ …") in the accent colour.
+            var pieces = ReferenceEquals(keywords, ConsoleWords)
+                ? new[] { (line, IsPrompt(line) ? Accent : CodeConsole) }
+                : Tokens(line, keywords);
+            var list = new List<(FormattedText, double)>();
+            double x = 0;
+            foreach (var (text, colour) in pieces)
+            {
+                var t = Text(text, size, new SolidColorBrush(colour), Code, 10000, 1);
+                t.Trimming = TextTrimming.None;
+                list.Add((t, x));
+                x += t.WidthIncludingTrailingWhitespace;
+            }
+            return list;
+        });
+        return DrawLaid(dc, laid, at);
     }
 
     // ------------------------------------------------------------------ diagrams
@@ -1658,7 +1706,7 @@ public sealed partial class CompositionRenderer : IDisposable
             double pad = 14 * U;
             double stereotype = n.Kind == NodeKind.Interface ? 22 * U : 0;
             double widest = compartments.SelectMany(c => c).Select(l => l.Width).DefaultIfEmpty(0).Max();
-            double icon = Image(n.Image) is not null ? 46 * U : 0;
+            double icon = Image(n.Image, IconSize) is not null ? 46 * U : 0;
             double nameWidth = title.Width + (icon > 0 ? icon + 10 * U : 0);
             double w = Math.Max(190 * U, Math.Max(nameWidth, widest) + pad * 2);
             double h = pad + stereotype + Math.Max(title.Height, icon) + pad + compartments.Sum(c => Math.Max(c.Sum(l => l.Height + 3 * U), 10 * U) + pad);
@@ -1863,7 +1911,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 y += 22 * U;
             }
             bool left = note;
-            if (Image(n.Image) is { } pic)
+            if (Image(n.Image, IconSize) is { } pic)
             {
                 // The picture beside the name, the pair centred: a reminder of the idea at a glance.
                 double icon = 46 * U, rowH = Math.Max(title.Height, icon);
@@ -2106,16 +2154,33 @@ public sealed partial class CompositionRenderer : IDisposable
 
     // ------------------------------------------------------------------ helpers
 
-    private BitmapSource? Image(string? path)
+    /// <summary>The longest side a diagram node's picture is drawn at.</summary>
+    private double IconSize => 46 * U;
+
+    /// <summary>The longest side a logo may be drawn at: 64 high and up to eight times as wide.</summary>
+    private double LogoSize => 64 * U * 8;
+
+    /// <summary>Pictures kept decoded, the ones used least recently let go first.</summary>
+    private const int ImagesKept = 24;
+
+    /// <summary>
+    /// A picture from a file, decoded once and kept. An SVG is drawn into pixels at <paramref name="longestSide"/> (the
+    /// size it is shown at; the frame's size when not given), not larger: a small icon does not cost a frame of memory.
+    /// </summary>
+    private BitmapSource? Image(string? path, double? longestSide = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
-        if (_images.TryGetValue(path, out var cached)) return cached;
+        bool svg = path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+        int side = (int)Math.Ceiling(Math.Min(longestSide ?? double.MaxValue, Math.Max(_width, _height)));
+        string key = svg && longestSide is not null ? path + "|" + side : path;
+        _imageUse[key] = ++_imageClock;
+        if (_images.TryGetValue(key, out var cached)) return cached;
         BitmapSource? bmp = null;
         try
         {
-            if (File.Exists(path) && path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            if (File.Exists(path) && svg)
             {
-                bmp = SvgPicture.Load(path, Math.Max(_width, _height));   // drawn sharp at the video's size
+                bmp = SvgPicture.Load(path, Math.Max(16, side));   // drawn sharp at the size it is shown
             }
             else if (File.Exists(path))
             {
@@ -2131,10 +2196,20 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException
                                        or System.Xml.XmlException or FormatException) { }
-        if (_images.Count > 8) _images.Clear();
-        _images[path] = bmp;
+        // Too many: the one used longest ago goes. (Emptying the whole store would decode every picture again on
+        // every frame of a scene that shows more pictures than it holds.)
+        while (_images.Count >= ImagesKept)
+        {
+            var oldest = _imageUse.MinBy(u => u.Value).Key;
+            _images.Remove(oldest);
+            _imageUse.Remove(oldest);
+        }
+        _images[key] = bmp;
         return bmp;
     }
+
+    private readonly Dictionary<string, long> _imageUse = new(StringComparer.OrdinalIgnoreCase);
+    private long _imageClock;
 
     private static Color ColourOf(string? value, Color fallback) => Colour.Parse(value) is { } c ? Color.FromArgb(c.A, c.R, c.G, c.B) : fallback;
 

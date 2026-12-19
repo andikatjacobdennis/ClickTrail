@@ -114,11 +114,13 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             music = MusicBed.Generate(style, timeline.Duration + 1);
         }
-        bool clicks = composition.Voice.ClickSounds && Enumerable.Range(0, composition.Scenes.Count).Any(i => timeline.ClickTimes(i).Any());
-        short[]? sound = narrations.Count > 0 || clicks || music is not null ? CompositionSound.Mix(timeline, narrations, music, asRecorded) : null;
+        // Every sound counts: voice, music, clicks, typing keys, a countdown's ticks and the sound effects. A video with
+        // none of them gets no sound track at all.
+        short[]? sound = CompositionSound.Mix(timeline, narrations, music, asRecorded);
+        if (Array.TrueForAll(sound, s => s == 0)) sound = null;
         if (soundOnly)
         {
-            if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, clicks or music.");
+            if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, music, clicks, typing or sound effects.");
             destination.Write(new PcmAudio(SoundTrack.SampleRate, CleanEnd(sound, SoundTrack.SampleRate)).ToWav());
             progress?.Report(timeline.FrameCount);
             return new ComposedVideo(timeline, seconds);
@@ -132,7 +134,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         // Several drawers share out the frames in short runs and work ahead of the encoder. Inside a run, a frame that
         // repeats the one before is copied, not drawn again.
         var envelope = SpeechEnvelope(timeline, narrations);
-        using var drawers = new FrameWorkers(Drawers ?? FrameWorkers.ForThisComputer,
+        using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
             () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope));
         (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
         EncodeMp4Async(destination, drawers.Width, drawers.Height, composition.Canvas.Fps, timeline.FrameCount, drawers.RenderAsync, sound, progress, ct,
@@ -253,8 +255,13 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         source.BufferTime = TimeSpan.Zero;
         source.Duration = TimeSpan.FromSeconds(frameCount / (double)fps);
         source.CanSeek = false;
-        int next = 0, nextSound = 0;
+        int next = 0, nextSound = 0, sent = 0;
         long frameTicks = TimeSpan.TicksPerSecond / fps;
+        // The first frame that could not be drawn: the video ends there, and the export then fails with this reason
+        // rather than leaving a video whose picture stops early.
+        Exception? failure = null;
+        // A frame that repeats the one before is the same array: its flipped copy is reused, not made again.
+        byte[]? lastFrame = null, lastFlipped = null;
         source.SampleRequested += (_, e) =>
         {
             if (e.Request.StreamDescriptor is AudioStreamDescriptor)
@@ -262,7 +269,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 e.Request.Sample = sound is null || ct.IsCancellationRequested ? null : SoundPiece(sound, ref nextSound);
                 return;
             }
-            if (next >= frameCount || ct.IsCancellationRequested)
+            if (next >= frameCount || ct.IsCancellationRequested || Volatile.Read(ref failure) is not null)
             {
                 e.Request.Sample = null; // end of stream
                 return;
@@ -276,16 +283,29 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                     if (t.IsCompletedSuccessfully)
                     {
                         // Uncompressed RGB frames are read bottom row first by the encoder: flip so the video is upright.
-                        var sample = MediaStreamSample.CreateFromBuffer(Flipped(t.Result, w * 4).AsBuffer(), TimeSpan.FromTicks(index * frameTicks));
+                        byte[] flipped;
+                        lock (pending)
+                        {
+                            if (!ReferenceEquals(t.Result, lastFrame)) (lastFrame, lastFlipped) = (t.Result, Flipped(t.Result, w * 4));
+                            flipped = lastFlipped!;
+                        }
+                        var sample = MediaStreamSample.CreateFromBuffer(flipped.AsBuffer(), TimeSpan.FromTicks(index * frameTicks));
                         sample.Duration = TimeSpan.FromTicks(frameTicks);
                         sample.KeyFrame = index % (fps * 2) == 0;
                         e.Request.Sample = sample;
+                        Interlocked.Increment(ref sent);
                         progress?.Report(index + 1);
                     }
                     else
                     {
+                        Interlocked.CompareExchange(ref failure, t.Exception?.GetBaseException() ?? new OperationCanceledException(), null);
                         e.Request.Sample = null;
                     }
+                }
+                catch (Exception ex)
+                {
+                    Interlocked.CompareExchange(ref failure, ex, null);
+                    e.Request.Sample = null;
                 }
                 finally
                 {
@@ -316,6 +336,10 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref failure) is { } failed)
+            throw failed is ExportException ? failed : new ExportException(ExportError.WriteFailed, $"Frame {Volatile.Read(ref sent) + 1} of the video could not be drawn ({failed.Message}).");
+        if (Volatile.Read(ref sent) != frameCount)
+            throw new ExportException(ExportError.WriteFailed, $"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written.");
     }
 
     /// <summary>The next tenth of a second of sound (16-bit mono PCM), timed by sample count; null at the end.</summary>
@@ -380,29 +404,27 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         double scale = Math.Min(1.0, 960.0 / res.Width);
         int w = Math.Max(2, (int)(res.Width * scale)), h = Math.Max(2, (int)(res.Height * scale));
         int step = Math.Max(1, plan.Options.FramesPerSecond / 10);
-        int delayCs = (int)Math.Round(100.0 * step / plan.Options.FramesPerSecond);
+        // A GIF counts time in hundredths of a second. Each frame lasts from its start to the next frame's start, both
+        // rounded to hundredths, so the rounding never adds up: the GIF lasts as long as the video.
+        int Hundredths(int frame) => (int)Math.Round(100.0 * Math.Min(frame, plan.FrameCount) / plan.Options.FramesPerSecond);
         var gif = new AnimatedGif(destination, w, h);
         byte[]? previous = null;
-        int pendingDelay = 0;
+        int pendingStart = 0;
         byte[]? pendingFrame = null;
         for (int f = 0; f < plan.FrameCount; f += step)
         {
             ct.ThrowIfCancellationRequested();
             var pixels = renderer.RenderAsync(plan, f, w, h).GetAwaiter().GetResult();
-            if (previous is not null && pixels.AsSpan().SequenceEqual(previous))
+            if (previous is null || !pixels.AsSpan().SequenceEqual(previous))
             {
-                pendingDelay += delayCs;
-            }
-            else
-            {
-                if (pendingFrame is not null) gif.AddFrame(pendingFrame, pendingDelay);
+                if (pendingFrame is not null) gif.AddFrame(pendingFrame, Math.Max(1, Hundredths(f) - Hundredths(pendingStart)));
                 pendingFrame = pixels;
-                pendingDelay = delayCs;
+                pendingStart = f;
                 previous = pixels;
             }
             progress?.Report(f + 1);
         }
-        if (pendingFrame is not null) gif.AddFrame(pendingFrame, pendingDelay);
+        if (pendingFrame is not null) gif.AddFrame(pendingFrame, Math.Max(1, Hundredths(plan.FrameCount) - Hundredths(pendingStart)));
         gif.Finish();
     }
 

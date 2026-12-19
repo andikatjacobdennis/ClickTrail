@@ -57,7 +57,8 @@ public sealed class VideoComposition
         try
         {
             var node = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (node is System.Text.Json.Nodes.JsonObject obj && obj["template"]?.GetValue<string>() is { Length: > 0 } id)
+            if (node is System.Text.Json.Nodes.JsonObject obj && obj["template"] is { } named
+                && (named is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var id) ? id : throw new InvalidDataException("\"template\" must be a template id (text).")) is { Length: > 0 })
             {
                 var template = VideoTemplates.Find(id, templates ?? VideoTemplates.Load(VideoTemplates.DefaultFolder))
                                ?? throw new InvalidDataException($"There is no video template \"{id}\". Templates: " +
@@ -68,17 +69,51 @@ public sealed class VideoComposition
             c = JsonSerializer.Deserialize<VideoComposition>(json, Json);
         }
         catch (JsonException ex) { throw new InvalidDataException("The video composition is not valid JSON: " + ex.Message, ex); }
+        // A value of the wrong kind where a template reads it ("title": 3): a readable reason, not a crash.
+        catch (InvalidOperationException ex) { throw new InvalidDataException("The video composition has a value of the wrong kind: " + ex.Message, ex); }
         if (c is null) throw new InvalidDataException("The video composition is empty.");
+        // JSON may say null (or leave a null in a list) where a value is expected: such gaps get the defaults, so
+        // nothing further on has to guard against them and no frame fails to draw.
+        c.Schema ??= "";
         c.Canvas ??= new();
+        c.Canvas.Resolution ??= "Full HD";
+        c.Canvas.Background ??= "#1E293B";
         c.Voice ??= new();
         c.Brand ??= new();
+        c.Brand.Accent ??= "#F5C23D";
+        if (c.Music is not null) c.Music.File ??= "";
+        if (c.Presenter is not null) c.Presenter.Image ??= "";
+        if (c.Voice.Pronounce is { } said)
+            foreach (var key in said.Where(p => p.Value is null).Select(p => p.Key).ToList()) said.Remove(key);
         c.Scenes ??= new();
+        c.Scenes.RemoveAll(s => s is null);
         foreach (var s in c.Scenes)
         {
             s.Zooms ??= new();
             s.Overlays ??= new();
             s.Nodes ??= new();
             s.Edges ??= new();
+            s.Points ??= new();
+            s.Zooms.RemoveAll(z => z is null);
+            s.Overlays.RemoveAll(o => o is null);
+            s.Nodes.RemoveAll(n => n is null);
+            s.Edges.RemoveAll(e => e is null);
+            s.Points.RemoveAll(p => p is null);
+            foreach (var p in s.Points) p.Text ??= "";
+            foreach (var n in s.Nodes)
+            {
+                n.Id ??= "";
+                n.Title ??= "";
+                n.Lines ??= new();
+                n.Lines.RemoveAll(l => l is null);
+                n.Highlights ??= new();
+                n.Highlights.RemoveAll(h => h is null);
+            }
+            foreach (var e in s.Edges)
+            {
+                e.From ??= "";
+                e.To ??= "";
+            }
         }
         return c;
     }
@@ -105,6 +140,7 @@ public sealed class VideoComposition
         if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
+        if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
         if (Canvas.CardLayout == CardLayout.EndScreen)
             yield return "\"canvas.cardLayout\" cannot be \"end-screen\": give \"layout\": \"end-screen\" to the closing card only.";
         if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
@@ -118,6 +154,17 @@ public sealed class VideoComposition
             var s = Scenes[i];
             string at = $"Scene {i + 1}";
             if (s.Seconds is < 0.5 or > 600) yield return $"{at}: \"seconds\" must be 0.5 to 600.";
+            // Times inside a scene: none before its start, none past the longest a scene may last.
+            if (s.NarrationStart is < 0 or > 60) yield return $"{at}: \"narrationStart\" must be 0 to 60 seconds.";
+            if (s.PauseAfter is < 0 or > 30) yield return $"{at}: \"pauseAfter\" must be 0 to 30 seconds.";
+            if (s.Countdown is < 0 or > MaxSceneSeconds) yield return $"{at}: \"countdown\" must be 0 to 600 seconds.";
+            if (s.TypingSeconds is < 0 or > MaxSceneSeconds) yield return $"{at}: \"typingSeconds\" must be 0 to 600 seconds.";
+            if (s.Points.Any(p => p.Start is < 0 or > MaxSceneSeconds)) yield return $"{at}: a point's \"start\" must be 0 to 600 seconds.";
+            if (s.Nodes.Any(n => n.Appear is < 0 or > MaxSceneSeconds) || s.Edges.Any(e => e.Appear is < 0 or > MaxSceneSeconds))
+                yield return $"{at}: \"appear\" must be 0 to 600 seconds.";
+            if (s.Zooms.Any(z => z.Start is < 0 or > MaxSceneSeconds || z.End is > MaxSceneSeconds || z.Ease is < 0 or > 10))
+                yield return $"{at}: a zoom's times must be 0 to 600 seconds (and \"ease\" 0 to 10).";
+            if (s.Overlays.Any(o => o.Start > MaxSceneSeconds || o.End is > MaxSceneSeconds)) yield return $"{at}: an overlay's times must be 0 to 600 seconds.";
             switch (s.Kind)
             {
                 case SceneKind.Step when s.Step is null:
@@ -187,6 +234,9 @@ public sealed class VideoComposition
             }
         }
     }
+
+    /// <summary>The longest a scene may last, and the latest any time inside one may be.</summary>
+    public const double MaxSceneSeconds = 600;
 
     /// <summary>Makes file paths in the composition (images, recordings, music, logo) relative to <paramref name="folder"/> absolute.</summary>
     public void ResolvePaths(string folder)
@@ -747,10 +797,16 @@ public sealed class CompositionTimeline
     public string? CaptionAt(double time)
     {
         var (scene, local) = At(time);
-        foreach (var (text, start, end) in CaptionTimes(scene))
+        List<(string Text, double Start, double End)>? times;
+        // Worked out once per scene: this is asked for every frame.
+        lock (_captionTimes)
+            if (!_captionTimes.TryGetValue(scene, out times)) _captionTimes[scene] = times = CaptionTimes(scene);
+        foreach (var (text, start, end) in times)
             if (local >= start && local < end) return text;
         return null;
     }
+
+    private readonly Dictionary<int, List<(string Text, double Start, double End)>> _captionTimes = new();
 
     /// <summary>
     /// A scene's caption pieces and when each shows (seconds into the scene). With the voice's own timing, a piece shows
@@ -769,6 +825,7 @@ public sealed class CompositionTimeline
             for (int p = 0; p < pieces.Count && first < words.Count; p++)
             {
                 int count = pieces[p].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                if (count == 0) continue;
                 int last = Math.Min(words.Count, first + count) - 1;
                 double end = last + 1 < words.Count ? words[last + 1].Start : words[last].End + 0.3;
                 list.Add((pieces[p], words[first].Start, Math.Max(end, words[last].End)));
@@ -898,9 +955,27 @@ public sealed class CompositionTimeline
     public (int Scene, double Local) At(double time)
     {
         time = Math.Clamp(time, 0, Math.Max(0, Duration - 1e-9));
-        for (int i = 0; i < Starts.Count; i++)
-            if (time < Starts[i] + Lengths[i]) return (i, time - Starts[i]);
+        // The first scene still showing: found by halving, as this is asked for every frame of long videos. Each
+        // entry of the reach is the latest end of any scene up to it, so it only grows.
+        var reach = _reach ??= Reach();
+        int lo = 0, hi = reach.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (time < reach[mid]) hi = mid; else lo = mid + 1;
+        }
+        if (lo < Starts.Count) return (lo, time - Starts[lo]);
         return (Starts.Count - 1, Lengths.Count == 0 ? 0 : Lengths[^1]);
+    }
+
+    private double[]? _reach;
+
+    private double[] Reach()
+    {
+        var reach = new double[Starts.Count];
+        double latest = double.NegativeInfinity;
+        for (int i = 0; i < reach.Length; i++) reach[i] = latest = Math.Max(latest, Starts[i] + Lengths[i]);
+        return reach;
     }
 
     /// <summary>How many lines of a code scene are shown at <paramref name="local"/> (fractions: the line being typed).</summary>
@@ -1105,7 +1180,8 @@ public sealed class CompositionTimeline
     public static List<string> CaptionPieces(string text)
     {
         const int Max = 84;
-        var words = text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Split at any white space, as the voice timing does, so the two count the same words.
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var pieces = new List<string>();
         var sentence = new List<string>();
         foreach (var w in words)
@@ -1126,7 +1202,7 @@ public sealed class CompositionTimeline
             if (length <= Max) { pieces.Add(string.Join(' ', s)); return; }
             int parts = (int)Math.Ceiling(length / (double)Max);
             int start = 0;
-            for (int p = 1; p < parts && start < s.Count; p++)
+            for (int p = 1; p < parts && start < s.Count - 1; p++)
             {
                 // The ideal break: an equal share of what is left. Prefer a clause end near it.
                 int left = s.Skip(start).Sum(w => w.Length + 1);
@@ -1143,7 +1219,7 @@ public sealed class CompositionTimeline
                     if (i + 1 >= s.Count - 2) score += 60;   // keep at least three words for the last piece
                     if (score < bestScore) (bestScore, best) = (score, i);
                 }
-                if (best < 0) best = Math.Min(s.Count - 2, start);
+                if (best < 0) best = start;   // one word longer than a line: it is a piece of its own
                 pieces.Add(string.Join(' ', s.Skip(start).Take(best - start + 1)));
                 start = best + 1;
             }
@@ -1155,7 +1231,11 @@ public sealed class CompositionTimeline
     /// The chapters: scenes that name a chapter start one (or, when none do, each caption or title does); scenes in
     /// between, and repeats of the same label, belong to the chapter before. The first chapter starts at 0.
     /// </summary>
-    public IReadOnlyList<(double Start, double End, string Label)> ChapterList()
+    public IReadOnlyList<(double Start, double End, string Label)> ChapterList() => _chapters ??= BuildChapters();
+
+    private IReadOnlyList<(double Start, double End, string Label)>? _chapters;
+
+    private List<(double Start, double End, string Label)> BuildChapters()
     {
         bool named = Composition.Scenes.Any(s => !string.IsNullOrWhiteSpace(s.Chapter));
         var list = new List<(double Start, double End, string Label)>();

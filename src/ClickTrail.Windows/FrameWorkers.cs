@@ -20,6 +20,25 @@ internal sealed class FrameWorkers : IDisposable
     /// </summary>
     public static int ForThisComputer => Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
 
+    /// <summary>
+    /// Frames' worth of memory a drawer uses: the run it has finished and is waiting to hand over, and its own
+    /// pictures (the frame it draws into, the backdrops, the scene before, the screenshot at several sizes).
+    /// </summary>
+    private const int FramesPerDrawer = Run + 12;
+
+    /// <summary>
+    /// How many drawers fit both the computer's threads and its memory for frames of this size: about a quarter of
+    /// the memory free for the program (at most 4 GB) goes to frames. Large frames (4K, 8K) get fewer drawers rather
+    /// than running out of memory; at least one always draws.
+    /// </summary>
+    public static int For(int width, int height, int? wanted = null, long? memory = null)
+    {
+        long frame = (long)width * height * 4;
+        long budget = Math.Min(4L << 30, (memory ?? GC.GetGCMemoryInfo().TotalAvailableMemoryBytes) / 4);
+        int fit = (int)Math.Clamp(budget / Math.Max(1, frame * FramesPerDrawer), 1, 64);
+        return Math.Min(wanted ?? ForThisComputer, fit);
+    }
+
     public int Count => _drawers.Length;
     public int Width => _drawers[0].Width;
     public int Height => _drawers[0].Height;

@@ -28,10 +28,10 @@ public sealed class VideoPlaylist
         if (root is not JsonObject obj) throw new InvalidDataException("The playlist must be a JSON object.");
         var playlist = new VideoPlaylist
         {
-            Schema = obj["schema"]?.GetValue<string>() ?? "",
-            Title = obj["title"]?.GetValue<string>(),
-            Description = obj["description"]?.GetValue<string>(),
-            Tags = obj["tags"] is JsonArray tags ? tags.Select(t => t?.GetValue<string>() ?? "").Where(t => t.Length > 0).ToList() : null,
+            Schema = TextOf(obj["schema"], "schema") ?? "",
+            Title = TextOf(obj["title"], "title"),
+            Description = TextOf(obj["description"], "description"),
+            Tags = obj["tags"] is JsonArray tags ? tags.Select(t => TextOf(t, "tags") ?? "").Where(t => t.Length > 0).ToList() : null,
         };
         var defaults = obj["defaults"] as JsonObject;
         if (obj["videos"] is not JsonArray videos) throw new InvalidDataException("The playlist needs \"videos\": a list of video compositions.");
@@ -49,11 +49,17 @@ public sealed class VideoPlaylist
                         merged[key] = JsonMerge.Merge((JsonObject)d.DeepClone(), merged[key] as JsonObject);
                 if (defaults["template"] is JsonValue template && !merged.ContainsKey("template")) merged["template"] = template.DeepClone();
             }
-            var next = index + 1 < list.Count ? (list[index + 1] as JsonObject)?["title"]?.GetValue<string>() : null;
+            var next = index + 1 < list.Count ? TextOf((list[index + 1] as JsonObject)?["title"], "title") : null;
             playlist.Videos.Add(VideoComposition.FromJson(merged.ToJsonString(), new TemplateContext(playlist.Title, index + 1, next)));
         }
         return playlist;
     }
+
+    /// <summary>A text value, or null when there is none; any other kind of value is a readable error, not a crash.</summary>
+    private static string? TextOf(JsonNode? node, string name) =>
+        node is null ? null
+        : node is JsonValue v && v.TryGetValue<string>(out var text) ? text
+        : throw new InvalidDataException($"\"{name}\" must be text.");
 
     /// <summary>The playlist with every video complete (defaults already applied).</summary>
     public string ToJson() => JsonSerializer.Serialize(this, VideoComposition.Json);

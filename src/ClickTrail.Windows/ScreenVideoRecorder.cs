@@ -185,7 +185,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         private readonly bool _cursor;
         private readonly IntPtr _memDc, _bitmap, _old, _bits;
         private readonly int _dx, _dy, _dw, _dh;
-        private readonly byte[] _buffer;
+        private readonly int _bytes;
 
         public GdiFrameGrabber(PixelRect area, int width, int height, bool cursor)
         {
@@ -211,7 +211,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
             }
             SetStretchBltMode(_memDc, HALFTONE);
             SetBrushOrgEx(_memDc, 0, 0, IntPtr.Zero);
-            _buffer = new byte[width * height * 4];
+            _bytes = width * height * 4;
         }
 
         public byte[] Grab()
@@ -227,9 +227,9 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 ReleaseDC(IntPtr.Zero, screen);
             }
             if (_cursor) DrawCursor();
-            Marshal.Copy(_bits, _buffer, 0, _buffer.Length);
-            var frame = new byte[_buffer.Length];
-            Buffer.BlockCopy(_buffer, 0, frame, 0, frame.Length);
+            // Straight from the screen's pixels into the frame handed out: one copy, not two.
+            var frame = GC.AllocateUninitializedArray<byte>(_bytes);
+            Marshal.Copy(_bits, frame, 0, _bytes);
             return frame;
         }
 
