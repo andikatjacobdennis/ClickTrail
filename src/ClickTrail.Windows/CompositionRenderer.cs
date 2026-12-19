@@ -319,7 +319,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 if (pose is { } effects) DrawEffects(dc, effects, time);
             }
             DrawBrand(dc);
-            if (C.Canvas.Signpost) DrawSignpost(dc, time);
+            if (C.Canvas.Signpost && !OpeningOrClosing(scene)) DrawSignpost(dc, time);
             if (C.Terms is { Count: > 0 }) DrawTerms(dc, time, scene);
             if (C.Canvas.Captions && C.Canvas.CaptionWords)
             {
@@ -848,6 +848,13 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     private Typeface SignFace => C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal) : SemiBold;
+
+    /// <summary>
+    /// Whether the scene is the video's opening or closing card. These stand for the whole video, so no chapter's name
+    /// is shown on them.
+    /// </summary>
+    private bool OpeningOrClosing(int scene) =>
+        C.Scenes[scene].Role is { } role && (role.Equals("intro", StringComparison.OrdinalIgnoreCase) || role.Equals("outro", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The chapter's name at the top left, large and calm, with a short accent bar before it.</summary>
     private void DrawSignpost(DrawingContext dc, double time)

@@ -710,7 +710,7 @@ public sealed partial class CompositionRenderer
     private void DrawTerms(DrawingContext dc, double time, int scene)
     {
         // Below the chapter sign when one is showing (the same room the content leaves for it), else near the top.
-        bool signpost = C.Canvas.Signpost && _timeline.ChapterAt(time) is not null;
+        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
         double y = TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
         foreach (var (term, since) in _timeline.TermsAt(time))
         {

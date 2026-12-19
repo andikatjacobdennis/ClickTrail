@@ -5,7 +5,8 @@ namespace ClickTrail.Tests.Export;
 
 /// <summary>
 /// A review helper, not a check: with CT_REVIEW_VIDEO set to an MP4 and CT_SNAPSHOT_DIR to a folder, it saves frames at
-/// the seconds listed in CT_REVIEW_TIMES (comma separated), so a rendered video can be looked at frame by frame.
+/// the seconds listed in CT_REVIEW_TIMES (comma separated), so a rendered video can be looked at frame by frame;
+/// CT_REVIEW_SIZE sets their size ("1920x1080" to see a full HD video at full size; 1280x720 when not set).
 /// </summary>
 public sealed class VideoReviewTool
 {
@@ -15,6 +16,8 @@ public sealed class VideoReviewTool
         var video = Environment.GetEnvironmentVariable("CT_REVIEW_VIDEO");
         var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
         if (string.IsNullOrEmpty(video) || string.IsNullOrEmpty(dir) || !File.Exists(video)) return;
+        var size = (Environment.GetEnvironmentVariable("CT_REVIEW_SIZE") ?? "1280x720").Split('x');
+        uint width = uint.Parse(size[0]), height = uint.Parse(size[1]);
         var times = (Environment.GetEnvironmentVariable("CT_REVIEW_TIMES") ?? "1")
             .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture));
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(video));
@@ -24,7 +27,7 @@ public sealed class VideoReviewTool
         File.WriteAllText(Path.Combine(dir, "review-duration.txt"), clip.OriginalDuration.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
         foreach (var t in times)
         {
-            using var thumb = await composition.GetThumbnailAsync(TimeSpan.FromSeconds(t), 1280, 720, global::Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+            using var thumb = await composition.GetThumbnailAsync(TimeSpan.FromSeconds(t), (int)width, (int)height, global::Windows.Media.Editing.VideoFramePrecision.NearestFrame);
             using var stream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(thumb);
             var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
             var enc = new PngBitmapEncoder();

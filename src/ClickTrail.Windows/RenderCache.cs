@@ -73,7 +73,9 @@ internal sealed class RenderCache
         {
             var file = Path.Combine(_records, render + ".txt");
             if (!File.Exists(file)) return made;
-            foreach (var line in File.ReadAllLines(file))
+            string[] lines;
+            lock (Writing) lines = File.ReadAllLines(file);
+            foreach (var line in lines)
             {
                 var parts = line.Split(' ');
                 if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && parts[1].Length == 64)
@@ -88,13 +90,26 @@ internal sealed class RenderCache
     /// <summary>Notes that piece <paramref name="number"/> of render <paramref name="render"/> is made and kept under <paramref name="key"/>.</summary>
     public void Note(string render, int number, string key)
     {
-        try
-        {
-            File.AppendAllText(Path.Combine(_records, render + ".txt"),
-                number.ToString(CultureInfo.InvariantCulture) + " " + key + "\n");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var file = Path.Combine(_records, render + ".txt");
+        var line = number.ToString(CultureInfo.InvariantCulture) + " " + key + "\n";
+        // Pieces are coded side by side and note themselves when done: one at a time, or two finishing together would
+        // find the file in use and one note would be lost. Another program (a virus scanner, say) may hold the file
+        // for a moment too, so a busy file is tried again a few times.
+        lock (Writing)
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.AppendAllText(file, line);
+                    return;
+                }
+                catch (IOException) when (attempt < 4) { Thread.Sleep(10 << attempt); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+            }
     }
+
+    /// <summary>Held while a record is written to, by every render in this program.</summary>
+    private static readonly object Writing = new();
 
     /// <summary>
     /// Removes what is no longer needed: pieces and records unused for 30 days, half-written pieces left by a crash,

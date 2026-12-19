@@ -286,6 +286,18 @@ public sealed class RenderPiecesTests : IDisposable
     }
 
     [Fact]
+    public void Pieces_that_finish_at_the_same_moment_are_all_noted()
+    {
+        // Pieces are coded side by side, and each notes itself when it is done: none may be lost when they finish together.
+        var cache = new RenderCache(Cache);
+        string Key(int i) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(BitConverter.GetBytes(i))).ToLowerInvariant();
+        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 16 }, i => cache.Note("together", i, Key(i)));
+        var record = cache.Record("together");
+        Assert.Equal(200, record.Count);
+        Assert.All(Enumerable.Range(0, 200), i => Assert.Equal(Key(i), record[i]));
+    }
+
+    [Fact]
     public async Task Kept_pieces_that_are_damaged_or_coded_differently_are_not_used()
     {
         var c = Cards("VGA", 15, "One", "Two", "Three");

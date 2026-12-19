@@ -269,4 +269,33 @@ public sealed class MotionStyleTests
         _output.WriteLine($"grid lines in the corner: {lines}");
         Assert.InRange(lines, 2, 6);
     }
+
+    // ------------------------------------------------------------------ opening and closing cards
+
+    private static VideoComposition Bookends(bool signpost) => VideoComposition.FromJson($$"""
+        { "schema": "clicktrail.video.v1", "title": "Bookends",
+          "canvas": { "resolution": "HD", "fps": 15, "progressBar": false, "signpost": {{(signpost ? "true" : "false")}} },
+          "scenes": [
+            { "kind": "card", "role": "intro", "title": "Opening", "seconds": 2, "animation": "rise" },
+            { "kind": "card", "title": "Middle", "seconds": 2, "chapter": "Loops", "transition": "cut", "animation": "rise" },
+            { "kind": "card", "role": "outro", "title": "Closing", "seconds": 2, "transition": "cut", "animation": "rise" } ] }
+        """);
+
+    [Fact]
+    public void Opening_and_closing_cards_show_no_chapter_name()
+    {
+        var (on, off) = Sta(() =>
+        {
+            using var a = new CompositionRenderer(new CompositionTimeline(Bookends(true), new Dictionary<int, double>()), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+            using var b = new CompositionRenderer(new CompositionTimeline(Bookends(false), new Dictionary<int, double>()), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+            return (new[] { a.Render(1.5), a.Render(3.5), a.Render(5.5) }, new[] { b.Render(1.5), b.Render(3.5), b.Render(5.5) });
+        });
+        // The chapter starts at 0, so the opening card is inside it, as is the closing card: neither shows its name.
+        var t = new CompositionTimeline(Bookends(true), new Dictionary<int, double>());
+        Assert.Equal("Loops", t.ChapterAt(1.5)?.Label);
+        Assert.Equal("Loops", t.ChapterAt(5.5)?.Label);
+        Assert.Equal(off[0], on[0]);
+        Assert.Equal(off[2], on[2]);
+        Assert.NotEqual(off[1], on[1]);                               // the middle scene does
+    }
 }
