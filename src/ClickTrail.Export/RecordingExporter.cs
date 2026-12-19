@@ -93,10 +93,11 @@ public sealed record ExportRequest(RecordingSession Session, string DestinationP
 
 /// <summary>
 /// A composed video's timeline and how long each scene's narration lasts (by scene index); the loudness report of its
-/// sound track; and the voice, music and effects on their own when they were asked for.
+/// sound track; the voice, music and effects on their own when they were asked for; and, for a check render, the text
+/// outside the safe areas.
 /// </summary>
 public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds,
-    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null);
+    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null);
 
 /// <summary>One part of a sound track on its own ("voice", "music" or "effects"): 16-bit samples, channels interleaved.</summary>
 public sealed record SoundStem(string Name, short[] Samples, int Channels);
@@ -553,6 +554,7 @@ public sealed class RecordingExporter : IExportService
                     WriteCompanion(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
                     WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
                     WriteCompanion(stem + ".video.json", composition.ToJson());
+                    if (made.SafeAreas is { } safe) WriteCompanion(stem + ".safe-areas.txt", safe);
                 }
                 // How loud each chapter is, and the voice, music and effects on their own when asked for.
                 if (made.Loudness is { } loudness) WriteCompanion(stem + ".loudness.txt", loudness);

@@ -13,7 +13,7 @@ public sealed partial class CompositionRenderer
 
     /// <summary>The picture after a drawing or a click: the overlay's step's screenshot or its image.</summary>
     private BitmapSource? AfterPicture(Overlay o) =>
-        o.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path) : Image(o.Image);
+        o.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: _drawingFix) : Image(o.Image, fix: _drawingFix);
 
     private static RevealKind RevealOf(Overlay draw, BitmapSource? after) =>
         draw.Reveal ?? (after is null ? RevealKind.Ink : RevealKind.Stroke);

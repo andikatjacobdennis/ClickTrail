@@ -32,6 +32,10 @@ public sealed class VideoComposition
     public MusicLayer? Music { get; set; }
     /// <summary>A presenter character in a corner who moves with the voice while it speaks.</summary>
     public PresenterLayer? Presenter { get; set; }
+    /// <summary>The colour and finish of the whole video (a scene can have its own instead). Off unless given.</summary>
+    public LookLayer? Look { get; set; }
+    /// <summary>Fixes for every scene's screenshot or picture (a scene can have its own instead). Off unless given.</summary>
+    public PictureFix? Fix { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -151,6 +155,9 @@ public sealed class VideoComposition
         if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
             yield return "\"presenter\" needs \"style\": \"mascot\" (the built-in 3D character) or an \"image\" (a PNG).";
         if (Presenter?.Shirt is { } shirt && Colour.Parse(shirt) is null) yield return "\"presenter.shirt\" must be a colour like \"#2563EB\".";
+        foreach (var problem in LookProblems("look", Look)) yield return problem;
+        foreach (var problem in FixProblems("fix", Fix)) yield return problem;
+        foreach (var problem in FixProblems("presenter.fix", Presenter?.Fix)) yield return problem;
         foreach (var (s, i) in Scenes.Select((s, i) => (s, i)))
             if (s.Pace is < 0.5 or > 2) yield return $"Scene {i + 1}: \"pace\" must be between 0.5 and 2.";
         if (Scenes.Count == 0) yield return "Add at least one scene.";
@@ -170,6 +177,8 @@ public sealed class VideoComposition
             if (s.Zooms.Any(z => z.Start is < 0 or > MaxSceneSeconds || z.End is > MaxSceneSeconds || z.Ease is < 0 or > 10))
                 yield return $"{at}: a zoom's times must be 0 to 600 seconds (and \"ease\" 0 to 10).";
             if (s.Overlays.Any(o => o.Start > MaxSceneSeconds || o.End is > MaxSceneSeconds)) yield return $"{at}: an overlay's times must be 0 to 600 seconds.";
+            foreach (var problem in LookProblems("look", s.Look)) yield return $"{at}: {problem}";
+            foreach (var problem in FixProblems("fix", s.Fix)) yield return $"{at}: {problem}";
             if (s.Music is { } choice && !MusicLayer.IsNone(choice) && !MusicBed.Styles.Contains(choice, StringComparer.OrdinalIgnoreCase))
                 yield return $"{at}: \"music\" must be \"none\" or a style: " + string.Join(", ", MusicBed.Styles) + ".";
             foreach (var sound in s.Sounds)
@@ -255,6 +264,29 @@ public sealed class VideoComposition
     /// <summary>The longest a scene may last, and the latest any time inside one may be.</summary>
     public const double MaxSceneSeconds = 600;
 
+    private static IEnumerable<string> LookProblems(string name, LookLayer? look)
+    {
+        if (look is null) yield break;
+        if (look.Preset is { } p && !Looks.Presets.Contains(p, StringComparer.OrdinalIgnoreCase))
+            yield return $"\"{name}.preset\" must be one of: " + string.Join(", ", Looks.Presets) + ".";
+        if (look.Exposure is < -2 or > 2) yield return $"\"{name}.exposure\" must be -2 to 2 (stops).";
+        foreach (var (what, value) in new[] { ("contrast", look.Contrast), ("saturation", look.Saturation), ("temperature", look.Temperature) })
+            if (value is < -1 or > 1) yield return $"\"{name}.{what}\" must be -1 to 1.";
+        foreach (var (what, value) in new[] { ("cubeStrength", look.CubeStrength), ("grain", look.Grain), ("vignette", look.Vignette), ("lightLeaks", look.LightLeaks) })
+            if (value is < 0 or > 1) yield return $"\"{name}.{what}\" must be 0 to 1.";
+        if (look.Cube is { Length: > 0 } cube && !cube.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+            yield return $"\"{name}.cube\" must be a look file ending in .cube.";
+    }
+
+    private static IEnumerable<string> FixProblems(string name, PictureFix? fix)
+    {
+        if (fix is null) yield break;
+        if (fix.Sharpen is < 0 or > 1) yield return $"\"{name}.sharpen\" must be 0 to 1.";
+        if (fix.Denoise is < 0 or > 1) yield return $"\"{name}.denoise\" must be 0 to 1.";
+        if (fix.Key is { Length: > 0 } key && PictureFixer.KeyChannel(key) is null)
+            yield return $"\"{name}.key\" must be \"green\", \"blue\" or a strong red, green or blue colour like \"#00B140\".";
+    }
+
     /// <summary>Makes file paths in the composition (images, recordings, music, logo) relative to <paramref name="folder"/> absolute.</summary>
     public void ResolvePaths(string folder)
     {
@@ -263,10 +295,12 @@ public sealed class VideoComposition
         if (Presenter is not null) Presenter.Image = Full(Presenter.Image) ?? "";
         Voice.Recordings = Full(Voice.Recordings);
         Recording = Full(Recording);
+        if (Look is { } look) look.Cube = Full(look.Cube);
         if (Music is { File.Length: > 0 } m) m.File = Full(m.File)!;
         foreach (var s in Scenes)
         {
             s.Image = Full(s.Image);
+            if (s.Look is { } own) own.Cube = Full(own.Cube);
             s.NarrationFile = Full(s.NarrationFile);
             foreach (var sound in s.Sounds) sound.File = Full(sound.File);
             foreach (var o in s.Overlays) o.Image = Full(o.Image);
@@ -369,6 +403,64 @@ public sealed class CanvasLayer
     public bool CaptionWords { get; set; }
     /// <summary>The pointer leaves a short soft blur behind it when it moves fast, as a camera sees a moving hand.</summary>
     public bool MotionBlur { get; set; } = true;
+    /// <summary>
+    /// For a check render: guides on every frame (the title-safe area 5% in from each edge and, on vertical videos, the
+    /// parts video sites cover with their own buttons and text), and a list of the text that crosses them beside the
+    /// video. Turn it off again for the finished video.
+    /// </summary>
+    public bool SafeAreas { get; set; }
+}
+
+/// <summary>
+/// The colour and finish of the video or of one scene: a ready-made look, the everyday adjustments, a look file, and
+/// finishing touches. Everything is off unless given; a scene's look is used instead of the video's for that scene,
+/// and a transition fades from one look to the next.
+/// </summary>
+public sealed class LookLayer
+{
+    /// <summary>"clean", "warm", "cool" or "cinematic": a ready-made look, adjusted further by the values below.</summary>
+    public string? Preset { get; set; }
+    /// <summary>Brighter or darker, in stops (-2 to 2): one stop up doubles the light. Highlights roll off instead of clipping.</summary>
+    public double Exposure { get; set; }
+    /// <summary>-1 to 1: more (an S-curve through the middle grey) or less contrast. Black and white stay where they are.</summary>
+    public double Contrast { get; set; }
+    /// <summary>-1 (black and white) to 1 (twice as colourful).</summary>
+    public double Saturation { get; set; }
+    /// <summary>-1 (cooler, bluer light) to 1 (warmer, more golden light). White stays as bright.</summary>
+    public double Temperature { get; set; }
+    /// <summary>A colour look file (.cube, 3D or 1D) put over the adjustments.</summary>
+    public string? Cube { get; set; }
+    /// <summary>How much of the look file (0 to 1).</summary>
+    public double CubeStrength { get; set; } = 1;
+    /// <summary>Fine film grain that moves from frame to frame, strongest in the mid-tones (0 to 1; 0.2 is subtle).</summary>
+    public double Grain { get; set; }
+    /// <summary>Darker edges, to draw the eye to the middle (0 to 1; at 1 the corners are about half as bright).</summary>
+    public double Vignette { get; set; }
+    /// <summary>Soft warm glows drifting in from the edges, as when light gets into a film camera (0 to 1).</summary>
+    public double LightLeaks { get; set; }
+}
+
+/// <summary>
+/// Fixes for a picture (a scene's screenshot or picture, or the presenter's picture), worked out once when it is
+/// loaded. Each is off unless given.
+/// </summary>
+public sealed class PictureFix
+{
+    /// <summary>Crisper edges (0 to 1), for a screenshot shown larger or a soft photo.</summary>
+    public double Sharpen { get; set; }
+    /// <summary>Less noise (0 to 1) in a photo from a webcam or phone; edges are kept.</summary>
+    public double Denoise { get; set; }
+    /// <summary>"green", "blue" or a colour like "#00B140": that background (a green or blue screen) becomes see-through.</summary>
+    public string? Key { get; set; }
+    /// <summary>Automatic exposure and white balance, for a picture from a webcam or phone.</summary>
+    public bool Auto { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Any => Sharpen > 0 || Denoise > 0 || !string.IsNullOrWhiteSpace(Key) || Auto;
+
+    /// <summary>What the fix does, as text: pictures loaded with the same fix are the same picture.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Signature => string.Create(CultureInfo.InvariantCulture, $"s{Sharpen}d{Denoise}k{Key}a{Auto}");
 }
 
 /// <summary>What lies behind the screen and the cards.</summary>
@@ -500,6 +592,8 @@ public sealed class PresenterLayer
     /// pops in for those scenes, stays in its corner, reacts only to what matters, and leaves the rest to the content.
     /// </summary>
     public PresenterAppearance Appears { get; set; } = PresenterAppearance.Always;
+    /// <summary>Fixes for the presenter's picture: a green or blue screen keyed out, automatic exposure and white balance, less noise.</summary>
+    public PictureFix? Fix { get; set; }
 }
 
 public enum PresenterAppearance { Always, KeyMoments }
@@ -633,6 +727,10 @@ public sealed class Scene
     /// and each change fades across over "music.crossfade".
     /// </summary>
     public string? Music { get; set; }
+    /// <summary>This scene's colour and finish instead of the video's own.</summary>
+    public LookLayer? Look { get; set; }
+    /// <summary>Fixes for this scene's screenshot or picture instead of the video's own.</summary>
+    public PictureFix? Fix { get; set; }
 }
 
 /// <summary>A sound effect placed by hand in a scene.</summary>

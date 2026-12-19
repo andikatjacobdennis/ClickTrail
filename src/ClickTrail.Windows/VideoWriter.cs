@@ -51,6 +51,14 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
         if (problems.Count > 0)
             throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
+        // The looks are made ready once for every drawer, before the long work: a look file that cannot be used stops
+        // the video here, not after the voice is made.
+        LookBook? looks = null;
+        if (!soundOnly)
+        {
+            try { looks = LookBook.Prepare(composition); }
+            catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
+        }
 
         // Narration: your own recording when a scene has one, otherwise the computer's voice at the scene's pace. Where
         // a recording stops dead in the middle of a sound, the moment before is faded so it does not click.
@@ -146,12 +154,19 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         // repeats the one before is copied, not drawn again.
         var envelope = SpeechEnvelope(timeline, narrations);
         using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
-            () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope));
+            () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks));
         (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
         EncodeMp4Async(destination, drawers.Width, drawers.Height, composition.Canvas.Fps, timeline.FrameCount, drawers.RenderAsync, sound, progress, ct,
                 ahead: drawers.Ahead, channels: channels)
             .GetAwaiter().GetResult();
-        return new ComposedVideo(timeline, seconds, loudness, stems);
+        // A check render: where the text crosses the safe-area guides.
+        string? safe = null;
+        if (composition.Canvas.SafeAreas)
+        {
+            using var checker = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
+            safe = SafeAreaCheck.Report(timeline, checker);
+        }
+        return new ComposedVideo(timeline, seconds, loudness, stems, safe);
     }
 
     /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>

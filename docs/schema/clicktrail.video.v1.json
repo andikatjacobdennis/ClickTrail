@@ -13,6 +13,8 @@
     "tags": { "type": "array", "items": { "type": "string" } },
     "recording": { "type": "string", "description": "A .ctrail project; needed for step scenes." },
     "canvas": { "$ref": "#/$defs/canvas" },
+    "look": { "$ref": "#/$defs/look", "description": "The colour and finish of the whole video. Off unless given." },
+    "fix": { "$ref": "#/$defs/fix", "description": "Fixes for every scene's screenshot or picture. Off unless given." },
     "voice": {
       "type": "object",
       "properties": {
@@ -47,7 +49,8 @@
         "corner": { "$ref": "#/$defs/corner" },
         "size": { "type": "number", "minimum": 0.05, "maximum": 0.5, "default": 0.2 },
         "onCards": { "type": "boolean", "default": false },
-        "appears": { "enum": ["always", "key-moments"], "default": "always", "description": "key-moments: only the welcome, the problem, reviews and summaries, a quiz and the goodbye (or scenes with showPresenter), calmly." }
+        "appears": { "enum": ["always", "key-moments"], "default": "always", "description": "key-moments: only the welcome, the problem, reviews and summaries, a quiz and the goodbye (or scenes with showPresenter), calmly." },
+        "fix": { "$ref": "#/$defs/fix", "description": "Fixes for the presenter's picture: key: \"green\" makes a green screen behind a person see-through." }
       }
     },
     "music": {
@@ -91,7 +94,34 @@
         "signpost": { "type": "boolean", "default": false, "description": "The chapter's name at the top left." },
         "readableFont": { "type": "boolean", "default": false },
         "hand": { "type": "boolean", "default": true, "description": "The pointer as a person's hand moves it: it stays on the screen, carries on from scene to scene, glides on gentle curves, clicks and draws. false: each pointer overlay appears, slides straight and disappears at its end." },
-        "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." }
+        "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." },
+        "safeAreas": { "type": "boolean", "default": false, "description": "For a check render: guides drawn over the video (the outer 5% of the frame, and on vertical videos the parts video sites cover with their own buttons and text), and a list of the text that crosses them saved beside the video (name.safe-areas.txt). Turn it off for the finished video." }
+      }
+    },
+    "look": {
+      "type": "object",
+      "description": "Colour and finish. Every setting is off (0) unless given.",
+      "properties": {
+        "preset": { "enum": ["clean", "warm", "cool", "cinematic"], "description": "A ready-made look, adjusted further by the values below. clean: a little more contrast and colour. warm and cool: golden or blue light. cinematic: deeper contrast, softer colour, blue-green shadows and warm highlights, lifted blacks." },
+        "exposure": { "type": "number", "minimum": -2, "maximum": 2, "default": 0, "description": "Brighter or darker, in stops: one stop up doubles the light. Highlights roll off instead of clipping." },
+        "contrast": { "type": "number", "minimum": -1, "maximum": 1, "default": 0 },
+        "saturation": { "type": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "-1 is black and white, 1 twice as colourful." },
+        "temperature": { "type": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "-1 cooler (bluer) light, 1 warmer (more golden) light. White stays as bright." },
+        "cube": { "type": "string", "pattern": "\\.[cC][uU][bB][eE]$", "description": "A colour look file (.cube, 3D or 1D), put over the adjustments. Relative to the composition file." },
+        "cubeStrength": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "How much of the look file." },
+        "grain": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Fine film grain that moves from frame to frame, strongest in the mid-tones (0.2 is subtle)." },
+        "vignette": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Darker edges, to draw the eye to the middle." },
+        "lightLeaks": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Soft warm glows drifting in from the edges, as when light gets into a film camera." }
+      }
+    },
+    "fix": {
+      "type": "object",
+      "description": "Fixes for a picture, worked out once when it is loaded. Each is off unless given.",
+      "properties": {
+        "sharpen": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Crisper edges, for a screenshot shown larger or a soft photo." },
+        "denoise": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Less noise in a photo from a webcam or phone; edges are kept." },
+        "key": { "type": "string", "description": "\"green\", \"blue\" or a strong red, green or blue colour like \"#00B140\": that background (a green or blue screen) becomes see-through, and its colour is taken out of the edges." },
+        "auto": { "type": "boolean", "default": false, "description": "Automatic exposure and white balance, for a picture from a webcam or phone. A well exposed picture is left almost as it is." }
       }
     },
     "brand": {
@@ -128,6 +158,8 @@
         "narrationStart": { "type": "number", "minimum": 0, "default": 0.35 },
         "showPresenter": { "type": "boolean", "description": "Show or hide the presenter in this scene." },
         "music": { "type": "string", "description": "This scene's music instead of the video's own: a style (calm, bright, upbeat, focused) or \"none\" for quiet. Neighbouring scenes with the same choice share one piece; each change fades across." },
+        "look": { "$ref": "#/$defs/look", "description": "This scene's colour and finish instead of the video's own. A transition into it blends from one look to the other." },
+        "fix": { "$ref": "#/$defs/fix", "description": "Fixes for this scene's screenshot or picture instead of the video's own." },
         "sounds": {
           "type": "array",
           "description": "Sound effects placed by hand, each at its own time with its own volume.",

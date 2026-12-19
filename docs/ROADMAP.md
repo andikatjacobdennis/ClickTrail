@@ -287,7 +287,8 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
 above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
-Built so far: the sound group (228–240); every voice step in it is off unless the composition asks for it.
+Built so far: the sound group (228–240) and the colour and finish group (242–249). Every voice step, look and fix in
+them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -383,14 +384,14 @@ Built so far: the sound group (228–240); every voice step in it is off unless 
 
 ### Colour and finish
 
-242. ⬜ Colour adjustments: exposure, contrast, saturation, temperature
-243. ⬜ Colour look files (.cube) for the whole video or a stretch of it
-244. ⬜ Look presets: clean, warm, cool, cinematic
-245. ⬜ Subtle finishing: film grain, vignette, light leaks (off by default)
-246. ⬜ Sharpen and denoise for recorded footage
-247. ⬜ Colour keying for presenter footage shot against a green or blue background
-248. ⬜ Automatic exposure and white balance for webcam footage
-249. ⬜ Safe-area guides for titles and for the buttons video sites draw over vertical videos
+242. ✅ Colour adjustments: exposure, contrast, saturation, temperature ("look": worked out in linear light, highlights roll off instead of clipping)
+243. ✅ Colour look files (.cube, 3D or 1D) for the whole video or a stretch of it ("look.cube" on the video or on a scene, with "cubeStrength"; a transition blends one look into the next)
+244. ✅ Look presets: clean, warm, cool, cinematic ("look.preset", adjusted further by the values beside it)
+245. ✅ Subtle finishing: film grain, vignette, light leaks (off by default; the same frame always gets the same grain)
+246. ✅ Sharpen and denoise ("fix"): for screenshots, scene pictures and the presenter's picture, worked out once as each loads (compositions hold pictures, not video clips)
+247. ✅ Colour keying for a presenter shot against a green or blue background ("presenter.fix.key"; the screen colour is taken out of the edges too)
+248. ✅ Automatic exposure and white balance for a webcam or phone picture ("fix.auto"; a well exposed picture is left almost as it is)
+249. ✅ Safe-area guides for titles and for the buttons video sites draw over vertical videos ("canvas.safeAreas": a check render with the guides drawn in, and name.safe-areas.txt listing any text that crosses them)
 
 ### Formats and delivery
 

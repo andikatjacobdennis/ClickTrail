@@ -39,12 +39,14 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <param name="screenshots">Screenshot files by step number.</param>
     /// <param name="clicks">Where each step's click is in its screenshot (for zooms to the click).</param>
     /// <param name="poster">Draw cards larger, for a thumbnail.</param>
+    /// <param name="looks">The composition's looks made ready once for every drawer (made here when not given).</param>
     public CompositionRenderer(CompositionTimeline timeline, IReadOnlyDictionary<int, string> screenshots, IReadOnlyDictionary<int, PixelPoint?> clicks,
-        bool poster = false, float[]? speech = null)
+        bool poster = false, float[]? speech = null, LookBook? looks = null)
     {
         _poster = poster;
         _speech = speech;
         _timeline = timeline;
+        _looks = looks ?? LookBook.Prepare(timeline.Composition);
         _screenshots = screenshots;
         _clicks = clicks;
         (_width, _height) = timeline.Composition.Size;
@@ -96,6 +98,7 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         _shadowDrawn = null;
+        var look = LookAt(time);
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
@@ -214,6 +217,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), null, new Rect(0, _height - bar, _width, bar));
                 dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(0, _height - bar, _width * Math.Clamp(time / _timeline.Duration, 0, 1), bar));
             }
+            if (C.Canvas.SafeAreas && Guides) DrawSafeAreas(dc);
         }
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Stages[0] += t0 - start;
@@ -226,22 +230,125 @@ public sealed partial class CompositionRenderer : IDisposable
         var key = ReuseRepeats ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
         Stages[1] += t1 - t0;
-        if (key is not null && key.Equals(_lastKey) && _lastPixels is not null)
+        byte[] pixels;
+        if (key is not null && key.Equals(_lastKey) && _lastPixels is not null && look.SameStill(_lastLook))
         {
             // The same array again: frames handed out are only read, never changed.
             Reused++;
-            return _lastPixels;
+            pixels = _lastPixels;
         }
-        if (_target is null) _target = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
-        else _target.Clear();
-        _target.Render(visual);
-        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
-        Stages[2] += t2 - t1;
-        var pixels = GC.AllocateUninitializedArray<byte>(_width * _height * 4);
-        _target.CopyPixels(pixels, _width * 4, 0);
-        (_lastKey, _lastPixels) = key is null ? (null, null) : (key, pixels);
-        Stages[3] += System.Diagnostics.Stopwatch.GetTimestamp() - t2;
+        else
+        {
+            if (_target is null) _target = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
+            else _target.Clear();
+            _target.Render(visual);
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+            Stages[2] += t2 - t1;
+            pixels = GC.AllocateUninitializedArray<byte>(_width * _height * 4);
+            _target.CopyPixels(pixels, _width * 4, 0);
+            // The look: colour first, then the vignette (both the same on every frame of a still scene, so kept with it).
+            if (look.Curves is { } curves) _grader.Apply(pixels, curves);
+            else if (look.Table is { } table) _grader.Apply(pixels, table);
+            if (look.Vignette > 0) Finish.Vignette(pixels, look.Vignette);
+            (_lastKey, _lastPixels, _lastLook) = key is null ? (null, null, default) : (key, pixels, look);
+            Stages[3] += System.Diagnostics.Stopwatch.GetTimestamp() - t2;
+        }
+        // Grain and light leaks move on every frame: a new frame each time, over the still picture.
+        if (FrameFinish.Moves(look.Grain, look.Leaks))
+        {
+            long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+            pixels = Finish.Moving(pixels, time, (int)Math.Round(time * C.Canvas.Fps), look.Grain, look.Leaks);
+            Stages[3] += System.Diagnostics.Stopwatch.GetTimestamp() - t3;
+        }
         return pixels;
+    }
+
+    // ------------------------------------------------------------------ the look
+
+    private readonly LookBook _looks;
+    private readonly FrameGrader _grader = new();
+    private FrameFinish? _finish;
+    private FrameFinish Finish => _finish ??= new FrameFinish(_width, _height);
+    private FrameLook _lastLook;
+    private ColourLut? _blend;
+    private readonly Dictionary<int, ColourLut> _identity = new();
+    private readonly Dictionary<(ColourLut, int), ColourLut> _resized = new();
+
+    /// <summary>
+    /// What the look does to one frame: its colour (curves, or a table and the table's version), and the finishing touches.
+    /// </summary>
+    private readonly record struct FrameLook(ColourLut? Table, int Version, double Vignette, double Grain, double Leaks, ToneCurves? Curves = null)
+    {
+        /// <summary>True when a still frame drawn under <paramref name="other"/> looks the same under this.</summary>
+        public bool SameStill(FrameLook other) =>
+            ReferenceEquals(Table, other.Table) && ReferenceEquals(Curves, other.Curves) && Version == other.Version && Vignette == other.Vignette;
+    }
+
+    /// <summary>
+    /// The look at <paramref name="time"/>: the scene's own or the video's; across a transition into a scene with
+    /// another look, part way from the one before to the new one.
+    /// </summary>
+    private FrameLook LookAt(double time)
+    {
+        var (scene, local) = _timeline.At(time);
+        var now = _looks.LookOf(scene);
+        var s = C.Scenes[scene];
+        double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
+        if (scene > 0 && s.Transition != TransitionKind.Cut && t < 1 && _looks.LookOf(scene - 1) is var before && !ReferenceEquals(before, now))
+        {
+            double e = VideoPlan.Ease(t);
+            ColourLut? from = _looks.TableOf(before), to = _looks.TableOf(now), table = null;
+            if (from is not null || to is not null)
+            {
+                int size = Math.Max(from?.Size ?? 0, to?.Size ?? 0);
+                from = SizedTo(from, size);
+                to = SizedTo(to, size);
+                if (_blend?.Size != size) _blend = from.Blank();
+                _blend.BlendOf(from, to, e);
+                table = _blend;
+            }
+            double Mix(double a, double b) => a + (b - a) * e;
+            return new FrameLook(table, table?.Version ?? 0, Mix(before?.Vignette ?? 0, now?.Vignette ?? 0),
+                Mix(before?.Grain ?? 0, now?.Grain ?? 0), Mix(before?.LightLeaks ?? 0, now?.LightLeaks ?? 0));
+        }
+        // Within one look: its curves when it has no look file (quicker, and exact), otherwise its table.
+        var curves = _looks.CurvesOf(now);
+        var own = curves is null ? _looks.TableOf(now) : null;
+        return new FrameLook(own, own?.Version ?? 0, now?.Vignette ?? 0, now?.Grain ?? 0, now?.LightLeaks ?? 0, curves);
+    }
+
+    /// <summary>A table of the given size that does what <paramref name="table"/> does (no change for none), made once.</summary>
+    private ColourLut SizedTo(ColourLut? table, int size)
+    {
+        if (table is null) return _identity.TryGetValue(size, out var plain) ? plain : _identity[size] = ColourLut.Identity(size);
+        if (table.Size == size) return table;
+        if (!_resized.TryGetValue((table, size), out var resized)) _resized[(table, size)] = resized = ColourLut.Build(size, table.Apply);
+        return resized;
+    }
+
+    /// <summary>The fix for scene <paramref name="index"/>'s screenshot or picture: its own, or the video's.</summary>
+    private PictureFix? FixOf(Scene s) => s.Fix ?? C.Fix;
+
+    /// <summary>The fix of the scene being drawn (a screen after a click is fixed as the screen before it is).</summary>
+    private PictureFix? _drawingFix;
+
+    /// <summary>Draw the safe-area guides when the composition asks for them (off while the text is being checked).</summary>
+    internal bool Guides { get; set; } = true;
+
+    /// <summary>
+    /// The guides for a check render: a dashed line 5% in from each edge (titles inside it are safe on every screen)
+    /// and, on vertical videos, the parts video sites cover with their own buttons and text, tinted red.
+    /// </summary>
+    private void DrawSafeAreas(DrawingContext dc)
+    {
+        foreach (var c in SafeAreas.Covered(_width, _height))
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x55, 0xEF, 0x44, 0x44)), new Pen(new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44)), 2 * U),
+                new Rect(c.X, c.Y, c.Width, c.Height));
+        var t = SafeAreas.Title(_width, _height);
+        // Whole pixels wide and on the pixel grid, so the line is crisp: it covers the pixels from the guide inwards.
+        double line = Math.Max(1, Math.Round(2 * U)), x0 = Math.Round(t.X), y0 = Math.Round(t.Y), x1 = Math.Round(t.X + t.Width), y1 = Math.Round(t.Y + t.Height);
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15)), line) { DashStyle = new DashStyle(new double[] { 6, 4 }, 0) };
+        dc.DrawRectangle(null, pen, new Rect(x0 + line / 2, y0 + line / 2, x1 - x0 - line, y1 - y0 - line));
     }
 
     /// <summary>Keep each frame's drawing in <see cref="LastDrawing"/>, to see what it is made of.</summary>
@@ -274,6 +381,7 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawScene(DrawingContext dc, int index, double local)
     {
         var s = C.Scenes[index];
+        _drawingFix = FixOf(s);
         switch (s.Kind)
         {
             case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
@@ -293,8 +401,8 @@ public sealed partial class CompositionRenderer : IDisposable
                 break;
             default:
                 var image = s.Kind == SceneKind.Step
-                    ? (s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path) : null)
-                    : Image(s.Image);
+                    ? (s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null)
+                    : Image(s.Image, fix: FixOf(s));
                 if (image is null) DrawCard(dc, new Scene { Title = s.Caption ?? s.Title ?? "", Subtitle = s.Subtitle }, local);
                 else DrawScreen(dc, index, s, image, local);
                 break;
@@ -365,7 +473,7 @@ public sealed partial class CompositionRenderer : IDisposable
             DrawMascot(dc, p, time, local, speaking, pose ?? default, presence);
             return;
         }
-        if (Image(p.Image) is not { } picture) return;
+        if (Image(p.Image, fix: p.Fix) is not { } picture) return;
         double h = _height * Math.Clamp(p.Size, 0.05, 0.5), w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight);
 
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;          // pops in at the start
@@ -412,7 +520,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 double reach = h * 0.34; // the pen with its arms out
                 span = (Math.Max(0, xs.Min() * _width - reach), Math.Min(_width, xs.Max() * _width + reach));
             }
-            else if (Image(p.Image) is { } picture)
+            else if (Image(p.Image, fix: p.Fix) is { } picture)
             {
                 double w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight), margin = 26 * U;
                 span = p.Corner == Corner.BottomLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
@@ -708,8 +816,8 @@ public sealed partial class CompositionRenderer : IDisposable
     private BitmapSource? ScreenImage(Scene s) => s.Kind switch
     {
         SceneKind.Card or SceneKind.Code or SceneKind.Diagram => null,
-        SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path) : null,
-        _ => Image(s.Image),
+        SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null,
+        _ => Image(s.Image, fix: FixOf(s)),
     };
 
     /// <summary>The screen whose shadow is already in the picture drawn under the scene (see <see cref="DrawBase"/>).</summary>
@@ -1283,7 +1391,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     private void DrawPictureCard(DrawingContext dc, int index, Scene s, double local)
     {
-        var picture = Image(s.Image);
+        var picture = Image(s.Image, fix: FixOf(s));
         double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
         bool countdown = s.Countdown is > 0;
         double left = _width * 0.07, column = _width * (picture is null && !countdown ? 0.78 : 0.43);
@@ -1441,7 +1549,7 @@ public sealed partial class CompositionRenderer : IDisposable
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var area = ContentArea();
         // A picture beside the code (the screen the code makes, say): the code takes the left, the picture the right.
-        var picture = Image(s.Image);
+        var picture = Image(s.Image, fix: FixOf(s));
         Rect pictureArea = default;
         if (picture is not null)
         {
@@ -2176,12 +2284,13 @@ public sealed partial class CompositionRenderer : IDisposable
     /// A picture from a file, decoded once and kept. An SVG is drawn into pixels at <paramref name="longestSide"/> (the
     /// size it is shown at; the frame's size when not given), not larger: a small icon does not cost a frame of memory.
     /// </summary>
-    private BitmapSource? Image(string? path, double? longestSide = null)
+    private BitmapSource? Image(string? path, double? longestSide = null, PictureFix? fix = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         bool svg = path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
         int side = (int)Math.Ceiling(Math.Min(longestSide ?? double.MaxValue, Math.Max(_width, _height)));
         string key = svg && longestSide is not null ? path + "|" + side : path;
+        if (fix is { Any: true }) key += "|fix " + fix.Signature;
         _imageUse[key] = ++_imageClock;
         if (_images.TryGetValue(key, out var cached)) return cached;
         BitmapSource? bmp = null;
@@ -2205,6 +2314,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException
                                        or System.Xml.XmlException or FormatException) { }
+        if (bmp is not null && fix is { Any: true }) bmp = Fixed(bmp, fix);
         // Too many: the one used longest ago goes. (Emptying the whole store would decode every picture again on
         // every frame of a scene that shows more pictures than it holds.)
         while (_images.Count >= ImagesKept)
@@ -2215,6 +2325,19 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         _images[key] = bmp;
         return bmp;
+    }
+
+    /// <summary>The picture with its fixes made: its pixels changed once, here, and kept with the picture.</summary>
+    private static BitmapSource Fixed(BitmapSource picture, PictureFix fix)
+    {
+        BitmapSource source = picture.Format == PixelFormats.Bgra32 ? picture : new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
+        int w = source.PixelWidth, h = source.PixelHeight;
+        var pixels = new byte[w * h * 4];
+        source.CopyPixels(pixels, w * 4, 0);
+        PictureFixer.Apply(pixels, w, h, fix);
+        var made = BitmapSource.Create(w, h, picture.DpiX > 0 ? picture.DpiX : 96, picture.DpiY > 0 ? picture.DpiY : 96, PixelFormats.Bgra32, null, pixels, w * 4);
+        made.Freeze();
+        return made;
     }
 
     private readonly Dictionary<string, long> _imageUse = new(StringComparer.OrdinalIgnoreCase);

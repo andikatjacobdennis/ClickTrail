@@ -152,7 +152,17 @@ public static class VideoAuthoring
               videos and a subscribe button, labelled by the card's first three points) and lasts at least 8 seconds.
             - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
-              goodbye. Use it sparingly: the content is the star.
+              goodbye. Use it sparingly: the content is the star. fix (below) on the presenter: { "key": "green" } makes
+              the green screen behind a person see-through.
+            - look (colour and finish), each off unless the user asks for it: preset ("clean", "warm", "cool",
+              "cinematic"), exposure (-2 to 2 stops), contrast, saturation and temperature (-1 to 1), cube (a .cube look
+              file) with cubeStrength (0 to 1), and for a film feel grain, vignette and lightLeaks (0 to 1; keep them
+              low, 0.1 to 0.3). On the video, or on a scene for that scene alone.
+            - fix (for screenshots and pictures, worked out once as they load), each off unless the user asks for it:
+              sharpen and denoise (0 to 1), key ("green", "blue" or a colour like "#00B140"), auto (true: automatic
+              exposure and white balance for a webcam or phone picture). On the video, a scene or the presenter.
+            - canvas.safeAreas: true for a check render only. It draws the safe areas over the video and saves a list of
+              any text that crosses them beside it; turn it off for the finished video.
             - Pictures: draw your own SVG for each video (simple shapes, the brand colours, one idea per picture)
               rather than generic icons; a picture should show this video's example, not decorate it.
 
