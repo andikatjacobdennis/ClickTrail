@@ -116,7 +116,7 @@ public static class Pacing
             if (gap <= SilenceSeconds) continue;
             // Quiet on purpose: a countdown, an end screen, a freeze to read, or a stretch with music and action.
             bool meant = Enumerable.Range(voice[k - 1].Scene, voice[k].Scene - voice[k - 1].Scene + 1).Any(i =>
-                c.Scenes[i].Countdown is > 0 || c.Scenes[i].Layout == CardLayout.EndScreen || c.Scenes[i].Freezes.Count > 0 || c.Scenes[i].SpeedUps.Count > 0
+                c.Scenes[i].Countdown is > 0 || c.Scenes[i].Try || c.Scenes[i].Layout == CardLayout.EndScreen || c.Scenes[i].Freezes.Count > 0 || c.Scenes[i].SpeedUps.Count > 0
                 || c.Scenes[i].Overlays.Any(o => o.Type == OverlayType.Countdown));
             if (meant) continue;
             // Something appearing on the screen while nobody speaks is showing, not dead air: what counts is the
@@ -162,6 +162,11 @@ public static class Pacing
     public static double? FirstChange(CompositionTimeline t, double after) =>
         Changes(t).Where(x => x.At >= after).Select(x => (double?)x.At).DefaultIfEmpty(null).Min();
 
+    /// <summary>How long each scene's narration takes, from its words and the voice's pace, without speaking it.</summary>
+    public static Dictionary<int, double> EstimatedNarration(VideoComposition c) =>
+        Enumerable.Range(0, c.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(c.Scenes[i].Narration))
+            .ToDictionary(i => i, i => ReadingSeconds(c.Scenes[i].Narration, c.Voice.WordsPerMinute ?? UsualWordsPerMinute) / Math.Clamp(c.Scenes[i].Pace ?? c.Voice.Pace, 0.5, 2));
+
     public static double ReadingSeconds(string? text, double wordsPerMinute = UsualWordsPerMinute) =>
         Words(text) / Math.Max(60, wordsPerMinute) * 60;
 
@@ -191,6 +196,9 @@ public static class Pacing
             foreach (var mark in t.Countdowns(i))
                 for (double at = 0; at < mark.Seconds; at += 1) list.Add((start + mark.Start + at, false));
             if (t.RevealAt(i) is { } reveal) list.Add((start + reveal, true));
+            if (s.Wrong is not null) list.Add((start + 0.8, true));                          // the right way comes in
+            if (s.Asked is not null) list.Add((start + 0.35, false));                        // the question's bubble pops in
+            if (s.Try) for (double at = 1; at < t.Lengths[i]; at += 1) list.Add((start + at, false));   // the time left counts down
             // Terminal and memory steps, and a code change, are something new on the screen.
             if (t.Lesson(i) is { } lesson)
             {
@@ -355,9 +363,15 @@ public static class Restructure
 {
     public static VideoComposition Apply(VideoComposition composition, List<string>? notes = null)
     {
-        if (composition.ColdOpen is null && composition.Recap is null && composition.Goals is null) return composition;
+        if (composition.ColdOpen is null && composition.Recap is null && composition.Goals is null
+            && !composition.Scenes.Any(s => (s.Try || s.Asked is not null) && s.Chapter is null)) return composition;
         var c = DeliveryPresets.Copy(composition);
         for (int i = 0; i < c.Scenes.Count; i++) c.Scenes[i].Number = composition.Scenes[i].Number ?? i + 1;
+        // Pause and try: a chapter of its own, so viewers can find the task again.
+        foreach (var s in c.Scenes) if (s.Try && s.Chapter is null) s.Chapter = "Try it";
+        // A viewer's question: the first of a row starts "Your questions".
+        for (int i = 0; i < c.Scenes.Count; i++)
+            if (c.Scenes[i] is { Asked: not null, Chapter: null } asked && (i == 0 || c.Scenes[i - 1].Asked is null)) asked.Chapter = "Your questions";
         if (composition.Recap is { Chapters: true } chapterRecap)
         {
             var cards = ChapterRecaps(c, chapterRecap);

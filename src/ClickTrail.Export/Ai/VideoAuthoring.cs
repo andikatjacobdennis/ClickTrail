@@ -153,6 +153,9 @@ public static class VideoAuthoring
                 question; the right choice is marked after the thinking time (countdown, or 4 s), answerNote adds
                 a few words under it. A code scene's gap { line, text } hides that text in a box until the answer
                 types in. bug: true on a code scene with before shows the code before as a bug to spot, then fixes it.
+                wrong: "the code done the wrong way" on a code scene shows it marked ✗ beside its code marked ✓.
+                try: true on a card holds a task (its title) with hints (points) for its seconds, a bar showing the
+                time left. asked: "Priya" (or "") on a card shows its title as a viewer's question in a bubble.
               - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
               - diagrams: scale draws few boxes larger; a node's highlights [{ start, end, text }] glow the box or
                 mark the members containing text, timed to the words ("look at the return types").
@@ -220,6 +223,8 @@ public static class VideoAuthoring
                 the intro. level ("Beginner") and needs (what to know first) show on the opening card with the
                 video's length. goals { items, title, end, say }: a card after the intro with what the viewer will be
                 able to do (the chapter names when no items), ticked off one by one before the closing card.
+                cheatSheet: true and practice: true also write a cheat sheet (PDF) and practice files (a start and a
+                solution for each gap, bug and task) beside the video.
                 recap { title, say, pointSeconds }: a card before the closing card listing the chapter names;
                 with chapters: true, also a card at the end of each chapter with the key terms it said (chapterTitle).
                 render_video's teaser (seconds of each chapter) makes a short teaser from the chapters instead.

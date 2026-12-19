@@ -73,8 +73,7 @@ public sealed class VideoStudio
         catch (InvalidDataException ex) { return sb.Append(ex.Message).ToString(); }
         IReadOnlyDictionary<int, double> spoken = measure && problems.Count == 0
             ? _composer.NarrationSeconds(c, ct) ?? new Dictionary<int, double>()
-            : Enumerable.Range(0, c.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(c.Scenes[i].Narration))
-                .ToDictionary(i => i, i => Pacing.ReadingSeconds(c.Scenes[i].Narration, c.Voice.WordsPerMinute ?? Pacing.UsualWordsPerMinute) / Math.Clamp(c.Scenes[i].Pace ?? c.Voice.Pace, 0.5, 2));
+            : Pacing.EstimatedNarration(c);
         var t = new CompositionTimeline(c, spoken);
         string length = string.Create(CultureInfo.InvariantCulture, $"about {(int)(t.Duration / 60)} min {(int)(t.Duration % 60)} s, {c.Scenes.Count} scenes");
         sb.Append("Length: ").Append(length)
@@ -184,7 +183,7 @@ public sealed class VideoStudio
             // replaced without leave, and no render time is spent first.
             var stems = playlist.Videos.Select((v, i) => Path.Combine(full, $"{i + 1:00} - {ExportNaming.SafeName(v.Title)}"));
             var taken = stems.SelectMany(s => new[] { s + ".mp4", s + ".thumbnail.png", s + ".description.txt" })
-                .Append(Path.Combine(full, "playlist.md")).FirstOrDefault(File.Exists);
+                .Append(Path.Combine(full, "playlist.md")).Append(Path.Combine(full, "glossary.md")).FirstOrDefault(File.Exists);
             if (taken is not null)
                 throw new ExportException(ExportError.DestinationExists, $"\"{taken}\" already exists. Choose another folder, or allow replacing files.");
         }
@@ -217,6 +216,12 @@ public sealed class VideoStudio
         foreach (var v in made)
             index.Append(v.Number.ToString(CultureInfo.InvariantCulture)).Append(". **").Append(v.Title).Append("** — ")
                  .Append(Path.GetFileName(v.Video)).Append(" (thumbnail ").Append(Path.GetFileName(v.Thumbnail)).Append(")\n");
+        // Every key term of the playlist, with the video and time that explains it.
+        if (Handouts.Glossary(playlist.Videos) is { Count: > 0 } glossary)
+        {
+            index.Append("\nKey terms: glossary.md\n");
+            await File.WriteAllTextAsync(Path.Combine(full, "glossary.md"), Handouts.GlossaryMarkdown(playlist.Title, glossary), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        }
         await File.WriteAllTextAsync(Path.Combine(full, "playlist.md"), index.ToString(), new UTF8Encoding(false), ct).ConfigureAwait(false);
         return made;
     }

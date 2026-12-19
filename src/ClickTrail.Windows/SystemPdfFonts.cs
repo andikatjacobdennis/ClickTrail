@@ -15,6 +15,8 @@ public sealed class SystemPdfFonts : IPdfFontProvider
         new[] { "segoeui.ttf", "seguisym.ttf", "Nirmala.ttf", "msyh.ttc", "YuGothR.ttc", "malgun.ttf", "ebrima.ttf", "taile.ttf", "himalaya.ttf", "mmrtext.ttf", "javatext.ttf", "phagspa.ttf", "monbaiti.ttf", "msyi.ttf", "ntailu.ttf", "segoeuihis.ttf" },
         new[] { "segoeuib.ttf", "seguisym.ttf", "NirmalaB.ttf", "msyhbd.ttc", "YuGothB.ttc", "malgunbd.ttf", "ebrimabd.ttf", "taileb.ttf" },
         new[] { "segoeuii.ttf", "seguisym.ttf", "Nirmala.ttf", "msyh.ttc", "YuGothR.ttc", "malgun.ttf", "ebrima.ttf" },
+        // Code: a fixed-width face first, then the others for what it lacks (the rupee sign, Indic and East Asian text).
+        new[] { "CascadiaMono.ttf", "consola.ttf", "cour.ttf", "segoeui.ttf", "seguisym.ttf", "Nirmala.ttf", "msyh.ttc" },
     };
 
     private readonly Lazy<IReadOnlyList<PdfFontFace>>[] _faces;
@@ -26,7 +28,7 @@ public sealed class SystemPdfFonts : IPdfFontProvider
         _faces = Files.Select(list => new Lazy<IReadOnlyList<PdfFontFace>>(() => Load(fontsFolder, list))).ToArray();
     }
 
-    public IReadOnlyList<PdfFontFace> Faces(int style) => _faces[Math.Clamp(style, 0, 2)].Value;
+    public IReadOnlyList<PdfFontFace> Faces(int style) => _faces[Math.Clamp(style, 0, 3)].Value;
 
     private static IReadOnlyList<PdfFontFace> Load(string folder, IEnumerable<string> names)
     {

@@ -22,7 +22,7 @@ public abstract class PdfFontFace
 /// <summary>Fonts for PDFs with text outside the Western European character set, in fallback order.</summary>
 public interface IPdfFontProvider
 {
-    /// <param name="style">0 regular, 1 bold, 2 italic.</param>
+    /// <param name="style">0 regular, 1 bold, 2 italic, 3 code (a fixed-width face; the regular faces when there is none).</param>
     IReadOnlyList<PdfFontFace> Faces(int style);
 }
 
@@ -38,8 +38,8 @@ internal sealed class UnicodeText
 
     public UnicodeText(IPdfFontProvider provider)
     {
-        _faces = new[] { provider.Faces(0), provider.Faces(1), provider.Faces(2) };
-        for (int i = 1; i < 3; i++) if (_faces[i].Count == 0) _faces[i] = _faces[0];
+        _faces = new[] { provider.Faces(0), provider.Faces(1), provider.Faces(2), provider.Faces(3) };
+        for (int i = 1; i < 4; i++) if (_faces[i].Count == 0) _faces[i] = _faces[0];
     }
 
     public bool Usable => _faces[0].Count > 0;

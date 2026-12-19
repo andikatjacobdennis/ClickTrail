@@ -102,6 +102,52 @@ public static class PdfDocumentWriter
         pdf.Save(destination, session.DisplayTitle, session.Author);
     }
 
+    /// <summary>
+    /// A handout: a title, a line under it, then sections of short text and code. Code is set in a fixed-width font on
+    /// a light band and kept as text, so it can be copied from the PDF.
+    /// </summary>
+    public static void WriteSheet(Stream destination, string title, string? subtitle, IReadOnlyList<Core.Video.SheetSection> sections,
+        IPdfFontProvider? fonts = null, CancellationToken ct = default)
+    {
+        UnicodeText? unicode = null;
+        bool Fits(string? s)
+        {
+            if (string.IsNullOrEmpty(s)) return true;
+            try { StrictWinAnsi.GetBytes(s); return true; }
+            catch (EncoderFallbackException) { return false; }
+        }
+        bool plain = Fits(title) && Fits(subtitle) && sections.All(x => Fits(x.Heading) && x.Items.All(i => Fits(i.Label) && Fits(i.Text) && Fits(i.Code)));
+        if (fonts is not null && !plain)
+        {
+            var engine = new UnicodeText(fonts);
+            if (engine.Usable) unicode = engine;
+        }
+        var pdf = new PdfBuilder(unicode);
+        var layout = new Layout(pdf, unicode);
+        var accent = (0.0, 0.243, 0.573);
+        var muted = (0.36, 0.36, 0.36);
+        var black = (0.1, 0.1, 0.1);
+        layout.Text(title, Font.Bold, 22, accent, after: 2);
+        if (subtitle is { Length: > 0 }) layout.Text(subtitle, Font.Regular, 11, muted, after: 10);
+        foreach (var section in sections)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (section.Items.Count == 0) continue;
+            layout.EnsureSpace(70);
+            layout.Rule();
+            layout.Text(section.Heading, Font.Bold, 14, black, after: 4);
+            foreach (var item in section.Items)
+            {
+                if (item.Label is { Length: > 0 } label) { layout.EnsureSpace(40); layout.Text(label, Font.Bold, 10.5, accent, after: 2); }
+                if (item.Text is { Length: > 0 } text) layout.Text(text, Font.Regular, 10.5, black, after: 3);
+                if (item.Code is { Length: > 0 } code) layout.Code(code, black);
+            }
+            layout.Space(6);
+        }
+        layout.Finish(muted);
+        pdf.Save(destination, title, null);
+    }
+
     private static string EnsurePeriod(string s) => s.EndsWith('.') || s.EndsWith('…') ? s : s + ".";
 
     private static readonly Encoding StrictWinAnsi;
@@ -124,7 +170,7 @@ public static class PdfDocumentWriter
         return StepDetails.ForRecording(session).Any(d => !Fits(d.Value));
     }
 
-    internal enum Font { Regular, Bold, Italic }
+    internal enum Font { Regular, Bold, Italic, Code }
 
     // ---------------------------------------------------------------------------------------------- text metrics
 
@@ -146,6 +192,7 @@ public static class PdfDocumentWriter
     internal static double Measure(string text, Font font, double size)
     {
         var bytes = WinAnsi.GetBytes(text);
+        if (font == Font.Code) return bytes.Length * 600 * size / 1000.0;   // every letter of the fixed-width font is 600 wide
         double units = 0;
         var table = font == Font.Bold ? HelveticaBoldWidths : HelveticaWidths;
         foreach (var b in bytes)
@@ -286,6 +333,29 @@ public static class PdfDocumentWriter
         {
             if (text.Length == 0) return;
             _content.Append($"BT {N(c.R)} {N(c.G)} {N(c.B)} rg {N(x)} {N(PageHeight - baselineFromTop)} Td {Show(text, font, size)} ET\n");
+        }
+
+        /// <summary>Code on a light band, a line at a time in the fixed-width font; a line too long for the page carries on under it.</summary>
+        public void Code(string code, (double R, double G, double B) color)
+        {
+            const double size = 9;
+            double lineHeight = size * 1.45, pad = 6;
+            var lines = code.Replace("\r\n", "\n").Replace("\t", "    ").TrimEnd('\n').Split('\n')
+                .SelectMany(l => l.Length == 0 ? new List<string> { "" } : PdfDocumentWriter.Wrap(l, Font.Code, size, Width - 2 * pad - 4, Measure)).ToList();
+            EnsureSpace(Math.Min(lines.Count, 4) * lineHeight + 2 * pad);
+            void Band(double from, double height) =>
+                _content.Append($"q 0.957 0.961 0.969 rg {N(Margin)} {N(PageHeight - from - height)} {N(Width)} {N(height)} re f Q\n");
+            Band(_y, pad);
+            _y += pad;
+            foreach (var line in lines)
+            {
+                if (_y + lineHeight + pad > Bottom) { Band(_y, pad); NewPage(); Band(_y, pad); _y += pad; }
+                Band(_y, lineHeight);
+                DrawText(line, Font.Code, size, color, Margin + pad + 2, _y + size + 1.5);
+                _y += lineHeight;
+            }
+            Band(_y, pad);
+            _y += pad + 8;
         }
 
         public void Note(string text, (double R, double G, double B) bar)
@@ -524,14 +594,14 @@ public static class PdfDocumentWriter
         private readonly List<byte[]> _objects = new();          // 1-based object numbers
         private readonly List<int> _pageObjects = new();
         private readonly Dictionary<int, int> _imageObjects = new(); // image id → object number
-        private const int Catalog = 1, Pages = 2, FontRegular = 3, FontBold = 4, FontItalic = 5;
+        private const int Catalog = 1, Pages = 2, FontRegular = 3, FontBold = 4, FontItalic = 5, FontCode = 6;
         private readonly UnicodeText? _unicode;
         private readonly List<(string Content, IReadOnlyList<int> Images)> _pending = new();
 
         public PdfBuilder(UnicodeText? unicode)
         {
             _unicode = unicode;
-            for (int i = 0; i < 5; i++) _objects.Add(Array.Empty<byte>()); // reserved, filled in Save
+            for (int i = 0; i < 6; i++) _objects.Add(Array.Empty<byte>()); // reserved, filled in Save
         }
 
         private int Add(byte[] obj)
@@ -591,7 +661,7 @@ public static class PdfDocumentWriter
             var xobjects = images.Count == 0 ? "" : " /XObject << " + string.Join(" ", images.Select(i => $"/Im{i} {_imageObjects[i]} 0 R")) + " >>";
             int page = Add(Encoding.ASCII.GetBytes(
                 $"<< /Type /Page /Parent {Pages} 0 R /MediaBox [0 0 {N(PageWidth)} {N(PageHeight)}] " +
-                $"/Resources << /Font << /F1 {FontRegular} 0 R /F2 {FontBold} 0 R /F3 {FontItalic} 0 R{extraFonts} >>{xobjects} >> /Contents {contents} 0 R >>"));
+                $"/Resources << /Font << /F1 {FontRegular} 0 R /F2 {FontBold} 0 R /F3 {FontItalic} 0 R /F4 {FontCode} 0 R{extraFonts} >>{xobjects} >> /Contents {contents} 0 R >>"));
             _pageObjects.Add(page);
         }
 
@@ -617,6 +687,7 @@ public static class PdfDocumentWriter
             _objects[FontRegular - 1] = Font("Helvetica");
             _objects[FontBold - 1] = Font("Helvetica-Bold");
             _objects[FontItalic - 1] = Font("Helvetica-Oblique");
+            _objects[FontCode - 1] = Font("Courier");
             int info = Add(Encoding.ASCII.GetBytes(
                 $"<< /Title {Utf16(title)} /Creator {Utf16("ClickTrail")}{(author is { Length: > 0 } ? " /Author " + Utf16(author) : "")} >>"));
 

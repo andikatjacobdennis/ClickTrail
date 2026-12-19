@@ -224,6 +224,84 @@ public sealed class TeachingSceneTests
     }
 
     [Fact]
+    public void The_wrong_way_and_the_right_way_show_side_by_side_at_one_size()
+    {
+        var scene = new Scene
+        {
+            Kind = SceneKind.Code, Title = "Program.cs", Language = "csharp", Seconds = 4,
+            Wrong = "double bill = 400.10;\nConsole.WriteLine(bill * 3);", Code = "decimal bill = 400.10m;\nConsole.WriteLine(bill * 3);",
+        };
+        var c = Video(scene);
+        Assert.Empty(c.Validate());
+        var words = Words(c, 3)[0];
+        Assert.Contains("✗ Avoid this", words);
+        Assert.Contains("✓ Do this", words);
+        Assert.Contains(words, x => x.Contains("double bill = 400.10;"));
+        Assert.Contains(words, x => x.Contains("decimal bill = 400.10m;"));
+        // Both windows use one text size: the same lines read at the same height.
+        var sizes = Sta(() =>
+        {
+            var t = Timeline(c);
+            using var r = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>())
+                { KeepDrawing = true, ReuseRepeats = false, GridPictures = false };
+            var pixels = r.Render(3);
+            return LookCheck.Read(r.LastDrawing!, pixels, r.Width, r.Height).Texts.Where(x => x.Text.Contains("bill")).Select(x => Math.Round(x.Em, 1)).Distinct().ToList();
+        });
+        Assert.Single(sizes);
+        // Only the right way shows at first; it comes in a moment later.
+        Assert.DoesNotContain("✓ Do this", Words(c, 0.3)[0]);
+
+        c.Scenes[0].Before = "x";
+        Assert.Contains("\"wrong\" shows two windows side by side", string.Join("\n", c.Validate()));
+        var card = Video(new Scene { Kind = SceneKind.Card, Title = "T", Wrong = "x" });
+        Assert.Contains("\"wrong\" goes on a code scene", string.Join("\n", card.Validate()));
+    }
+
+    [Fact]
+    public void Pause_and_try_holds_the_task_with_the_time_left_and_a_chapter_of_its_own()
+    {
+        var c = Video(
+            new Scene { Kind = SceneKind.Card, Title = "Totals", Chapter = "Totals", Seconds = 2 },
+            new Scene { Kind = SceneKind.Card, Title = "Add a 5% service charge to the bill", Try = true, Seconds = 12,
+                Points = { new CardPoint { Text = "Use decimal", Start = 1 }, new CardPoint { Text = "Print the total", Start = 2 } } });
+        Assert.Empty(c.Validate());
+        var made = Restructure.Apply(c);
+        Assert.Equal("Try it", made.Scenes[1].Chapter);
+        Assert.Null(c.Scenes[1].Chapter);
+        var t = Timeline(made);
+        var early = Words(made, t.Starts[1] + 3)[0];
+        var late = Words(made, t.Starts[1] + 9)[0];
+        Assert.Contains("PAUSE AND TRY", early);
+        Assert.Contains("Add a 5% service charge to the bill", early);
+        Assert.Contains("• Print the total", early);
+        // The seconds left count down.
+        int Left(List<string> w) => int.Parse(w.Single(x => x.EndsWith(" s")).Replace(" s", ""));
+        Assert.True(Left(early) > Left(late), $"{Left(early)} then {Left(late)}");
+        Assert.Contains("\"try\" goes on a card", string.Join("\n", Video(new Scene { Kind = SceneKind.Code, Code = "x", Try = true }).Validate()));
+    }
+
+    [Fact]
+    public void A_viewer_question_shows_who_asked_and_starts_its_own_chapter()
+    {
+        var c = Video(
+            new Scene { Kind = SceneKind.Card, Title = "Totals", Chapter = "Totals", Seconds = 2 },
+            new Scene { Kind = SceneKind.Card, Title = "Why not use double for money?", Asked = "priya", Seconds = 4 },
+            new Scene { Kind = SceneKind.Card, Title = "Can I round to rupees?", Asked = "", Seconds = 4 });
+        Assert.Empty(c.Validate());
+        var made = Restructure.Apply(c);
+        Assert.Equal("Your questions", made.Scenes[1].Chapter);
+        Assert.Null(made.Scenes[2].Chapter);   // one chapter for a row of questions
+        var t = Timeline(made);
+        var words = Words(made, t.Starts[1] + 2, t.Starts[2] + 2);
+        Assert.Contains("Why not use double for money?", words[0]);
+        Assert.Contains("priya asked", words[0]);
+        Assert.Contains("P", words[0]);
+        Assert.Contains("A viewer asked", words[1]);
+        var bad = Video(new Scene { Kind = SceneKind.Code, Code = "x", Asked = "Sam" });
+        Assert.Contains("\"asked\" goes on a card", string.Join("\n", bad.Validate()));
+    }
+
+    [Fact]
     public void A_bug_waits_for_the_viewer_before_it_is_fixed()
     {
         var bug = new Scene

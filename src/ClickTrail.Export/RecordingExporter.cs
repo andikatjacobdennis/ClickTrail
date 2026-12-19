@@ -648,6 +648,20 @@ public sealed class RecordingExporter : IExportService
                     // The key terms and what they mean, for the description.
                     if (composition.Terms is { Count: > 0 })
                         Companion(stem + ".glossary.txt", Core.Video.KeyTerms.Glossary(made.Timeline.TermTimes()));
+                    // Handouts for viewers: a cheat sheet and practice files, when the composition asks for them.
+                    if (composition.CheatSheet)
+                    {
+                        using var handout = new MemoryStream();
+                        PdfDocumentWriter.WriteSheet(handout, composition.Title ?? "Cheat sheet", Core.Video.Handouts.SheetLine(composition), Core.Video.Handouts.CheatSheet(composition), _fonts, ct);
+                        Bytes(stem + ".cheatsheet.pdf", handout.ToArray());
+                    }
+                    if (composition.Practice)
+                        foreach (var file in Core.Video.Handouts.Practice(composition))
+                        {
+                            var place = Path.GetFullPath(Path.Combine(stem + ".practice", file.Path));
+                            Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+                            Companion(place, file.Text);
+                        }
                     // Each other sound track as a file of its own too (video sites take extra languages as separate
                     // sound files), with its captions.
                     foreach (var extra in made.Extras ?? Array.Empty<ExtraSound>())
@@ -750,7 +764,11 @@ public sealed class RecordingExporter : IExportService
         if (mp4)
         {
             names.AddRange(new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".glossary.txt", ".chapters.txt", ".video.json", ".safe-areas.txt",
-                                   ".description.txt", ".publish.txt", ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" });
+                                   ".description.txt", ".publish.txt", ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png",
+                                   ".cheatsheet.pdf" });
+            // The practice files this composition writes (paths made here, never taken from outside the folder).
+            if (now.Practice)
+                names.AddRange(Core.Video.Handouts.Practice(now).Select(f => ".practice" + Path.DirectorySeparatorChar + f.Path.Replace('/', Path.DirectorySeparatorChar)));
             var tags = new List<string> { "described" };
             tags.AddRange((now.Languages ?? new()).Select(l => l.Code));
             try

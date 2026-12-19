@@ -100,7 +100,14 @@ internal static class CommandLine
               --shape wide | square | portrait | vertical: the same video in another shape.
               --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20).
           ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
-              Renders every video of a playlist with thumbnails, descriptions and playlist.md.
+              Renders every video of a playlist with thumbnails, descriptions, playlist.md and glossary.md.
+          ClickTrail video sheet <composition.json> --out <file.pdf> [--overwrite]
+              A cheat sheet to share with the video: its goals, chapters, key terms, code, commands and questions.
+          ClickTrail video practice <composition.json> --out <folder> [--overwrite]
+              Practice files: a start and a solution for each gap, bug and task to try, and a README with the
+              questions (answers at the end).
+          ClickTrail video glossary <playlist.json|composition.json> --out <glossary.md> [--overwrite]
+              Every key term with what it means and the video and time that explains it.
           ClickTrail video compile <compilation.json> --out <file.mp4> [--overwrite]
               Joins chapters or scenes of several videos into one long video (a whole course, every recap),
               each part's chapters named with its id.
@@ -236,6 +243,54 @@ internal static class CommandLine
                     var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
                     c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     return Print(new VideoStudio(VideoWriter()).Check(c, measure: false, build: build, page: output is null ? null : Path.GetFullPath(output)).TrimEnd());
+                }
+                case "sheet":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to make a cheat sheet from.", Usage);
+                    if (output is null || !output.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return Print("Add --out <file.pdf>.", Usage);
+                    if (!policy.AllowsFormat("pdf")) return Print("Your organisation does not allow saving this type.", Failed);
+                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    var path = Path.GetFullPath(output);
+                    if (File.Exists(path) && !overwrite) return Print($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
+                    var sections = Core.Video.Handouts.CheatSheet(c);
+                    if (sections.Count == 0) return Print("This video has no goals, chapters, key terms, code or questions for a cheat sheet.", Failed);
+                    using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+                        ClickTrail.Export.PdfDocumentWriter.WriteSheet(fs, c.Title ?? "Cheat sheet", Core.Video.Handouts.SheetLine(c), sections, new Windows.SystemPdfFonts());
+                    return Print("Saved " + path);
+                }
+                case "practice":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to make practice files from.", Usage);
+                    if (output is null) return Print("Add --out <folder>.", Usage);
+                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    var files = Core.Video.Handouts.Practice(c);
+                    if (files.Count == 0) return Print("This video has no gaps, bugs, tasks to try or questions to practise.", Failed);
+                    var folder = Path.GetFullPath(output);
+                    var places = files.Select(f => (Path: Path.GetFullPath(Path.Combine(folder, f.Path)), f.Text)).ToList();
+                    if (!overwrite && places.FirstOrDefault(p => File.Exists(p.Path)).Path is { } taken)
+                        return Print($"\"{taken}\" already exists. Add --overwrite to replace it.", Failed);
+                    foreach (var (place, text) in places)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+                        File.WriteAllText(place, text, new System.Text.UTF8Encoding(false));
+                    }
+                    return Print($"Saved {files.Count} files in {folder}");
+                }
+                case "glossary":
+                {
+                    if (input is null || !File.Exists(input)) return Print("Name an existing playlist or composition (.json) to make a glossary from.", Usage);
+                    if (output is null || !output.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return Print("Add --out <glossary.md>.", Usage);
+                    var json = File.ReadAllText(input);
+                    bool isPlaylist = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new System.Text.Json.JsonDocumentOptions
+                        { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true }) is System.Text.Json.Nodes.JsonObject o && o["videos"] is not null;
+                    var playlist = isPlaylist ? Core.Video.VideoPlaylist.FromJson(json) : null;
+                    var videos = playlist?.Videos ?? new List<Core.Video.VideoComposition> { Core.Video.VideoComposition.FromJson(json) };
+                    var entries = Core.Video.Handouts.Glossary(videos);
+                    if (entries.Count == 0) return Print("No video here has key terms (\"terms\").", Failed);
+                    var path = Path.GetFullPath(output);
+                    if (File.Exists(path) && !overwrite) return Print($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
+                    File.WriteAllText(path, Core.Video.Handouts.GlossaryMarkdown(playlist?.Title ?? videos[0].Title, entries), new System.Text.UTF8Encoding(false));
+                    return Print($"Saved {entries.Count} key terms in {path}");
                 }
                 case "render":
                 {

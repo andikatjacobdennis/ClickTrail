@@ -66,6 +66,10 @@ public sealed class VideoComposition
     public List<string>? Needs { get; set; }
     /// <summary>A card after the intro with what the viewer will be able to do, ticked off one by one before the closing card.</summary>
     public GoalsCard? Goals { get; set; }
+    /// <summary>Also a cheat sheet beside the video (name.cheatsheet.pdf): its goals, key terms, code, commands and questions.</summary>
+    public bool CheatSheet { get; set; }
+    /// <summary>Also practice files beside the video (the name.practice folder): a start and a solution for each gap, bug and task.</summary>
+    public bool Practice { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -480,6 +484,16 @@ public sealed class VideoComposition
                 if (s.Before is not null) yield return $"{at}: a code scene has a \"gap\" or a \"before\", not both.";
             }
             if (s.Bug && (s.Kind != SceneKind.Code || s.Before is null)) yield return $"{at}: \"bug\" goes on a code scene with \"before\" (the code with the bug).";
+            if (s.Try && s.Kind != SceneKind.Card) yield return $"{at}: \"try\" goes on a card (the task is its title).";
+            if (s.Asked is { } asker && (s.Kind != SceneKind.Card || asker.Length > 40 || string.IsNullOrWhiteSpace(s.Title)))
+                yield return $"{at}: \"asked\" goes on a card whose title is the question, with a name of up to 40 characters (\"\" for a viewer).";
+            if (s.Wrong is not null)
+            {
+                if (s.Kind != SceneKind.Code) yield return $"{at}: \"wrong\" goes on a code scene, beside its code.";
+                else if (s.Before is not null || s.Gap is not null || s.Image is not null)
+                    yield return $"{at}: \"wrong\" shows two windows side by side: leave out \"before\", \"gap\" and \"image\".";
+                if (string.IsNullOrWhiteSpace(s.Wrong)) yield return $"{at}: \"wrong\" needs the code written the wrong way.";
+            }
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Countdown))
             {
                 if (o.Seconds is not (>= 1 and <= 60)) yield return $"{at}: a countdown overlay needs \"seconds\": 1 to 60.";
@@ -1082,6 +1096,21 @@ public sealed class Scene
     /// and the fix is typed in, marked "Fixed".
     /// </summary>
     public bool Bug { get; set; }
+    /// <summary>
+    /// Code scenes: the wrong way, shown beside the code in a window of its own and marked "✗ Avoid this"; the code
+    /// (the right way) comes in a moment later, marked "✓ Do this". Both windows use the same text size.
+    /// </summary>
+    public string? Wrong { get; set; }
+    /// <summary>
+    /// Cards: pause and try. A clear sign with a pause mark, the task (the title) and its hints (the points), held for
+    /// the scene's "seconds" while a bar runs down; it starts a chapter of its own ("Try it") unless it names one.
+    /// </summary>
+    public bool Try { get; set; }
+    /// <summary>
+    /// Cards: a viewer's question (the title) in a speech bubble, with who asked ("Priya"; "" for "A viewer"). It
+    /// starts a chapter of its own ("Your questions") unless it names one; the scenes after it give the answer.
+    /// </summary>
+    public string? Asked { get; set; }
     /// <summary>
     /// Terminal scenes: each command and what it printed. Memory scenes: the stack and heap after each line of code.
     /// Without "at", step N comes with sentence N of the narration.

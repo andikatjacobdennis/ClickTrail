@@ -374,6 +374,9 @@ ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset l
        [--shape wide|square|portrait|vertical] [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>] [--overwrite]
 ClickTrail video compile <compilation.json> --out <file.mp4> [--overwrite]
 ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
+ClickTrail video sheet <composition.json> --out <file.pdf> [--overwrite]
+ClickTrail video practice <composition.json> --out <folder> [--overwrite]
+ClickTrail video glossary <playlist.json|composition.json> --out <glossary.md> [--overwrite]
 ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
 ClickTrail index <folder>
 ClickTrail mcp [--allow-unchecked-screenshots] [--allow-ui-control]

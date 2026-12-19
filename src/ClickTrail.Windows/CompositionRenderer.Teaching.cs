@@ -126,6 +126,197 @@ public sealed partial class CompositionRenderer
         dc.DrawText(answer, new Point(x + before, y));
     }
 
+    private readonly Dictionary<int, Scene> _wrongWays = new();
+
+    /// <summary>
+    /// The two halves of a wrong-and-right scene (the right way on the right), and the lines both windows are sized
+    /// for: the longer of each pair, so the two share one text size and one height.
+    /// </summary>
+    private (Rect Right, Rect Wrong, string[] Fit) WrongAndRight(int index, Scene s)
+    {
+        if (_wrongAreas.TryGetValue(index, out var known)) return known;
+        var area = LessonArea(index);
+        var wrong = CompositionTimeline.CodeLines(WrongWay(index, s));
+        var right = CompositionTimeline.CodeLines(s);
+        var fit = Enumerable.Range(0, Math.Max(wrong.Length, right.Length))
+            .Select(i => (i < wrong.Length ? wrong[i] : "").Length >= (i < right.Length ? right[i] : "").Length ? (i < wrong.Length ? wrong[i] : "") : right[i])
+            .ToArray();
+        // Side by side, or one above the other: whichever gives the larger text. Each window keeps room above it for its tag.
+        double gap = 36 * U, tagRoom = 56 * U;
+        double half = (area.Width - gap) / 2;
+        var leftHalf = new Rect(area.X, area.Y + tagRoom, half, Math.Max(1, area.Height - tagRoom));
+        double tall = Math.Max(1, (area.Height - gap - tagRoom * 2) / 2);
+        var upper = new Rect(area.X, area.Y + tagRoom, area.Width, tall);
+        double sideSize = CodeWindowFor(s, fit, leftHalf).Size, stackSize = CodeWindowFor(s, fit, upper).Size;
+        (Rect, Rect, string[]) found;
+        if (stackSize > sideSize * 1.15)
+        {
+            // One above the other, the pair kept together in the middle of the space.
+            double panel = CodeWindowFor(s, fit, upper).Panel.Height;
+            double total = tagRoom * 2 + panel * 2 + gap * 1.5;
+            double y = area.Y + Math.Max(0, (area.Height - total) / 2);
+            var top = new Rect(area.X, y + tagRoom, area.Width, panel);
+            found = (new Rect(area.X, top.Bottom + gap * 1.5 + tagRoom, area.Width, panel), top, fit);
+        }
+        else found = (new Rect(area.X + half + gap, leftHalf.Y, half, leftHalf.Height), leftHalf, fit);
+        _wrongAreas[index] = found;
+        return found;
+    }
+
+    private readonly Dictionary<int, (Rect Right, Rect Wrong, string[] Fit)> _wrongAreas = new();
+
+    /// <summary>The wrong way as a scene of its own, drawn in the left window: its code shown whole, nothing marked.</summary>
+    private Scene WrongWay(int index, Scene s)
+    {
+        if (_wrongWays.TryGetValue(index, out var known)) return known;
+        var copy = new Scene
+        {
+            Kind = SceneKind.Code, Title = s.Title, Language = s.Language, Code = s.Wrong, FirstLineNumber = s.FirstLineNumber,
+        };
+        _wrongWays[index] = copy;
+        return copy;
+    }
+
+    /// <summary>The wrong way on the left, marked ✗, then the right way on the right, marked ✓, a moment later.</summary>
+    private void DrawWrongAndRight(DrawingContext dc, int index, Scene s, double local)
+    {
+        var (rightArea, wrongArea, fit) = WrongAndRight(index, s);
+        var wrongPanel = DrawCode(dc, index, WrongWay(index, s), local, wrongArea, fit, whole: true);
+        DrawSideTag(dc, wrongPanel, "✗ Avoid this", Removed, 1);
+        double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - 0.8) / 0.5, 0, 1));
+        if (a <= 0) return;
+        dc.PushOpacity(a);
+        dc.PushTransform(new TranslateTransform((1 - a) * 30 * U, 0));
+        var rightPanel = DrawCode(dc, index, s, local, rightArea, fit);
+        DrawSideTag(dc, rightPanel, "✓ Do this", Right, 1);
+        dc.Pop();
+        dc.Pop();
+    }
+
+    /// <summary>A tag in a colour (always with its sign) just above a code window's left edge.</summary>
+    private void DrawSideTag(DrawingContext dc, Rect panel, string words, Color colour, double appear)
+    {
+        var t = Text(words, 26 * U, ContrastOn(colour), Bold, 600 * U, 1);
+        var tag = new Rect(panel.X, panel.Y - t.Height - 26 * U, t.Width + 32 * U, t.Height + 14 * U);
+        if (tag.Y < SafeTop + 8 * U) tag.Y = panel.Y + 8 * U;
+        dc.PushOpacity(appear);
+        dc.DrawRoundedRectangle(new SolidColorBrush(colour), null, tag, tag.Height / 2, tag.Height / 2);
+        dc.DrawText(t, new Point(tag.X + 16 * U, tag.Y + 7 * U));
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// Pause and try: a pause mark, "Pause and try", the task in large letters and its hints, with a bar along the
+    /// bottom that runs down over the scene, so the viewer knows how long the video waits.
+    /// </summary>
+    private void DrawPauseAndTry(DrawingContext dc, int index, Scene s, double local)
+    {
+        double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
+        double left = _width * 0.08, width = _width * 0.84;
+        var ink = CardText;
+        var accent = new SolidColorBrush(Accent);
+        var eyebrow = Text((s.Subtitle is { Length: > 0 } sub ? sub : "Pause and try").ToUpperInvariant(), 30 * U, AccentOn(4.5), Bold, width, 1);
+        var task = Text(TitleMarks.Plain(s.Title ?? "") is { Length: > 0 } words ? words : " ", 58 * U, ink, Bold, width - 150 * U, 3);
+        var hints = s.Points.Select(p => Text("• " + p.Text, 32 * U, ink, Regular, width - 150 * U, 2)).ToList();
+        double mark = 96 * U, gap = 22 * U;
+        double total = Math.Max(mark, eyebrow.Height + 16 * U + task.Height) + (hints.Count > 0 ? 34 * U + hints.Sum(h => h.Height + 12 * U) : 0);
+        double top = SafeTop + 80 * U, bottom = SafeBottom - (C.Canvas.Captions ? 170 : 110) * U;
+        double y = Math.Max(top, top + (bottom - top - total) / 2);
+
+        dc.PushOpacity(appear);
+        dc.PushTransform(new TranslateTransform(0, (1 - appear) * 20 * U));
+        // The pause mark: two bars on an accent disc, pulsing once as it lands.
+        double pulse = _poster ? 1 : 1 + 0.08 * Math.Sin(Math.Clamp((local - 0.3) / 0.5, 0, 1) * Math.PI);
+        var centre = new Point(left + mark / 2, y + mark / 2);
+        dc.DrawEllipse(accent, null, centre, mark / 2 * pulse, mark / 2 * pulse);
+        var bars = ContrastOn(Accent);
+        double bw = mark * 0.13, bh = mark * 0.42;
+        dc.DrawRoundedRectangle(bars, null, new Rect(centre.X - bw * 1.6, centre.Y - bh / 2, bw, bh), bw / 3, bw / 3);
+        dc.DrawRoundedRectangle(bars, null, new Rect(centre.X + bw * 0.6, centre.Y - bh / 2, bw, bh), bw / 3, bw / 3);
+        double x = left + mark + 34 * U;
+        dc.DrawText(eyebrow, new Point(x, y));
+        dc.DrawText(task, new Point(x, y + eyebrow.Height + 16 * U));
+        y += Math.Max(mark, eyebrow.Height + 16 * U + task.Height) + 34 * U;
+        dc.Pop();
+        dc.Pop();
+        for (int k = 0; k < hints.Count; k++)
+        {
+            double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - _timeline.PointStart(index, k)) / 0.45, 0, 1));
+            if (a > 0)
+            {
+                dc.PushOpacity(a);
+                dc.DrawText(hints[k], new Point(x + (1 - a) * 24 * U, y));
+                dc.Pop();
+            }
+            y += hints[k].Height + 12 * U;
+        }
+        if (_poster) return;
+        // The time left: a bar along the bottom that empties over the scene, with the seconds left beside it.
+        double length = _timeline.Lengths[index];
+        double left2 = Math.Clamp(1 - local / Math.Max(0.1, length - 0.4), 0, 1);
+        var track = new Rect(left, bottom + 40 * U, width, 10 * U);
+        var inkColour = ((SolidColorBrush)ink).Color;
+        dc.PushOpacity(appear);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x30, inkColour.R, inkColour.G, inkColour.B)), null, track, 5 * U, 5 * U);
+        dc.DrawRoundedRectangle(accent, null, new Rect(track.X, track.Y, track.Width * left2, track.Height), 5 * U, 5 * U);
+        var seconds = Text(Math.Ceiling(left2 * Math.Max(0.1, length - 0.4)).ToString(CultureInfo.InvariantCulture) + " s", 26 * U, ink, SemiBold, 200 * U, 1);
+        dc.DrawText(seconds, new Point(track.Right - seconds.Width, track.Y - seconds.Height - 8 * U));
+        dc.Pop();
+    }
+
+    /// <summary>A viewer's question: who asked, by a round badge with their first letter, and the question in a speech bubble that pops in.</summary>
+    private void DrawViewerQuestion(DrawingContext dc, Scene s, double local)
+    {
+        string name = s.Asked is { Length: > 0 } n ? n.Trim() : "";
+        double appear = _poster ? 1 : VideoPlan.Ease(Math.Clamp(local / 0.5, 0, 1));
+        double pop = _poster ? 1 : Math.Clamp((local - 0.35) / 0.45, 0, 1);
+        double grow = pop < 1 ? 0.92 + 0.08 * (1 + 2.2 * Math.Pow(pop - 1, 3) + 1.2 * Math.Pow(pop - 1, 2)) : 1;   // a little overshoot
+        var ink = CardText;
+        var inkColour = ((SolidColorBrush)ink).Color;
+        double left = _width * 0.1, width = _width * 0.8;
+        var eyebrow = Text((s.Subtitle is { Length: > 0 } sub ? sub : "Your questions").ToUpperInvariant(), 28 * U, AccentOn(4.5), Bold, width, 1);
+        var who = Text(name.Length > 0 ? name + " asked" : "A viewer asked", 30 * U, ink, SemiBold, width, 1);
+        var question = Text(TitleMarks.Plain(s.Title ?? ""), 50 * U, ink, SemiBold, width - 120 * U, 5);
+        double badge = 64 * U, pad = 44 * U;
+        double bubbleH = question.Height + pad * 2;
+        double total = eyebrow.Height + 26 * U + bubbleH + 30 * U + badge;
+        double top = SafeTop + 70 * U, bottom = SafeBottom - (C.Canvas.Captions ? 160 : 90) * U;
+        double y = Math.Max(top, top + (bottom - top - total) / 2);
+
+        dc.PushOpacity(appear);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
+        dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+        y += eyebrow.Height + 26 * U;
+        dc.Pop();
+        var bubble = new Rect(left, y, Math.Min(width, question.Width + pad * 2), bubbleH);
+        if (pop > 0)
+        {
+            dc.PushOpacity(Math.Min(1, pop * 1.6));
+            dc.PushTransform(new ScaleTransform(grow, grow, bubble.X + 60 * U, bubble.Bottom));
+            var fill = new SolidColorBrush(Color.FromArgb(0x1C, inkColour.R, inkColour.G, inkColour.B));
+            var edge = new Pen(new SolidColorBrush(Color.FromArgb(0x55, inkColour.R, inkColour.G, inkColour.B)), 2 * U);
+            // The bubble and its tail, pointing down at who asked.
+            var shape = new PathGeometry();
+            var outline = new PathFigure { StartPoint = new Point(bubble.X + 70 * U, bubble.Bottom), IsClosed = true };
+            outline.Segments.Add(new LineSegment(new Point(bubble.X + 40 * U, bubble.Bottom + 30 * U), true));
+            outline.Segments.Add(new LineSegment(new Point(bubble.X + 104 * U, bubble.Bottom), true));
+            shape.Figures.Add(outline);
+            var whole = new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(bubble, 26 * U, 26 * U), shape);
+            dc.DrawGeometry(fill, edge, whole);
+            dc.DrawText(question, new Point(bubble.X + pad, bubble.Y + pad));
+            dc.Pop();
+            dc.Pop();
+        }
+        y = bubble.Bottom + 30 * U + 10 * U;
+        dc.PushOpacity(appear);
+        var centre = new Point(left + 20 * U + badge / 2, y + badge / 2);
+        dc.DrawEllipse(new SolidColorBrush(Accent), null, centre, badge / 2, badge / 2);
+        var letter = Text(name.Length > 0 ? char.ToUpper(name[0], CultureInfo.CurrentCulture).ToString() : "?", 30 * U, ContrastOn(Accent), Bold, badge, 1);
+        dc.DrawText(letter, new Point(centre.X - letter.Width / 2, centre.Y - letter.Height / 2));
+        dc.DrawText(who, new Point(centre.X + badge / 2 + 18 * U, centre.Y - who.Height / 2));
+        dc.Pop();
+    }
+
     private int? _opening;
 
     /// <summary>The video's opening card: its intro, or its first scene when that is a card; -1 when there is none.</summary>

@@ -514,9 +514,32 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     // ------------------------------------------------------------------ MP4
 
+    /// <summary>
+    /// Video coding sessions open at once in the whole program. Graphics drivers' encoders can fail inside the driver
+    /// when many sessions run at once (two renders, or a render and the tool server), and that takes the program down
+    /// with it; one render codes two pieces at a time, so two keeps a render at full speed.
+    /// </summary>
+    internal const int CodingSessions = 2;
+    private static readonly SemaphoreSlim Sessions = new(CodingSessions, CodingSessions);
+
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
         short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null, EncodingLayer? coding = null)
+    {
+        // Waits for a session before anything is drawn, so a coding that waits holds no frames another one needs.
+        await Sessions.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await EncodeMp4InSessionAsync(destination, w, h, fps, frameCount, render, sound, progress, ct, ahead, channels, taken, coding).ConfigureAwait(false);
+        }
+        finally
+        {
+            Sessions.Release();
+        }
+    }
+
+    private static async Task EncodeMp4InSessionAsync(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead, int channels, Action? taken, EncodingLayer? coding)
     {
         // <taken> is told each time the encoder is done with a frame (made into a sample, or not drawn).
         // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing

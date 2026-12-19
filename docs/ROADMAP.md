@@ -547,14 +547,18 @@ tested batch, checked frame by frame at full size; every look in them is off unl
      "Spot the bug" turns to "✓ Fixed", the change waits for the thinking time)
 305. ✅ Fill the gap: a blank in a line of code, a pause to think, then the answer types in (`gap { line, text }`)
 306. ✅ A recap at the end of each chapter, not only the video, with the chapter's key terms (`recap { chapters: true }`)
-307. ⬜ Practice files beside the video: starter and solution files for each exercise, in a folder ready to share
-308. ⬜ A printable cheat sheet (PDF) from the video's code, key terms and recap
-309. ⬜ Pause and try: a clear sign with the task, held for a set time, with a chapter of its own
+307. ✅ Practice files beside the video: starter and solution files for each exercise, in a folder ready to share
+     (`practice: true`, `video practice`)
+308. ✅ A printable cheat sheet (PDF) from the video's code, key terms and recap (`cheatSheet: true`, `video sheet`;
+     code stays text in a fixed-width font)
+309. ✅ Pause and try: a clear sign with the task, held for a set time, with a chapter of its own (a card's `try`)
 310. ✅ Level and length on the opening card (beginner, 12 minutes, what you need to know first) (`level`, `needs`)
 311. ✅ Goals card: "By the end you can…", made from the chapters and ticked off at the end (`goals`, a card's `ticks`)
-312. ⬜ Mistakes to avoid: wrong and right side by side, marked ✗ and ✓
-313. ⬜ A glossary for a playlist: every key term of every video, with the video and time it was explained
-314. ⬜ Viewer questions: a question card answered with code, as its own segment
+312. ✅ Mistakes to avoid: wrong and right side by side, marked ✗ and ✓ (a code scene's `wrong`; one above the other
+     when that gives larger text)
+313. ✅ A glossary for a playlist: every key term of every video, with the video and time it was explained
+     (glossary.md beside a rendered playlist, `video glossary`)
+314. ✅ Viewer questions: a question card answered with code, as its own segment (a card's `asked`)
 
 ### Motion and style
 

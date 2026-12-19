@@ -172,6 +172,8 @@
         "label": { "type": "string", "description": "The tag in the corner; \"Coming up\" when not given, \"\" for none." }
       }
     },
+    "cheatSheet": { "type": "boolean", "default": false, "description": "Also a cheat sheet beside the video (name.cheatsheet.pdf): its goals, chapters, key terms, code, commands and questions." },
+    "practice": { "type": "boolean", "default": false, "description": "Also practice files beside the video (the name.practice folder): a start and a solution for each gap, bug and task to try, and a README with the questions." },
     "level": { "type": "string", "minLength": 1, "maxLength": 30, "description": "Who the video is for (Beginner): a tag on the opening card, beside the video's length." },
     "needs": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 60 }, "description": "What to know first: listed on the opening card under the level (Before this: ...)." },
     "goals": {
@@ -365,6 +367,9 @@
         "imageAt": { "type": "number", "minimum": 0, "description": "Code scenes: seconds into the scene when the picture beside the code (image) pops in; default 0.4." },
         "countdownLabel": { "type": "string", "maxLength": 60, "description": "Cards with a countdown: the words under the ring, instead of ready, think, answer next." },
         "before": { "type": "string", "description": "Code scenes: the code before a change. Lines taken out turn orange, are struck through and close up; new lines type in, blue with a tick." },
+        "wrong": { "type": "string", "description": "Code scenes: the code written the wrong way, in a window of its own marked Avoid this; the scene's code comes in beside it (or under it, when that gives larger text) marked Do this. Both use one text size." },
+        "try": { "type": "boolean", "description": "Cards: pause and try. A pause mark, the task (the title) and its hints (the points), held for the scene's seconds while a bar shows the time left; a chapter of its own (Try it) unless one is named." },
+        "asked": { "type": "string", "maxLength": 40, "description": "Cards: a viewer's question (the title) in a speech bubble, with who asked (an empty string for A viewer). The first of a row starts the chapter Your questions unless one is named." },
         "ticks": { "type": "boolean", "description": "Cards with points: each point is ticked off as it shows, a tick in place of its number." },
         "choices": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "maxLength": 120 }, "description": "Cards: a question with choices, the title being the question. The choices show one after another, marked A, B, C; after the thinking time (countdown, or 4 s) the right one is marked with a tick and the rest dim with a cross." },
         "answer": { "type": "integer", "minimum": 1, "maximum": 6, "description": "Cards with choices: the right choice (1 = the first)." },

@@ -515,6 +515,12 @@ public sealed partial class CompositionRenderer : IDisposable
         _screenMap = null;
         switch (s.Kind)
         {
+            case SceneKind.Card when s.Asked is not null:
+                DrawViewerQuestion(dc, s, local);
+                break;
+            case SceneKind.Card when s.Try:
+                DrawPauseAndTry(dc, index, s, local);
+                break;
             case SceneKind.Card when s.Choices is { Count: > 0 }:
                 DrawQuiz(dc, index, s, local);
                 break;
@@ -532,6 +538,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Card:
                 DrawCard(dc, s, local);
                 if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
+                break;
+            case SceneKind.Code when s.Wrong is not null:
+                DrawWrongAndRight(dc, index, s, local);
                 break;
             case SceneKind.Code:
                 DrawCode(dc, index, s, local);
@@ -1839,13 +1848,13 @@ public sealed partial class CompositionRenderer : IDisposable
     /// Where a code scene's window goes in <paramref name="area"/> and how large its text is: as large as its longest
     /// line and its number of lines allow, and no larger than reads well. A picture beside the code takes the right.
     /// </summary>
-    private (Rect Panel, double Size, Rect PictureArea, string[] Lines) CodeWindowIn(int index, Scene s, Rect area)
+    private (Rect Panel, double Size, Rect PictureArea, string[] Lines) CodeWindowIn(int index, Scene s, Rect area, string[]? fit = null)
     {
         var lines = CompositionTimeline.CodeLines(s);
         // A change to the code: room for the lines before and after, as they show while it happens.
         var diff = s.Before is not null ? _timeline.Lesson(index)?.Diff : null;
         if (diff is not null) lines = diff.Lines.Select(l => l.Text).ToArray();
-        var (panel, size, pictureArea) = CodeWindowFor(s, lines, area);
+        var (panel, size, pictureArea) = CodeWindowFor(s, fit ?? lines, area);
         return (panel, size, pictureArea, lines);
     }
 
@@ -1881,7 +1890,9 @@ public sealed partial class CompositionRenderer : IDisposable
         var s = C.Scenes[index];
         if (s.Kind != SceneKind.Code) return null;
         var area = LessonArea(index);
-        var (_, size, _, lines) = CodeWindowIn(index, s, area);
+        string[]? fit = null;
+        if (s.Wrong is not null) (area, _, fit) = WrongAndRight(index, s);
+        var (_, size, _, lines) = CodeWindowIn(index, s, area, fit);
         if (lines.Length == 0) return null;
         int at = 0;
         for (int i = 1; i < lines.Length; i++) if (lines[i].Length > lines[at].Length) at = i;
@@ -1906,13 +1917,18 @@ public sealed partial class CompositionRenderer : IDisposable
     /// (File, Edit, View), black text on white, no colours, and a status bar with the caret's line and column.
     /// Code is typed in line by line when revealing, with a blinking caret.
     /// </summary>
-    private void DrawCode(DrawingContext dc, int index, Scene s, double local)
+    /// <summary>
+    /// Draws a scene's code window and returns where it is. <paramref name="area"/> places it (the scene's lesson area
+    /// unless given); <paramref name="fit"/> sizes it as if it held those lines (two windows side by side get one text
+    /// size); <paramref name="whole"/> shows every line at once.
+    /// </summary>
+    private Rect DrawCode(DrawingContext dc, int index, Scene s, double local, Rect? area = null, string[]? fit = null, bool whole = false)
     {
         var diff = s.Before is not null ? _timeline.Lesson(index)?.Diff : null;
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var picture = Image(s.Image, fix: FixOf(s));
-        var (panel, size, pictureArea, lines) = CodeWindowIn(index, s, LessonArea(index));
+        var (panel, size, pictureArea, lines) = CodeWindowIn(index, s, area ?? LessonArea(index), fit);
         bool menus = plain && C.Canvas.CodeMenus;
         double titleBar = 44 * U, menuBar = menus ? 36 * U : 0, statusBar = menus ? 32 * U : 0;
         double chrome = titleBar + menuBar;
@@ -1967,7 +1983,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
 
         // The text, typed in when revealing.
-        double shown = _timeline.CodeShown(index, local);
+        double shown = whole ? lines.Length : _timeline.CodeShown(index, local);
         double top = editor.Y + 20 * U;
         double codeX = plain ? panel.X + 22 * U : panel.X + 20 * U + size * 0.6 * 4;
         var highlight = s.HighlightLines ?? new List<int>();
@@ -2025,6 +2041,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
         if (s.Bug) DrawBugTag(dc, index, panel, local);
         if (picture is not null) DrawSidePicture(dc, picture, pictureArea, local - (s.ImageAt ?? 0.4));
+        return panel;
     }
 
     /// <summary>A picture beside code or a diagram: it pops in with a soft glow once <paramref name="since"/> passes 0.</summary>
