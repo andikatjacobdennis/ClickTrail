@@ -56,8 +56,8 @@ public static class VideoAuthoring
               "abstract", "class", "object" or "note", and arrow styles "inherits", "implements", "uses", "creates",
               "contains", "calls". Positions are shares of the frame: x and y from 0 to 1 (0.5, 0.5 is the middle).
             - Build-up: code scenes with "reveal": true type the code in, with key sounds; split a long example into
-              several scenes that each add a little, and repeat a scene with different "highlightLines" to move the
-              viewer's eye while you explain (use "transition": "cut" between them so the code stays still).
+              several scenes that each add a little. To move the viewer's eye while you explain, give a code scene
+              "focus": the camera moves in on each part in turn.
             - Demo: step scenes show screenshots of a ClickTrail recording ("recording": the .ctrail path, "step":
               its number) with a zoom to the click, the pointer gliding to it and clicking, boxes, arrows, call-outs,
               spotlights and blur for anything private.
@@ -125,7 +125,10 @@ public static class VideoAuthoring
               In a card's title (or the video's title, shown on the opening card), *word* is the accent: a slanted
               serif in the accent colour. ==words== get a highlighter stroke behind them. Use one or two marks in a
               title, no more. Chapters, captions and files get the title without the marks. \* is a plain star.
-              - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound.
+              - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound, and focus
+                [{ lines ("4-6"), at, end, zoom (true) }]: the lines are marked and the camera moves in until they fill
+                about half the frame, then straight on to the next; focus N comes with sentence N + 1 (the first
+                sentence shows the whole code) unless "at" says when.
               - diagram: nodes [{ id, title, kind, lines, x, y, appear, color }], edges [{ from, to, style, label, appear }].
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
@@ -198,8 +201,10 @@ public static class VideoAuthoring
                 scrolls back to lines that have gone up out of the window.
               - memory scenes: code and language beside a diagram, and steps [{ codeLine, stack: [{ name, variables:
                 [{ name, type, value | ref }] }], heap: [{ id, type, value, fields: [{ name, type, value | ref }] }],
-                note, at }]. A ref names a heap object's id (an arrow is drawn to it) or "null" (a crossed box). A step
-                that leaves out stack or heap keeps the last one. Step N comes with sentence N; what changed flashes
+                note, at, statics: [{ name, type, value | ref }] }]. A ref names a heap object's id (an arrow is drawn
+                to it) or "null" (a crossed box). Static fields go in a box of their own above the stack: they outlive
+                every frame and keep what they point at alive. A step that leaves out stack, heap or statics keeps the
+                last one. Step N comes with sentence N; what changed flashes
                 with an outline, new objects pop in, objects let go fade out. Show a value type copied by giving the
                 copy its own value; show boxing as a new heap object.
               - math scenes: math [{ tex, at, note }], formulae in the usual backslash notation ("x = \frac{-b \pm
@@ -217,8 +222,8 @@ public static class VideoAuthoring
                 orange, are struck through and marked ✗, then close up; the new lines open and type in, blue with a ✓.
                 It happens at changeAt (seconds or { "word": … }), else with the second sentence.
               - terms [{ term, meaning (3 to 8 words), say }]: the first time a term is said ("say" if it is spoken
-                differently, like "list of T" for List<T>), a small label shows it and its meaning at the top left for
-                2.5 s. Beside the .mp4 comes name.glossary.txt, the terms in the order they are said.
+                differently, like "list of T" for List<T>), a small label shows it and its meaning at the top left long
+                enough to read: 2.5 s for a few words, up to 5 s for a long meaning. Beside the .mp4 comes name.glossary.txt, the terms in the order they are said.
               - Highlight overlays have a darker edge as well as their tint.
             - Cutting and pacing:
               - voiceEarly (a J-cut: the scene's voice starts this many seconds, up to 5, over the end of the scene
@@ -263,7 +268,7 @@ public static class VideoAuthoring
               and last_scene, or from and to (seconds), cut a vertical short from part of it with word-by-word
               captions and a closing card pointing to the full lesson.
             - encoding: codec ("h264", plays everywhere; "hevc", a smaller file for the same picture) and quality (1 to
-              100: coded to a quality instead of a set bit rate, so calm scenes take little room; 90 for a master).
+              100, 90 unless set: calm scenes take little room and still frames stay still).
             - For the video site: links [{ text, url }] and credits (lines) for the description; credit on the music,
               a scene's picture, an image overlay, a sound or the presenter's picture names who made it; cards
               [{ scene, at, text, link }] say when to show the site's cards (their times are written out to copy);

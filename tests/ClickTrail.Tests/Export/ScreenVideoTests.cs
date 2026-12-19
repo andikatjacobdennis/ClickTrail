@@ -44,6 +44,7 @@ public sealed class ScreenVideoTests : IDisposable
         var recorder = new ScreenVideoRecorder();
         var path = Path.Combine(_dir.Path, "screen.mp4");
         var area = DisplayInfo.GetMonitors()[0].Bounds;
+        var wall = System.Diagnostics.Stopwatch.StartNew();
         recorder.Start(path, area, VideoOptions.Defaults with { Resolution = "VGA", FramesPerSecond = 15 });
         Assert.True(recorder.IsRecording);
         await Task.Delay(300);
@@ -58,7 +59,9 @@ public sealed class ScreenVideoTests : IDisposable
         await Task.Delay(1000);
         double seconds = await recorder.StopAsync();
         Assert.False(recorder.IsRecording);
-        Assert.InRange(seconds, 2.2, 3.2);
+        // About 2.5 s recorded: the 1.5 s paused is not in it. Measured against the time that really passed, as a
+        // busy computer stretches every wait.
+        Assert.InRange(seconds, 2.2, wall.Elapsed.TotalSeconds - 1.3);
 
         var bytes = File.ReadAllBytes(path);
         Assert.Equal("ftyp", System.Text.Encoding.ASCII.GetString(bytes, 4, 4));

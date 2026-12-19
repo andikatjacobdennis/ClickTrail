@@ -205,7 +205,7 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawLineMark(DrawingContext dc, Rect box, double shown, bool light)
     {
-        var tint = light ? Color.FromArgb((byte)(0xC0 * shown), 0xFF, 0xF1, 0xB8) : Color.FromArgb((byte)(0x40 * shown), Amber.R, Amber.G, Amber.B);
+        var tint = light ? Color.FromArgb((byte)(0xC0 * shown), 0xFF, 0xF1, 0xB8) : Color.FromArgb((byte)(MarkTintAlpha * shown), Amber.R, Amber.G, Amber.B);
         var edge = light ? Color.FromArgb((byte)(255 * shown), 0xB4, 0x83, 0x09) : Color.FromArgb((byte)(255 * shown), Amber.R, Amber.G, Amber.B);
         dc.DrawRoundedRectangle(new SolidColorBrush(tint), new Pen(new SolidColorBrush(edge), 2 * U), box, 6 * U, 6 * U);
         dc.DrawRoundedRectangle(new SolidColorBrush(edge), null, new Rect(box.X, box.Y, 6 * U, box.Height), 3 * U, 3 * U);
@@ -222,6 +222,8 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private sealed record MemoryNeeds(double CodeW, double CodeH, double StackW, double ObjectW, double Block, double Between, int HeapCols, int HeapRowsEach, double NoteRoom)
     {
+        /// <summary>The most static fields any step shows (0: none, and no room kept for them).</summary>
+        public int StaticRows { get; init; }
         public double HeapW => HeapCols * ObjectW + (HeapCols - 1) * Apart;
         public double Apart { get; init; }
     }
@@ -273,6 +275,7 @@ public sealed partial class CompositionRenderer
                 stackW = Math.Max(stackW, 14 * U + Wide(frame.Name, font, Bold) + 24 * U);
                 foreach (var cell in frame.Variables) stackW = Math.Max(stackW, Row(cell));
             }
+            foreach (var cell in state.Statics) stackW = Math.Max(stackW, Row(cell));
             foreach (var o in state.Heap)
             {
                 objectW = Math.Max(objectW, 14 * U + Wide(o.Type, font, Bold) + 24 * U);
@@ -283,7 +286,10 @@ public sealed partial class CompositionRenderer
         int heapCols = places.Count > 4 ? 2 : 1;
         int heapRowsEach = Math.Max(1, states.SelectMany(x => x.Heap).Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(2).Max());
         int heapSlots = Math.Max(1, (places.Count + heapCols - 1) / heapCols);
-        double tallest = Math.Max(rowH, states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap);
+        // Static fields go at the top of the stack's column, in a box of their own with the stack's label under it.
+        int staticRows = states.Max(x => x.Statics.Count);
+        double staticRoom = staticRows > 0 ? rowH * (staticRows + 1) + gap + 44 * U : 0;
+        double tallest = staticRoom + Math.Max(rowH, states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap);
         double block = Math.Max(tallest, heapSlots * (heapRowsEach * rowH + apart) - apart);
         // Room between the stack and the heap for the arrows to bend in, when there are any.
         bool arrows = states.Any(x => Cells(x).Any(c => c.Cell.IsReference && !c.Cell.IsNull));
@@ -296,7 +302,7 @@ public sealed partial class CompositionRenderer
             codeH = lines.Length * 1.5 * font + 2 * font;
         }
         double noteRoom = s.Steps.Any(x => x.Note is { Length: > 0 }) ? 90 * U : 0;
-        return new MemoryNeeds(codeW, codeH, stackW, objectW, block, arrows ? 100 * U : 50 * U, heapCols, heapRowsEach, noteRoom) { Apart = 30 * U };
+        return new MemoryNeeds(codeW, codeH, stackW, objectW, block, arrows ? 100 * U : 50 * U, heapCols, heapRowsEach, noteRoom) { Apart = 30 * U, StaticRows = staticRows };
     }
 
     /// <summary>
@@ -367,12 +373,14 @@ public sealed partial class CompositionRenderer
         var heapBox = lay.Heap;
         double groupTop = lay.Top, slotW = lay.SlotW, slotH = lay.SlotH;
         int heapCols = lay.HeapCols;
-        foreach (var (word, box) in new[] { ("STACK", stackBox), ("HEAP", heapBox) })
+        void Heading(string word, Rect box, double at)
         {
             var t = Text(word, 22 * U * z, label, Bold, box.Width, 1);
-            dc.DrawText(t, new Point(box.X, groupTop + (head - t.Height) / 2 - 4 * U * z));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U * z), new Point(box.X, groupTop + head - 8 * U * z), new Point(box.Right, groupTop + head - 8 * U * z));
+            dc.DrawText(t, new Point(box.X, at + (head - t.Height) / 2 - 4 * U * z));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U * z), new Point(box.X, at + head - 8 * U * z), new Point(box.Right, at + head - 8 * U * z));
         }
+        Heading(needs.StaticRows > 0 ? "STATIC" : "STACK", stackBox, groupTop);
+        Heading("HEAP", heapBox, groupTop);
 
         // Where each cell's value sits (for arrows), by frame and name or object and field, and the frame or object
         // it is in (an arrow leaves by that box's side).
@@ -385,9 +393,33 @@ public sealed partial class CompositionRenderer
             : Cells(before).Select(x => (x.Key, x.Cell.Shown)).Concat(before.Heap.Select(o => ("h:" + o.Id + ".=", o.Value ?? ""))).ToList();
         double flash = before is null ? 0 : Math.Clamp(1 - (since - 1.2) / 0.6, 0, 1);
 
+        // Static fields first, in a box of their own at the top of the column: they belong to the type, not to a
+        // method, and outlive every frame. The stack's label comes under them.
+        double y = stackBox.Y;
+        if (needs.StaticRows > 0)
+        {
+            if (state.Statics.Count > 0)
+            {
+                var box = new Rect(stackBox.X, y, stackBox.Width, rowH * (state.Statics.Count + 1));
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(0xA0, StaticInk.R, StaticInk.G, StaticInk.B)), 1.5 * U * z) { DashStyle = DashStyles.Dash }, box, 8 * U * z, 8 * U * z);
+                var name = Text("static fields", font, new SolidColorBrush(StaticInk), Bold, box.Width - 24 * U * z, 1);
+                dc.DrawText(name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
+                var keys = Named(state.Statics.ToList(), StaticPrefix).ToList();
+                for (int v = 0; v < state.Statics.Count; v++)
+                {
+                    var row = new Rect(box.X, box.Y + rowH * (v + 1), box.Width, rowH);
+                    string key = keys[v].Key;
+                    DrawCell(dc, state.Statics[v], row, font, Changed(key, state.Statics[v].Shown, oldCells) ? flash : 0, cellAt, key, z);
+                    holders[key] = box;
+                }
+            }
+            y += rowH * (needs.StaticRows + 1) + gap;
+            Heading("STACK", stackBox, y);
+            y += head;
+        }
         // The stack, from the top down, as teaching diagrams draw it: the first frame at the top, each called one
         // below it. A frame given a new variable grows downward, so nothing above it moves.
-        double y = stackBox.Y;
         for (int fi = 0; fi < state.Stack.Count; fi++)
         {
             var frame = state.Stack[fi];
@@ -489,6 +521,8 @@ public sealed partial class CompositionRenderer
     /// </summary>
     internal static IEnumerable<(string Key, MemoryCell Cell)> Cells(MemoryState state)
     {
+        foreach (var (cell, key) in Named(state.Statics.ToList(), StaticPrefix))
+            yield return (key, cell);
         for (int f = 0; f < state.Stack.Count; f++)
             foreach (var (cell, key) in Named(state.Stack[f].Variables, FramePrefix(f, state.Stack[f])))
                 yield return (key, cell);
@@ -496,6 +530,11 @@ public sealed partial class CompositionRenderer
             foreach (var (cell, key) in Named(o.Fields, "h:" + o.Id + "."))
                 yield return (key, cell);
     }
+
+    private const string StaticPrefix = "st:";
+
+    /// <summary>Static fields' own colour (teal), apart from the accent the frames' names take and the amber of a mark.</summary>
+    private static readonly Color StaticInk = Color.FromRgb(0x5E, 0xEA, 0xD4);
 
     private static string FramePrefix(int place, MemoryFrame frame) => "s:" + place.ToString(CultureInfo.InvariantCulture) + ":" + frame.Name + ".";
 
@@ -524,7 +563,10 @@ public sealed partial class CompositionRenderer
             double x = row.X + 14 * U;
             if (cell.Type is { Length: > 0 } type)
             {
-                var t = Text(type, font * 0.85, grey, Code, row.Width * 0.3, 1);
+                // The type takes the room the name leaves (at least 30% of the row): a long type beside a short name
+                // ("List<string> all") is shown whole.
+                double nameW = cell.Name.Length > 0 ? Text(cell.Name, font, Brushes.White, Code, 100000, 1).WidthIncludingTrailingWhitespace : 0;
+                var t = Text(type, font * 0.85, grey, Code, Math.Max(row.Width * 0.3, valueBox.X - x - 6 * U - nameW - 8 * U), 1);
                 dc.DrawText(t, new Point(x, row.Y + (row.Height - t.Height) / 2));
                 x += t.Width + 8 * U;
             }
@@ -685,8 +727,17 @@ public sealed partial class CompositionRenderer
     /// The lines of a code change: kept lines stay still; lines taken out are tinted orange, struck through and marked
     /// ✗, then close up; the new lines open one at a time, are typed in, and stay tinted blue with a ✓.
     /// </summary>
-    /// <summary>Line numbers in the dark code window: dimmer than the code, yet 4.5 : 1 against the window, so they still read at small sizes.</summary>
-    private static readonly Brush LineNumberInk = Frozen(new SolidColorBrush(Color.FromArgb(0x7C, 0xFF, 0xFF, 0xFF)));
+    /// <summary>
+    /// Line numbers in the dark code window: dimmer than the code, yet 4.5 : 1 against the window and against the amber
+    /// tint of a marked line (5.3 : 1 there), so they still read at small sizes.
+    /// </summary>
+    private static readonly Brush LineNumberInk = Frozen(new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAD)));
+
+    /// <summary>
+    /// How strong the amber tint of a marked line is in a dark window (out of 255). Stronger, it lightens the line enough
+    /// that keywords, comments and line numbers drop under 4.5 : 1; the bar at the left keeps the mark plain to see.
+    /// </summary>
+    private const int MarkTintAlpha = 0x2A;
 
     private void DrawDiffLines(DrawingContext dc, DiffPlan plan, double local, Rect panel, double top, double codeX, double size, double lineHeight,
         bool plain, HashSet<string> keywords, int firstNumber)
@@ -944,12 +995,12 @@ public sealed partial class CompositionRenderer
     {
         if (C.Terms is not { Count: > 0 }) return Rect.Empty;
         double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
-        var shown = _timeline.TermTimes().Where(x => x.At is { } at && at < end && at + KeyTerms.ShowSeconds > start).Select(x => (x.Term, At: x.At!.Value)).ToList();
+        var shown = _timeline.TermTimes().Where(x => x.At is { } at && at < end && at + KeyTerms.Seconds(x.Term) > start).Select(x => (x.Term, At: x.At!.Value)).ToList();
         var room = Rect.Empty;
         foreach (var (_, at) in shown)
         {
             double when = Math.Clamp(at, start, end);
-            var together = shown.Where(x => x.At <= when && when < x.At + KeyTerms.ShowSeconds).Select(x => TermLabel(x.Term).Box).ToList();
+            var together = shown.Where(x => x.At <= when && when < x.At + KeyTerms.Seconds(x.Term)).Select(x => TermLabel(x.Term).Box).ToList();
             if (together.Count == 0) continue;
             // From where a label slides in from to where it stops, as wide as the widest.
             room.Union(new Rect(16 * U, TermsTop(when, index), 24 * U + together.Max(b => b.Width), together.Sum(b => b.Height) + 12 * U * (together.Count - 1)));
@@ -1045,7 +1096,7 @@ public sealed partial class CompositionRenderer
         double y = TermsTop(time, scene);
         foreach (var (term, since) in _timeline.TermsAt(time))
         {
-            double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((KeyTerms.ShowSeconds - since) / 0.35, 0, 1);
+            double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((KeyTerms.Seconds(term) - since) / 0.35, 0, 1);
             if (a <= 0) continue;
             var (name, meaning, size) = TermLabel(term);
             double pad = 16 * U, bar = 6 * U;

@@ -212,7 +212,7 @@ public sealed class LessonFeaturesTests : IDisposable
         Assert.Equal("line 2", plan.Rows[plan.Focus[1].To].Text);
         // The mark: an amber tint over the dark window, with an edge and a bar.
         using var r = Renderer(t);
-        bool Tint(byte rr, byte g, byte b) => rr is > 60 and < 90 && g is > 45 and < 72 && b < 32;
+        bool Tint(byte rr, byte g, byte b) => rr is > 40 and < 66 && g is > 32 and < 54 && b < 30;
         var first = await r.RenderAsync((int)((plan.Focus[0].Start + 0.4) * 15));
         var between = await r.RenderAsync((int)((plan.Steps[1] + 0.5) * 15));
         // Sixty lines push lines 1 and 2 out of the window; it scrolls back to them, so they are still marked at the end.
@@ -408,6 +408,11 @@ public sealed class LessonFeaturesTests : IDisposable
         double at = times[0].At!.Value;
         Assert.Equal("class", Assert.Single(t.TermsAt(at + 1)).Term.Term);
         Assert.Empty(t.TermsAt(at + KeyTerms.ShowSeconds + 0.1));
+        // A longer meaning stays on long enough to read: about a second, then three and a half words a second.
+        Assert.Equal(KeyTerms.ShowSeconds, KeyTerms.Seconds(new KeyTerm { Term = "class", Meaning = "a plan for objects" }));
+        var wordy = new KeyTerm { Term = "garbage collector", Meaning = "the part of the runtime that frees memory no variable can reach any more" };
+        Assert.InRange(KeyTerms.Seconds(wordy), 4.5, KeyTerms.LongestSeconds);
+        Assert.Equal(KeyTerms.LongestSeconds, KeyTerms.Seconds(new KeyTerm { Term = "x", Meaning = string.Join(" ", Enumerable.Repeat("word", 30)) }));
         Assert.Equal("class — a plan for objects\nList<T> — a list that grows\nrecord — a class compared by value\n", KeyTerms.Glossary(times));
         using var r = Renderer(t);
         bool Label(byte rr, byte g, byte b) => rr > 240 && g > 240 && b > 240;
@@ -545,14 +550,14 @@ public sealed class LessonFeaturesTests : IDisposable
         var schema = File.ReadAllText(Path.Combine(docs, "clicktrail.video.v1.json"));
         foreach (var name in new[] { "terms", "countdownLabel", "before", "changeAt", "prompt", "theme", "steps", "focus", "outputFile",
                                      "codeLine", "memoryCell", "heapObject", "moment", "terminal", "memory", "countdown", "top-right", "bottom-right",
-                                     "choices", "answer", "answerNote", "gap", "bug", "level", "needs", "goals", "ticks", "chapterTitle", "wrong", "try", "asked", "cheatSheet", "practice", "math", "tex", "parts", "markEnd", "circle", "numbered", "write", "board", "wipes", "lines", "duster", "smoke" })
+                                     "choices", "answer", "answerNote", "gap", "bug", "level", "needs", "goals", "ticks", "chapterTitle", "wrong", "try", "asked", "cheatSheet", "practice", "math", "tex", "parts", "markEnd", "circle", "numbered", "write", "board", "wipes", "lines", "duster", "smoke", "statics" })
             Assert.Contains($"\"{name}\"", schema);
         var compile = File.ReadAllText(Path.Combine(docs, "clicktrail.compile.v1.json"));
         foreach (var name in new[] { "clicktrail.compile.v1", "titleCards", "sources", "chapters", "scenes", "id" })
             Assert.Contains($"\"{name}\"", compile);
         var guide = VideoAuthoring.Guide(Personas.BuiltIn, Array.Empty<string>());
         foreach (var words in new[] { "terminal scenes", "memory scenes", "\"type\": \"countdown\"", "countdownLabel", "changeAt", "terms [{ term", "clicktrail.compile.v1",
-                                      "a card with choices", "gap { line, text }", "bug: true", "goals { items", "chapters: true", "wrong: \"the code done", "try: true", "asked: \"Priya\"", "cheatSheet: true", "math scenes: math [{ tex", "\\class{name}", "write: \"type\"", "board: \"chalkboard\"", "wipes [{ at, lines }]", "\"duster\"", "\"type\": \"smoke\"" })
+                                      "a card with choices", "gap { line, text }", "bug: true", "goals { items", "chapters: true", "wrong: \"the code done", "try: true", "asked: \"Priya\"", "cheatSheet: true", "math scenes: math [{ tex", "\\class{name}", "write: \"type\"", "board: \"chalkboard\"", "wipes [{ at, lines }]", "\"duster\"", "\"type\": \"smoke\"", "statics: [{ name", "[{ lines (\"4-6\"), at, end, zoom (true) }]" })
             Assert.Contains(words, guide);
     }
 

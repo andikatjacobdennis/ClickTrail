@@ -1153,3 +1153,15 @@ characters, levels or music.
 
 Left out: weight painting, twist bones, corrective shapes and other rigging work belong in a modelling program.
 ClickTrail reads characters rigged there (668).
+
+## Found while making lessons ✅
+
+676. ✅ Still frames stay still: videos are coded to a quality (90 unless set) instead of a fixed bit rate, which made
+     the edges of text and window borders shimmer a few times a second; a test reads coded frames back to check it
+677. ✅ Code reads on marked lines: a lighter amber tint, and brighter line numbers and comments, all 4.5 : 1 or
+     better on the tint as well as on the window
+678. ✅ Code focus: a code scene's lines are marked one part after another while the camera moves in on them, then
+     straight on to the next part
+679. ✅ Static fields in memory scenes, in a box of their own above the stack, so what they hold is seen to outlive
+     every frame; a long type beside a short name is shown whole
+680. ✅ Key-term labels stay on long enough to read their meaning: 2.5 s for a few words, up to 5 s

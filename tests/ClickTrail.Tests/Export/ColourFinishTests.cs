@@ -733,6 +733,69 @@ public sealed class ColourFinishTests : IDisposable
         Keep("safe-areas-tall", tallFrame, 540, 960);
     }
 
+    /// <summary>A frame of an MP4, read back by the system's own decoder at full size.</summary>
+    private static async Task<byte[]> Decoded(string mp4, double seconds, int w, int h)
+    {
+        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(mp4);
+        var clip = await global::Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+        var edit = new global::Windows.Media.Editing.MediaComposition();
+        edit.Clips.Add(clip);
+        using var thumb = await edit.GetThumbnailAsync(TimeSpan.FromSeconds(seconds), w, h, global::Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+        using var stream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(thumb);
+        var image = new FormatConvertedBitmap(BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgra32, null, 0);
+        var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+        image.CopyPixels(px, image.PixelWidth * 4, 0);
+        return px;
+    }
+
+    /// <summary>How many pixels of two frames differ by more than a few levels in any colour.</summary>
+    private static int Changed(byte[] a, byte[] b)
+    {
+        int n = 0;
+        for (int i = 0; i + 2 < Math.Min(a.Length, b.Length); i += 4)
+            if (Math.Abs(a[i] - b[i]) > 2 || Math.Abs(a[i + 1] - b[i + 1]) > 2 || Math.Abs(a[i + 2] - b[i + 2]) > 2) n++;
+        return n;
+    }
+
+    [Fact]
+    public async Task A_still_scene_stays_still_once_coded()
+    {
+        // Window borders, line numbers and code text on a scene where nothing moves: coded at a fixed bit rate, their
+        // edges shimmered a few times a second; coded to a quality (the default), frame follows frame unchanged.
+        var store = new FileRecordingStore(Path.Combine(_dir.Path, "store"));
+        var session = SampleSessions.ThreeSteps();
+        session.Id = Guid.NewGuid();
+        store.Create(session);
+        var exporter = new RecordingExporter(store, new VideoWriter(new CountingNarrator()) { CacheFolder = null });
+        var c = new VideoComposition
+        {
+            Title = "Still",
+            Canvas = new CanvasLayer { Resolution = "HD", Fps = 30, ProgressBar = false, Captions = false },
+            Scenes =
+            {
+                new Scene
+                {
+                    Kind = SceneKind.Code, Title = "Program.cs", Seconds = 3, Language = "csharp",
+                    Code = "using System;\n\nclass Program\n{\n    static void Main()\n    {\n        int total = 0;\n        for (int i = 1; i <= 10; i++)\n            total += i;\n        Console.WriteLine(total);\n    }\n}",
+                },
+            },
+        };
+        var path = Path.Combine(_dir.Path, "Still.mp4");
+        await exporter.ExportAsync(new ExportRequest(session, path, ExportFormat.Mp4, false, Composition: c));
+        using var r = new CompositionRenderer(new CompositionTimeline(c), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+        int drawn = 0, coded = 0;
+        byte[]? lastDrawn = null, lastCoded = null;
+        for (int k = 60; k < 64; k++)
+        {
+            var d = await r.RenderAsync(k);
+            var e = await Decoded(path, (k + 0.5) / 30, 1280, 720);
+            if (lastDrawn is not null) { drawn = Math.Max(drawn, Changed(lastDrawn, d)); coded = Math.Max(coded, Changed(lastCoded!, e)); }
+            (lastDrawn, lastCoded) = (d, e);
+        }
+        _output.WriteLine($"most pixels changed from one frame to the next: drawn {drawn}, coded {coded}");
+        Assert.True(coded <= drawn + 40, $"drawn {drawn}, coded {coded}");
+    }
+
     [Fact]
     public async Task A_check_render_writes_the_safe_area_list_beside_the_video()
     {

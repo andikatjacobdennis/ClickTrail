@@ -57,14 +57,20 @@ public sealed class CaptionTrackTests : IDisposable
     {
         var found = new List<(int, int)>();
         if (end < 0) end = b.Length;
-        for (int at = start; at < end;)
+        for (int at = start; at + 8 <= end;)
         {
-            int size = (int)BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at));
+            // A box gives its size in 32 bits, or 1 there and its size in the 64 bits after the type (the coded
+            // picture's box, when the encoder could not know its size ahead), or 0 for "to the end of the file".
+            long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at));
+            int head = 8;
+            if (size == 1) { size = (long)BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(at + 8)); head = 16; }
+            else if (size == 0) size = end - at;
+            if (size < head) break;
             var t = Encoding.ASCII.GetString(b, at + 4, 4);
-            if (t == type) found.Add((at + 8, size - 8));
-            if (t is "moov" or "trak" or "mdia" or "minf" or "stbl") found.AddRange(Find(b, type, at + 8, at + size));
-            if (t == "stsd") found.AddRange(Find(b, type, at + 16, at + size));
-            at += size;
+            if (t == type) found.Add((at + head, (int)size - head));
+            if (t is "moov" or "trak" or "mdia" or "minf" or "stbl") found.AddRange(Find(b, type, at + 8, at + (int)size));
+            if (t == "stsd") found.AddRange(Find(b, type, at + 16, at + (int)size));
+            at += (int)size;
         }
         return found;
     }

@@ -633,14 +633,12 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         profile.Video.Height = (uint)h;
         profile.Video.FrameRate.Numerator = (uint)fps;
         profile.Video.FrameRate.Denominator = 1;
-        // Screen content is sharp text on flat colour: about 0.08 bits per pixel per frame keeps text crisp.
+        // Coded to a quality: each part of the video gets the bits it needs. At a fixed bitrate the encoder spends its
+        // bits in a repeating cycle, so on a still frame the edges of text and window borders shimmer a few times a
+        // second; to a quality, a still frame stays still and the file is smaller too. The bitrate stays as the
+        // fallback for an encoder that takes no quality setting: about 0.08 bits per pixel per frame keeps text crisp.
         profile.Video.Bitrate = (uint)Math.Clamp((long)w * h * fps * 8 / 100, 1_000_000, 200_000_000);
-        if (coding?.Quality is { } quality)
-        {
-            // Coded to a quality instead: each part of the video gets the bits it needs.
-            profile.Video.Properties[RateControlMode] = RateControlQuality;
-            profile.Video.Properties[QualityLevel] = (uint)Math.Clamp(quality, 1, 100);
-        }
+        ToQuality(profile, coding?.Quality ?? DefaultQuality);
 
         // Not disposed: that would close the caller's file before it is flushed and checked.
         var output = destination.AsRandomAccessStream();
@@ -663,6 +661,15 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     // The encoder settings for coding to a quality (the rate control mode, "quality", and the quality level 1-100).
     private static readonly Guid RateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423"), QualityLevel = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391");
     private const uint RateControlQuality = 3;
+
+    /// <summary>Sets a profile to code to a quality (1 to 100) rather than to its bitrate, which stays as the fallback.</summary>
+    internal static void ToQuality(MediaEncodingProfile profile, int quality)
+    {
+        profile.Video.Properties[RateControlMode] = RateControlQuality;
+        profile.Video.Properties[QualityLevel] = (uint)Math.Clamp(quality, 1, 100);
+    }
+    /// <summary>The quality a video is coded to when its composition gives none: text and edges sharp and steady.</summary>
+    internal const int DefaultQuality = 90;
 
     private static bool? _hevcEncoder;
 

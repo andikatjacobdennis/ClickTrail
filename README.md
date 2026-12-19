@@ -246,8 +246,8 @@ and any AI assistant can write them for it.
   vertical frames the text and captions are larger, screens are cut to the frame around the click, and on vertical
   ones titles, captions, the watermark and the presenter stay clear of the bands and buttons video sites draw over
   them. A **short** is cut from a chapter, a run of scenes or a stretch of time, with word-by-word captions and a
-  closing card pointing to the full lesson. Coding: H.264 or **HEVC** (`encoding.codec`), at a set bit rate or a
-  **quality** (`encoding.quality`).
+  closing card pointing to the full lesson. Coding: H.264 or **HEVC** (`encoding.codec`), to a **quality**
+  (`encoding.quality`, 90 unless set), so still frames stay still: no shimmer on text and window borders.
 * **Ready to publish**: beside each MP4 come up to three **thumbnails** (big outlined words beside the cropped
   screen) and a sheet comparing them at list sizes, the **description** to paste (opening, links, chapters, credits,
   hashtags), and `name.publish.txt` with **checks** against video sites' limits (title length, key words in the
@@ -271,9 +271,12 @@ and any AI assistant can write them for it.
   yourself can be done **a sentence at a time with retakes**, keeping the clearest take.
 * **Teaching code**: a **terminal** scene types each command with key sounds and prints what it printed, a few lines
   at a time, scrolling like a real console, in time with the sentences; lines in focus are marked and brought
-  closer (dark or light). A **memory diagram** shows the stack and heap after each line of code, with arrows that
+  closer (dark or light). On a **code** scene, lines in **focus** are marked one part after another and the camera
+  moves in on them, then straight on to the next part, as a person leans in to read. A **memory diagram** shows the stack and heap after each line of code, with arrows that
   leave by the side of their frame and cross no other value, null as a crossed box, and what changed flashing with an
-  outline; it grows to fill the frame as code does, with the code beside it or above it, whichever is larger. A
+  outline; it grows to fill the frame as code does, with the code beside it or above it, whichever is larger.
+  **Static fields** get a box of their own above the stack, so a list a static field holds is seen to outlive the
+  method that filled it. A
   **change to code** strikes the old lines through in orange and types the new ones in blue, marked with ✗ and ✓ so
   it never rests on colour alone. A **countdown** ring can sit on any scene while viewers think, with its own words.
   **Key terms** show with their meaning the first time they are said, and a `.glossary.txt` comes beside the video.

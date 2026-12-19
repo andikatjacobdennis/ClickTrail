@@ -84,6 +84,8 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         profile.Video.FrameRate.Numerator = (uint)_fps;
         profile.Video.FrameRate.Denominator = 1;
         profile.Video.Bitrate = (uint)Math.Clamp((long)res.Width * res.Height * _fps * 8 / 100, 1_000_000, 100_000_000);
+        // Coded to a quality, as rendered videos are: a still part of the screen stays still, with no shimmer on its edges.
+        VideoWriter.ToQuality(profile, VideoWriter.DefaultQuality);
 
         var output = _file!.AsRandomAccessStream();
         var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };

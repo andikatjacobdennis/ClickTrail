@@ -1845,7 +1845,8 @@ public sealed partial class CompositionRenderer : IDisposable
     private static readonly Color CodeKeyword = Color.FromRgb(0xFF, 0x7B, 0x72);
     private static readonly Color CodeType = Color.FromRgb(0x79, 0xC0, 0xFF);
     private static readonly Color CodeString = Color.FromRgb(0xA5, 0xD6, 0xFF);
-    private static readonly Color CodeComment = Color.FromRgb(0x8B, 0x94, 0x9E);
+    // Comments: quieter than the code, yet 4.5 : 1 or better on a marked line's amber tint as well as on the window.
+    private static readonly Color CodeComment = Color.FromRgb(0x95, 0x9E, 0xA8);
     private static readonly Color CodeNumber = Color.FromRgb(0xF2, 0xCC, 0x60);
     private static readonly Color CodeMethod = Color.FromRgb(0xD2, 0xA8, 0xFF);
 
@@ -1941,6 +1942,47 @@ public sealed partial class CompositionRenderer : IDisposable
         double chrome = titleBar + menuBar;
         double lineHeight = size * 1.5;
         double corner = 8 * U;
+        // The text, typed in when revealing.
+        double shown = whole ? lines.Length : _timeline.CodeShown(index, local);
+        double top = panel.Y + chrome + 20 * U;
+        double codeX = plain ? panel.X + 22 * U : panel.X + 20 * U + size * 0.6 * 4;
+
+        // In focus: each span's share (0 to 1), faded in and out; spans back to back cross over, so the camera moves
+        // straight from one to the next. Its lines are marked and, with zoom, the camera moves in on them until they
+        // fill about half the frame, as a person leans in to read. Code typed in waits for the lines first.
+        var spans = diff is null ? _timeline.Lesson(index)?.Focus ?? [] : [];
+        var shares = new double[spans.Count];
+        for (int j = 0; j < spans.Count; j++)
+        {
+            var f = spans[j];
+            if (f.To >= lines.Length || shown < f.To + 1) continue;
+            bool joinedBefore = j > 0 && spans[j - 1].End >= f.Start - 0.05;
+            bool joinedAfter = j + 1 < spans.Count && spans[j + 1].Start <= f.End + 0.05;
+            double rise = joinedBefore ? Math.Clamp((local - f.Start + 0.25) / 0.5, 0, 1) : Math.Clamp((local - f.Start) / 0.35, 0, 1);
+            double fall = double.IsPositiveInfinity(f.End) ? 1
+                : joinedAfter ? Math.Clamp((f.End + 0.25 - local) / 0.5, 0, 1) : Math.Clamp((f.End - local) / 0.35, 0, 1);
+            shares[j] = Math.Min(rise, fall);
+        }
+        // The camera: a blend of each span's close-up by its share (the whole window where no span is shown).
+        double scale = 1, moveX = 0, moveY = 0;
+        if (area is null && s.Wrong is null)
+            for (int j = 0; j < spans.Count; j++)
+            {
+                if (shares[j] <= 0 || !spans[j].Zoom) continue;
+                var f = spans[j];
+                int widest = 1;
+                for (int i = f.From; i <= f.To; i++) widest = Math.Max(widest, lines[i].TrimEnd().Length);
+                var box = new Rect(panel.X, top + f.From * lineHeight - size * 0.15,
+                    Math.Min(panel.Width, codeX + widest * size * 0.6 + size - panel.X), (f.To - f.From + 1) * lineHeight);
+                var stage = LessonArea(index);
+                double z = Math.Clamp(Math.Min(stage.Height * 0.5 / box.Height, stage.Width * 0.9 / box.Width), 1, 2.2);
+                double e = VideoPlan.Ease(shares[j]);
+                scale += e * (z - 1);
+                moveX += e * (stage.X + stage.Width / 2 - (box.X + box.Width / 2) * z);
+                moveY += e * (stage.Y + stage.Height / 2 - (box.Y + box.Height / 2) * z);
+            }
+        bool zoomed = scale > 1.0001;
+        if (zoomed) dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, moveX, moveY));
 
         DrawWindowShadow(dc, panel, corner);
         var frameColour = plain ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1F, 0x1F, 0x1F);
@@ -1989,10 +2031,6 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), new Point(panel.X, editor.Y), new Point(panel.Right, editor.Y));
         }
 
-        // The text, typed in when revealing.
-        double shown = whole ? lines.Length : _timeline.CodeShown(index, local);
-        double top = editor.Y + 20 * U;
-        double codeX = plain ? panel.X + 22 * U : panel.X + 20 * U + size * 0.6 * 4;
         var highlight = s.HighlightLines ?? new List<int>();
         var keywords = Keywords(s.Language);
         int caretLine = 1, caretCol = 1;
@@ -2004,11 +2042,15 @@ public sealed partial class CompositionRenderer : IDisposable
         for (int i = 0; i < (diff is null ? lines.Length : 0); i++)
         {
             double y = top + i * lineHeight;
-            if (highlight.Contains(i + 1))
+            double mark = highlight.Contains(i + 1) ? 1 : 0;
+            for (int j = 0; j < spans.Count; j++)
+                if (i >= spans[j].From && i <= spans[j].To) mark = Math.Max(mark, shares[j]);
+            if (mark > 0)
             {
-                var band = plain ? Color.FromRgb(0xFF, 0xF1, 0xB8) : Color.FromArgb(0x40, 0xFB, 0xBF, 0x24);
+                var band = plain ? Color.FromArgb((byte)(255 * mark), 0xFF, 0xF1, 0xB8) : Color.FromArgb((byte)(MarkTintAlpha * mark), 0xFB, 0xBF, 0x24);
+                var bar = plain ? Accent : Color.FromRgb(0xFB, 0xBF, 0x24);
                 dc.DrawRectangle(new SolidColorBrush(band), null, new Rect(panel.X, y - size * 0.15, panel.Width, lineHeight));
-                dc.DrawRectangle(new SolidColorBrush(plain ? Accent : Color.FromRgb(0xFB, 0xBF, 0x24)), null, new Rect(panel.X, y - size * 0.15, 6 * U, lineHeight));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(255 * mark), bar.R, bar.G, bar.B)), null, new Rect(panel.X, y - size * 0.15, 6 * U, lineHeight));
             }
             if (i >= Math.Ceiling(shown)) continue;
             if (!plain)
@@ -2048,6 +2090,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
         if (s.Bug) DrawBugTag(dc, index, panel, local);
         if (picture is not null) DrawSidePicture(dc, picture, pictureArea, local - (s.ImageAt ?? 0.4));
+        if (zoomed) dc.Pop();
         return panel;
     }
 

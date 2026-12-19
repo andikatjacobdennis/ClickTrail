@@ -159,6 +159,8 @@ public sealed class VideoComposition
                 step.Output?.RemoveAll(l => l is null);
                 step.Stack?.RemoveAll(f => f is null);
                 step.Heap?.RemoveAll(o => o is null);
+                step.Statics?.RemoveAll(v => v is null);
+                foreach (var v in step.Statics ?? new()) v.Name ??= "";
                 foreach (var f in step.Stack ?? new())
                 {
                     f.Name ??= "";
@@ -541,7 +543,19 @@ public sealed class VideoComposition
                         if (MomentProblem(moment, $"{at}: part \"{part.Name}\"'s \"{field}\"") is { } partProblem) yield return partProblem;
                 }
             }
-            if (s.Focus.Count > 0 && s.Kind != SceneKind.Terminal) yield return $"{at}: \"focus\" belongs to terminal scenes.";
+            if (s.Focus.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Code)) yield return $"{at}: \"focus\" belongs to terminal and code scenes.";
+            if (s.Focus.Count > 0 && s.Kind == SceneKind.Code)
+            {
+                int count = CompositionTimeline.CodeLines(s).Length;
+                if (s.Before is not null) yield return $"{at}: \"focus\" and \"before\" cannot be used together: the change marks its own lines.";
+                foreach (var f in s.Focus)
+                {
+                    if (string.IsNullOrWhiteSpace(f.Lines) || f.Range(count) is not var (from, to) || from < 1 || to > count)
+                        yield return $"{at}: a focus's \"lines\" must be like \"4\" or \"4-6\", within the code's {count} lines.";
+                    if (MomentProblem(f.At, $"{at}: a focus's \"at\"") is { } codeFocusProblem) yield return codeFocusProblem;
+                    if (f.End is { } end && end is < 0 or > MaxSceneSeconds) yield return $"{at}: a focus's \"end\" must be 0 to 600 seconds.";
+                }
+            }
             if (s.Theme is { } theme && theme is not ("dark" or "light")) yield return $"{at}: \"theme\" must be \"dark\" or \"light\".";
             if (s.Before is not null && s.Kind != SceneKind.Code) yield return $"{at}: \"before\" belongs to code scenes.";
             if (s.Before is not null && s.Reveal) yield return $"{at}: \"before\" and \"reveal\" cannot be used together: the change types the new lines in.";
@@ -577,7 +591,8 @@ public sealed class VideoComposition
             if (s.Kind == SceneKind.Memory && s.Steps.Count > 0)
             {
                 var states = MemoryState.Of(s);
-                if (states[0].Stack.Count == 0 && states[0].Heap.Count == 0) yield return $"{at}: step 1 needs a \"stack\" or a \"heap\".";
+                if (states[0].Stack.Count == 0 && states[0].Heap.Count == 0 && states[0].Statics.Count == 0)
+                    yield return $"{at}: step 1 needs a \"stack\", a \"heap\" or \"statics\".";
                 int codeLines = string.IsNullOrWhiteSpace(s.Code) ? 0 : CompositionTimeline.CodeLines(s).Length;
                 for (int k = 0; k < states.Count; k++)
                 {
@@ -585,10 +600,11 @@ public sealed class VideoComposition
                     var ids = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var o in states[k].Heap)
                         if (string.IsNullOrWhiteSpace(o.Id) || !ids.Add(o.Id)) yield return $"{which}: every heap object needs its own \"id\".";
-                    var cells = states[k].Stack.SelectMany(f => f.Variables).Concat(states[k].Heap.SelectMany(o => o.Fields));
+                    var cells = states[k].Statics.Concat(states[k].Stack.SelectMany(f => f.Variables)).Concat(states[k].Heap.SelectMany(o => o.Fields));
                     foreach (var cell in cells.Where(x => x.IsReference && !x.IsNull && !ids.Contains(x.Ref!)))
                         yield return $"{which}: \"{cell.Name}\" refers to \"{cell.Ref}\", which is not on the heap in this step.";
                     if (states[k].Stack.Sum(f => f.Variables.Count + 1) > 16) yield return $"{which}: the stack holds too much to read (up to 16 rows, frames included).";
+                    if (states[k].Statics.Count > 6) yield return $"{which}: up to 6 static fields can be shown.";
                     if (states[k].Heap.Count > 12) yield return $"{which}: the heap holds too many objects to read (up to 12).";
                     if (s.Steps[k].CodeLine is { } line && (line < 1 || line > codeLines))
                         yield return codeLines == 0 ? $"{which}: \"codeLine\" needs the scene's \"code\"." : $"{which}: \"codeLine\" must be 1 to {codeLines}.";
@@ -1185,7 +1201,10 @@ public sealed class Scene
     public string? Prompt { get; set; }
     /// <summary>Terminal scenes: "dark" (light text on black, the usual) or "light" (dark text on white).</summary>
     public string? Theme { get; set; }
-    /// <summary>Terminal scenes: output lines marked, and brought closer, while the voice explains them.</summary>
+    /// <summary>
+    /// Terminal scenes: output lines marked, and brought closer, while the voice explains them. Code scenes: lines of
+    /// the code ("lines": "4-6"; "step" is not used), marked and brought closer one span after another.
+    /// </summary>
     public List<LineFocus> Focus { get; set; } = new();
     /// <summary>Code scenes: the code before a change. It shows first; then the lines taken out are marked and close up, and the new lines are typed in.</summary>
     public string? Before { get; set; }
@@ -1695,7 +1714,7 @@ public sealed class CompositionTimeline
 
     /// <summary>The key terms whose label shows at <paramref name="time"/>, with how long each has shown.</summary>
     public IEnumerable<(KeyTerm Term, double Since)> TermsAt(double time) =>
-        TermTimes().Where(x => x.At is { } at && time >= at && time < at + KeyTerms.ShowSeconds).Select(x => (x.Term, time - x.At!.Value));
+        TermTimes().Where(x => x.At is { } at && time >= at && time < at + KeyTerms.Seconds(x.Term)).Select(x => (x.Term, time - x.At!.Value));
 
     /// <summary>
     /// When a scene's voice starts, in seconds from the scene's start: below 0 for a J-cut (over the scene before),

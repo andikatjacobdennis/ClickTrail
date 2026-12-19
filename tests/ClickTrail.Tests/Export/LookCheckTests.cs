@@ -69,6 +69,41 @@ public sealed class LookCheckTests
     }
 
     [Fact]
+    public void Marked_code_lines_read_for_everyone()
+    {
+        // Keywords, comments, numbers, strings and line numbers on a highlighted line, on a line marked beside the
+        // memory, and on terminal lines in focus: each one 4.5 : 1 or better against the tint it sits on.
+        // Long enough that the text is drawn at an everyday size (large text needs only 3 : 1).
+        var code = Code("using System;\n\nclass Program\n{\n    // the total of 1 to 10\n    static int Total(int last)\n    {\n        int total = 0; // starts at zero\n        for (int i = 1; i <= last; i++) total += i;\n        return total;\n    }\n\n    static void Main() => Console.WriteLine($\"{Total(10)} in all\");\n"
+            + string.Concat(Enumerable.Range(1, 12).Select(i => $"    static int Twice{i}(int x) => x * 2; // doubles\n")) + "}");
+        code.HighlightLines = new() { 5, 6, 8, 9, 10, 13, 20 };
+        var memoryCode = "int a = 1; // a number\nvar p = new Person(\"Ann\");\nobject o = p;\n" + string.Concat(Enumerable.Range(1, 14).Select(i => $"int b{i} = a * {i}; // more\n"));
+        var memory = new Scene
+        {
+            Kind = SceneKind.Memory, Title = "Memory", Language = "csharp", Seconds = 4,
+            Code = memoryCode,
+            Steps =
+            {
+                new SceneStep { CodeLine = 1, Stack = new() { new MemoryFrame { Name = "Main", Variables = { new MemoryCell { Name = "a", Type = "int", Value = "1" } } } } },
+                new SceneStep
+                {
+                    CodeLine = 2,
+                    Stack = new() { new MemoryFrame { Name = "Main", Variables = { new MemoryCell { Name = "a", Type = "int", Value = "1" }, new MemoryCell { Name = "p", Type = "Person", Ref = "p1" } } } },
+                    Heap = new() { new HeapObject { Id = "p1", Type = "Person", Fields = { new MemoryCell { Name = "Age", Type = "int", Value = "30" } } } },
+                },
+            },
+        };
+        var terminal = new Scene
+        {
+            Kind = SceneKind.Terminal, Title = "Terminal", Seconds = 4,
+            Steps = { new SceneStep { Command = "dotnet run", Output = Enumerable.Range(1, 24).Select(i => $"line {i}: 55 in all").ToList() } },
+        };
+        terminal.Focus.Add(new LineFocus { Step = 1, Lines = "20-21" });
+        var found = Check(Video(code, memory, terminal));
+        Assert.DoesNotContain(found, p => p.Kind == "contrast");
+    }
+
+    [Fact]
     public void Text_too_small_for_a_phone_is_named_with_its_size()
     {
         var found = Check(Video(Code(string.Join("\n", Enumerable.Range(1, 70).Select(i => $"int value{i} = {i} * 2;")))));

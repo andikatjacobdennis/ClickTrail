@@ -73,7 +73,7 @@
       "description": "How the video is coded. Off unless given: H.264 at a bit rate set for sharp screen text.",
       "properties": {
         "codec": { "enum": ["h264", "hevc"], "default": "h264", "description": "h264 plays everywhere; hevc gives about the same picture in a smaller file (H.264 is used, with a note, on a computer without an HEVC encoder)." },
-        "quality": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Code to this quality instead of a set bit rate: each part of the video gets the bits it needs." }
+        "quality": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The quality the video is coded to (90 unless set): each part of the video gets the bits it needs, and still frames stay still." }
       }
     },
     "links": {
@@ -431,6 +431,7 @@
               "outputFile": { "type": "string", "description": "A text file of what the command printed (colour codes are taken out)." },
               "stack": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/memoryFrame" }, "description": "Left out: the stack stays as the step before left it." },
               "heap": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/heapObject" }, "description": "Left out: the heap stays as the step before left it." },
+              "statics": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/memoryCell" }, "description": "Static fields, in a box of their own above the stack: they belong to the type, outlive every frame and keep what they point at alive. Left out: as the step before left them." },
               "codeLine": { "type": "integer", "minimum": 1, "description": "The line of code just run, marked beside the diagram." },
               "note": { "type": "string", "maxLength": 120 },
               "at": { "$ref": "#/$defs/moment" }
@@ -439,12 +440,12 @@
         },
         "focus": {
           "type": "array",
-          "description": "Terminal scenes: lines marked (a tint, an outline and a bar) and brought closer. It lasts until the next focus or the next command.",
+          "description": "Terminal scenes: lines marked (a tint, an outline and a bar) and brought closer. It lasts until the next focus or the next command. Code scenes: lines of the code marked, and the camera moves in on them, then straight on to the next focus; focus N comes with sentence N + 1 unless \"at\" is given.",
           "items": {
             "type": "object",
             "properties": {
-              "step": { "type": "integer", "minimum": 1, "default": 1 },
-              "lines": { "type": "string", "description": "\"2\" or \"1-3\", counting the step's output from 1; 0 is the command line." },
+              "step": { "type": "integer", "minimum": 1, "default": 1, "description": "Terminal scenes: the step whose lines are meant." },
+              "lines": { "type": "string", "description": "Terminal scenes: \"2\" or \"1-3\", counting the step's output from 1; 0 is the command line. Code scenes: the code's lines, \"4\" or \"4-6\" (needed)." },
               "at": { "$ref": "#/$defs/moment" },
               "end": { "type": "number", "minimum": 0 },
               "zoom": { "type": "boolean", "default": true }

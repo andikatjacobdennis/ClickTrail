@@ -94,6 +94,11 @@ public sealed class SceneStep
     public List<MemoryFrame>? Stack { get; set; }
     /// <summary>Memory: the objects on the heap after this step; left out, the heap is as the step before left it.</summary>
     public List<HeapObject>? Heap { get; set; }
+    /// <summary>
+    /// Memory: static fields after this step. They belong to the type, not to a method, so they outlive every frame and
+    /// keep what they point at alive, as stack variables do. Left out, they are as the step before left them.
+    /// </summary>
+    public List<MemoryCell>? Statics { get; set; }
     /// <summary>Memory: the line of the scene's code (1 = first) this step has just run, marked in the code beside the diagram.</summary>
     public int? CodeLine { get; set; }
     /// <summary>Memory: a few words under the diagram while the step shows ("Boxing: the int is copied to the heap").</summary>
@@ -175,12 +180,15 @@ public sealed class KeyTerm
     public string? Say { get; set; }
 }
 
-/// <summary>Terminal scenes: output lines marked (and brought closer) while the voice explains them.</summary>
+/// <summary>Terminal and code scenes: lines marked (and brought closer) while the voice explains them.</summary>
 public sealed class LineFocus
 {
-    /// <summary>The step (1 = first) whose lines are meant.</summary>
+    /// <summary>Terminal scenes: the step (1 = first) whose lines are meant. Not used in code scenes.</summary>
     public int Step { get; set; } = 1;
-    /// <summary>Which of its lines: "2" or "1-3" (0 is the command line); all its output when left out.</summary>
+    /// <summary>
+    /// Terminal scenes: which of the step's lines, "2" or "1-3" (0 is the command line); all its output when left out.
+    /// Code scenes: which lines of the code, "4" or "4-6" (needed).
+    /// </summary>
     public string? Lines { get; set; }
     /// <summary>When it starts; just after the lines appear when left out.</summary>
     public Moment? At { get; set; }
@@ -395,6 +403,26 @@ public sealed class LessonSchedule
                 return new LessonSchedule(steps, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(),
                     steps.Count == 0 ? 0 : steps[^1] + 1.2);
             }
+            case SceneKind.Code when s.Focus.Count > 0 && s.Before is null:
+            {
+                // Lines of the code marked, and brought closer, one span after another. Without "at", focus N comes with
+                // sentence N + 1 (the first sentence shows the whole code), or 2.5 s after the one before.
+                int count = CompositionTimeline.CodeLines(s).Length;
+                var focus = new List<(int From, int To, double Start, double? End, bool Zoom)>();
+                for (int k = 0; k < s.Focus.Count; k++)
+                {
+                    var f = s.Focus[k];
+                    if (string.IsNullOrWhiteSpace(f.Lines) || f.Range(count) is not var (from, to) || from < 1 || to > count) continue;
+                    double start = Time(f.At, words)
+                        ?? (k + 1 < sentences.Count ? sentences[k + 1] : focus.Count > 0 ? focus[^1].Start + 2.5 : Math.Max(0.6, voice + 1.5));
+                    focus.Add((from - 1, to - 1, start, f.End, f.Zoom));
+                }
+                focus.Sort((a, b) => a.Start.CompareTo(b.Start));
+                var spans = focus.Select((f, i) => new FocusSpan(f.From, f.To, f.Start,
+                    f.End ?? (i + 1 < focus.Count ? focus[i + 1].Start : double.PositiveInfinity), f.Zoom)).ToList();
+                double last = spans.Select(f => double.IsPositiveInfinity(f.End) ? f.Start + 2 : f.End).DefaultIfEmpty(0).Max();
+                return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), spans, null, Array.Empty<double>(), last);
+            }
             case SceneKind.Code when s.Before is { } before:
             {
                 // Spot the bug: the change waits until the viewer has had time to think, after the words.
@@ -536,17 +564,22 @@ public sealed class LessonSchedule
 /// <summary>A memory diagram's state at a step: the stack and heap as they stand, carried on from the steps before.</summary>
 public sealed record MemoryState(IReadOnlyList<MemoryFrame> Stack, IReadOnlyList<HeapObject> Heap)
 {
+    /// <summary>The static fields: drawn apart from the stack, at the top of its column.</summary>
+    public IReadOnlyList<MemoryCell> Statics { get; init; } = Array.Empty<MemoryCell>();
+
     /// <summary>The state after each step of a memory scene: a step that leaves out the stack or heap keeps it as it was.</summary>
     public static IReadOnlyList<MemoryState> Of(Scene s)
     {
         var states = new List<MemoryState>();
         IReadOnlyList<MemoryFrame> stack = Array.Empty<MemoryFrame>();
         IReadOnlyList<HeapObject> heap = Array.Empty<HeapObject>();
+        IReadOnlyList<MemoryCell> statics = Array.Empty<MemoryCell>();
         foreach (var step in s.Steps)
         {
             stack = step.Stack ?? stack;
             heap = step.Heap ?? heap;
-            states.Add(new MemoryState(stack, heap));
+            statics = step.Statics ?? statics;
+            states.Add(new MemoryState(stack, heap) { Statics = statics });
         }
         return states;
     }
@@ -562,7 +595,20 @@ public sealed record MemoryState(IReadOnlyList<MemoryFrame> Stack, IReadOnlyList
 /// </summary>
 public static class KeyTerms
 {
+    /// <summary>The shortest time a label shows: enough for a term and a meaning of a few words.</summary>
     public const double ShowSeconds = 2.5;
+    /// <summary>The longest: a meaning of 80 characters (about fourteen words).</summary>
+    public const double LongestSeconds = 5;
+
+    /// <summary>
+    /// How long a term's label shows: a second to notice it, then time to read its words at about three and a half a
+    /// second (2.5 s for a term and a few words, up to 5 s for the longest meaning).
+    /// </summary>
+    public static double Seconds(KeyTerm term)
+    {
+        int words = $"{term.Term} {term.Meaning}".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        return Math.Clamp(1 + words / 3.5, ShowSeconds, LongestSeconds);
+    }
 
     /// <summary>The glossary for the description: each term and what it means, in the order they are first said.</summary>
     public static string Glossary(IEnumerable<(KeyTerm Term, double? At)> terms)
