@@ -163,6 +163,32 @@ public sealed class HandMotionTests : IDisposable
     }
 
     [Fact]
+    public void The_click_sound_is_soft_under_the_voice_and_follows_the_click_volume()
+    {
+        var c = new VideoComposition { Scenes = { Screen(new Overlay { Type = OverlayType.Pointer, Start = 0.5, X = 100, Y = 100, ToX = 1100, ToY = 600, Click = PointerClick.Left }) } };
+        int Loudest(VideoComposition comp) => CompositionSound.Mix(new CompositionTimeline(comp), new Dictionary<int, PcmAudio>(), null).Max(x => Math.Abs((int)x));
+
+        // About as loud as a typed key, far under speech (brought to a 23,000 peak).
+        int soft = Loudest(c);
+        Assert.InRange(soft, 1500, 3200);
+        Assert.InRange(SoundTrack.Key(0).Max(Math.Abs), 1500, 4500);
+
+        c.Voice.ClickVolume = 0.5;
+        Assert.InRange(Loudest(c), soft * 0.45, soft * 0.55);
+        c.Voice.ClickVolume = 0;
+        Assert.Equal(0, Loudest(c));
+        c.Voice.ClickVolume = 1.5;
+        Assert.Contains(c.Validate(), p => p.Contains("voice.clickVolume"));
+    }
+
+    [Fact]
+    public void Screens_have_small_rounded_corners_that_do_not_cut_off_a_windows_corner_buttons()
+    {
+        Assert.Equal(6, new CanvasLayer().CornerRadius);
+        foreach (var t in VideoTemplates.BuiltIn) Assert.True(t.Canvas.CornerRadius <= 6, t.Id);
+    }
+
+    [Fact]
     public void A_click_that_gives_the_screen_after_it_changes_the_picture_as_the_button_comes_up()
     {
         var pointer = new Overlay { Type = OverlayType.Pointer, Start = 0.5, ToX = 700, ToY = 300, Click = PointerClick.Left, Image = "menu-open.png" };

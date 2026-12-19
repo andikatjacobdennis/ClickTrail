@@ -123,7 +123,7 @@ public static class VideoTemplates
             Id = "modern", Name = "Modern",
             Description = "Deep navy with soft violet glows. Titles arrive word by word, captions light up each word as it is said, quiet whooshes, and an end screen with room for end-screen links.",
             Canvas = new CanvasLayer { Background = "#0B1020", Background2 = "#060912", Backdrop = Backdrop.Mesh, CardLayout = CardLayout.Left, CardAnimation = CardAnimation.Words,
-                                       CaptionStyle = CaptionStyle.Pill, Captions = true, CaptionWords = true, CornerRadius = 22, TransitionSeconds = 0.6 },
+                                       CaptionStyle = CaptionStyle.Pill, Captions = true, CaptionWords = true, TransitionSeconds = 0.6 },
             Brand = new BrandLayer { Accent = "#8B7CFF" },
             Voice = new VoiceLayer { Effects = true },
             Intro = new TemplateCard { Title = "{title}", Subtitle = "{series}", Seconds = 3 },

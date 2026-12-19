@@ -23,6 +23,7 @@
         "recordings": { "type": "string", "description": "A folder of your own narration: scene-01.m4a, scene-02.wav, … replace the computer voice for those scenes." },
         "loudness": { "type": "boolean", "default": true, "description": "Bring every scene's speech to the same level and the whole sound to the loudness video sites expect. false: your own recordings are used at the level they were made (for finished voice files)." },
         "clickSounds": { "type": "boolean", "default": true },
+        "clickVolume": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "How loud the click sound is: 0 silent, 1 a soft click well under the voice." },
         "effects": { "type": "boolean", "default": false, "description": "Quiet sound effects: a whoosh with each slide, zoom or wipe, a pop as a call-out, text, key caps or picture appears." },
         "pronounce": { "type": "object", "additionalProperties": { "type": "string" }, "description": "How words are said, e.g. { \"Ajdcode\": \"A J D code\" }; subtitles keep the written words." }
       }
@@ -71,7 +72,7 @@
         "captionStyle": { "enum": ["bar", "pill", "minimal"] },
         "transitionSeconds": { "type": "number", "minimum": 0.1, "maximum": 3, "default": 0.5 },
         "padding": { "type": "number", "minimum": 0, "maximum": 0.3, "default": 0.06 },
-        "cornerRadius": { "type": "number", "default": 18 },
+        "cornerRadius": { "type": "number", "minimum": 0, "maximum": 60, "default": 6, "description": "Rounded corners of the screen, in pixels at 1080 lines. A deeper curve cuts off what sits in a window's corners." },
         "shadow": { "type": "boolean", "default": true },
         "progressBar": { "type": "boolean", "default": true },
         "codeWindow": { "enum": ["dark", "plain"], "default": "dark", "description": "plain: a light editor page with a menu and status bar, no colours." },

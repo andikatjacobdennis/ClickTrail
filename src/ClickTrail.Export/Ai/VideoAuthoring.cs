@@ -107,7 +107,7 @@ public static class VideoAuthoring
               false: each pointer overlay appears, slides straight to its target and disappears at its "end"),
               motionBlur (true by default: a soft blur behind the pointer while it moves fast), backdrop
               ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots).
-            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, effects
+            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
               (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default).
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV), volume (0 to 1), duck (lower it under the voice).

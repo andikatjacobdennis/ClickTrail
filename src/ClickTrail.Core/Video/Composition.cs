@@ -141,6 +141,8 @@ public sealed class VideoComposition
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
         if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
+        if (Voice.ClickVolume is < 0 or > 1) yield return "\"voice.clickVolume\" must be between 0 and 1.";
+        if (Canvas.CornerRadius is < 0 or > 60) yield return "\"canvas.cornerRadius\" must be 0 to 60 pixels.";
         if (Canvas.CardLayout == CardLayout.EndScreen)
             yield return "\"canvas.cardLayout\" cannot be \"end-screen\": give \"layout\": \"end-screen\" to the closing card only.";
         if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
@@ -315,8 +317,11 @@ public sealed class CanvasLayer
     public double TransitionSeconds { get; set; } = 0.5;
     /// <summary>Space around the screen as a share of the frame (0 = edge to edge, 0.06 = a framed, "floating" screen).</summary>
     public double Padding { get; set; } = 0.06;
-    /// <summary>Rounded corners of the screen (pixels at 1080 lines).</summary>
-    public double CornerRadius { get; set; } = 18;
+    /// <summary>
+    /// Rounded corners of the screen (pixels at 1080 lines). Kept small: a deeper curve cuts off what sits in a window's
+    /// corners, such as its icon and its close button.
+    /// </summary>
+    public double CornerRadius { get; set; } = 6;
     public bool Shadow { get; set; } = true;
     /// <summary>A thin progress bar along the bottom showing how far the video is.</summary>
     public bool ProgressBar { get; set; } = true;
@@ -376,6 +381,8 @@ public sealed class VoiceLayer
     public bool Loudness { get; set; } = true;
     /// <summary>A soft click sound with each click ripple.</summary>
     public bool ClickSounds { get; set; } = true;
+    /// <summary>How loud the click sound is, from 0 (silent) to 1 (a soft click, well under the voice).</summary>
+    public double ClickVolume { get; set; } = 1;
     /// <summary>
     /// Quiet sound effects, as edited videos have: a soft whoosh as a scene slides, zooms or wipes in, and a light pop
     /// as a call-out, text, key caps or a picture appears.

@@ -229,17 +229,22 @@ public static class SoundTrack
         return s;
     }
 
-    /// <summary>A soft mouse-click sound: two short decaying tones (made here, no sound files).</summary>
-    public static float[] Click()
+    /// <summary>
+    /// A soft mouse-click sound: the press and the release, two short decaying tones (made here, no sound files). At
+    /// <paramref name="volume"/> 1 it peaks near 2,400, about as loud as a typed key and well under the voice (speech
+    /// peaks near 23,000), and its tones are low enough not to sound sharp.
+    /// </summary>
+    public static float[] Click(double volume = 1)
     {
         int n = SampleRate * 45 / 1000;
         var s = new float[n];
+        double level = 2400 * Math.Clamp(volume, 0, 1);
         for (int i = 0; i < n; i++)
         {
             double t = i / (double)SampleRate;
-            double env = Math.Exp(-t * 160);
-            double second = i > SampleRate * 18 / 1000 ? Math.Exp(-(t - 0.018) * 200) : 0;
-            s[i] = (float)(9000 * (env * Math.Sin(2 * Math.PI * 2100 * t) + 0.7 * second * Math.Sin(2 * Math.PI * 1500 * t)));
+            double env = Math.Exp(-t * 180);
+            double second = i > SampleRate * 18 / 1000 ? Math.Exp(-(t - 0.018) * 220) : 0;
+            s[i] = (float)(level * (env * Math.Sin(2 * Math.PI * 1300 * t) + 0.6 * second * Math.Sin(2 * Math.PI * 950 * t)));
         }
         return s;
     }
@@ -318,7 +323,7 @@ public static class CompositionSound
                 foreach (var (when, effect) in EffectTimes(timeline, i))
                     Add(effect == SoundEffect.Whoosh ? Made("whoosh", () => Whoosh(rate)) : Made("pop", () => Pop(rate)), Math.Max(0, start + when));
             if (!c.Voice.ClickSounds) continue;
-            foreach (var when in timeline.ClickTimes(i)) Add(Made("click", SoundTrack.Click), start + when);
+            foreach (var when in timeline.ClickTimes(i)) Add(Made("click", () => SoundTrack.Click(c.Voice.ClickVolume)), start + when);
         }
         if (music is { Samples.Length: > 0 } m && c.Music is { } layer)
         {
