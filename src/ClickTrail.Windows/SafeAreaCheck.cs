@@ -48,7 +48,7 @@ internal static class SafeAreaCheck
         {
             double start = timeline.Starts[i], length = timeline.Lengths[i];
             // Once the transition is over, in the middle, and at the end (when every point has arrived).
-            foreach (double local in new[] { Math.Min(length / 2, c.Canvas.TransitionSeconds + 0.2), length / 2, Math.Max(0, length - 0.1) })
+            foreach (double local in new[] { Math.Min(length / 2, timeline.TransitionLength(i) + 0.2), length / 2, Math.Max(0, length - 0.1) })
             {
                 int frame = Math.Min(timeline.FrameCount - 1, (int)Math.Floor((start + local) * fps));
                 renderer.RenderAsync(frame).GetAwaiter().GetResult();

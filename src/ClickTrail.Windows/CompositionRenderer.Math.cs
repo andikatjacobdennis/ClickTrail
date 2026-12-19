@@ -334,21 +334,29 @@ public sealed partial class CompositionRenderer
         double noteWidth = notes.Any(n => n is not null) ? notes.Where(n => n is not null).Max(n => n!.Width) + 1.0 * em : 0;
         double gap = 0.6 * em;
         double width = numberWidth + block + noteWidth;
-        double height = m.Lines.Sum(l => l.Ascent + l.Descent) + gap * (m.Lines.Count - 1);
+        // After the duster wipes the whole board, the working starts again from the top: each wipe begins a page.
+        var wipes = lesson?.Wipes ?? Array.Empty<(double At, int[]? Lines)>();
+        var page = new int[m.Lines.Count];
+        for (int k = 0; k < m.Lines.Count; k++) page[k] = wipes.Count(w => w.Lines is null && w.At <= times[k]);
+        var xs = new double[m.Lines.Count];
+        var bases = new double[m.Lines.Count];
+        double height = 0;
+        {
+            double y = 0;
+            for (int k = 0; k < m.Lines.Count; k++)
+            {
+                if (k > 0 && page[k] != page[k - 1]) y = 0;
+                var l = m.Lines[k];
+                xs[k] = numberWidth + (l.RelationX is { } r ? align - r : (block - l.Width) / 2);
+                bases[k] = y + l.Ascent;
+                y += l.Ascent + l.Descent;
+                height = Math.Max(height, y);
+                y += gap;
+            }
+        }
         double scale = Math.Min(1, Math.Min(area.Width * 0.94 / Math.Max(1, width), area.Height * 0.92 / Math.Max(1, height)));
         double x0 = area.X + (area.Width - width * scale) / 2, y0 = area.Y + (area.Height - height * scale) / 2;
         dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, x0, y0));
-
-        var xs = new double[m.Lines.Count];
-        var bases = new double[m.Lines.Count];
-        double y = 0;
-        for (int k = 0; k < m.Lines.Count; k++)
-        {
-            var l = m.Lines[k];
-            xs[k] = numberWidth + (l.RelationX is { } r ? align - r : (block - l.Width) / 2);
-            bases[k] = y + l.Ascent;
-            y += l.Ascent + l.Descent + gap;
-        }
 
         Color Fit(Color c) => Readable(c, 3, surface, ink);
         var accent = Fit(Accent);
@@ -441,6 +449,14 @@ public sealed partial class CompositionRenderer
             bool written = how is not null && k < writing.Count;
             double appear = written ? (local >= times[k] ? 1 : 0) : VideoPlan.Ease(Math.Clamp((local - times[k]) / 0.45, 0, 1));
             if (appear <= 0) continue;
+            // Wiped by the duster: gone but for a faint smudge, or going now where it has passed.
+            var (erased, wiping) = Erasure(k);
+            if (erased)
+            {
+                Smudge(k);
+                continue;
+            }
+            if (wiping is not null) dc.PushClip(wiping);
             double rise = written ? 0 : (1 - appear) * 0.25 * em;
             dc.PushTransform(new TranslateTransform(xs[k], bases[k] + rise));
 
@@ -472,7 +488,7 @@ public sealed partial class CompositionRenderer
             }
 
             // Parts that came from the line before stay hidden here until they have arrived.
-            var moving = k > 0 ? Moving(k) : null;
+            var moving = k > 0 && page[k] == page[k - 1] && !ErasedAt(k - 1, times[k]) ? Moving(k) : null;
             double travel = k > 0 ? VideoPlan.Ease(Math.Clamp((local - times[k]) / 0.8, 0, 1)) : 1;
             int count = line.Ink.Count;
             Rect? typedTo = null;
@@ -578,6 +594,7 @@ public sealed partial class CompositionRenderer
                 dc.Pop();
             }
             dc.Pop();
+            if (wiping is not null) dc.Pop();
 
             // Named parts travelling from the line before to their place on this one.
             if (moving is not null && travel < 1 && local >= times[k])
@@ -594,7 +611,58 @@ public sealed partial class CompositionRenderer
                 }
             }
         }
+        // The duster and its dust over the working while it wipes.
+        foreach (var w in wipes)
+        {
+            double since = local - w.At, span = CompositionTimeline.WipeSeconds * 0.9;
+            if (since < -0.2 || since > span + 0.5) continue;
+            var wa = WipeArea(w);
+            if (wa.IsEmpty) continue;
+            double size = DusterSize(wa), done = Math.Clamp(since / span, 0, 1);
+            var dust = board == "whiteboard" ? Color.FromRgb(0xB8, 0xBE, 0xC6) : Color.FromRgb(0xF4, 0xF1, 0xE6);
+            DrawDust(dc, wa, size, w.At, span, local, dust, index * 13 + (int)(w.At * 10));
+            int sweeps = Sweeps(wa, size), sweep = (int)Math.Min(sweeps - 1, done * sweeps);
+            double lift = Math.Clamp(since < 0 ? 1 + since / 0.2 : 1 - (since - span) / 0.5, 0, 1);
+            DrawDuster(dc, DusterAt(wa, size, done), size, board != "whiteboard", sweep % 2 == 0 ? 6 : -6, lift);
+        }
         dc.Pop();
+
+        // A wipe covers the lines written before it: those it lists, or all of them.
+        bool Covers((double At, int[]? Lines) w, int k) => times[k] < w.At && (w.Lines is null || w.Lines.Contains(k));
+        bool ErasedAt(int k, double when) => wipes.Any(w => Covers(w, k) && when >= w.At + CompositionTimeline.WipeSeconds * 0.9);
+        double DusterSize(Rect wa) => Math.Min(1.3 * em, Math.Max(0.8 * em, wa.Height / 1.6));
+        Rect WipeArea((double At, int[]? Lines) w)
+        {
+            var r = Rect.Empty;
+            for (int k = 0; k < m.Lines.Count; k++)
+                if (Covers(w, k) && !ErasedAt(k, w.At))
+                    r.Union(new Rect(-0.3 * em, bases[k] - m.Lines[k].Ascent - 0.25 * em, width + 0.6 * em, m.Lines[k].Ascent + m.Lines[k].Descent + 0.5 * em));
+            return r;
+        }
+        (bool Erased, Geometry? Wiping) Erasure(int k)
+        {
+            foreach (var w in wipes)
+            {
+                if (!Covers(w, k) || local < w.At) continue;
+                double since = local - w.At, span = CompositionTimeline.WipeSeconds * 0.9;
+                if (since >= span) return (true, null);
+                var wa = WipeArea(w);
+                var keep = Geometry.Combine(new RectangleGeometry(new Rect(-1e5, -1e5, 2e5, 2e5)), Wiped(wa, DusterSize(wa), since / span), GeometryCombineMode.Exclude, null);
+                keep.Freeze();
+                return (false, keep);
+            }
+            return (false, null);
+        }
+        // What a duster leaves: the faintest trace of the writing, smeared sideways.
+        void Smudge(int k)
+        {
+            foreach (var dx in new[] { -0.12 * em, 0.1 * em })
+            {
+                dc.PushTransform(new TranslateTransform(xs[k] + dx, bases[k]));
+                foreach (var mark in m.Lines[k].Ink) Mark(mark, 0.07);
+                dc.Pop();
+            }
+        }
 
         int Newest(string name)
         {

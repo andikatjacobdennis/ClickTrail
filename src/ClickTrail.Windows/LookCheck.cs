@@ -177,7 +177,7 @@ internal static class LookCheck
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             double start = t.Starts[i], length = t.Lengths[i];
-            foreach (double local in new[] { Math.Min(length / 2, c.Canvas.TransitionSeconds + 0.2), length / 2, Math.Max(0, length - 0.15) })
+            foreach (double local in new[] { Math.Min(length / 2, t.TransitionLength(i) + 0.2), length / 2, Math.Max(0, length - 0.15) })
                 list.Add((i, start + local));
             foreach (var mark in t.Countdowns(i)) list.Add((i, start + Math.Clamp(mark.Start + 1.5, 0, Math.Max(0, length - 0.15))));
             foreach (var o in c.Scenes[i].Overlays)

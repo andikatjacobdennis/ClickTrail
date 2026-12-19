@@ -398,6 +398,12 @@ public static class CompositionSound
                 {
                     // The whoosh goes with the transition, as seen; a pop goes with its overlay, in the action.
                     if (effect == SoundEffect.Whoosh) Add(Made("whoosh", () => Whoosh(rate)), Math.Max(0, start + when));
+                    else if (effect == SoundEffect.RubIn)
+                        Add(Made("rub:" + timeline.TransitionLength(i), () => Rub(rate, timeline.TransitionLength(i))), start);
+                    else if (effect == SoundEffect.Rub)
+                    {
+                        if (Heard(Seen(when))) Add(Made("rub:" + CompositionTimeline.WipeSeconds, () => Rub(rate, CompositionTimeline.WipeSeconds)), Math.Max(0, Seen(when)));
+                    }
                     else if (Heard(Seen(when))) Add(Made("pop", () => Pop(rate)), Math.Max(0, Seen(when)), follow ? pan : 0);
                 }
             foreach (var placed in scene.Sounds)
@@ -574,7 +580,8 @@ public static class CompositionSound
         });
     }
 
-    public enum SoundEffect { Whoosh, Pop }
+    /// <summary>Rub: a duster wiping lines of a maths scene; RubIn: a duster wiping the board as the scene comes in.</summary>
+    public enum SoundEffect { Whoosh, Pop, Rub, RubIn }
 
     /// <summary>
     /// When a scene's sound effects play (seconds into the scene): a whoosh whose loudest moment meets the middle of a
@@ -590,6 +597,10 @@ public static class CompositionSound
         var s = c.Scenes[scene];
         if (scene > 0 && s.Transition is TransitionKind.Slide or TransitionKind.Zoom or TransitionKind.Wipe)
             yield return (c.Canvas.TransitionSeconds / 2 - WhooshPeak, SoundEffect.Whoosh, 0);
+        // A duster rubs the board: as the scene comes in, and at each wipe of a maths scene.
+        if (scene > 0 && s.Transition == TransitionKind.Duster) yield return (0, SoundEffect.RubIn, 0);
+        if (timeline.Lesson(scene) is { } lesson)
+            foreach (var wipe in lesson.Wipes) yield return (wipe.At, SoundEffect.Rub, 0);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Callout or OverlayType.Text or OverlayType.Keys or OverlayType.Image).OrderBy(o => o.Start))
             yield return (o.Start, SoundEffect.Pop, o.Type == OverlayType.Image ? timeline.PanOf(scene, o.X, share: true) : timeline.PanOf(scene, o.X + (o.Width ?? 0) / 2));
     }
@@ -615,6 +626,31 @@ public static class CompositionSound
             low += a * (noise - low);
             band += b * (low - band);
             samples[k] = (float)((low - band) * envelope * 9000);   // about 10 dB under the voice
+        }
+        return samples;
+    }
+
+    /// <summary>
+    /// A duster rubbing a board for <paramref name="seconds"/>: a soft scrub of noise that rises and falls with each
+    /// stroke of the arm, easing in and out so it starts and ends without a click.
+    /// </summary>
+    public static float[] Rub(int rate, double seconds)
+    {
+        int n = (int)(rate * seconds);
+        var samples = new float[n];
+        var random = new Random(29);
+        double low = 0, band = 0;
+        double a = 1 - Math.Exp(-2 * Math.PI * 2600.0 / rate), b = 1 - Math.Exp(-2 * Math.PI * 700.0 / rate);
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate;
+            double edge = Math.Min(1, Math.Min(t / 0.08, (seconds - t) / 0.15));
+            // About three strokes a second, each a little different.
+            double strokes = 0.55 + 0.45 * Math.Abs(Math.Sin(Math.PI * t * 3.1 + 0.4 * Math.Sin(t * 7.3)));
+            double noise = random.NextDouble() * 2 - 1;
+            low += a * (noise - low);
+            band += b * (low - band);
+            samples[k] = (float)((low - band) * Math.Max(0, edge) * strokes * 5200);
         }
         return samples;
     }

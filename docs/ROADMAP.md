@@ -972,10 +972,11 @@ build on item 405.
      waxy crayon in streaks, each with its tool in the hand (`write: "chalk" | "brush" | "crayon"`)
 584. ✅ A chalkboard or whiteboard behind the working, in its frame, with the ink chosen to read on it (`board`)
 585. ⬜ The same writing and looks for diagrams, arrows, labels and the draw overlay, not only for formulae
-586. ⬜ A duster that wipes the board: a cloth (a felt eraser on a whiteboard) sweeps across, the writing in its path
+586. ✅ A duster that wipes the board: a cloth (a felt eraser on a whiteboard) sweeps across, the writing in its path
      goes, faint smudges stay and a puff of chalk dust rises; between scenes, or to clear chosen lines
-587. ⬜ Smoke: soft layers that drift over the stage or a part of it, with amount, colour, wind and speed; the same on
-     every render
+     (`"transition": "duster"`, a maths scene's `wipes`; with a rubbing sound)
+587. ✅ Smoke: soft layers that drift over the stage or a part of it, with amount, colour, wind and speed; the same on
+     every render (an overlay `"type": "smoke"`: a narrow area makes a plume)
 588. ⬜ Chalk dust that falls as the stick writes, and the tap and scratch of chalk or a marker on the board
 589. ⬜ Working that stays on the board from one scene to the next, so a long derivation fills the board as a
      teacher's would, until the duster clears it

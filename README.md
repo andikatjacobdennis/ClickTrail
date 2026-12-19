@@ -285,7 +285,9 @@ and any AI assistant can write them for it.
   its colour and its own underline on every line, moves from one line to the next, and is lit or circled as it is
   said. Proofs number their lines with their reasons. Lines can fade in, be **typed** symbol by symbol with key
   sounds, or be **written by hand** with a marker, chalk, a brush or a crayon, the tool shown in the hand, on the
-  stage or on a **chalkboard** or **whiteboard**.
+  stage or on a **chalkboard** or **whiteboard**. A **duster** wipes chosen lines or the whole board (leaving faint
+  smudges, chalk dust and a rubbing sound), or wipes one scene away to show the next; **smoke** drifts over the stage
+  or rises as a plume from a part of it.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

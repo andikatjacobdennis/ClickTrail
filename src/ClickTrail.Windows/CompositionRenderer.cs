@@ -215,7 +215,7 @@ public sealed partial class CompositionRenderer : IDisposable
             // The presenter's pose decides some screen effects (a shake when something goes wrong).
             PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
-            double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
+            double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
             bool changing = scene > 0 && s.Transition != TransitionKind.Cut && t < 1;
             // A fade or a slide is made from the two scenes each drawn whole on the background, as pictures.
             bool layered = changing && GridPictures && !shaking && s.Transition is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus;
@@ -284,6 +284,9 @@ public sealed partial class CompositionRenderer : IDisposable
                         DrawScene(dc, scene, local);
                         dc.Pop();
                         dc.Pop();
+                        break;
+                    case TransitionKind.Duster:
+                        DrawDusterChange(dc, prev, prevLocal, scene, local, t);
                         break;
                     case TransitionKind.Wipe:
                         // A band of the accent colour sweeps across: the new scene behind it, the old one ahead of it.
@@ -417,7 +420,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var (scene, local) = _timeline.At(time);
         var now = _looks.LookOf(scene);
         var s = C.Scenes[scene];
-        double t = Math.Min(1, local / Math.Max(0.05, C.Canvas.TransitionSeconds));
+        double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
         if (scene > 0 && s.Transition != TransitionKind.Cut && t < 1 && _looks.LookOf(scene - 1) is var before && !ReferenceEquals(before, now))
         {
             double e = VideoPlan.Ease(t);
@@ -566,6 +569,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 break;
         }
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Image)) DrawPicture(dc, index, o, local);
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Smoke)) DrawSmokeOverlay(dc, index, o, local);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Text or OverlayType.Keys))
         {
             double a = _timeline.OverlayOpacity(index, o, local);

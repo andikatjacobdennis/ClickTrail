@@ -304,6 +304,11 @@ public sealed class LessonSchedule
     public IReadOnlyList<double> Steps { get; }
     /// <summary>Maths scenes: when each named part is shown and lit (seconds into the scene).</summary>
     public IReadOnlyList<PartTimes> Parts { get; private init; } = Array.Empty<PartTimes>();
+    /// <summary>
+    /// Maths scenes: when the duster wipes the board (it takes <see cref="CompositionTimeline.WipeSeconds"/>) and the
+    /// lines it wipes (from 0), or null for all the working written before it.
+    /// </summary>
+    public IReadOnlyList<(double At, int[]? Lines)> Wipes { get; private init; } = Array.Empty<(double, int[]?)>();
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -334,13 +339,19 @@ public sealed class LessonSchedule
                 return Terminal(s, words, sentences);
             case SceneKind.Math when s.Math is { Count: > 0 } formulae:
             {
-                // Line N comes with sentence N, as memory steps do; named parts at their words.
+                // Line N comes with sentence N, as memory steps do; named parts at their words. No line is written while
+                // the duster is on the board.
+                var wipes = (s.Wipes ?? new List<BoardWipe>())
+                    .Select(w => (At: Time(w.At, words), Lines: w.Lines?.Select(n => n - 1).ToArray()))
+                    .Where(w => w.At is not null).Select(w => (At: w.At!.Value, w.Lines)).OrderBy(w => w.At).ToList();
                 var lines = new List<double>();
                 for (int k = 0; k < formulae.Count; k++)
                 {
                     double? own = Time(formulae[k].At, words);
                     double at = own ?? (k == 0 ? 0 : k < sentences.Count ? sentences[k] : lines[^1] + 2.5);
                     if (k > 0) at = Math.Max(at, lines[^1] + 0.6);
+                    foreach (var w in wipes)
+                        if (at >= w.At - 0.05 && at < w.At + CompositionTimeline.WipeSeconds + 0.2) at = w.At + CompositionTimeline.WipeSeconds + 0.2;
                     lines.Add(at);
                 }
                 var parts = (s.Parts ?? new List<MathPart>()).Select(p =>
@@ -367,7 +378,9 @@ public sealed class LessonSchedule
                 }
                 double last = Math.Max(lines[^1], parts.Select(p => Math.Max(p.Show ?? 0, p.MarkEnd ?? 0)).DefaultIfEmpty(0).Max());
                 if (writing.Count > 0) last = Math.Max(last, writing[^1].Start + writing[^1].Length);
-                return new LessonSchedule(lines, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, keys, last + 1.2) { Parts = parts, Writing = writing };
+                if (wipes.Count > 0) last = Math.Max(last, wipes[^1].At + CompositionTimeline.WipeSeconds);
+                return new LessonSchedule(lines, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, keys, last + 1.2)
+                    { Parts = parts, Writing = writing, Wipes = wipes };
             }
             case SceneKind.Memory:
             {

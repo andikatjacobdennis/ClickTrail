@@ -413,7 +413,7 @@ public static partial class ContentChecks
             var s = c.Scenes[i];
             double start = t.Starts[i];
             double Seen(double action) => start + t.SeenTime(i, action);
-            if (i > 0 && s.Transition != TransitionKind.Cut) spans.Add((start, start + c.Canvas.TransitionSeconds, "the change of scene"));
+            if (i > 0 && s.Transition != TransitionKind.Cut) spans.Add((start, start + t.TransitionLength(i), "the change of scene"));
             foreach (var z in s.Zooms)
             {
                 spans.Add((Seen(Math.Max(0, z.Start)), Seen(Math.Max(0, z.Start)) + z.Ease, "a zoom"));
@@ -440,6 +440,7 @@ public static partial class ContentChecks
                         if (p.Show is { } shown) spans.Add((Seen(shown), Seen(shown) + 0.5, "a part of the formula"));
                         if (p.Mark is { } marked) spans.Add((Seen(marked), Seen(marked) + 0.5, "a part of the formula being marked"));
                     }
+                    foreach (var w in lesson.Wipes) spans.Add((Seen(w.At), Seen(w.At) + CompositionTimeline.WipeSeconds, "the duster wiping the board"));
                 }
                 foreach (var f in lesson.Focus) spans.Add((Seen(f.Start), Seen(f.Start) + 0.6, "a line being marked"));
                 if (lesson.Diff is { } diff) spans.Add((Seen(diff.ChangeAt), Seen(diff.ChangeAt) + 1.2, "the code change"));

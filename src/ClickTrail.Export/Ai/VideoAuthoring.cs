@@ -120,7 +120,8 @@ public static class VideoAuthoring
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
             - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
-              "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus), and per kind:
+              "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
+              wipes the old board away to show the new scene), and per kind:
               In a card's title (or the video's title, shown on the opening card), *word* is the accent: a slanted
               serif in the accent colour. ==words== get a highlighter stroke behind them. Use one or two marks in a
               title, no more. Chapters, captions and files get the title without the marks. \* is a plain star.
@@ -208,7 +209,10 @@ public static class VideoAuthoring
                 place on the next. parts [{ name, show, mark, markEnd, circle }] show it, light it or circle it at
                 its words. numbered: true numbers the lines as a proof, each note its reason. write: "type" (symbol
                 by symbol, with key sounds), "pen", "chalk", "brush" or "crayon" (written by hand, the tool shown);
-                board: "chalkboard" or "whiteboard" behind it. In JSON write each backslash twice.
+                board: "chalkboard" or "whiteboard" behind it. wipes [{ at, lines }]: a duster wipes those lines,
+                or all the working so far, and later lines start at the top again. In JSON write each backslash twice.
+              - Smoke on any scene: an overlay { "type": "smoke", "start", "size": 0 to 1, and x, y, width, height to
+                keep it to a part of the frame, toX, toY for the way it drifts }; it rises by default.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn
                 orange, are struck through and marked ✗, then close up; the new lines open and type in, blue with a ✓.
                 It happens at changeAt (seconds or { "word": … }), else with the second sentence.

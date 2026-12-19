@@ -398,6 +398,17 @@
         "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
         "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
+        "wipes": {
+          "type": "array",
+          "description": "Maths scenes: a duster wipes the board at a moment, with chalk dust, a rubbing sound and a faint smudge left behind. Without lines it wipes all the working so far, and the lines after it are written from the top again; no line is written while it wipes.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["at"],
+            "properties": {
+              "at": { "$ref": "#/$defs/moment" },
+              "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "The lines to wipe (1 is the first)." }
+            }
+          }
+        },
         "asked": { "type": "string", "maxLength": 40, "description": "Cards: a viewer's question (the title) in a speech bubble, with who asked (an empty string for A viewer). The first of a row starts the chapter Your questions unless one is named." },
         "ticks": { "type": "boolean", "description": "Cards with points: each point is ticked off as it shows, a tick in place of its number." },
         "choices": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "maxLength": 120 }, "description": "Cards: a question with choices, the title being the question. The choices show one after another, marked A, B, C; after the thinking time (countdown, or 4 s) the right one is marked with a tick and the rest dim with a cross." },
@@ -502,7 +513,7 @@
         "description": { "type": "string", "maxLength": 600, "description": "What is on the screen, for viewers who cannot see it: said after the narration on the audio-description sound track (name.described.m4a, and inside the .mp4); the scene waits for it. Also in name.transcript.txt." },
         "translations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The narration in each of the video's \"languages\", by code: { \"fr\": \"Cliquez sur…\" }." },
         "seconds": { "type": "number", "minimum": 0.5, "maximum": 600, "default": 4 },
-        "transition": { "enum": ["fade", "cut", "slide", "zoom", "wipe", "focus"], "description": "focus: the old scene goes soft and the new one comes into focus." },
+        "transition": { "enum": ["fade", "cut", "slide", "zoom", "wipe", "focus", "duster"], "description": "focus: the old scene goes soft and the new one comes into focus. duster: a duster wipes the old board away in sweeps, with chalk dust and a rubbing sound, to show the new scene (at least 1.4 s)." },
         "zooms": {
           "type": "array",
           "items": {
@@ -523,7 +534,7 @@
             "type": "object",
             "required": ["type"],
             "properties": {
-              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw", "countdown"] },
+              "type": { "enum": ["box", "highlight", "arrow", "spotlight", "blur", "text", "callout", "ripple", "pointer", "keys", "image", "typing", "draw", "countdown", "smoke"], "description": "smoke: soft puffs that drift over the frame, or the part of it given by x, y (its centre), width and height as shares of the frame; they rise, or drift toward toX, toY; size is how thick (0 to 1); color its colour. It thickens and thins over a second." },
               "seconds": { "type": "number", "minimum": 1, "maximum": 60, "description": "Countdown: the thinking time. It starts at start, or after the words when start is 0; the scene waits for it." },
               "click": { "enum": ["left", "double", "right"], "description": "Pointer: click on arrival (a press, a ripple and a click sound); with step or image the screen changes to that picture as the button comes up." },
               "cursor": { "enum": ["arrow", "cross", "pen", "beam"], "description": "Pointer and draw: the pointer's look from this overlay on." },
@@ -536,7 +547,7 @@
               "smooth": { "type": "boolean", "default": false, "description": "Draw: a smooth curve through the points." },
               "step": { "type": "integer", "minimum": 1, "description": "Draw: the step whose screenshot shows the finished drawing. Pointer (with click): the step whose screenshot shows the screen after the click." },
               "reveal": { "enum": ["stroke", "stretch", "ink", "none"], "description": "Draw: how the drawing appears (default stroke with a finished picture, ink without one)." },
-              "size": { "type": "number", "minimum": 1, "maximum": 400, "description": "Draw: the brush's width in screenshot pixels." },
+              "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400, "description": "Draw: the brush's width in screenshot pixels (1 or more). Smoke: how thick it is, above 0 and up to 1." },
               "image": { "type": "string", "description": "For image overlays: a picture (PNG, JPEG or SVG); x, y are its centre and width its width, as shares of the frame. Draw: the finished drawing. Pointer (with click): the screen after the click." },
               "start": { "type": "number", "minimum": 0 },
               "end": { "type": "number" },

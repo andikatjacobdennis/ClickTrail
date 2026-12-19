@@ -340,6 +340,8 @@ public sealed class VideoComposition
                 if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
                 if (o.Type == OverlayType.Typing && (o.Width is not > 0 || o.Height is not > 0 || string.IsNullOrEmpty(o.Text) || o.End is null))
                     yield return $"{at}: a typing overlay needs x, y, width, height, the \"text\" typed and an \"end\".";
+                if (o.Type == OverlayType.Smoke && (o.Size is not (null or (> 0 and <= 1)) || o.Width is not (null or (> 0 and <= 1)) || o.Height is not (null or (> 0 and <= 1))))
+                    yield return $"{at}: smoke's \"size\" (how thick, 0 to 1), \"width\" and \"height\" (shares of the frame) must be above 0 and up to 1.";
                 if (o.Type == OverlayType.Image && (string.IsNullOrWhiteSpace(o.Image) || o.Width is not (> 0 and <= 1)))
                     yield return $"{at}: an image overlay needs \"image\" (a PNG or JPEG) and \"width\" as a share of the frame (0 to 1).";
                 if (o.Color is { } c && Colour.Parse(c) is null) yield return $"{at}: \"{c}\" is not a colour like \"#F5C23D\".";
@@ -504,15 +506,24 @@ public sealed class VideoComposition
             }
             if (s.Steps.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Memory))
                 yield return $"{at}: \"steps\" belong to terminal and memory scenes.";
-            if ((s.Math is not null || s.Parts is not null || s.Numbered || s.Write is not null || s.Board is not null) && s.Kind != SceneKind.Math)
-                yield return $"{at}: \"math\", \"parts\", \"numbered\", \"write\" and \"board\" belong to maths scenes (\"kind\": \"math\").";
+            if ((s.Math is not null || s.Parts is not null || s.Numbered || s.Write is not null || s.Board is not null || s.Wipes is not null) && s.Kind != SceneKind.Math)
+                yield return $"{at}: \"math\", \"parts\", \"numbered\", \"write\", \"board\" and \"wipes\" belong to maths scenes (\"kind\": \"math\").";
             if (s.Write is { } write && write is not ("type" or "pen" or "chalk" or "brush" or "crayon"))
                 yield return $"{at}: \"write\" must be \"type\", \"pen\", \"chalk\", \"brush\" or \"crayon\".";
             if (s.Board is { } board && board is not ("chalkboard" or "whiteboard"))
                 yield return $"{at}: \"board\" must be \"chalkboard\" or \"whiteboard\".";
             if (s.Kind == SceneKind.Math && s.Math is { Count: > 0 } formulae)
             {
-                if (formulae.Count > 12) yield return $"{at}: a maths scene shows up to 12 lines: split the working over two scenes.";
+                if (formulae.Count > (s.Wipes is { Count: > 0 } ? 24 : 12))
+                    yield return $"{at}: a maths scene shows up to 12 lines (24 when the board is wiped between them): split the working over two scenes.";
+                for (int w = 0; w < (s.Wipes?.Count ?? 0); w++)
+                {
+                    var wipe = s.Wipes![w];
+                    if (wipe.At is null) yield return $"{at}: wipe {w + 1} needs \"at\": when the duster wipes the board.";
+                    else if (MomentProblem(wipe.At, $"{at}: wipe {w + 1}'s \"at\"") is { } wipeProblem) yield return wipeProblem;
+                    foreach (int line in wipe.Lines ?? new List<int>())
+                        if (line < 1 || line > formulae.Count) yield return $"{at}: wipe {w + 1}: line {line} is not one of the scene's lines (1 to {formulae.Count}).";
+                }
                 var named = new HashSet<string>(StringComparer.Ordinal);
                 for (int k = 0; k < formulae.Count; k++)
                 {
@@ -1052,7 +1063,8 @@ public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, De
 /// How a scene comes in: fade (mixed), cut, slide, zoom, wipe (an accent band), or focus (the old scene goes out of
 /// focus and the new one comes into it, like a camera pulling focus).
 /// </summary>
-public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe, Focus }
+/// <summary>How a scene comes in. Duster: the board before is wiped away by a duster, in sweeps, to show the new scene.</summary>
+public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe, Focus, Duster }
 public enum ZoomTarget { Region, Click }
 /// <summary>
 /// Typing: the text in x, y, width, height is typed in a letter at a time, from start to end, with key sounds. Until
@@ -1061,7 +1073,7 @@ public enum ZoomTarget { Region, Click }
 /// <para>Draw: the hand draws along <see cref="Overlay.Points"/> with the button held, and the drawing appears under
 /// the pen as it goes (see <see cref="RevealKind"/>).</para>
 /// </summary>
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw, Countdown }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw, Countdown, Smoke }
 
 /// <summary>
 /// How a drawn stroke appears. Stroke: the finished picture (<see cref="Overlay.Step"/> or <see cref="Overlay.Image"/>)
@@ -1159,6 +1171,11 @@ public sealed class Scene
     public string? Write { get; set; }
     /// <summary>Maths scenes: a board behind the working: "chalkboard" or "whiteboard".</summary>
     public string? Board { get; set; }
+    /// <summary>
+    /// Maths scenes: when a duster wipes the board, and which lines (1, 2…); without lines, all the working so far,
+    /// and the lines after it are written from the top again.
+    /// </summary>
+    public List<BoardWipe>? Wipes { get; set; }
     /// <summary>
     /// Terminal scenes: each command and what it printed. Memory scenes: the stack and heap after each line of code.
     /// Without "at", step N comes with sentence N of the narration.
@@ -1379,6 +1396,13 @@ public sealed class MathLine
 }
 
 /// <summary>A named part of a maths scene's formulae: hidden until "show", lit from "mark" to "markEnd", or circled.</summary>
+/// <summary>Maths scenes: a duster wipes the board at a moment: the listed lines (1, 2…), or all the working so far.</summary>
+public sealed class BoardWipe
+{
+    public Moment? At { get; set; }
+    public List<int>? Lines { get; set; }
+}
+
 public sealed class MathPart
 {
     public string Name { get; set; } = "";
@@ -1456,6 +1480,15 @@ public static class Colour
 public sealed class CompositionTimeline
 {
     public const double TransitionSeconds = 0.5;
+    /// <summary>The shortest duster transition: time for a few sweeps across the board.</summary>
+    public const double DusterSeconds = 1.4;
+    /// <summary>How long a duster takes to wipe lines of a maths scene.</summary>
+    public const double WipeSeconds = 1.6;
+
+    /// <summary>How long the change into <paramref name="scene"/> takes: a duster takes longer than the video's other transitions.</summary>
+    public double TransitionLength(int scene) => Composition.Scenes[scene].Transition == TransitionKind.Duster
+        ? Math.Max(DusterSeconds, Composition.Canvas.TransitionSeconds)
+        : Composition.Canvas.TransitionSeconds;
     /// <summary>The shortest end screen: video sites show end-screen links over the last 5 to 20 seconds.</summary>
     public const double EndScreenSeconds = 8;
 
