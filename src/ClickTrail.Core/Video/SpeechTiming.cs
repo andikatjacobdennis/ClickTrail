@@ -66,7 +66,8 @@ public static class SpeechTiming
         var spans = voiced is { Count: > 0 } ? voiced.Select(v => (Start: Math.Max(0, v.Start), End: Math.Min(seconds, v.End))).Where(v => v.End > v.Start).ToList() : null;
         if (spans is { Count: 0 }) spans = null;
         // Time a word takes: its syllables, and with no sound to go by, the pause after its punctuation too.
-        var weights = words.Select(w => Syllables(w) + 0.3 + (spans is null ? PauseAfter(w) : 0)).ToArray();
+        // An emoji is shown, not said: it takes almost no time.
+        var weights = words.Select(w => EmojiText.IsEmojiWord(w) ? 0.05 : Syllables(w) + 0.3 + (spans is null ? PauseAfter(w) : 0)).ToArray();
         spans ??= new List<(double Start, double End)> { (0, seconds) };
         // Voice time (seconds of sound, pauses left out) before each pause in the voice.
         var gapAt = new double[spans.Count - 1];

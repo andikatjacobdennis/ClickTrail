@@ -303,9 +303,9 @@ public sealed partial class CompositionRenderer : IDisposable
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
             if (C.Canvas.Captions && C.Canvas.CaptionWords)
             {
-                if (_timeline.CaptionWordsAt(time) is { } words) DrawWordCaption(dc, words, PresenterSpan(scene));
+                if (_timeline.CaptionWordsAt(time) is { } words) DrawWordCaption(dc, words, PresenterSpan(scene), scene);
             }
-            else if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
+            else if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene), scene);
             // A vertical video gets none: video sites draw their own over the bottom of it.
             if (C.Canvas.ProgressBar && _timeline.Duration > 0 && !Vertical)
             {
@@ -750,51 +750,6 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawText(text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
     }
 
-    /// <summary>
-    /// The narration as a caption in the picture: large, plain, widely spaced text, off-white on a calm dark band, at
-    /// most two short lines, centred above the progress bar.
-    /// </summary>
-    private void DrawSubtitle(DrawingContext dc, string caption, (double Left, double Right)? presenter)
-    {
-        // Keep clear of the presenter and the watermark: the caption is centred where it fits, beside them.
-        double padX = 26 * U, padY = 12 * U, size = 34 * U * CaptionScale;
-        double left = 26 * U, right = SafeRight - 26 * U;
-        if (C.Brand.Watermark is { Length: > 0 } mark && WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
-        {
-            double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
-            if (WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
-        }
-        if (presenter is { } span)
-        {
-            if ((span.Left + span.Right) / 2 < _width / 2) left = Math.Max(left, span.Right + 16 * U);
-            else right = Math.Min(right, span.Left - 16 * U);
-        }
-        var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal) : Regular;
-        double widest = Math.Max(_width * 0.3, Math.Min(_width * (Shape == VideoShape.Wide ? 0.66 : 0.8), right - left - padX * 2));
-        FormattedText Caption(double width, int lines) => new(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size,
-            new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE)), 1.0)
-        {
-            MaxTextWidth = width, MaxLineCount = lines,
-            Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = size * 1.5,
-        };
-        var t = Caption(widest, 2);
-        // Two lines of about the same length read better than a full line and a lonely word: narrow the caption until
-        // just before a third line would be needed.
-        double single = Caption(100_000, 1).Width;
-        if (single > widest)
-        {
-            for (double width = Math.Max(_width * 0.25, single * 0.52); width < widest; width += 12 * U)
-            {
-                var tryIt = Caption(width, int.MaxValue);
-                if (tryIt.Height <= size * 1.5 * 2 + 1) { t = Caption(width, 2); break; }
-            }
-        }
-        double w = t.Width + padX * 2, h = t.Height + padY * 2;
-        double x = Math.Max(left, Math.Min((_width - w) / 2, right - w));
-        var box = new Rect(x, SafeBottom - h - 26 * U, w, h);
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD9, 0x14, 0x17, 0x1F)), null, box, 12 * U, 12 * U);
-        dc.DrawText(t, new Point(box.X + padX + (t.Width - t.Width) / 2 - (t.MaxTextWidth - t.Width) / 2, box.Y + padY));
-    }
 
     // ------------------------------------------------------------------ the framed screen
 
@@ -807,13 +762,21 @@ public sealed partial class CompositionRenderer : IDisposable
             // Below the chapter sign and above the captions (and, on a vertical video, clear of the covered bands and
             // above a presenter standing at the bottom), so the larger text on these shapes covers none of the screen.
             double top = SafeTop + (C.Canvas.Signpost ? 90 * U : Vertical ? 30 * U : _height * pad);
-            double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : Vertical ? 40 * U : _height * pad);
+            double bottom = SafeBottom - (C.Canvas.Captions && !CaptionsAllOnTop && !CaptionsFloat ? CaptionRoom : Vertical ? 40 * U : _height * pad);
+            // Captions at the top in every scene take their room there instead.
+            if (CaptionsAllOnTop) top = CaptionTopY + CaptionRoom - 26 * U;
             if (Vertical && C.Presenter is { } p && PresenterCorner(p) is Corner.BottomLeft or Corner.BottomRight)
                 bottom = Math.Min(bottom, SafeBottom - PresenterHeight(p) - 24 * U);
             return new Rect(_width * pad, top, _width * (1 - 2 * pad), Math.Max(_height * 0.3, bottom - top));
         }
         var area = new Rect(_width * pad, _height * pad, _width * (1 - 2 * pad), _height * (1 - 2 * pad));
-        if (C.Canvas.Captions) area.Height = Math.Max(_height * 0.4, Math.Min(area.Height, _height - 140 * U - area.Y));
+        if (CaptionsAllOnTop)
+        {
+            double below = area.Bottom;
+            area.Y = Math.Max(area.Y, CaptionTopY + 114 * U);
+            area.Height = Math.Max(_height * 0.4, below - area.Y);
+        }
+        else if (C.Canvas.Captions && !CaptionsFloat) area.Height = Math.Max(_height * 0.4, Math.Min(area.Height, _height - 140 * U - area.Y));
         return area;
     }
 

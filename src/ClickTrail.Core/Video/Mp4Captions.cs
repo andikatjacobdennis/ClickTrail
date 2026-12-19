@@ -53,9 +53,23 @@ public static partial class Mp4Captions
     /// letters). <paramref name="showByDefault"/> off lists the track for viewers to turn on without showing it, as when
     /// the captions are already in the picture.
     /// </summary>
-    public static void Embed(string path, IReadOnlyList<Cue> cues, bool showByDefault, string language = "eng")
+    public static void Embed(string path, IReadOnlyList<Cue> cues, bool showByDefault, string language = "eng", string name = "Captions")
     {
         if (cues.Count == 0) return;
+        var (samples, sizes, durations) = Samples(cues);
+        long milliseconds = durations.Sum(d => (long)d);
+        AddTrack(path, samples, "captions", (trackId, timescale, picture, textAt) =>
+            Track(trackId, textAt, (uint)Math.Min(uint.MaxValue, milliseconds * (long)timescale / 1000), picture.Width, picture.Height,
+                showByDefault, language, sizes, durations, name));
+    }
+
+    /// <summary>
+    /// Adds a track to the MP4 at <paramref name="path"/>: <paramref name="track"/> makes its box from the new track's
+    /// number, the movie's timescale, the picture's size and where its <paramref name="samples"/> will be in the file
+    /// (the box's size must not depend on that place). The samples go in a media box at the end.
+    /// </summary>
+    internal static void AddTrack(string path, byte[] samples, string what, Func<uint, uint, (uint Width, uint Height), long, byte[]> track)
+    {
         long length = new FileInfo(path).Length;
         var (moovAt, moovSize) = FindMoov(path, length);
         byte[] moov = new byte[moovSize];
@@ -69,17 +83,15 @@ public static partial class Mp4Captions
         var (timescale, nextTrackAt) = MovieHeader(moov);
         uint trackId = BinaryPrimitives.ReadUInt32BigEndian(moov.AsSpan(nextTrackAt));
         if (trackId is 0 or uint.MaxValue) trackId = HighestTrackId(moov) + 1;
-        var (width, height) = PictureSize(moov);
+        var picture = PictureSize(moov);
 
-        var (samples, sizes, durations) = Samples(cues);
-        long seconds = durations.Sum(d => (long)d);
-        uint movieDuration = (uint)Math.Min(uint.MaxValue, seconds * (long)timescale / 1000);
         bool inPlace = length > RewriteUpTo;
-        // The track's size doesn't depend on where its text lands, so it is built once to measure, then for real. The
-        // text follows the larger header: in place, the whole new header goes after the file's end.
-        int trakLength = Track(trackId, 0, movieDuration, width, height, showByDefault, language, sizes, durations).Length;
+        // The track's size doesn't depend on where its samples land, so it is built once to measure, then for real.
+        // The samples follow the larger header: in place, the whole new header goes after the file's end.
+        int trakLength = track(trackId, timescale, picture, 0).Length;
         long textAt = length + trakLength + 8 + (inPlace ? moov.Length : 0);
-        byte[] trak = Track(trackId, textAt, movieDuration, width, height, showByDefault, language, sizes, durations);
+        byte[] trak = track(trackId, timescale, picture, textAt);
+        if (trak.Length != trakLength) throw new InvalidOperationException("A track's size changed with where its samples are.");
 
         BinaryPrimitives.WriteUInt32BigEndian(moov.AsSpan(nextTrackAt), trackId + 1);
         // In place, the movie's own data stays where it is; rewritten, everything after the header moves on.
@@ -102,7 +114,7 @@ public static partial class Mp4Captions
             return;
         }
 
-        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "." + Path.GetFileName(path) + ".captions-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "." + Path.GetFileName(path) + "." + what + "-" + Guid.NewGuid().ToString("N"));
         try
         {
             using (var src = File.OpenRead(path))
@@ -303,13 +315,13 @@ public static partial class Mp4Captions
     }
 
     private static byte[] Track(uint id, long textAt, uint movieDuration, uint width, uint height, bool show, string language,
-        List<uint> sizes, List<uint> durations)
+        List<uint> sizes, List<uint> durations, string name)
     {
         uint mediaDuration = (uint)Math.Min(uint.MaxValue, durations.Sum(d => (long)d));
         var tkhd = new Writer().Full(0, show ? 3u : 2u).U32(0).U32(0).U32(id).U32(0).U32(movieDuration).Zero(8)
             .U16(0).U16(0).U16(0).U16(0).Matrix().U32(width).U32(height);
         var mdhd = new Writer().Full(0, 0).U32(0).U32(0).U32(1000).U32(mediaDuration).U16(Language(language)).U16(0);
-        var hdlr = new Writer().Full(0, 0).U32(0).Ascii("sbtl").Zero(12).Ascii("Captions").Zero(1);
+        var hdlr = new Writer().Full(0, 0).U32(0).Ascii("sbtl").Zero(12).Bytes(Encoding.UTF8.GetBytes(name)).Zero(1);
         var nmhd = new Writer().Full(0, 0);
         var dinf = new Writer().Box("dref", new Writer().Full(0, 0).U32(1).Box("url ", new Writer().Full(0, 1)));
 
@@ -337,7 +349,7 @@ public static partial class Mp4Captions
     }
 
     /// <summary>ISO 639-2 letters packed into 15 bits, as the media header keeps them.</summary>
-    private static ushort Language(string code)
+    internal static ushort Language(string code)
     {
         code = (code is { Length: 3 } && code.All(char.IsAsciiLetterLower) ? code : "und");
         return (ushort)(((code[0] - 0x60) << 10) | ((code[1] - 0x60) << 5) | (code[2] - 0x60));

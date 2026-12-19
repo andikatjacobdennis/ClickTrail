@@ -20,6 +20,7 @@
       "properties": {
         "name": { "type": "string", "description": "A voice from list_voices; omit for the persona's voice." },
         "persona": { "type": "string" },
+        "describer": { "type": "string", "description": "The voice that reads the scenes' descriptions on the audio-description sound track; the narration's voice when not given." },
         "pause": { "type": "number", "minimum": 0, "default": 0.6 },
         "pace": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "description": "Speaking speed (0.9 is a little slower)." },
         "recordings": { "type": "string", "description": "A folder of your own narration: scene-01.m4a, scene-02.wav, … replace the computer voice for those scenes." },
@@ -116,6 +117,35 @@
         }
       }
     },
+    "language": { "type": "string", "default": "en", "description": "The language the narration is written in (\"en\", \"en-GB\", \"fr\"…): for the caption files and the sound track's label." },
+    "speakers": {
+      "type": "array",
+      "description": "The voices of a video with more than one. Each scene's \"speaker\" names one; captions then name who speaks, in their colour.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "description": "Shown in the captions where this speaker starts." },
+          "voice": { "type": "string", "description": "A voice from list_voices; the video's voice when not given." },
+          "pace": { "type": "number", "minimum": 0.5, "maximum": 2 },
+          "color": { "$ref": "#/$defs/colour", "description": "The colour of the name: the accent colour for the first speaker, then sky blue, pink, green and orange." }
+        }
+      }
+    },
+    "languages": {
+      "type": "array",
+      "description": "Other languages the narration is spoken in. Each becomes a sound track of its own inside the .mp4 (and name.<code>.m4a with its .srt and .vtt beside it), read by a voice on this computer that speaks it, from each scene's \"translations\". Scenes wait for the longest language.",
+      "items": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": { "type": "string", "description": "\"fr\", \"es\", \"pt-BR\", \"hi\"…" },
+          "name": { "type": "string", "description": "The track's name in players; the language's own name when not given (\"Français\")." },
+          "voice": { "type": "string", "description": "A voice from list_voices; the first that speaks the language when not given." },
+          "pace": { "type": "number", "minimum": 0.5, "maximum": 2 }
+        }
+      }
+    },
     "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } }
   },
   "$defs": {
@@ -145,6 +175,20 @@
         "captionWords": { "type": "boolean", "default": false, "description": "With captions: a few words at a time in bold, the word being said lit up in the accent colour, timed to the voice itself." },
         "motionBlur": { "type": "boolean", "default": true, "description": "A soft blur behind the pointer while it moves quickly, as a camera sees a moving hand." },
         "signpost": { "type": "boolean", "default": false, "description": "The chapter's name at the top left." },
+        "captionLook": {
+          "type": "object",
+          "description": "How the narration's captions look. Left out: light text on a dark box.",
+          "properties": {
+            "preset": { "enum": ["box", "outline", "shadow", "highlight", "bold"], "default": "box", "description": "box: on a dark box; outline: white with a dark outline; shadow: white over a soft shadow; highlight: each line on a band of colour; bold: large outlined capitals." },
+            "color": { "$ref": "#/$defs/colour", "description": "The text's colour." },
+            "highlight": { "$ref": "#/$defs/colour", "description": "The word being said, and the highlighter's band; the accent colour when not given." },
+            "background": { "$ref": "#/$defs/colour", "description": "The box's colour in the box look (8 digits for see-through)." },
+            "capitals": { "type": "boolean", "description": "All capitals (the bold look uses them unless this is false)." },
+            "size": { "type": "number", "minimum": 0.7, "maximum": 1.6, "default": 1 }
+          }
+        },
+        "captionPlace": { "enum": ["bottom", "top", "auto"], "default": "bottom", "description": "Where the captions sit. top: screens leave room above instead. auto: screens fill the room captions would keep, and each scene's captions sit at the bottom or top, whichever covers less of what it points at." },
+        "soundCues": { "type": "boolean", "default": false, "description": "Caption the sounds that matter for viewers who cannot hear: music starting, changing or stopping, typing, effects, a countdown, clicks heard while nobody speaks." },
         "readableFont": { "type": "boolean", "default": false },
         "hand": { "type": "boolean", "default": true, "description": "The pointer as a person's hand moves it: it stays on the screen, carries on from scene to scene, glides on gentle curves, clicks and draws. false: each pointer overlay appears, slides straight and disappears at its end." },
         "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." },
@@ -249,6 +293,10 @@
         },
         "chapter": { "type": "string", "description": "Starts a chapter with this name; when any scene names one, only those start chapters." },
         "caption": { "type": "string" },
+        "captionPlace": { "enum": ["bottom", "top", "auto"], "description": "Where this scene's narration captions sit, instead of the canvas's choice." },
+        "speaker": { "type": "string", "description": "Who speaks this scene: one of the video's \"speakers\"." },
+        "description": { "type": "string", "maxLength": 600, "description": "What is on the screen, for viewers who cannot see it: said after the narration on the audio-description sound track (name.described.m4a, and inside the .mp4); the scene waits for it. Also in name.transcript.txt." },
+        "translations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The narration in each of the video's \"languages\", by code: { \"fr\": \"Cliquez sur…\" }." },
         "seconds": { "type": "number", "minimum": 0.5, "maximum": 600, "default": 4 },
         "transition": { "enum": ["fade", "cut", "slide", "zoom", "wipe"] },
         "zooms": {

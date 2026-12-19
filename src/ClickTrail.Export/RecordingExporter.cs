@@ -98,9 +98,21 @@ public sealed record ExportRequest(RecordingSession Session, string DestinationP
 /// outside the safe areas; how long its sound track is (null for none, to check the finished file against); and how
 /// many seconds of it were made before and used again.
 /// </summary>
+/// <remarks>
+/// <c>Extras</c>: the other sound tracks (the narration in other languages, the audio description), coded and ready to
+/// add to the video. <c>CaptionsOnTop</c>: the scenes whose captions the picture shows at the top.
+/// </remarks>
 public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds,
     string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null, double? SoundSeconds = null, double ReusedSeconds = 0,
-    string? Note = null);
+    string? Note = null, IReadOnlyList<ExtraSound>? Extras = null, IReadOnlySet<int>? CaptionsOnTop = null);
+
+public enum ExtraSoundKind { Language, Description }
+
+/// <summary>
+/// One more sound track for the video: its language code, its name as players list it, what it is, the sound coded
+/// as AAC in an .m4a, and (for another language) the captions of what it says.
+/// </summary>
+public sealed record ExtraSound(string Code, string Name, ExtraSoundKind Kind, byte[] M4a, IReadOnlyList<Core.Video.CaptionCue>? Cues = null);
 
 /// <summary>One part of a sound track on its own ("voice", "music" or "effects"): 16-bit samples, channels interleaved.</summary>
 public sealed record SoundStem(string Name, short[] Samples, int Channels);
@@ -569,16 +581,19 @@ public sealed class RecordingExporter : IExportService
             temp =>
             {
                 if (request.Format != ExportFormat.Mp4 || made is null) return;
-                AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
+                AddCaptionTrack(temp, Core.Video.CaptionFiles.Srt(Cues(made)), showByDefault: !composition.Canvas.Captions,
+                    Core.Video.LanguageCodes.ThreeLetters(composition.Language ?? "en"));
                 AddDetails(temp, composition, made, cover);
                 // Sound and picture checked in the file as it will be saved: every frame there, and the sound as long as made.
                 if (Core.Video.Mp4Pieces.SyncProblem(temp, made.Timeline.FrameCount, composition.Canvas.Fps, made.SoundSeconds) is { } problem)
                     throw new ExportException(ExportError.WriteFailed, "The video was made but failed its final check: " + problem);
+                AddExtraSounds(temp, made, notes);
             });
         if (made is { ReusedSeconds: > 0 } again)
             result = result with { Note = string.Create(CultureInfo.InvariantCulture,
                 $"{Math.Round(again.ReusedSeconds):0} of {Math.Round(again.Timeline.FrameCount / (double)composition.Canvas.Fps):0} seconds of the video were already made and were used again.") };
         if (made?.Note is { } coded) notes.Insert(0, coded);
+        if (made is not null && request.Format == ExportFormat.Mp4 && Core.Video.CaptionFiles.ReadingNote(Cues(made)) is { } reading) notes.Add(reading);
         if (notes.Count > 0) result = result with { Note = string.Join(" ", new[] { result.Note }.OfType<string>().Concat(notes)) };
         if (made is not null)
         {
@@ -588,7 +603,24 @@ public sealed class RecordingExporter : IExportService
                 if (request.Format == ExportFormat.Mp4)
                 {
                     WriteCompanion(stem + ".chapters.vtt", made.Timeline.Chapters());
-                    WriteCompanion(stem + ".srt", made.Timeline.Subtitles(made.NarrationSeconds));
+                    // The captions as files: SubRip, WebVTT with their look, TTML, and the narration as plain text.
+                    var cues = Cues(made);
+                    WriteCompanion(stem + ".srt", Core.Video.CaptionFiles.Srt(cues));
+                    WriteCompanion(stem + ".vtt", Core.Video.CaptionFiles.WebVtt(cues, composition));
+                    WriteCompanion(stem + ".ttml", Core.Video.CaptionFiles.Ttml(cues, composition));
+                    WriteCompanion(stem + ".transcript.txt", Core.Video.CaptionFiles.Transcript(made.Timeline));
+                    // Each other sound track as a file of its own too (video sites take extra languages as separate
+                    // sound files), with its captions.
+                    foreach (var extra in made.Extras ?? Array.Empty<ExtraSound>())
+                    {
+                        string tag = extra.Kind == ExtraSoundKind.Description ? "described" : extra.Code;
+                        WriteBytes(stem + "." + tag + ".m4a", extra.M4a);
+                        if (extra.Cues is { Count: > 0 } said)
+                        {
+                            WriteCompanion(stem + "." + tag + ".srt", Core.Video.CaptionFiles.Srt(said));
+                            WriteCompanion(stem + "." + tag + ".vtt", Core.Video.CaptionFiles.WebVtt(said, composition, extra.Code));
+                        }
+                    }
                     WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
                     WriteCompanion(stem + ".video.json", composition.ToJson());
                     if (made.SafeAreas is { } safe) WriteCompanion(stem + ".safe-areas.txt", safe);
@@ -663,10 +695,42 @@ public sealed class RecordingExporter : IExportService
     /// Adds the captions to the video as a track viewers can turn on, off or resize; shown at first only when the picture
     /// has no captions of its own. A video that can't take the track is still saved without it.
     /// </summary>
-    private static void AddCaptionTrack(string mp4, string srt, bool showByDefault)
+    private static void AddCaptionTrack(string mp4, string srt, bool showByDefault, string language = "eng")
     {
-        try { Core.Video.Mp4Captions.Embed(mp4, Core.Video.Mp4Captions.ParseSrt(srt), showByDefault); }
+        try { Core.Video.Mp4Captions.Embed(mp4, Core.Video.Mp4Captions.ParseSrt(srt), showByDefault, language); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The composed video's captions: the narration (named by speaker, placed where the picture shows them) and any sound cues.</summary>
+    private static IReadOnlyList<Core.Video.CaptionCue> Cues(ComposedVideo made) =>
+        Core.Video.CaptionFiles.Cues(made.Timeline, made.NarrationSeconds, top: made.CaptionsOnTop is { Count: > 0 } top ? i => top.Contains(i) : null);
+
+    /// <summary>
+    /// The other sound tracks go into the video, each in its language and with its name, and each language's captions
+    /// as a caption track of its own. One that cannot be added is noted; the video is kept, and the sound is saved beside it.
+    /// </summary>
+    private static void AddExtraSounds(string mp4, ComposedVideo made, List<string> notes)
+    {
+        foreach (var extra in made.Extras ?? Array.Empty<ExtraSound>())
+        {
+            var m4a = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(mp4))!, "." + Path.GetFileName(mp4) + "." + Guid.NewGuid().ToString("N") + ".m4a");
+            try
+            {
+                File.WriteAllBytes(m4a, extra.M4a);
+                string language = Core.Video.LanguageCodes.ThreeLetters(extra.Code);
+                Core.Video.Mp4Pieces.AddSound(mp4, m4a, language, extra.Name);
+                if (extra.Cues is { Count: > 0 } cues)
+                    Core.Video.Mp4Captions.Embed(mp4, Core.Video.Mp4Captions.ParseSrt(Core.Video.CaptionFiles.Srt(cues)), showByDefault: false, language, extra.Name);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                notes.Add($"The {extra.Name} sound track could not be added to the video ({ex.Message}); it is saved beside it.");
+            }
+            finally
+            {
+                try { File.Delete(m4a); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 
     /// <summary>Width and height from a PNG header (bytes 16-23), without decoding.</summary>

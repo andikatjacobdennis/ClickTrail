@@ -287,8 +287,8 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
 above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
-Built so far: the sound group (228–240), the colour and finish group (242–249) and most of speed and reliability (262,
-263, 265, 266). Every voice step, look and fix in them is off unless the composition asks for it.
+Built so far: captions and languages (219–227), the sound group (228–240), the colour and finish group (242–249),
+formats and delivery (250–261) and most of speed and reliability (262, 263, 265, 266). Every voice step, look and fix in them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -355,15 +355,15 @@ Built so far: the sound group (228–240), the colour and finish group (242–24
 
 ### Captions and languages
 
-219. ⬜ Caption style presets: outline, shadow, box, highlight colour, all capitals
-220. ⬜ Caption position per scene, kept clear of what the scene shows
-221. ⬜ Emoji in captions where the script has them, in colour
-222. ⬜ Narration in other languages with voices on this computer (extra sound tracks)
-223. ⬜ Sound cues in captions ([music], [click]) for viewers who cannot hear
-224. ⬜ Audio description: a second narration that says what is on the screen
-225. ⬜ Speaker names in captions when two voices speak
-226. ⬜ Reading-speed check: captions that go by too fast are flagged
-227. ⬜ More caption formats: styled WebVTT, plain transcript, TTML
+219. ✅ Caption style presets: outline, shadow, box, highlight colour, all capitals ("canvas.captionLook": box, outline, shadow, highlight, bold; text, highlight and box colours, capitals, size). Long bold captions are made a little smaller to fit two lines rather than cut off
+220. ✅ Caption position per scene, kept clear of what the scene shows ("captionPlace" on the canvas or a scene: bottom, top, or auto, which picks the side covering less of the boxes, arrows, call-outs, clicks and hand moves, following the camera). Captions at the top in every scene move the screen down to make room
+221. ✅ Emoji in captions where the script has them, in colour (drawn layer by layer from the emoji font on this computer; emoji made of several, such as flags, families and skin tones, show in the text colour). Emoji are never read aloud
+222. ✅ Narration in other languages with voices on this computer (extra sound tracks): "languages" and each scene's "translations" (the words are written into the composition; nothing is translated for you). Each language is a sound track inside the MP4 with its own caption track, and an .m4a, .srt and .vtt beside it; scenes wait for the longest. The natural voices speak Spanish, French, Italian, Brazilian Portuguese and Hindi; installed voices of the computer cover the languages installed. The natural model's Japanese and Chinese voices are not offered: they need word lists it does not come with. The other-language voices were checked by length and timing, not by ear
+223. ✅ Sound cues in captions ([music], [click]) for viewers who cannot hear ("canvas.soundCues": music starting, changing and stopping, typing, effects, a countdown's ticking and chime, and clicks heard while nobody speaks)
+224. ✅ Audio description: a second narration that says what is on the screen (each scene's "description", said after its narration in "voice.describer"; the scene waits for it; a separate sound track inside the MP4 and name.described.m4a; also in the transcript)
+225. ✅ Speaker names in captions when two voices speak ("speakers" and each scene's "speaker": a name tag in the speaker's colour in the picture, names in the .srt, voice tags in the .vtt and TTML; each speaker's own voice and pace)
+226. ✅ Reading-speed check: captions that go by too fast are flagged (over 17 characters a second, or under 0.8 s on screen: in the export's notes and in publish.txt)
+227. ✅ More caption formats: styled WebVTT, plain transcript, TTML (name.vtt with the captions' look, name.ttml, name.transcript.txt with chapter times)
 
 ### Sound
 

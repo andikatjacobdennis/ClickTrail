@@ -177,6 +177,9 @@ public interface INarrator
 
     /// <summary>The same, at a pace (1 = natural, 0.85 slower, 1.1 faster) where the voice supports it.</summary>
     Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct) => SpeakAsync(text, voice, ct);
+
+    /// <summary>The voices that speak <paramref name="language"/> ("fr", "es", …), best first; none when not known.</summary>
+    IReadOnlyList<string> VoicesFor(string language) => Array.Empty<string>();
 }
 
 /// <summary>
@@ -294,8 +297,13 @@ public static class CompositionSound
 
     /// <inheritdoc cref="Mix"/>
     /// <param name="stems">Keep the voice, music and effects apart as well (null: as the composition says).</param>
+    /// <param name="descriptions">
+    /// Each scene's audio description, said after its narration (see <see cref="CompositionTimeline.DescriptionStart"/>),
+    /// the music ducking under it as under the narration: for the audio-description sound track.
+    /// </param>
     public static SoundMix MixAll(CompositionTimeline timeline, IReadOnlyDictionary<int, PcmAudio> narrations, PcmAudio? music,
-        IReadOnlySet<int>? asRecorded = null, IReadOnlyDictionary<string, PcmAudio>? soundFiles = null, bool? stems = null)
+        IReadOnlySet<int>? asRecorded = null, IReadOnlyDictionary<string, PcmAudio>? soundFiles = null, bool? stems = null,
+        IReadOnlyDictionary<int, PcmAudio>? descriptions = null)
     {
         int rate = SoundTrack.SampleRate;
         var c = timeline.Composition;
@@ -353,6 +361,8 @@ public static class CompositionSound
             double start = timeline.Starts[i];
             if (narrations.TryGetValue(i, out var speech))
                 AddSpeech(Voiced(asRecorded?.Contains(i) == true ? speech : speech.Normalize(), c.Voice, rate), start + scene.NarrationStart);
+            if (descriptions?.TryGetValue(i, out var description) == true)
+                AddSpeech(Voiced(description.Normalize(), c.Voice, rate), start + timeline.DescriptionStart(i));
             int keyIndex = 0;
             double keys = follow ? KeysPan(timeline, i) : 0;
             foreach (var at0 in timeline.KeyTimes(i)) Add(SoundTrack.Key(keyIndex++), start + at0, keys);

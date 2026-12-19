@@ -281,6 +281,54 @@ public static class Mp4Pieces
         };
     }
 
+    /// <summary>
+    /// Adds the sound of <paramref name="m4a"/> to the MP4 at <paramref name="mp4"/> as one more sound track, in
+    /// <paramref name="language"/> (three letters) and called <paramref name="name"/> ("Français", "Audio description").
+    /// It is in the same group as the movie's own sound, so players offer one or the other, and it is off until chosen.
+    /// The movie's own tracks are kept as they are.
+    /// </summary>
+    public static void AddSound(string mp4, string m4a, string language, string name)
+    {
+        var source = Only(Read(m4a), "soun", m4a);
+        if (source.Count == 0) throw new InvalidDataException($"\"{Path.GetFileName(m4a)}\" has no sound in it.");
+        long total = 0;
+        for (int s = 0; s < source.Count; s++) total += source.Sizes[s];
+        if (total > int.MaxValue / 2) throw new InvalidDataException("The sound track is too long to add.");
+        var data = new byte[total];
+        using (var fs = new FileStream(m4a, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            int at = 0;
+            for (int s = 0; s < source.Count; s++)
+            {
+                fs.Position = source.Offsets[s];
+                fs.ReadExactly(data, at, source.Sizes[s]);
+                at += source.Sizes[s];
+            }
+        }
+        // Its own name and language; the rest of how it is described (its coding) is copied as it is.
+        var named = new Mp4Track
+        {
+            Handler = source.Handler, Timescale = source.Timescale, Language = Mp4Captions.Language(language),
+            Hdlr = Box("hdlr", w => { w.U32(0); w.U32(0); w.Ascii("soun"); w.Zeros(12); w.Bytes(Encoding.UTF8.GetBytes(name)); w.Zeros(1); }),
+            MediaHeader = source.MediaHeader, Dinf = source.Dinf, Stsd = source.Stsd, Offsets = source.Offsets, Sizes = source.Sizes,
+            Durations = source.Durations, Sync = source.Sync, Shown = source.Shown, Start = source.Start, Duration = source.Duration,
+        };
+        Mp4Captions.AddTrack(mp4, data, "sound", (id, movieScale, _, dataAt) =>
+        {
+            // About a second of sound to a chunk, one after another from where the samples start.
+            const int PerChunk = 48;
+            var chunks = new List<(Run Run, long At)>();
+            long at = dataAt;
+            for (int from = 0; from < named.Count; from += PerChunk)
+            {
+                int to = Math.Min(named.Count, from + PerChunk);
+                chunks.Add((new Run(0, m4a, named, from, to), at));
+                for (int s = from; s < to; s++) at += named.Sizes[s];
+            }
+            return TrackBox(id, named, named.Duration, movieScale, chunks, enabled: false);
+        });
+    }
+
     private static Mp4Track Only(IReadOnlyList<Mp4Track> tracks, string handler, string path) =>
         tracks.SingleOrDefault(t => t.Handler == handler)
         ?? throw new InvalidDataException($"\"{Path.GetFileName(path)}\" has no {(handler == "vide" ? "picture" : "sound")} track.");
@@ -428,14 +476,14 @@ public static class Mp4Pieces
     }
 
     /// <summary>A track of the joined file: its header, media header and sample tables made anew, the rest copied.</summary>
-    private static byte[] TrackBox(uint id, Mp4Track source, long duration, uint movieScale, List<(Run Run, long At)> chunks)
+    private static byte[] TrackBox(uint id, Mp4Track source, long duration, uint movieScale, List<(Run Run, long At)> chunks, bool enabled = true)
     {
         long movieDuration = duration * movieScale / source.Timescale;
         bool picture = source.Handler == "vide";
         var tkhd = Box("tkhd", w =>
         {
             bool v1 = movieDuration > uint.MaxValue;
-            w.U32((v1 ? 0x01000000u : 0) | 3); // enabled, in the movie
+            w.U32((v1 ? 0x01000000u : 0) | (enabled ? 3u : 2u)); // (enabled,) in the movie
             if (v1) { w.U64(0); w.U64(0); w.U32(id); w.U32(0); w.U64((ulong)movieDuration); }
             else { w.U32(0); w.U32(0); w.U32(id); w.U32(0); w.U32((uint)movieDuration); }
             w.Zeros(8);

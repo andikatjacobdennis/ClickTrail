@@ -200,61 +200,6 @@ public sealed partial class CompositionRenderer
         }
     }
 
-    // ------------------------------------------------------------------ captions a word at a time
-
-    /// <summary>
-    /// The words being said, a few at a time in bold on a dark band: the word being said now on an accent-coloured
-    /// pill that swells a little as it starts, the words still to come a little dimmer.
-    /// </summary>
-    private void DrawWordCaption(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter)
-    {
-        double padX = 24 * U, padY = 12 * U, size = 42 * U * CaptionScale;
-        double left = 26 * U, right = SafeRight - 26 * U;
-        if (C.Brand.Watermark is { Length: > 0 } mark && WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
-        {
-            double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
-            if (WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
-        }
-        if (presenter is { } span)
-        {
-            if ((span.Left + span.Right) / 2 < _width / 2) left = Math.Max(left, span.Right + 16 * U);
-            else right = Math.Min(right, span.Left - 16 * U);
-        }
-        var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal) : Bold;
-        var white = new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE));
-        var onAccent = ContrastOn(Accent);
-        var words = caption.Words.Select((w, i) => Text(w.Text, size, i == caption.Spoken ? onAccent : white, face, 100_000, 1)).ToList();
-        double space = size * 0.4;                                        // room for the pill without touching its neighbours
-        double widest = Math.Max(_width * 0.3, Math.Min(_width * (Shape == VideoShape.Wide ? 0.7 : 0.84), right - left - padX * 2));
-        var placed = LayOut(words, space, widest, 2, out var widths);
-        double lineHeight = words[0].Height, blockWidth = widths.Max(), blockHeight = widths.Count * lineHeight;
-        double w = blockWidth + padX * 2, h = blockHeight + padY * 2;
-        double bx = Math.Max(left, Math.Min((_width - w) / 2, right - w));
-        var box = new Rect(bx, SafeBottom - h - 26 * U, w, h);
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x10, 0x13, 0x1C)), null, box, 14 * U, 14 * U);
-        var pill = new SolidColorBrush(Accent);
-        for (int i = 0; i < placed.Count; i++)
-        {
-            var (word, x, line) = placed[i];
-            var at = new Point(box.X + padX + (blockWidth - widths[line]) / 2 + x, box.Y + padY + line * lineHeight);
-            if (i == caption.Spoken)
-            {
-                double swell = 1 + 0.07 * Math.Sin(Math.PI * Math.Clamp(caption.SpokenFor / 0.2, 0, 1));
-                var r = new Rect(at.X - 6 * U, at.Y + lineHeight * 0.06, word.Width + 12 * U, lineHeight * 0.92);
-                dc.PushTransform(new ScaleTransform(swell, swell, r.X + r.Width / 2, r.Y + r.Height / 2));
-                dc.DrawRoundedRectangle(pill, null, r, 10 * U, 10 * U);
-                dc.DrawText(word, at);
-                dc.Pop();
-            }
-            else
-            {
-                if (i > caption.Spoken) dc.PushOpacity(0.72);
-                dc.DrawText(word, at);
-                if (i > caption.Spoken) dc.Pop();
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ a moving hand's blur
 
     /// <summary>

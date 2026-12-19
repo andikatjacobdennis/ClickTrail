@@ -111,13 +111,90 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             {
                 ct.ThrowIfCancellationRequested();
                 var scene = composition.Scenes[i];
-                double pace = scene.Pace ?? composition.Voice.Pace;
-                if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!)), voice, pace, ct) is { Samples.Length: > 0 } speech)
+                // A scene spoken by one of the video's speakers is read in that speaker's voice and pace.
+                var speaker = SpeakerOf(composition, scene);
+                double pace = scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace;
+                if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!), composition.Language), speaker?.Voice ?? voice, pace, ct) is { Samples.Length: > 0 } speech)
                     narrations[i] = speech;
                 steps?.Report(++spoken);
             }
         }
         return (narrations, recorded);
+    }
+
+    private static SpeakerLayer? SpeakerOf(VideoComposition c, Scene s) => s.Speaker is { Length: > 0 } name
+        ? c.Speakers?.FirstOrDefault(x => string.Equals(x.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) : null;
+
+    private static string? TranslationOf(Scene s, string code) =>
+        s.Translations?.FirstOrDefault(t => string.Equals(t.Key, code, StringComparison.OrdinalIgnoreCase)).Value is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
+
+    /// <summary>
+    /// The narration in each of the video's other languages, scene by scene, read by a voice on this computer that
+    /// speaks it (the one the language names, else the first found). A language no voice here speaks, or scenes
+    /// without its words, are noted and left quiet on its track.
+    /// </summary>
+    private List<(LanguageLayer Layer, Dictionary<int, PcmAudio> Speech)> OtherLanguages(VideoComposition composition, IProgress<int>? progress,
+        List<string> notes, CancellationToken ct)
+    {
+        var made = new List<(LanguageLayer, Dictionary<int, PcmAudio>)>();
+        foreach (var layer in composition.Languages ?? new List<LanguageLayer>())
+        {
+            var speech = new Dictionary<int, PcmAudio>();
+            var narrated = Enumerable.Range(0, composition.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
+            var missing = narrated.Where(i => TranslationOf(composition.Scenes[i], layer.Code) is null).Select(i => i + 1).ToList();
+            string? voice = layer.Voice is { Length: > 0 } named && _narrator?.Voices.Contains(named, StringComparer.OrdinalIgnoreCase) == true ? named
+                : _narrator?.VoicesFor(layer.Code).FirstOrDefault();
+            if (voice is null)
+            {
+                notes.Add($"No voice on this computer speaks {layer.DisplayName} ({layer.Code}), so its sound track was not made.");
+                continue;
+            }
+            if (missing.Count > 0)
+                notes.Add($"The {layer.DisplayName} sound track is quiet in scene{(missing.Count == 1 ? "" : "s")} {string.Join(", ", missing)}: {(missing.Count == 1 ? "it has" : "they have")} no \"{layer.Code}\" translation.");
+            var steps = progress as IRenderProgress;
+            steps?.Begin("voice " + layer.Code, "scenes", narrated.Count - missing.Count);
+            int done = 0;
+            foreach (var i in narrated)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (TranslationOf(composition.Scenes[i], layer.Code) is not { } words) continue;
+                double pace = composition.Scenes[i].Pace ?? layer.Pace ?? composition.Voice.Pace;
+                if (SpeechCache.Speak(_narrator!, VideoText.ForSpeech(words, layer.Code), voice, pace, ct) is { Samples.Length: > 0 } said)
+                    speech[i] = said;
+                steps?.Report(++done);
+            }
+            made.Add((layer, speech));
+        }
+        return made;
+    }
+
+    /// <summary>Each scene's description, read by the describer's voice (or the narration's), for the audio-description track.</summary>
+    private Dictionary<int, PcmAudio> Descriptions(VideoComposition composition, List<string> notes, CancellationToken ct)
+    {
+        var said = new Dictionary<int, PcmAudio>();
+        var scenes = Enumerable.Range(0, composition.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(composition.Scenes[i].Description)).ToList();
+        if (scenes.Count == 0) return said;
+        if (_narrator is not { IsAvailable: true })
+        {
+            notes.Add("This computer has no voice to read the descriptions, so the audio-description track was not made.");
+            return said;
+        }
+        var voice = composition.Voice.Describer ?? composition.Voice.Name;
+        foreach (var i in scenes)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Scenes[i].Description!, composition.Language), voice, composition.Voice.Pace, ct) is { Samples.Length: > 0 } speech)
+                said[i] = speech;
+        }
+        return said;
+    }
+
+    /// <summary>A sound track coded as AAC in an .m4a, in memory.</summary>
+    private static byte[] Coded(short[] sound, int channels, CancellationToken ct)
+    {
+        using var m4a = new MemoryStream();
+        EncodeSoundAsync(m4a, sound, channels, ct).GetAwaiter().GetResult();
+        return m4a.ToArray();
     }
 
     /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
@@ -137,6 +214,14 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         }
 
         var (narrations, recorded) = Narrations(composition, progress, ct);
+        // The other languages and the descriptions are said first too: scenes last long enough for them as well.
+        var extraNotes = new List<string>();
+        var languages = OtherLanguages(composition, progress, extraNotes, ct);
+        var descriptions = Descriptions(composition, extraNotes, ct);
+        var longest = new Dictionary<int, double>();
+        foreach (var (_, speech) in languages)
+            foreach (var (i, audio) in speech) longest[i] = Math.Max(longest.GetValueOrDefault(i), audio.Seconds);
+        var extra = new ExtraSpeech(longest.Count > 0 ? longest : null, descriptions.Count > 0 ? descriptions.ToDictionary(d => d.Key, d => d.Value.Seconds) : null);
         // Sounds placed by hand from files, read once each.
         var soundFiles = new Dictionary<string, PcmAudio>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -161,7 +246,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
             { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
             _ => null,
-        }, voiced);
+        }, voiced, extra);
 
         PcmAudio? music = null;
         if (composition.Music is { File.Length: > 0 } m)
@@ -186,9 +271,27 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, music, clicks, typing or sound effects.");
             PcmAudio.WriteWav(destination, CleanEnd(sound, SoundTrack.SampleRate, channels: channels), SoundTrack.SampleRate, channels);
             progress?.Report(timeline.FrameCount);
-            return new ComposedVideo(timeline, seconds, loudness, stems);
+            return new ComposedVideo(timeline, seconds, loudness, stems, Note: extraNotes.Count > 0 ? string.Join(" ", extraNotes) : null);
         }
         double? soundSeconds = sound is null ? null : sound.Length / (double)channels / SoundTrack.SampleRate;
+
+        // The other sound tracks: the same music and sounds under each language's narration, and the narration with
+        // the descriptions said in its pauses. Each is coded on its own, to go in the video beside the main sound.
+        var extras = new List<ExtraSound>();
+        foreach (var (layer, speech) in languages)
+        {
+            if (speech.Count == 0) continue;
+            ct.ThrowIfCancellationRequested();
+            var mix = CompositionSound.MixAll(timeline, speech, music, null, soundFiles, stems: false);
+            var cues = CaptionFiles.CuesFor(timeline, i => TranslationOf(composition.Scenes[i], layer.Code), speech.ToDictionary(s => s.Key, s => s.Value.Seconds),
+                speech.ToDictionary(s => s.Key, s => SpeechTiming.Voiced(s.Value)));
+            extras.Add(new ExtraSound(layer.Code, layer.DisplayName, ExtraSoundKind.Language, Coded(mix.Mix, mix.Channels, ct), cues));
+        }
+        if (descriptions.Count > 0)
+        {
+            var mix = CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles, stems: false, descriptions: descriptions);
+            extras.Add(new ExtraSound(composition.Language ?? "en", "Audio description", ExtraSoundKind.Description, Coded(mix.Mix, mix.Channels, ct)));
+        }
 
         var clicksAt = new Dictionary<int, PixelPoint?>();
         if (session is not null)
@@ -232,7 +335,15 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             using var checker = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
             safe = SafeAreaCheck.Report(timeline, checker);
         }
-        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused, codingNote);
+        var note = string.Join(" ", new[] { codingNote }.Concat(extraNotes).OfType<string>());
+        var top = new HashSet<int>();
+        // Where the picture shows each scene's captions, so the caption files put them in the same place.
+        if (composition.Canvas.Captions && composition.Scenes.Any(s => (s.CaptionPlace ?? composition.Canvas.CaptionPlace) != CaptionPlace.Bottom))
+        {
+            using var placer = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
+            for (int i = 0; i < composition.Scenes.Count; i++) if (placer.CaptionOnTop(i)) top.Add(i);
+        }
+        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused, note.Length > 0 ? note : null, extras, top);
     }
 
     /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>

@@ -148,6 +148,21 @@ public static class VideoAuthoring
             - canvas also: codeWindow ("dark" or "plain"), codeMenus, captions (narration burned in), captionWords
               (with captions: a few words at a time, the word being said lit up, timed to the voice itself), signpost
               (the chapter's name at the top), readableFont.
+            - Captions: canvas.captionLook { preset: "box" (the usual dark box), "outline", "shadow", "highlight" (each
+              line on a band of colour) or "bold" (large outlined capitals); color, highlight, background, capitals,
+              size 0.7 to 1.6 }. canvas.captionPlace (or a scene's own captionPlace): "bottom", "top", or "auto" (the
+              screen fills the room and each scene's captions sit at the bottom or top, whichever covers less of what
+              it points at). Emoji in the narration show in colour in the captions and are never said aloud.
+              canvas.soundCues: true captions the sounds that matter ([calm music], [click], [typing], [whoosh]) for
+              viewers who cannot hear. Every .mp4 also gets name.srt, a styled name.vtt, name.ttml and
+              name.transcript.txt; captions faster than 17 characters a second are flagged in the notes and publish.txt.
+            - Two voices: speakers [{ name, voice, pace, color }] and each scene's speaker. Captions name who speaks.
+            - Other languages: language (the narration's, default "en"), languages [{ code, name, voice, pace }] and each
+              scene's translations { "fr": "…" } (write the translation yourself). Each language becomes a sound track
+              inside the .mp4 with its own captions, plus name.fr.m4a, .srt and .vtt; scenes wait for the longest.
+              Natural voices speak Spanish, French, Italian, Brazilian Portuguese and Hindi; list_voices shows them.
+            - Audio description: a scene's description ("A dialog box opens with a green Save button.") is said after
+              its narration on a separate sound track (voice.describer picks the voice); the scene waits for it.
             - A closing card with "layout": "end-screen" leaves room for the video site's end-screen links (two
               videos and a subscribe button, labelled by the card's first three points) and lasts at least 8 seconds.
             - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and

@@ -46,6 +46,12 @@ public sealed class VideoComposition
     public List<string>? Credits { get; set; }
     /// <summary>Up to three thumbnails to make and compare; the first is the video's cover picture.</summary>
     public List<ThumbnailSpec>? Thumbnails { get; set; }
+    /// <summary>The language the narration is written in ("en" unless given): for the caption files and the sound track's label.</summary>
+    public string? Language { get; set; }
+    /// <summary>The voices of a video with more than one: each scene's "speaker" names one; captions name who speaks.</summary>
+    public List<SpeakerLayer>? Speakers { get; set; }
+    /// <summary>Other languages the narration is spoken in, each as its own sound track (the words from each scene's "translations").</summary>
+    public List<LanguageLayer>? Languages { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -172,6 +178,7 @@ public sealed class VideoComposition
         if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
+        foreach (var problem in CaptionProblems()) yield return problem;
         if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
         if (Voice.ClickVolume is < 0 or > 1) yield return "\"voice.clickVolume\" must be between 0 and 1.";
         if (Canvas.CornerRadius is < 0 or > 60) yield return "\"canvas.cornerRadius\" must be 0 to 60 pixels.";
@@ -285,6 +292,53 @@ public sealed class VideoComposition
                         yield return $"{at}: a draw overlay's step {after} has no screenshot.";
                 }
             }
+        }
+    }
+
+    /// <summary>What is wrong with the captions' look, the speakers, the languages and the descriptions.</summary>
+    private IEnumerable<string> CaptionProblems()
+    {
+        if (Canvas.CaptionLook is { } look)
+        {
+            if (look.Size is < 0.7 or > 1.6) yield return "\"canvas.captionLook.size\" must be 0.7 to 1.6.";
+            foreach (var (name, value) in new[] { ("color", look.Color), ("highlight", look.Highlight), ("background", look.Background) })
+                if (value is not null && Colour.Parse(value) is null) yield return $"\"canvas.captionLook.{name}\" must be a colour like \"#FFD400\".";
+        }
+        if (Language is { } main && LanguageCodes.Culture(main) is null) yield return $"\"language\" \"{main}\" is not a language code (such as \"en\" or \"fr\").";
+        var speakers = Speakers ?? new List<SpeakerLayer>();
+        foreach (var s in speakers)
+        {
+            if (string.IsNullOrWhiteSpace(s.Name)) yield return "Every speaker needs a \"name\".";
+            if (s.Pace is < 0.5 or > 2) yield return $"Speaker \"{s.Name}\": \"pace\" must be between 0.5 and 2.";
+            if (s.Color is not null && Colour.Parse(s.Color) is null) yield return $"Speaker \"{s.Name}\": \"color\" must be a colour like \"#FFD400\".";
+        }
+        foreach (var twice in speakers.GroupBy(s => s.Name.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Key.Length > 0 && g.Count() > 1))
+            yield return $"Two speakers are called \"{twice.Key}\".";
+        var languages = Languages ?? new List<LanguageLayer>();
+        foreach (var l in languages)
+        {
+            if (LanguageCodes.Culture(l.Code) is null) yield return $"\"languages\": \"{l.Code}\" is not a language code (such as \"fr\" or \"es\").";
+            else if (LanguageCodes.Same(l.Code, Language ?? "en")) yield return $"\"languages\": \"{l.Code}\" is the narration's own language.";
+            if (l.Pace is < 0.5 or > 2) yield return $"Language \"{l.Code}\": \"pace\" must be between 0.5 and 2.";
+        }
+        // "fr" and "fr-FR" are the same; "fr-FR" and "fr-CA" may both be wanted.
+        for (int i = 0; i < languages.Count; i++)
+            for (int j = 0; j < i; j++)
+                if (LanguageCodes.Culture(languages[i].Code) is { } a && LanguageCodes.Culture(languages[j].Code) is { } b && LanguageCodes.Same(a.Name, b.Name)
+                    && (a.IsNeutralCulture || b.IsNeutralCulture || a.Name == b.Name))
+                {
+                    yield return $"The language \"{languages[i].Code}\" is listed twice.";
+                    break;
+                }
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            var s = Scenes[i];
+            if (s.Speaker is { } who && !speakers.Any(x => string.Equals(x.Name.Trim(), who.Trim(), StringComparison.OrdinalIgnoreCase)))
+                yield return $"Scene {i + 1}: the speaker \"{who}\" is not one of the video's \"speakers\".";
+            foreach (var code in (s.Translations ?? new Dictionary<string, string>()).Keys)
+                if (!languages.Any(l => string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase)))
+                    yield return $"Scene {i + 1}: the translation \"{code}\" is not one of the video's \"languages\".";
+            if (s.Description is { Length: > 600 }) yield return $"Scene {i + 1}: the \"description\" is too long to speak in a pause (600 characters at most).";
         }
     }
 
@@ -410,6 +464,12 @@ public sealed class CanvasLayer
     public bool Captions { get; set; }
     /// <summary>A small "you are here" sign at the top: the chapter and how far through the lecture it is.</summary>
     public bool Signpost { get; set; }
+    /// <summary>How the narration's captions look (box, outline, shadow, highlight or bold; colours, capitals, size). Left out: the box.</summary>
+    public CaptionLook? CaptionLook { get; set; }
+    /// <summary>Where the narration's captions sit: at the bottom, the top, or "auto" (the top when they would cover what a scene points at). Scenes can choose their own.</summary>
+    public CaptionPlace CaptionPlace { get; set; } = CaptionPlace.Bottom;
+    /// <summary>The sounds that matter in the caption files and caption track ("[music]", "[click]", "[typing]"), for viewers who cannot hear.</summary>
+    public bool SoundCues { get; set; }
     /// <summary>A plain, open typeface for captions, banners and signs (easier to read with dyslexia).</summary>
     public bool ReadableFont { get; set; }
     /// <summary>
@@ -505,6 +565,8 @@ public sealed class VoiceLayer
     public string? Name { get; set; }
     /// <summary>The persona the narration was written in (for the record; the text is what is spoken).</summary>
     public string? Persona { get; set; }
+    /// <summary>The voice that reads the scenes' "description"s on the audio-description sound track; null for the narration's voice.</summary>
+    public string? Describer { get; set; }
     /// <summary>Seconds of quiet after each scene's narration before the scene ends.</summary>
     public double Pause { get; set; } = 0.6;
     /// <summary>How fast the voice speaks (1 = its natural pace; 0.85 slower, 1.1 faster). Scenes can set their own.</summary>
@@ -752,6 +814,17 @@ public sealed class Scene
     public string? Chapter { get; set; }
     /// <summary>A caption bar along the bottom (the step's title, say); null for none.</summary>
     public string? Caption { get; set; }
+    /// <summary>Where this scene's narration captions sit, instead of the canvas's choice.</summary>
+    public CaptionPlace? CaptionPlace { get; set; }
+    /// <summary>Who speaks this scene's narration: one of the video's "speakers".</summary>
+    public string? Speaker { get; set; }
+    /// <summary>
+    /// What is on the screen, for viewers who cannot see it: spoken in a pause after the narration on the video's
+    /// audio-description sound track (the scene waits long enough for it).
+    /// </summary>
+    public string? Description { get; set; }
+    /// <summary>The narration in each of the video's other "languages", by language code: {"fr": "Cliquez sur…"}.</summary>
+    public Dictionary<string, string>? Translations { get; set; }
     /// <summary>The scene's shortest length; it grows to fit its narration.</summary>
     public double Seconds { get; set; } = 4;
     /// <summary>How this scene appears after the one before.</summary>
@@ -932,10 +1005,13 @@ public sealed class CompositionTimeline
 
     /// <param name="screenSize">The size of a scene's screenshot or image (scene index), when known: the pointer's pace and whether it carries on from scene to scene depend on it.</param>
     /// <param name="voiced">Where the voice is heard in each scene's narration (seconds from its start; see <see cref="SpeechTiming.Voiced"/>), when known: captions then follow the voice word by word.</param>
+    /// <param name="extra">Speech heard on the other sound tracks (other languages, audio description), which scenes wait for too.</param>
     public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null,
-        Func<int, (int Width, int Height)?>? screenSize = null, IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? voiced = null)
+        Func<int, (int Width, int Height)?>? screenSize = null, IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? voiced = null,
+        ExtraSpeech? extra = null)
     {
         Composition = composition;
+        Extra = extra ?? new ExtraSpeech();
         NarrationSeconds = narrationSeconds ?? new Dictionary<int, double>();
         _voiced = voiced;
         _screenSize = screenSize;
@@ -949,6 +1025,11 @@ public sealed class CompositionTimeline
             double length = s.Seconds;
             if (narrationSeconds?.TryGetValue(i, out var spoken) == true)
                 length = Math.Max(length, s.NarrationStart + spoken + (s.PauseAfter ?? composition.Voice.Pause));
+            // The narration in another language may take longer to say, and a description is said after the narration.
+            if (Extra.Longest?.TryGetValue(i, out var other) == true)
+                length = Math.Max(length, s.NarrationStart + other + (s.PauseAfter ?? composition.Voice.Pause));
+            if (Extra.Described?.TryGetValue(i, out var described) == true)
+                length = Math.Max(length, DescriptionAt(s, i, narrationSeconds) + described + (s.PauseAfter ?? composition.Voice.Pause));
             // Thinking time after the question: the countdown runs after the words, then the scene's pause.
             if (s.Countdown is > 0 and var count)
                 length = Math.Max(length, CountdownAt(s, i, narrationSeconds) + count + (s.PauseAfter ?? composition.Voice.Pause));
@@ -988,6 +1069,15 @@ public sealed class CompositionTimeline
     public int FrameCount { get; }
     /// <summary>How long each scene's narration lasts (by scene index), when known.</summary>
     public IReadOnlyDictionary<int, double> NarrationSeconds { get; }
+
+    /// <summary>Speech heard on the other sound tracks, which the scenes were made long enough for.</summary>
+    public ExtraSpeech Extra { get; }
+
+    /// <summary>When a scene's description is said on the audio-description track (seconds into the scene): just after its narration.</summary>
+    public double DescriptionStart(int scene) => DescriptionAt(Composition.Scenes[scene], scene, NarrationSeconds);
+
+    private static double DescriptionAt(Scene s, int index, IReadOnlyDictionary<int, double>? spoken) =>
+        spoken?.TryGetValue(index, out var n) == true ? s.NarrationStart + n + 0.4 : s.NarrationStart;
 
     /// <summary>When a scene's countdown starts (seconds into the scene): just after its words end.</summary>
     public double CountdownStart(int scene) => CountdownAt(Composition.Scenes[scene], scene, NarrationSeconds);
@@ -1036,35 +1126,14 @@ public sealed class CompositionTimeline
     /// A scene's caption pieces and when each shows (seconds into the scene). With the voice's own timing, a piece shows
     /// from its first word to the next piece's first word; otherwise each gets its share of the spoken time by length.
     /// </summary>
-    private List<(string Text, double Start, double End)> CaptionTimes(int scene, IReadOnlyDictionary<int, double>? narrationSeconds = null)
+    public List<(string Text, double Start, double End)> CaptionTimes(int scene, IReadOnlyDictionary<int, double>? narrationSeconds = null)
     {
-        var list = new List<(string, double, double)>();
         var s = Composition.Scenes[scene];
-        if (string.IsNullOrWhiteSpace(s.Narration) || !(narrationSeconds ?? NarrationSeconds).TryGetValue(scene, out var spoken)) return list;
-        var pieces = CaptionPieces(s.Narration.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase));
-        if (_voiced?.ContainsKey(scene) == true && NarrationSeconds.TryGetValue(scene, out var timed) && timed == spoken)
-        {
-            var words = NarrationWords(scene);
-            int first = 0;
-            for (int p = 0; p < pieces.Count && first < words.Count; p++)
-            {
-                int count = pieces[p].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-                if (count == 0) continue;
-                int last = Math.Min(words.Count, first + count) - 1;
-                double end = last + 1 < words.Count ? words[last + 1].Start : words[last].End + 0.3;
-                list.Add((pieces[p], words[first].Start, Math.Max(end, words[last].End)));
-                first = last + 1;
-            }
-            return list;
-        }
-        double total = pieces.Sum(p => p.Length + 1.0), at = s.NarrationStart;
-        foreach (var p in pieces)
-        {
-            double length = spoken * (p.Length + 1.0) / total;
-            list.Add((p, at, at + length));
-            at += length;
-        }
-        return list;
+        if (string.IsNullOrWhiteSpace(s.Narration) || !(narrationSeconds ?? NarrationSeconds).TryGetValue(scene, out var spoken))
+            return new List<(string, double, double)>();
+        // The voice's own timing counts only for the narration it was measured on.
+        bool timed = _voiced?.ContainsKey(scene) == true && NarrationSeconds.TryGetValue(scene, out var measured) && measured == spoken;
+        return CaptionFiles.PieceTimes(s.Narration, s.NarrationStart, spoken, timed ? _voiced![scene] : null);
     }
 
     private readonly IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? _voiced;
@@ -1447,20 +1516,8 @@ public sealed class CompositionTimeline
     /// (following the voice when its timing is known, otherwise for its share of the spoken time), at most about two
     /// lines at a time.
     /// </summary>
-    public string Subtitles(IReadOnlyDictionary<int, double> narrationSeconds)
-    {
-        var sb = new System.Text.StringBuilder();
-        int n = 1;
-        for (int i = 0; i < Starts.Count; i++)
-        {
-            foreach (var (piece, start, end) in CaptionTimes(i, narrationSeconds))
-            {
-                sb.Append(n++).Append('\n').Append(VideoText.Time(Starts[i] + start, false)).Append(" --> ").Append(VideoText.Time(Starts[i] + end, false))
-                  .Append('\n').Append(piece.Replace("-->", "->")).Append("\n\n");
-            }
-        }
-        return sb.ToString();
-    }
+    /// <remarks>With more than one speaker, a caption where a new speaker begins starts with their name; with the canvas's "soundCues", the sounds that matter are captioned too.</remarks>
+    public string Subtitles(IReadOnlyDictionary<int, double> narrationSeconds) => CaptionFiles.Srt(CaptionFiles.Cues(this, narrationSeconds));
 
     /// <summary>
     /// Splits narration into caption-sized pieces that follow the idea: a sentence each; a long sentence into pieces

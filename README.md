@@ -250,6 +250,14 @@ and any AI assistant can write them for it.
   hashtags), and `name.publish.txt` with **checks** against video sites' limits (title length, key words in the
   first lines, chapters, hashtags), the **card and end-screen times** to copy and the **credits**. The title,
   description, key words, chapters and cover picture are also written **inside the MP4**.
+* **Captions and languages**: caption **looks** (box, outline, shadow, highlighter band, bold capitals; your
+  colours and size), placed at the **bottom, top or automatically** clear of what each scene points at, **emoji in
+  colour**, **speaker names** when two voices speak (each in its own voice), and **sound cues** (`[music]`,
+  `[click]`) for viewers who cannot hear. The narration in **other languages** becomes extra sound tracks inside the
+  MP4, read by voices on this computer (natural voices for Spanish, French, Italian, Brazilian Portuguese and Hindi),
+  and an **audio description** track says what is on the screen. Beside the MP4: `.srt`, styled `.vtt`, `.ttml`, a
+  plain `.transcript.txt`, and each language's `.m4a` with its captions. Captions that go by **too fast to read**
+  are flagged.
 * **Playlists** (schema [`clicktrail.playlist.v1`](docs/schema/clicktrail.playlist.v1.json)): many videos sharing
   a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
   the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,

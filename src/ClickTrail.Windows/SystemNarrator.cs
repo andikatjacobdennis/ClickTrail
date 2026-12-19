@@ -12,6 +12,22 @@ public sealed class SystemNarrator : INarrator
 
     public IReadOnlyList<string> Voices => _voices ??= LoadVoices();
 
+    /// <summary>The voices installed for <paramref name="language"/> ("fr" finds "fr-FR" and "fr-CA" voices; "fr-CA" puts those first).</summary>
+    public IReadOnlyList<string> VoicesFor(string language)
+    {
+        try
+        {
+            var wanted = LanguageCodes.Culture(language);
+            return SpeechSynthesizer.AllVoices.Where(v => LanguageCodes.Same(v.Language, language))
+                .OrderBy(v => wanted is not null && string.Equals(v.Language, wanted.Name, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .Select(v => v.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or TypeLoadException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
     private static IReadOnlyList<string> LoadVoices()
     {
         try

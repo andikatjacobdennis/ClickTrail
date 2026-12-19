@@ -214,7 +214,17 @@ public static class PublishSheet
             else if (t.Duration - screen.End > 0.05) checks.Add((false, "The end screen is not the last thing in the video."));
             else checks.Add((true, $"The end screen lasts {length:0.#} s at the end ({EndScreenLeast:0} to {EndScreenMost:0} s)."));
         }
+        // Captions that go by faster than they can be read.
+        if (t.NarrationSeconds.Count > 0)
+        {
+            var fast = CaptionFiles.TooFast(CaptionFiles.Cues(t, soundCues: false));
+            checks.Add(fast.Count == 0
+                ? (true, $"Every caption can be read in time (at most {CaptionFiles.MostCharactersPerSecond:0} characters a second, on screen for at least {CaptionFiles.LeastSeconds:0.0} s).")
+                : (false, $"{fast.Count} caption{(fast.Count == 1 ? "" : "s")} may go by too fast to read; the first, at {Clock(fast[0].Cue.Start)} (\"{Short(fast[0].Cue.Text)}\"), {fast[0].Problem}. A slower pace or fewer words there will help."));
+        }
         return checks;
+
+        static string Short(string text) => text.Length <= 40 ? text : text[..37].TrimEnd() + "…";
     }
 
     /// <summary>The words a viewer would search for: the tags; else the title's longer words.</summary>

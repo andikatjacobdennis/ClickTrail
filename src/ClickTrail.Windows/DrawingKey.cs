@@ -75,34 +75,29 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
             D(m.M11); D(m.M12); D(m.M21); D(m.M22); D(m.OffsetX); D(m.OffsetY);
         }
 
+        /// <summary>
+        /// What a frozen group says, written once: it cannot change, and a caption or emoji kept from frame to frame
+        /// would otherwise be read again on every frame. The same bytes as writing it out in place.
+        /// </summary>
+        private static readonly ConditionalWeakTable<DrawingGroup, Part> Parts = new();
+        private sealed record Part(byte[]? Bytes, object[] Pictures);
+
         public bool Drawing(Drawing d)
         {
             switch (d)
             {
-                case DrawingGroup g:
-                    Tag(1);
-                    if (g.BitmapEffect is not null || g.BitmapEffectInput is not null) return false;
-                    M(g.Transform);
-                    D(g.Opacity);
-                    if (!Brush(g.OpacityMask)) return false;
-                    if (!Geometry(g.ClipGeometry)) return false;
-                    _w.Write(g.GuidelineSet is not null);
-                    if (g.GuidelineSet is { } gs)
+                case DrawingGroup g when g.IsFrozen:
+                    var part = Parts.GetValue(g, static x =>
                     {
-                        _w.Write(gs.GuidelinesX?.Count ?? 0); foreach (var x in gs.GuidelinesX ?? new DoubleCollection()) D(x);
-                        _w.Write(gs.GuidelinesY?.Count ?? 0); foreach (var y in gs.GuidelinesY ?? new DoubleCollection()) D(y);
-                    }
-                    _w.Write((int)RenderOptions.GetBitmapScalingMode(g));
-                    _w.Write((int)RenderOptions.GetEdgeMode(g));
-                    _w.Write((int)RenderOptions.GetClearTypeHint(g));
-                    _w.Write((int)RenderOptions.GetCachingHint(g));
-                    _w.Write((int)TextOptions.GetTextFormattingMode(g));
-                    _w.Write((int)TextOptions.GetTextRenderingMode(g));
-                    _w.Write((int)TextOptions.GetTextHintingMode(g));
-                    _w.Write(g.Children.Count);
-                    foreach (var child in g.Children)
-                        if (!Drawing(child)) return false;
+                        var w = new Writer();
+                        return w.Group(x) ? new Part(w.Bytes(), w.Pictures.ToArray()) : new Part(null, Array.Empty<object>());
+                    });
+                    if (part.Bytes is null) return false;
+                    _w.Write(part.Bytes);
+                    Pictures.AddRange(part.Pictures);
                     return true;
+                case DrawingGroup g:
+                    return Group(g);
                 case GeometryDrawing gd:
                     Tag(2);
                     return Brush(gd.Brush) && Pen(gd.Pen) && Geometry(gd.Geometry);
@@ -116,6 +111,33 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
                 default:
                     return false; // video, or anything new
             }
+        }
+
+        public bool Group(DrawingGroup g)
+        {
+            Tag(1);
+            if (g.BitmapEffect is not null || g.BitmapEffectInput is not null) return false;
+            M(g.Transform);
+            D(g.Opacity);
+            if (!Brush(g.OpacityMask)) return false;
+            if (!Geometry(g.ClipGeometry)) return false;
+            _w.Write(g.GuidelineSet is not null);
+            if (g.GuidelineSet is { } gs)
+            {
+                _w.Write(gs.GuidelinesX?.Count ?? 0); foreach (var x in gs.GuidelinesX ?? new DoubleCollection()) D(x);
+                _w.Write(gs.GuidelinesY?.Count ?? 0); foreach (var y in gs.GuidelinesY ?? new DoubleCollection()) D(y);
+            }
+            _w.Write((int)RenderOptions.GetBitmapScalingMode(g));
+            _w.Write((int)RenderOptions.GetEdgeMode(g));
+            _w.Write((int)RenderOptions.GetClearTypeHint(g));
+            _w.Write((int)RenderOptions.GetCachingHint(g));
+            _w.Write((int)TextOptions.GetTextFormattingMode(g));
+            _w.Write((int)TextOptions.GetTextRenderingMode(g));
+            _w.Write((int)TextOptions.GetTextHintingMode(g));
+            _w.Write(g.Children.Count);
+            foreach (var child in g.Children)
+                if (!Drawing(child)) return false;
+            return true;
         }
 
         private bool Picture(ImageSource? source)

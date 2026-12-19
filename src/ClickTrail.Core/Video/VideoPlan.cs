@@ -266,9 +266,18 @@ public static class VideoText
     /// Text made easier to read aloud: symbols a voice stumbles on are spelled out ("C#" → "C sharp", "&lt;T&gt;" → "of T"),
     /// and Markdown marks are dropped.
     /// </summary>
+    /// <summary>The same for narration in <paramref name="language"/>: in a language other than English, only emoji and Markdown marks are dropped.</summary>
+    public static string ForSpeech(string text, string? language)
+    {
+        if (language is null || LanguageCodes.Same(language, "en")) return ForSpeech(text);
+        var t = EmojiText.Strip(text).Replace("`", "").Replace("**", "").Replace("__", "");
+        return System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+    }
+
     public static string ForSpeech(string text)
     {
-        var t = text.Replace("`", "").Replace("**", "").Replace("__", "");
+        // Emoji are for the captions: a voice would read their names out ("floppy disk").
+        var t = EmojiText.Strip(text).Replace("`", "").Replace("**", "").Replace("__", "");
         t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])C#", "C sharp");
         t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])F#", "F sharp");
         t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<![A-Za-z])\.NET\b", "dot net");

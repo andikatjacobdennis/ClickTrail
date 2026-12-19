@@ -19,6 +19,16 @@ public sealed record NaturalVoice(int Speaker, string Name, VoiceAccent Accent, 
 }
 
 /// <summary>
+/// A natural voice of the model for a language other than English: its speaker number, name, language code, the
+/// language as the model's reader knows it, and whether it sounds female.
+/// </summary>
+public sealed record LanguageVoice(int Speaker, string Name, string Language, string Reader, string Label, bool Female)
+{
+    /// <summary>How the voice is listed ("Siwis (natural, French, female)").</summary>
+    public string Display => $"{Name} (natural, {Label}, {(Female ? "female" : "male")})";
+}
+
+/// <summary>
 /// Natural-sounding voices made by a neural voice model that runs on this computer. The model (about 330 MB) is
 /// downloaded once, on request, into %LOCALAPPDATA%\ClickTrail\Voices; after that no connection is needed and no text
 /// leaves the computer.
@@ -51,8 +61,25 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
         new(33, "Omega", VoiceAccent.Indian, false), new(34, "Psi", VoiceAccent.Indian, false),
     };
 
+    /// <summary>
+    /// The model's voices for other languages, read with its own pronunciation rules: Spanish, French, Italian,
+    /// Brazilian Portuguese and Hindi. (Its Japanese and Chinese voices need word lists this model does not come with.)
+    /// </summary>
+    public static readonly IReadOnlyList<LanguageVoice> OtherLanguages = new LanguageVoice[]
+    {
+        new(28, "Dora", "es", "es", "Spanish", true), new(29, "Alex", "es", "es", "Spanish", false),
+        new(30, "Siwis", "fr", "fr", "French", true),
+        new(35, "Sara", "it", "it", "Italian", true), new(36, "Nicola", "it", "it", "Italian", false),
+        new(42, "Dora", "pt-BR", "pt-br", "Brazilian Portuguese", true), new(43, "Alex", "pt-BR", "pt-br", "Brazilian Portuguese", false),
+        new(44, "Santa", "pt-BR", "pt-br", "Brazilian Portuguese", false),
+        new(31, "Alpha", "hi", "hi", "Hindi", true), new(32, "Beta", "hi", "hi", "Hindi", true),
+        new(33, "Omega", "hi", "hi", "Hindi", false), new(34, "Psi", "hi", "hi", "Hindi", false),
+    };
+
     private readonly string _folder;
     private readonly Dictionary<bool, OfflineTts> _engines = new();
+    /// <summary>The engine for the last other language spoken: one at a time, as each holds the whole model in memory.</summary>
+    private (string Reader, OfflineTts Engine)? _other;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <param name="folder">Where the model lives (tests point this at a prepared copy).</param>
@@ -66,10 +93,27 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     public bool IsInstalled => File.Exists(Path.Combine(_folder, InstalledMark)) && File.Exists(Path.Combine(_folder, "voices.bin"));
     public string SizeText => $"{Bytes / 1024.0 / 1024:0} MB";
     public bool IsAvailable => IsInstalled && Environment.Is64BitProcess;
-    public IReadOnlyList<string> Voices => IsAvailable ? All.Select(v => v.Display).ToList() : Array.Empty<string>();
+    public IReadOnlyList<string> Voices => IsAvailable ? All.Select(v => v.Display).Concat(OtherLanguages.Select(v => v.Display)).ToList() : Array.Empty<string>();
 
     public static NaturalVoice? Find(string? display) =>
         display is null ? null : All.FirstOrDefault(v => string.Equals(v.Display, display, StringComparison.OrdinalIgnoreCase));
+
+    public static LanguageVoice? FindOther(string? display) =>
+        display is null ? null : OtherLanguages.FirstOrDefault(v => string.Equals(v.Display, display, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The voices that speak <paramref name="language"/>: for English, British voices first for British English.</summary>
+    public IReadOnlyList<string> VoicesFor(string language)
+    {
+        if (!IsAvailable) return Array.Empty<string>();
+        if (LanguageCodes.Same(language, "en"))
+        {
+            bool british = LanguageCodes.Culture(language)?.Name is "en-GB" or "en-IE" or "en-AU" or "en-NZ";
+            bool indian = LanguageCodes.Culture(language)?.Name == "en-IN";
+            return All.OrderBy(v => indian ? (v.Accent == VoiceAccent.Indian ? 0 : 1) : british ? (v.Accent == VoiceAccent.British ? 0 : 1) : (v.Accent == VoiceAccent.American ? 0 : 1))
+                .Select(v => v.Display).ToList();
+        }
+        return OtherLanguages.Where(v => LanguageCodes.Same(v.Language, language)).Select(v => v.Display).ToList();
+    }
 
     public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default) => SpeakAsync(text, voice, 1, ct);
 
@@ -77,7 +121,9 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     {
         if (string.IsNullOrWhiteSpace(text) || !IsAvailable) return null;
         float speed = (float)Math.Clamp(Pace * pace, 0.5, 2.0);
+        var other = FindOther(voice);
         var chosen = Find(voice) ?? All.First(v => v.Name == DefaultVoiceName);
+        int speaker = other?.Speaker ?? chosen.Speaker;
         return await Task.Run(async () =>
         {
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -86,13 +132,13 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                 // Spoken one complete thought at a time, so the voice carries through to its important word; the dead
                 // air at each thought's edges trimmed, then a pause that suits what comes next: short when the next
                 // thought carries on, longer after a question or before a new point, a real beat at each [pause].
-                var engine = Engine(chosen.BritishWords);
+                var engine = other is not null ? LanguageEngine(other.Reader) : Engine(chosen.BritishWords);
                 var speech = new List<float>();
                 int rate = 24_000;
                 foreach (var (phrase, pause) in SpeechPhrasing.Thoughts(text))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var audio = engine.Generate(phrase, speed, chosen.Speaker);
+                    var audio = engine.Generate(phrase, speed, speaker);
                     float[] samples;
                     try
                     {
@@ -138,27 +184,44 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
         return output;
     }
 
+    /// <summary>The engine for another language, read by the model's own rules for it (no English word list).</summary>
+    private OfflineTts LanguageEngine(string reader)
+    {
+        if (_other is { } kept && kept.Reader == reader) return kept.Engine;
+        _other?.Engine.Dispose();
+        _other = null;
+        var engine = new OfflineTts(Config("", reader));
+        _other = (reader, engine);
+        return engine;
+    }
+
     private OfflineTts Engine(bool british)
     {
         if (_engines.TryGetValue(british, out var engine)) return engine;
+        var lexicon = Path.Combine(_folder, british ? "lexicon-gb-en.txt" : "lexicon-us-en.txt");
+        engine = new OfflineTts(Config(File.Exists(lexicon) ? lexicon : "", null));
+        _engines[british] = engine;
+        return engine;
+    }
+
+    private OfflineTtsConfig Config(string lexicon, string? language)
+    {
         string Need(string name) => File.Exists(Path.Combine(_folder, name)) ? Path.Combine(_folder, name)
             : throw new FileNotFoundException($"The natural voices are incomplete ({name} is missing). Remove them and download them again in Settings > Video.");
         var onnx = Directory.GetFiles(_folder, "*.onnx").OrderByDescending(f => Path.GetFileName(f).Contains("model", StringComparison.OrdinalIgnoreCase)).FirstOrDefault()
                    ?? throw new FileNotFoundException("The natural voices are incomplete. Remove them and download them again in Settings > Video.");
-        var lexicon = Path.Combine(_folder, british ? "lexicon-gb-en.txt" : "lexicon-us-en.txt");
         var config = new OfflineTtsConfig();
         config.Model.Kokoro.Model = onnx;
         config.Model.Kokoro.Voices = Need("voices.bin");
         config.Model.Kokoro.Tokens = Need("tokens.txt");
         config.Model.Kokoro.DataDir = Path.Combine(_folder, "espeak-ng-data");
-        config.Model.Kokoro.Lexicon = File.Exists(lexicon) ? lexicon : "";
+        config.Model.Kokoro.Lexicon = lexicon;
+        if (language is not null) config.Model.Kokoro.Lang = language;
         config.Model.NumThreads = Threads;
         config.Model.Provider = "cpu";
         config.Model.Debug = 0;
         config.MaxNumSentences = 1;
-        engine = new OfflineTts(config);
-        _engines[british] = engine;
-        return engine;
+        return config;
     }
 
     // ------------------------------------------------------------------ download and removal
@@ -243,6 +306,8 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     {
         foreach (var e in _engines.Values) e.Dispose();
         _engines.Clear();
+        _other?.Engine.Dispose();
+        _other = null;
     }
 
     public void Dispose() => Unload();
@@ -268,9 +333,11 @@ public sealed class ComputerVoices : INarrator
 
     public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default) => SpeakAsync(text, voice, 1, ct);
 
+    public IReadOnlyList<string> VoicesFor(string language) => _natural.VoicesFor(language).Concat(_system.VoicesFor(language)).ToList();
+
     public Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
     {
-        bool natural = NaturalVoices.Find(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
+        bool natural = NaturalVoices.Find(voice) is not null || NaturalVoices.FindOther(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
         return natural && _natural.IsAvailable ? _natural.SpeakAsync(text, voice, pace, ct) : _system.SpeakAsync(text, natural ? null : voice, ct);
     }
 }

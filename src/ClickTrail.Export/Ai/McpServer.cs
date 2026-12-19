@@ -281,7 +281,9 @@ public sealed class McpServer
                                   "composition beside it) or its sound to a .wav. Returns the files, or the problems to fix. While an .mp4 " +
                                   "renders, <name>.so-far.mp4 beside it can be watched. Rendering again after a small change, or after a " +
                                   "render was stopped, draws only what changed or was not finished. Beside an .mp4 it also writes thumbnails, a " +
-                                  "description to paste and <name>.publish.txt (checks against video sites' limits, card and end-screen times, credits); " +
+                                  "description to paste and <name>.publish.txt (checks against video sites' limits, card and end-screen times, credits, " +
+                                  "captions too fast to read); the captions as .srt, styled .vtt, .ttml and a .transcript.txt; and each other " +
+                                  "language's and the audio description's sound as .m4a (also inside the .mp4 as extra sound tracks); " +
                                   "the title, description, chapters and cover go inside the .mp4. A preset, a shape or a part to cut makes the " +
                                   "video for where it is going (a vertical short from a chapter, a square post, a 4K master).",
                 ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true), ("output", "string", "Full path of the .mp4 or .wav to write.", true),
@@ -585,8 +587,11 @@ public sealed class McpServer
         if (delivery is not null) composition = Studio.ForDelivery(composition, delivery, out notes, ct);
         var result = await Studio.RenderVideoAsync(composition, CheckedOutput(output), overwrite, null, ct).ConfigureAwait(false);
         var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
-        var extras = new[] { ".chapters.vtt", ".srt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt", ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" }
-            .Select(e => stem + e).Where(File.Exists);
+        var other = (composition.Languages ?? new List<Core.Video.LanguageLayer>()).Select(l => "." + l.Code).Append(".described")
+            .SelectMany(tag => new[] { tag + ".m4a", tag + ".srt", tag + ".vtt" });
+        var extras = new[] { ".chapters.vtt", ".srt", ".vtt", ".ttml", ".transcript.txt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt",
+                ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" }
+            .Concat(other).Select(e => stem + e).Where(File.Exists);
         return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + string.Concat(notes.Select(n => "\n" + n))
                     + (result.Note is { } note ? "\n" + note : ""));
     }
