@@ -1168,3 +1168,12 @@ ClickTrail reads characters rigged there (668).
 679. ✅ Static fields in memory scenes, in a box of their own above the stack, so what they hold is seen to outlive
      every frame; a long type beside a short name is shown whole
 680. ✅ Key-term labels stay on long enough to read their meaning: 2.5 s for a few words, up to 5 s
+681. ✅ The chapter sign makes way for a code close-up, which reaches the corners, and comes back when it ends
+682. ✅ The phone check measures text during code close-ups apart, and says how large they make the marked lines
+683. ✅ A point gone by on a card shows its number on a ring, in the text's colour: a dark number on a dimmed disc
+     was too faint to read; the contrast check judges text once it has fully come in
+684. ✅ A card's words start below the key-term labels that show over it, when they still fit there
+685. ✅ Scenes that show one window share the room their labels need only when it costs the code little (6 %);
+     otherwise each takes its own, and the window glides from one place to the next
+686. ✅ Memory scenes: each band of heap places is as tall as its own objects, so one long array no longer makes
+     the whole drawing small

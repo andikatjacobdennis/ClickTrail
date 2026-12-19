@@ -39,6 +39,8 @@ internal static class LookCheck
         var said = new HashSet<string>(StringComparer.Ordinal);
         // Each scene's text, by size and how many letters, to judge the size most of it is.
         var sizes = new Dictionary<int, List<(double Em, int Letters)>>();
+        // The same while a code close-up is pushed in (it enlarges the marked lines): said beside the size of the rest.
+        var closeUp = new Dictionary<int, List<(double Em, int Letters)>>();
         var smallest = new Dictionary<int, (double Em, string Text, double Time)>();
         int lastFrame = -1;
         foreach (var (scene, time) in Moments(timeline))
@@ -51,9 +53,10 @@ internal static class LookCheck
             if (renderer.LastDrawing is not { } drawing) continue;
             double at = frame / (double)fps;
             var (found, texts) = Read(drawing, pixels, w, h);
+            var into = renderer.LastCodeScale > 1.15 ? closeUp : sizes;
             foreach (var (text, em) in texts)
             {
-                if (!sizes.TryGetValue(scene, out var list)) sizes[scene] = list = new();
+                if (!into.TryGetValue(scene, out var list)) into[scene] = list = new();
                 list.Add((em, text.Length));
                 // The smallest text, named by the longest piece of it (a line of code, not its line number).
                 if (em < Tiny && (!smallest.TryGetValue(scene, out var least) || em < least.Em - 0.5 || em < least.Em + 0.5 && text.Length > least.Text.Length))
@@ -69,8 +72,14 @@ internal static class LookCheck
                 problems.Add(new(i, least.Time, "small", string.Create(CultureInfo.InvariantCulture,
                     $"\"{Short(least.Text)}\" is {least.Em:0} pixels high (at 1080 high): under {Tiny:0} it cannot be read on a phone.")));
             if (sizes.TryGetValue(i, out var list) && Middle(list) is var most && most < Readable)
+                problems.Add(new(i, timeline.Starts[i], "small", closeUp.TryGetValue(i, out var near) && Middle(near) is var big && big >= Readable
+                    ? string.Create(CultureInfo.InvariantCulture,
+                        $"Most of the text is {most:0} pixels high (at 1080 high) while the whole code shows; the close-ups bring the marked lines to {big:0}. {Readable:0} or more reads well on a phone: mark lines from the start, or show less code.")
+                    : string.Create(CultureInfo.InvariantCulture,
+                        $"Most of the text is {most:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. Show less at once, or let the content fill more of the frame.")));
+            else if (!sizes.ContainsKey(i) && closeUp.TryGetValue(i, out var only) && Middle(only) is var onlyClose && onlyClose < Readable)
                 problems.Add(new(i, timeline.Starts[i], "small", string.Create(CultureInfo.InvariantCulture,
-                    $"Most of the text is {most:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. Show less at once, or let the content fill more of the frame.")));
+                    $"Most of the text is {onlyClose:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. Show less at once, or let the content fill more of the frame.")));
             if (renderer.LongestLine(i) is { } line && line.Size < 34 && line.Broken > line.Size * 1.12)
                 problems.Add(new(i, timeline.Starts[i], "long line", string.Create(CultureInfo.InvariantCulture,
                     $"Line {line.Line} has {line.Length} characters, so the code is {line.Size:0} pixels high; broken in two after \"{line.BreakAfter}\" near its middle, it could be {line.Broken:0}.")));
@@ -121,7 +130,7 @@ internal static class LookCheck
 
             // Contrast: the text's colours (the faintest of them) against the colour of the band round it (text
             // already found covered is not judged again on what covers it).
-            if (!covered && t.Inks.Length > 0 && t.Cover >= 0.8 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } back)
+            if (!covered && t.Inks.Length > 0 && t.Cover >= 0.95 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } back)
             {
                 double ratio = t.Inks.Min(ink =>
                 {
@@ -180,6 +189,10 @@ internal static class LookCheck
             foreach (double local in new[] { Math.Min(length / 2, t.TransitionLength(i) + 0.2), length / 2, Math.Max(0, length - 0.15) })
                 list.Add((i, start + local));
             foreach (var mark in t.Countdowns(i)) list.Add((i, start + Math.Clamp(mark.Start + 1.5, 0, Math.Max(0, length - 0.15))));
+            // The middle of each code close-up, where the marked lines are largest.
+            foreach (var f in t.Lesson(i)?.Focus ?? Array.Empty<FocusSpan>())
+                if (f.Zoom && f.Start < length)
+                    list.Add((i, start + t.SeenTime(i, Math.Clamp((f.Start + Math.Min(f.End, length)) / 2, 0, Math.Max(0, length - 0.15)))));
             foreach (var o in c.Scenes[i].Overlays)
             {
                 double from = t.SeenTime(i, o.Start), to = o.End is { } end ? t.SeenTime(i, end) : length;

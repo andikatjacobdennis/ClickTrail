@@ -511,6 +511,8 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         var s = C.Scenes[index];
         _pointerTip = null;
+        _codeZoom = 0;
+        LastCodeScale = 1;
         _drawingFix = FixOf(s);
         // The scene's action runs on its own clock when it is frozen or sped up; the scene's caption keeps the viewer's time.
         double seen = local;
@@ -884,7 +886,20 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>The chapter's name at the top left, large and calm, with a short accent bar before it.</summary>
     private void DrawSignpost(DrawingContext dc, double time)
     {
-        if (_timeline.ChapterAt(time) is not { } chapter) return;
+        if (_timeline.ChapterAt(time) is not { } chapter || _codeZoom >= 0.999) return;
+        dc.PushOpacity(1 - _codeZoom);
+        DrawSign(dc, chapter);
+        dc.Pop();
+    }
+
+    /// <summary>How far a code close-up is pushed in, in the frame being drawn (0 to 1): the chapter sign fades as it does.</summary>
+    private double _codeZoom;
+
+    /// <summary>How much the code is enlarged by a close-up in the frame last drawn (1: not at all). For the look check.</summary>
+    internal double LastCodeScale { get; private set; } = 1;
+
+    private void DrawSign(DrawingContext dc, (string Label, int Number, int Count) chapter)
+    {
         var text = Text(chapter.Label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
         double pad = 16 * U, bar = 6 * U;
         var box = new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
@@ -1739,6 +1754,11 @@ public sealed partial class CompositionRenderer : IDisposable
         double gap = 20 * U, pointGap = 26 * U;
         double total = (eyebrow is null ? 0 : eyebrow.Height + gap) + title.Height + 40 * U + points.Sum(p => p.Height + pointGap);
         double top = SafeTop + (C.Canvas.Captions ? 120 * U : 90 * U), bottom = SafeBottom - (C.Canvas.Captions ? 150 * U : 90 * U);
+        // Below the key-term labels that show over this card, when the words still fit there; else they stay, under a
+        // label for a moment.
+        var terms = TermRoom(index);
+        if (!terms.IsEmpty && terms.Right + 24 * U > left && terms.Bottom + 24 * U + total <= bottom)
+            top = Math.Max(top, terms.Bottom + 24 * U);
         double y = Math.Max(top, top + (bottom - top - total) / 2);
 
         // The words change only while they appear, but the picture beside them floats in every frame: they are kept
@@ -1773,9 +1793,13 @@ public sealed partial class CompositionRenderer : IDisposable
                     dc.PushOpacity(a * focus);
                     double r = 19 * U, cy = y + Math.Min(points[i].Height / 2, 26 * U);
                     // Ticked off: a ✓ on green in place of the number, so a goal reads as done without its colour too.
+                    // A point gone by is a ring with its number in the text's colour: a dark number on a dimmed disc
+                    // would be too faint to read.
                     var badge = s.Ticks ? Right : Accent;
-                    dc.DrawEllipse(s.Ticks ? new SolidColorBrush(badge) : accent, null, new Point(x + r, cy), r, r);
-                    var number = Text(s.Ticks ? "✓" : (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, ContrastOn(badge), Bold, 60 * U, 1);
+                    bool past = focus < 1;
+                    if (past) dc.DrawEllipse(null, new Pen(new SolidColorBrush(badge), 2.5 * U), new Point(x + r, cy), r - 1.25 * U, r - 1.25 * U);
+                    else dc.DrawEllipse(s.Ticks ? new SolidColorBrush(badge) : accent, null, new Point(x + r, cy), r, r);
+                    var number = Text(s.Ticks ? "✓" : (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, past ? CardText : ContrastOn(badge), Bold, 60 * U, 1);
                     dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
                     dc.DrawText(points[i], new Point(x + 64 * U, y));
                     dc.Pop();
@@ -1916,7 +1940,7 @@ public sealed partial class CompositionRenderer : IDisposable
         bool console = ReferenceEquals(Keywords(s.Language), ConsoleWords);
         bool plain = C.Canvas.CodeWindow == CodeWindow.Plain && !console;
         var picture = Image(s.Image, fix: FixOf(s));
-        var (panel, size, pictureArea, lines) = CodeWindowIn(index, s, area ?? LessonArea(index), fit);
+        var (panel, size, pictureArea, lines) = CodeWindowIn(index, s, area ?? LessonAreaAt(index, local), fit);
         bool menus = plain && C.Canvas.CodeMenus;
         double titleBar = 44 * U, menuBar = menus ? 36 * U : 0, statusBar = menus ? 32 * U : 0;
         double chrome = titleBar + menuBar;
@@ -1944,7 +1968,7 @@ public sealed partial class CompositionRenderer : IDisposable
             shares[j] = Math.Min(rise, fall);
         }
         // The camera: a blend of each span's close-up by its share (the whole window where no span is shown).
-        double scale = 1, moveX = 0, moveY = 0;
+        double scale = 1, moveX = 0, moveY = 0, pushed = 0;
         if (area is null && s.Wrong is null)
             for (int j = 0; j < spans.Count; j++)
             {
@@ -1957,11 +1981,15 @@ public sealed partial class CompositionRenderer : IDisposable
                 var stage = LessonArea(index);
                 double z = Math.Clamp(Math.Min(stage.Height * 0.5 / box.Height, stage.Width * 0.9 / box.Width), 1, 2.2);
                 double e = VideoPlan.Ease(shares[j]);
+                pushed += e;
                 scale += e * (z - 1);
                 moveX += e * (stage.X + stage.Width / 2 - (box.X + box.Width / 2) * z);
                 moveY += e * (stage.Y + stage.Height / 2 - (box.Y + box.Height / 2) * z);
             }
         bool zoomed = scale > 1.0001;
+        // The close-up reaches the corners: the chapter sign makes way while it is on.
+        _codeZoom = Math.Max(_codeZoom, Math.Min(1, pushed));
+        LastCodeScale = Math.Max(LastCodeScale, scale);
         if (zoomed) dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, moveX, moveY));
 
         DrawWindowShadow(dc, panel, corner);

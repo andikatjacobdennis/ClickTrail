@@ -236,10 +236,14 @@ public sealed class LectureFeaturesTests : IDisposable
         var drawing = Px(late, (int)(1280 * 0.735), 330);
         Assert.True(drawing.G > 150 && drawing.R < 90, $"the drawing on the right {drawing}");
 
-        // The numbered bullets are drawn in the accent colour: one at 2 s, both by 5 s.
-        int Bullets(byte[] f) { int n = 0; for (int y = 150; y < 620; y += 2) for (int x = 85; x < 120; x += 2) { var (b, g, rr) = Px(f, x, y); if (b - rr > 50 && b > 110) n++; } return n; }
-        Assert.True(Bullets(early) > 20, $"the first point {Bullets(early)}");
-        Assert.True(Bullets(late) > Bullets(early) + 20, $"the second point has appeared {Bullets(early)} → {Bullets(late)}");
+        // The numbered bullets are drawn in the accent colour: one at 2 s, both by 5 s, the first then a ring (a point
+        // gone by), the newest a filled disc.
+        bool Blue(byte[] f, int x, int y) { var (b, _, rr) = Px(f, x, y); return b - rr > 50 && b > 110; }
+        int Bullets(byte[] f, int from, int to) { int n = 0; for (int y = from; y < to; y += 2) for (int x = 85; x < 120; x += 2) if (Blue(f, x, y)) n++; return n; }
+        Assert.True(Bullets(early, 150, 620) > 20, $"the first point {Bullets(early, 150, 620)}");
+        int firstBottom = Enumerable.Range(150, 470).Where(y => Enumerable.Range(85, 35).Any(x => Blue(early, x, y))).Max();
+        Assert.True(Bullets(late, 150, firstBottom + 1) > 5, $"the first point is still there {Bullets(late, 150, firstBottom + 1)}");
+        Assert.True(Bullets(late, firstBottom + 10, 620) > 20, $"the second point has appeared {Bullets(late, firstBottom + 10, 620)}");
     }
 
     [Fact]

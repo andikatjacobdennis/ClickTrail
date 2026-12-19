@@ -45,7 +45,7 @@ public sealed partial class CompositionRenderer
         var back = light ? Color.FromRgb(0xFA, 0xFA, 0xFA) : Color.FromRgb(0x0C, 0x0C, 0x0C);
         var ink = light ? Color.FromRgb(0x1F, 0x23, 0x28) : Color.FromRgb(0xD4, 0xD4, 0xD4);
         var promptInk = light ? Color.FromRgb(0x05, 0x50, 0xAE) : Accent;
-        var area = LessonArea(index);
+        var area = LessonAreaAt(index, local);
         double titleBar = 44 * U, corner = 8 * U, pad = 22 * U;
         var panel = area;
         DrawWindowShadow(dc, panel, corner);
@@ -220,7 +220,8 @@ public sealed partial class CompositionRenderer
     /// How much room a memory scene's parts need at the starting size (text 25 high, rows 48), from the most each ever
     /// holds: the code, the stack, one heap object, and the heap's columns and rows.
     /// </summary>
-    private sealed record MemoryNeeds(double CodeW, double CodeH, double StackW, double ObjectW, double Block, double Between, int HeapCols, int HeapRowsEach, double NoteRoom)
+    /// <param name="HeapRows">The rows each band of heap places needs: as many as its tallest object ever has.</param>
+    private sealed record MemoryNeeds(double CodeW, double CodeH, double StackW, double ObjectW, double Block, double Between, int HeapCols, IReadOnlyList<int> HeapRows, double NoteRoom)
     {
         /// <summary>The most static fields any step shows (0: none, and no room kept for them).</summary>
         public int StaticRows { get; init; }
@@ -232,7 +233,10 @@ public sealed partial class CompositionRenderer
     /// Where a memory scene's parts go and how large they are (<see cref="K"/> times the starting size): worked out
     /// once for the scene, so nothing moves from step to step.
     /// </summary>
-    private sealed record MemoryLayout(double K, Rect? Code, Rect Stack, Rect Heap, double Top, int HeapCols, double SlotW, double SlotH, double NoteRoom)
+    /// <param name="BandTops">Where each band of heap places starts, below the heap's top.</param>
+    /// <param name="BandHeights">Each band's height, with the room to the next.</param>
+    private sealed record MemoryLayout(double K, Rect? Code, Rect Stack, Rect Heap, double Top, int HeapCols, double SlotW,
+        IReadOnlyList<double> BandTops, IReadOnlyList<double> BandHeights, double NoteRoom)
     {
         /// <summary>All of it: the code, the stack and the heap with their headings, and the room for a step's note under them.</summary>
         public Rect Bounds
@@ -284,13 +288,18 @@ public sealed partial class CompositionRenderer
             }
         }
         int heapCols = places.Count > 4 ? 2 : 1;
-        int heapRowsEach = Math.Max(1, states.SelectMany(x => x.Heap).Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(2).Max());
-        int heapSlots = Math.Max(1, (places.Count + heapCols - 1) / heapCols);
+        // Each place as tall as the objects it ever holds, and each band of places as tall as its tallest: a long
+        // array does not make every place as tall as itself.
+        var rowsOf = places.Select(id => states.SelectMany(x => x.Heap).Where(o => o.Id == id)
+            .Select(o => Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1)) + 1).DefaultIfEmpty(2).Max()).ToList();
+        var bands = new List<int>();
+        for (int p = 0; p < rowsOf.Count; p += heapCols) bands.Add(rowsOf.Skip(p).Take(heapCols).Max());
+        if (bands.Count == 0) bands.Add(2);
         // Static fields go at the top of the stack's column, in a box of their own with the stack's label under it.
         int staticRows = states.Max(x => x.Statics.Count);
         double staticRoom = staticRows > 0 ? rowH * (staticRows + 1) + gap + 44 * U : 0;
         double tallest = staticRoom + Math.Max(rowH, states.Max(x => x.Stack.Sum(f => rowH * (f.Variables.Count + 1) + gap)) - gap);
-        double block = Math.Max(tallest, heapSlots * (heapRowsEach * rowH + apart) - apart);
+        double block = Math.Max(tallest, bands.Sum(r => r * rowH + apart) - apart);
         // Room between the stack and the heap for the arrows to bend in, when there are any.
         bool arrows = states.Any(x => Cells(x).Any(c => c.Cell.IsReference && !c.Cell.IsNull));
         double codeW = 0, codeH = 0;
@@ -302,7 +311,7 @@ public sealed partial class CompositionRenderer
             codeH = lines.Length * 1.5 * font + 2 * font;
         }
         double noteRoom = s.Steps.Any(x => x.Note is { Length: > 0 }) ? 90 * U : 0;
-        return new MemoryNeeds(codeW, codeH, stackW, objectW, block, arrows ? 100 * U : 50 * U, heapCols, heapRowsEach, noteRoom) { Apart = 30 * U, StaticRows = staticRows };
+        return new MemoryNeeds(codeW, codeH, stackW, objectW, block, arrows ? 100 * U : 50 * U, heapCols, bands, noteRoom) { Apart = 30 * U, StaticRows = staticRows };
     }
 
     /// <summary>
@@ -346,7 +355,11 @@ public sealed partial class CompositionRenderer
         }
         var stack = new Rect(x0, top + k * head, k * n.StackW, k * n.Block);
         var heap = new Rect(stack.Right + k * n.Between, stack.Y, k * n.HeapW, k * n.Block);
-        return new MemoryLayout(k, codeBox, stack, heap, top, n.HeapCols, k * n.ObjectW, k * (n.HeapRowsEach * 48 * U + apart), n.NoteRoom);
+        var heights = n.HeapRows.Select(r => k * (r * 48 * U + apart)).ToList();
+        var tops = new List<double>();
+        double down = 0;
+        foreach (double h in heights) { tops.Add(down); down += h; }
+        return new MemoryLayout(k, codeBox, stack, heap, top, n.HeapCols, k * n.ObjectW, tops, heights, n.NoteRoom);
     }
 
     /// <summary>
@@ -371,7 +384,7 @@ public sealed partial class CompositionRenderer
         var label = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
         var stackBox = lay.Stack;
         var heapBox = lay.Heap;
-        double groupTop = lay.Top, slotW = lay.SlotW, slotH = lay.SlotH;
+        double groupTop = lay.Top, slotW = lay.SlotW;
         int heapCols = lay.HeapCols;
         void Heading(string word, Rect box, double at)
         {
@@ -446,7 +459,8 @@ public sealed partial class CompositionRenderer
         Rect Slot(string id)
         {
             int p = order.IndexOf(id);
-            return new Rect(heapBox.X + p % heapCols * (slotW + 30 * U * z), heapBox.Y + p / heapCols * slotH, slotW, slotH - 24 * U * z);
+            int band = Math.Clamp(p / heapCols, 0, lay.BandTops.Count - 1);
+            return new Rect(heapBox.X + p % heapCols * (slotW + 30 * U * z), heapBox.Y + lay.BandTops[band], slotW, lay.BandHeights[band] - 24 * U * z);
         }
         var shownObjects = state.Heap.Select(o => (o, Fading: false)).ToList();
         if (before is not null && since < 0.6)
@@ -887,19 +901,60 @@ public sealed partial class CompositionRenderer
     /// once for the whole scene, so the window never jumps when a label comes or goes, and only when what the scene
     /// holds would run under one; the room is taken from the side that leaves the content largest. Scenes in a row
     /// that show the same window (one file with different lines marked) keep the room any of them needs, so the
-    /// window stays still from one to the next.
+    /// window stays still from one to the next, unless that would make this scene's code clearly smaller (by more
+    /// than <see cref="SharedRoomCost"/>): then it takes only its own, and the window glides there (see LessonAreaAt).
     /// </summary>
     private Rect LessonArea(int index)
     {
         if (_lessonAreas.TryGetValue(index, out var known)) return known;
         var s = C.Scenes[index];
-        var area = ContentArea();
+        var own = ClearOf(index, s, Rooms(new[] { index }));
+        var window = SameWindow(index).ToList();
+        if (window.Count > 1)
+        {
+            var shared = ClearOf(index, s, Rooms(window));
+            if (Fill(index, s, shared) >= Fill(index, s, own) * (1 - SharedRoomCost)) own = shared;
+        }
+        return _lessonAreas[index] = own;
+    }
+
+    /// <summary>How much smaller a scene's code may be to keep its window still with the scenes beside it (0.06: 6 %).</summary>
+    private const double SharedRoomCost = 0.06;
+
+    /// <summary>How long a window takes to glide to its place when the scene before showed it elsewhere.</summary>
+    internal const double GlideSeconds = 0.6;
+
+    /// <summary>
+    /// Where a lesson scene draws at a moment: its own area, after a glide from where the scene before had the same
+    /// window, when that was elsewhere.
+    /// </summary>
+    private Rect LessonAreaAt(int index, double local)
+    {
+        var area = LessonArea(index);
+        if (index == 0 || _poster || local >= GlideSeconds || !SameWindow(index).Contains(index - 1)) return area;
+        var before = LessonArea(index - 1);
+        if (before == area) return area;
+        double e = VideoPlan.Ease(Math.Clamp(local / GlideSeconds, 0, 1));
+        return new Rect(before.X + (area.X - before.X) * e, before.Y + (area.Y - before.Y) * e,
+            before.Width + (area.Width - before.Width) * e, before.Height + (area.Height - before.Height) * e);
+    }
+
+    /// <summary>The rooms the key-term labels and corner countdowns take over these scenes.</summary>
+    private List<Rect> Rooms(IEnumerable<int> scenes)
+    {
         var rooms = new List<Rect>();
-        foreach (int i in SameWindow(index))
+        foreach (int i in scenes)
         {
             rooms.Add(TermRoom(i));
             rooms.AddRange(_timeline.Countdowns(i).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom));
         }
+        return rooms;
+    }
+
+    /// <summary>The content area less <paramref name="rooms"/>, where they would cover what the scene holds.</summary>
+    private Rect ClearOf(int index, Scene s, List<Rect> rooms)
+    {
+        var area = ContentArea();
         foreach (var room in rooms.Where(r => !r.IsEmpty))
         {
             var clear = room;
@@ -915,7 +970,7 @@ public sealed partial class CompositionRenderer
             ways.RemoveAll(w => w.Width < area.Width * 0.45 || w.Height < area.Height * 0.45);
             if (ways.Count > 0) area = ways.MaxBy(w => Fill(index, s, w));
         }
-        return _lessonAreas[index] = Centred(index, s, area, ContentArea(), rooms);
+        return Centred(index, s, area, ContentArea(), rooms);
     }
 
     /// <summary>
