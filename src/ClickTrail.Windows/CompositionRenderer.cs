@@ -194,7 +194,11 @@ public sealed partial class CompositionRenderer : IDisposable
             }
             DrawBrand(dc);
             if (C.Canvas.Signpost) DrawSignpost(dc, time);
-            if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
+            if (C.Canvas.Captions && C.Canvas.CaptionWords)
+            {
+                if (_timeline.CaptionWordsAt(time) is { } words) DrawWordCaption(dc, words, PresenterSpan(scene));
+            }
+            else if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
             if (C.Canvas.ProgressBar && _timeline.Duration > 0)
             {
                 double bar = 6 * U;
@@ -254,6 +258,8 @@ public sealed partial class CompositionRenderer : IDisposable
             ? new LinearGradientBrush(top, ColourOf(b2, top), 90)
             : new SolidColorBrush(top);
         dc.DrawRectangle(brush, null, new Rect(0, 0, _width, _height));
+        if (C.Canvas.Backdrop == Backdrop.Mesh) DrawMesh(dc);
+        else if (C.Canvas.Backdrop == Backdrop.Dots) DrawDots(dc);
     }
 
     private void DrawScene(DrawingContext dc, int index, double local)
@@ -263,6 +269,9 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
                 DrawPictureCard(dc, index, s, local);
+                break;
+            case SceneKind.Card when s.Layout == CardLayout.EndScreen:
+                DrawEndScreen(dc, s, local);
                 break;
             case SceneKind.Card:
                 DrawCard(dc, s, local);
@@ -983,7 +992,11 @@ public sealed partial class CompositionRenderer : IDisposable
                 dc.Pop();
             }
         }
-        if (hands && hand!.At(local) is { } state) DrawHand(dc, state, Map(state.X, state.Y));
+        if (hands && hand!.At(local) is { } state)
+        {
+            if (C.Canvas.MotionBlur) DrawHandBlur(dc, hand, state, local, Map);
+            DrawHand(dc, state, Map(state.X, state.Y));
+        }
     }
 
     private BitmapSource? Pixelated(BitmapSource image, double x, double y, double w, double h)
@@ -1206,7 +1219,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case CardAnimation.Zoom: scale = 0.8 + 0.2 * appear; break;
             case CardAnimation.Wipe: opacity = 1; break;
             case CardAnimation.Typewriter: opacity = 1; break;
+            case CardAnimation.Words: opacity = 1; break;
         }
+        bool words = animation == CardAnimation.Words && !_poster;
         if (_poster) (opacity, dy, scale) = (1, 0, 1);
         double X(FormattedText t) => layout == CardLayout.Centered ? (_width - t.Width) / 2 : x0;
 
@@ -1220,14 +1235,21 @@ public sealed partial class CompositionRenderer : IDisposable
         y += dy;
         if (subtitle is not null)
         {
-            dc.DrawText(subtitle, new Point(X(subtitle), y));
+            // Words: the small line above the title fades up first.
+            double first = words ? VideoPlan.Ease(Math.Clamp(local / 0.45, 0, 1)) : 1;
+            if (words) dc.PushOpacity(first);
+            dc.DrawText(subtitle, new Point(X(subtitle), y + (1 - first) * 14 * U));
+            if (words) dc.Pop();
             y += subtitle.Height + gap;
         }
-        dc.DrawText(title, new Point(X(measure), y));
+        if (words) DrawRisingWords(dc, full, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth,
+            layout == CardLayout.Centered, layout == CardLayout.Centered ? (_width - textWidth) / 2 : x0, y, local - 0.15);
+        else dc.DrawText(title, new Point(X(measure), y));
         if (animation == CardAnimation.Typewriter && shownTitle.Length < full.Length && !_poster && (int)(local * 3) % 2 == 0)
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(X(measure) + title.WidthIncludingTrailingWhitespace + 4 * U, y + 10 * U, 6 * U, title.Height - 20 * U));
         y += measure.Height + gap;
-        double line = 160 * U * (_poster ? 1 : appear);
+        int wordCount = full.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        double line = 160 * U * (_poster ? 1 : words ? VideoPlan.Ease(Math.Clamp((local - 0.3 - 0.075 * wordCount) / 0.5, 0, 1)) : appear);
         double lineX = layout == CardLayout.Centered ? (_width - line) / 2 : x0;
         dc.DrawRoundedRectangle(split ? onPanel : new SolidColorBrush(Accent), null, new Rect(lineX, y, line, 7 * U), 3.5 * U, 3.5 * U);
         if (animation == CardAnimation.Wipe && !_poster) dc.Pop();

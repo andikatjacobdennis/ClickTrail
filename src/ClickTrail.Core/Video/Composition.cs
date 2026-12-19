@@ -105,6 +105,8 @@ public sealed class VideoComposition
         if (Music is { } ms && ms.File.Length == 0 && !MusicBed.Styles.Contains(ms.Style ?? "", StringComparer.OrdinalIgnoreCase))
             yield return "\"music\" needs a \"file\" (a WAV) or a \"style\": " + string.Join(" or ", MusicBed.Styles) + ".";
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
+        if (Canvas.CardLayout == CardLayout.EndScreen)
+            yield return "\"canvas.cardLayout\" cannot be \"end-screen\": give \"layout\": \"end-screen\" to the closing card only.";
         if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
             yield return "\"presenter\" needs \"style\": \"mascot\" (the built-in 3D character) or an \"image\" (a PNG).";
         if (Presenter?.Shirt is { } shirt && Colour.Parse(shirt) is null) yield return "\"presenter.shirt\" must be a colour like \"#2563EB\".";
@@ -283,7 +285,23 @@ public sealed class CanvasLayer
     /// overlay appears, moves in a straight line and disappears at its end.
     /// </summary>
     public bool Hand { get; set; } = true;
+    /// <summary>
+    /// What lies behind the screen and the cards: "gradient" (the background colours from top to bottom), "mesh" (soft
+    /// glows of the accent colour drifting into the background, as in modern app and product videos) or "dots" (a faint
+    /// dot grid, darker towards the edges).
+    /// </summary>
+    public Backdrop Backdrop { get; set; } = Backdrop.Gradient;
+    /// <summary>
+    /// With <see cref="Captions"/>: a few words at a time in bold, the word being said lit up in the accent colour, timed
+    /// to the voice itself. Off: whole phrases on a calm band.
+    /// </summary>
+    public bool CaptionWords { get; set; }
+    /// <summary>The pointer leaves a short soft blur behind it when it moves fast, as a camera sees a moving hand.</summary>
+    public bool MotionBlur { get; set; } = true;
 }
+
+/// <summary>What lies behind the screen and the cards.</summary>
+public enum Backdrop { Gradient, Mesh, Dots }
 
 public sealed class VoiceLayer
 {
@@ -308,6 +326,11 @@ public sealed class VoiceLayer
     public bool Loudness { get; set; } = true;
     /// <summary>A soft click sound with each click ripple.</summary>
     public bool ClickSounds { get; set; } = true;
+    /// <summary>
+    /// Quiet sound effects, as edited videos have: a soft whoosh as a scene slides, zooms or wipes in, and a light pop
+    /// as a call-out, text, key caps or a picture appears.
+    /// </summary>
+    public bool Effects { get; set; }
     /// <summary>
     /// How words are said, when the voice would get them wrong: {"Ajdcode": "A J D code"}. Only the speech changes;
     /// subtitles keep the written words.
@@ -631,13 +654,17 @@ public static class Colour
 public sealed class CompositionTimeline
 {
     public const double TransitionSeconds = 0.5;
+    /// <summary>The shortest end screen: video sites show end-screen links over the last 5 to 20 seconds.</summary>
+    public const double EndScreenSeconds = 8;
 
     /// <param name="screenSize">The size of a scene's screenshot or image (scene index), when known: the pointer's pace and whether it carries on from scene to scene depend on it.</param>
+    /// <param name="voiced">Where the voice is heard in each scene's narration (seconds from its start; see <see cref="SpeechTiming.Voiced"/>), when known: captions then follow the voice word by word.</param>
     public CompositionTimeline(VideoComposition composition, IReadOnlyDictionary<int, double>? narrationSeconds = null,
-        Func<int, (int Width, int Height)?>? screenSize = null)
+        Func<int, (int Width, int Height)?>? screenSize = null, IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? voiced = null)
     {
         Composition = composition;
         NarrationSeconds = narrationSeconds ?? new Dictionary<int, double>();
+        _voiced = voiced;
         Hands = HandTrack.Build(composition, screenSize);
         var starts = new List<double>();
         var lengths = new List<double>();
@@ -660,6 +687,7 @@ public sealed class CompositionTimeline
             foreach (var p in s.Points) if (p.Start is { } at) length = Math.Max(length, at + 1.5);
             // The hand finishes its moves, clicks and drawings, with a moment to see the result.
             if (Hands[i] is { } hand) length = Math.Max(length, hand.Busy + (hand.Strokes.Count > 0 ? 1.2 : 0.6));
+            if (s.Kind == SceneKind.Card && s.Layout == CardLayout.EndScreen) length = Math.Max(length, EndScreenSeconds);
             starts.Add(t);
             lengths.Add(length);
             t += length;
@@ -719,17 +747,142 @@ public sealed class CompositionTimeline
     public string? CaptionAt(double time)
     {
         var (scene, local) = At(time);
+        foreach (var (text, start, end) in CaptionTimes(scene))
+            if (local >= start && local < end) return text;
+        return null;
+    }
+
+    /// <summary>
+    /// A scene's caption pieces and when each shows (seconds into the scene). With the voice's own timing, a piece shows
+    /// from its first word to the next piece's first word; otherwise each gets its share of the spoken time by length.
+    /// </summary>
+    private List<(string Text, double Start, double End)> CaptionTimes(int scene, IReadOnlyDictionary<int, double>? narrationSeconds = null)
+    {
+        var list = new List<(string, double, double)>();
         var s = Composition.Scenes[scene];
-        if (string.IsNullOrWhiteSpace(s.Narration) || !NarrationSeconds.TryGetValue(scene, out var spoken)) return null;
+        if (string.IsNullOrWhiteSpace(s.Narration) || !(narrationSeconds ?? NarrationSeconds).TryGetValue(scene, out var spoken)) return list;
         var pieces = CaptionPieces(s.Narration.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase));
+        if (_voiced?.ContainsKey(scene) == true && NarrationSeconds.TryGetValue(scene, out var timed) && timed == spoken)
+        {
+            var words = NarrationWords(scene);
+            int first = 0;
+            for (int p = 0; p < pieces.Count && first < words.Count; p++)
+            {
+                int count = pieces[p].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                int last = Math.Min(words.Count, first + count) - 1;
+                double end = last + 1 < words.Count ? words[last + 1].Start : words[last].End + 0.3;
+                list.Add((pieces[p], words[first].Start, Math.Max(end, words[last].End)));
+                first = last + 1;
+            }
+            return list;
+        }
         double total = pieces.Sum(p => p.Length + 1.0), at = s.NarrationStart;
         foreach (var p in pieces)
         {
             double length = spoken * (p.Length + 1.0) / total;
-            if (local >= at && local < at + length) return p;
+            list.Add((p, at, at + length));
             at += length;
         }
+        return list;
+    }
+
+    private readonly IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? _voiced;
+    private readonly Dictionary<int, IReadOnlyList<TimedWord>> _words = new();
+    private readonly Dictionary<int, List<CaptionChunk>> _chunks = new();
+
+    /// <summary>
+    /// The written words of a scene's narration with when each is said (seconds into the scene), following the voice
+    /// when its timing is known. Empty when the scene says nothing.
+    /// </summary>
+    public IReadOnlyList<TimedWord> NarrationWords(int scene)
+    {
+        lock (_words)
+        {
+            if (_words.TryGetValue(scene, out var known)) return known;
+            var s = Composition.Scenes[scene];
+            IReadOnlyList<TimedWord> words = Array.Empty<TimedWord>();
+            if (!string.IsNullOrWhiteSpace(s.Narration) && NarrationSeconds.TryGetValue(scene, out var spoken))
+                words = SpeechTiming.Words(s.Narration, spoken, _voiced?.GetValueOrDefault(scene))
+                    .Select(w => w with { Start = w.Start + s.NarrationStart, End = w.End + s.NarrationStart }).ToList();
+            return _words[scene] = words;
+        }
+    }
+
+    /// <summary>
+    /// The words captions show at <paramref name="time"/> (a few at a time, broken where the sentence breaks) and which
+    /// of them is being said (−1 before the first), or null between them.
+    /// </summary>
+    public (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor)? CaptionWordsAt(double time)
+    {
+        var (scene, local) = At(time);
+        List<CaptionChunk> chunks;
+        lock (_chunks)
+        {
+            if (!_chunks.TryGetValue(scene, out chunks!)) _chunks[scene] = chunks = Chunks(NarrationWords(scene));
+        }
+        foreach (var c in chunks)
+        {
+            if (local < c.Show || local >= c.Hide) continue;
+            int spoken = -1;
+            for (int i = 0; i < c.Words.Count; i++) if (local >= c.Words[i].Start) spoken = i;
+            return (c.Words, spoken, spoken < 0 ? 0 : local - c.Words[spoken].Start);
+        }
         return null;
+    }
+
+    private sealed record CaptionChunk(IReadOnlyList<TimedWord> Words, double Show, double Hide);
+
+    /// <summary>Small words a caption line should not end on ("from one corner to the" reads as unfinished).</summary>
+    private static readonly HashSet<string> LeadingWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "an", "the", "to", "of", "in", "on", "at", "for", "and", "or", "but", "with", "from", "by", "into", "onto", "your", "my", "its", "our", "their", "this", "that",
+    };
+
+    /// <summary>
+    /// Groups words into short caption lines: at most seven words or about 38 letters, ending where a sentence or
+    /// clause does, and not on a small word that leads into the next ("the", "to"): that goes on with the next line.
+    /// </summary>
+    private static List<CaptionChunk> Chunks(IReadOnlyList<TimedWord> words)
+    {
+        var groups = new List<List<TimedWord>>();
+        var current = new List<TimedWord>();
+        foreach (var w in words)
+        {
+            int letters = current.Sum(x => x.Text.Length + 1);
+            if (current.Count > 0 && (current.Count >= 7 || letters + w.Text.Length > 38))
+            {
+                var carried = new List<TimedWord>();
+                while (current.Count > 2 && LeadingWords.Contains(current[^1].Text))
+                {
+                    carried.Insert(0, current[^1]);
+                    current.RemoveAt(current.Count - 1);
+                }
+                groups.Add(current);
+                current = carried;
+            }
+            current.Add(w);
+            bool sentence = w.Text.EndsWith('.') || w.Text.EndsWith('?') || w.Text.EndsWith('!');
+            bool clause = w.Text.EndsWith(',') || w.Text.EndsWith(';') || w.Text.EndsWith(':');
+            if (sentence || clause && current.Count >= 3) { groups.Add(current); current = new(); }
+        }
+        if (current.Count > 0)
+        {
+            // A last word or two alone reads badly: it joins the line before when that stays short.
+            if (current.Count <= 2 && groups.Count > 0 && groups[^1].Count + current.Count <= 8
+                && !groups[^1][^1].Text.EndsWith('.') && !groups[^1][^1].Text.EndsWith('?') && !groups[^1][^1].Text.EndsWith('!'))
+                groups[^1].AddRange(current);
+            else groups.Add(current);
+        }
+        var chunks = new List<CaptionChunk>(groups.Count);
+        for (int g = 0; g < groups.Count; g++)
+        {
+            double show = groups[g][0].Start - 0.05;
+            double last = groups[g][^1].End, done = last + 0.5;
+            // A line stays until the next begins (no blinking between them), but not through a long pause.
+            double hide = g + 1 < groups.Count && groups[g + 1][0].Start - last <= 1.2 ? groups[g + 1][0].Start - 0.05 : done;
+            chunks.Add(new CaptionChunk(groups[g], show, Math.Max(hide, last)));
+        }
+        return chunks;
     }
 
     /// <summary>The chapter showing at <paramref name="time"/> and its number (1-based) of how many.</summary>
@@ -925,8 +1078,9 @@ public sealed class CompositionTimeline
     }
 
     /// <summary>
-    /// Subtitles (SubRip) of what the voice says: each scene's narration in sentences, each shown for its share of the
-    /// spoken time, at most about two lines at a time.
+    /// Subtitles (SubRip) of what the voice says: each scene's narration in sentences, each shown while it is said
+    /// (following the voice when its timing is known, otherwise for its share of the spoken time), at most about two
+    /// lines at a time.
     /// </summary>
     public string Subtitles(IReadOnlyDictionary<int, double> narrationSeconds)
     {
@@ -934,17 +1088,10 @@ public sealed class CompositionTimeline
         int n = 1;
         for (int i = 0; i < Starts.Count; i++)
         {
-            var text = Composition.Scenes[i].Narration?.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(text) || !narrationSeconds.TryGetValue(i, out var spoken)) continue;
-            var pieces = CaptionPieces(text);
-            double total = pieces.Sum(p => p.Length + 1.0);
-            double at = Starts[i] + Composition.Scenes[i].NarrationStart;
-            foreach (var p in pieces)
+            foreach (var (piece, start, end) in CaptionTimes(i, narrationSeconds))
             {
-                double len = spoken * (p.Length + 1.0) / total;
-                sb.Append(n++).Append('\n').Append(VideoText.Time(at, false)).Append(" --> ").Append(VideoText.Time(at + len, false))
-                  .Append('\n').Append(p.Replace("-->", "->")).Append("\n\n");
-                at += len;
+                sb.Append(n++).Append('\n').Append(VideoText.Time(Starts[i] + start, false)).Append(" --> ").Append(VideoText.Time(Starts[i] + end, false))
+                  .Append('\n').Append(piece.Replace("-->", "->")).Append("\n\n");
             }
         }
         return sb.ToString();

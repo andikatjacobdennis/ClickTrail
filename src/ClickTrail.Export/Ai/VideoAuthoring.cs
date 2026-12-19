@@ -104,8 +104,11 @@ public static class VideoAuthoring
             - canvas: resolution ("HD", "Full HD", "QHD", "4K UHD", …) or width/height (1080 × 1920 for vertical
               shorts), fps (15, 24, 30, 60), background and background2 (gradient colours), padding (0 to 0.3),
               cornerRadius, shadow, progressBar, hand (true by default: the pointer as a person's hand moves it;
-              false: each pointer overlay appears, slides straight to its target and disappears at its "end").
-            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds.
+              false: each pointer overlay appears, slides straight to its target and disappears at its "end"),
+              motionBlur (true by default: a soft blur behind the pointer while it moves fast), backdrop
+              ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots).
+            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, effects
+              (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default).
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV), volume (0 to 1), duck (lower it under the voice).
             - scenes: kind "card" | "code" | "diagram" | "step" | "image", with title, subtitle, narration,
@@ -134,8 +137,11 @@ public static class VideoAuthoring
               - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
               - diagrams: scale draws few boxes larger; a node's highlights [{ start, end, text }] glow the box or
                 mark the members containing text, timed to the words ("look at the return types").
-            - canvas also: codeWindow ("dark" or "plain"), codeMenus, captions (narration burned in), signpost (the
-              chapter's name at the top), readableFont.
+            - canvas also: codeWindow ("dark" or "plain"), codeMenus, captions (narration burned in), captionWords
+              (with captions: a few words at a time, the word being said lit up, timed to the voice itself), signpost
+              (the chapter's name at the top), readableFont.
+            - A closing card with "layout": "end-screen" leaves room for the video site's end-screen links (two
+              videos and a subscribe button, labelled by the card's first three points) and lasts at least 8 seconds.
             - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star.
@@ -168,7 +174,7 @@ public static class VideoAuthoring
             ## Templates (designs)
 
             A template is a reusable design: background, accent colour, card layout ("centered", "left", "split") and
-            animation ("rise", "zoom", "wipe", "typewriter"), caption style ("bar", "pill", "minimal"), the transition
+            animation ("rise", "zoom", "wipe", "typewriter", "words": the title a word at a time), caption style ("bar", "pill", "minimal"), the transition
             between scenes ("fade", "cut", "slide", "zoom", "wipe") and its length, and opening, closing and section
             cards. Name one with "template": "id" in a composition or in a playlist's "defaults"; whatever the
             composition sets itself wins. The opening and closing cards are added (or, when the first or last scene has

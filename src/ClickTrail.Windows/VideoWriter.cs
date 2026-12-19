@@ -92,12 +92,14 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var sizes = new Dictionary<string, (int Width, int Height)?>(StringComparer.OrdinalIgnoreCase);
         (int Width, int Height)? SizeOf(string? path) => path is null ? null
             : sizes.TryGetValue(path, out var known) ? known : sizes[path] = ImageSize(path);
+        // Where the voice is heard in each narration: captions and subtitles follow it word by word.
+        var voiced = narrations.ToDictionary(n => n.Key, n => SpeechTiming.Voiced(n.Value));
         var timeline = new CompositionTimeline(composition, seconds, i => composition.Scenes[i] switch
         {
             { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
             { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
             _ => null,
-        });
+        }, voiced);
 
         PcmAudio? music = null;
         if (composition.Music is { File.Length: > 0 } m)

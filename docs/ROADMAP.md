@@ -239,11 +239,11 @@ locally and free. Items already listed in Batch 6 are not repeated.
 133. ⬜ Noise removal for narration (on-device)
 134. ✅ Loudness normalisation, levelling (every narration brought to the same level) and music ducked under the voice
 135. ✅ Narration generated from step text (on-device text-to-speech, choice of voice, shortcut names spoken)
-136. ⬜ Animated word-by-word captions
+136. ✅ Animated word-by-word captions: a few words at a time, the word being said lit up, timed to the voice itself (its pauses found in the sound), lines never ending on "the" or "to"; the subtitles file follows the same timing
 137. ⬜ Caption translation (on-device)
 138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
 139. ⬜ Record the sound of one application only
-140. 🔨 Padded background, gradient, rounded corners and shadow around the screen — camera layouts ⬜
+140. 🔨 Padded background, gradient, glowing mesh or dotted backdrop, rounded corners and shadow around the screen — camera layouts ⬜
 141. 🔨 Vertical 9:16 videos (Shorts template, custom canvas sizes) — following the cursor automatically ⬜
 142. ⬜ Webcam background blur or removal (on-device)
 143. ⬜ Interactive web player export: chapter list, searchable transcript, click to jump
@@ -268,7 +268,7 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 157. ✅ Animated diagrams: class, interface, abstract, object and note boxes; inherits, implements, uses, creates, contains, calls arrows
 158. ✅ Presenter personas (friendly Indian-English teacher, professional, beginner guide, senior engineer, quick tips) and user personas
 159. ✅ Tutorial style for recordings: drafted composition with title and closing cards, framed screen, pointer, zooms, narration
-160. ✅ Video templates: six built in, users save their own from any video or as JSON
+160. ✅ Video templates: seven built in (one modern), users save their own from any video or as JSON
 161. ✅ Playlists (schema clicktrail.playlist.v1): shared defaults, numbered videos, thumbnails, descriptions with chapters and tags
 162. ✅ Subtitles of the narration (SRT) and chapter times for video descriptions
 163. ✅ Tools for AI assistants: authoring guide, personas, templates, voices, screen text, draft, render video and playlist
@@ -279,5 +279,6 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 165c. ✅ Accessible videos: burned-in captions kept clear of the presenter, chapter signpost with progress dots, readable font
 165d. ✅ Your own narration (recorded per scene), voice matching, spoken forms of words, cumulative pauses, even loudness
 165e. ✅ Drawing in videos: a "draw" overlay moves the hand along a path with the button held while the drawing appears under the pen (brush strokes, shapes dragged out, or a teacher's ink); the AI draws on the real screen point by point (ui_drag) and moves the pointer without clicking (ui_move)
+165f. ✅ A modern look ("modern" template): titles that arrive a word at a time, glowing backdrop, word-by-word captions, an end-screen card with room for end-screen links, quiet whooshes and pops, motion blur on the moving pointer
 166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
 167. ⬜ Microphone and webcam layers; recorded cursor data

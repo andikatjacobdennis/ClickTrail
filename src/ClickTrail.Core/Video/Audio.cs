@@ -287,6 +287,13 @@ public static class CompositionSound
                 int end = (int)((from + count) * rate);
                 for (int k = 0; k < chime.Length && end + k < length; k++) voice[end + k] += chime[k];
             }
+            if (c.Voice.Effects)
+                foreach (var (when, effect) in EffectTimes(timeline, i))
+                {
+                    var sound = effect == SoundEffect.Whoosh ? Whoosh(rate) : Pop(rate);
+                    int at = Math.Max(0, (int)((start + when) * rate));
+                    for (int k = 0; k < sound.Length && at + k < length; k++) voice[at + k] += sound[k];
+                }
             if (!c.Voice.ClickSounds) continue;
             foreach (var when in timeline.ClickTimes(i))
             {
@@ -314,6 +321,64 @@ public static class CompositionSound
         var output = new short[length];
         for (int k = 0; k < length; k++) output[k] = (short)Math.Clamp(Math.Round(voice[k]), short.MinValue, short.MaxValue);
         return output;
+    }
+
+    public enum SoundEffect { Whoosh, Pop }
+
+    /// <summary>
+    /// When a scene's sound effects play (seconds into the scene): a whoosh whose loudest moment meets the middle of a
+    /// slide, zoom or wipe into the scene, and a pop as each call-out, text, key caps or picture overlay appears.
+    /// </summary>
+    public static IEnumerable<(double At, SoundEffect Effect)> EffectTimes(CompositionTimeline timeline, int scene)
+    {
+        var c = timeline.Composition;
+        var s = c.Scenes[scene];
+        if (scene > 0 && s.Transition is TransitionKind.Slide or TransitionKind.Zoom or TransitionKind.Wipe)
+            yield return (c.Canvas.TransitionSeconds / 2 - WhooshPeak, SoundEffect.Whoosh);
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Callout or OverlayType.Text or OverlayType.Keys or OverlayType.Image).OrderBy(o => o.Start))
+            yield return (o.Start, SoundEffect.Pop);
+    }
+
+    private const double WhooshPeak = 0.18;
+
+    /// <summary>A soft whoosh: breathy noise that swells and fades over about half a second, its pitch rising then falling.</summary>
+    public static float[] Whoosh(int rate)
+    {
+        int n = (int)(rate * 0.5);
+        var samples = new float[n];
+        var random = new Random(23);
+        double low = 0, band = 0;
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate;
+            // Up to its loudest at WhooshPeak, then dying away.
+            double envelope = t < WhooshPeak ? Math.Pow(t / WhooshPeak, 2) : Math.Exp(-(t - WhooshPeak) * 9);
+            // A band of noise whose centre sweeps up and back down (a simple two-stage low-pass, minus the slower one).
+            double centre = 500 + 1700 * Math.Sin(Math.PI * Math.Min(1, t / 0.45));
+            double a = 1 - Math.Exp(-2 * Math.PI * centre / rate), b = 1 - Math.Exp(-2 * Math.PI * centre * 0.35 / rate);
+            double noise = random.NextDouble() * 2 - 1;
+            low += a * (noise - low);
+            band += b * (low - band);
+            samples[k] = (float)((low - band) * envelope * 9000);   // about 10 dB under the voice
+        }
+        return samples;
+    }
+
+    /// <summary>A light pop: a short rounded knock that drops in pitch and is gone in about 80 ms.</summary>
+    public static float[] Pop(int rate)
+    {
+        int n = (int)(rate * 0.09);
+        var samples = new float[n];
+        double phase = 0;
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate;
+            double pitch = 380 + 520 * Math.Exp(-t * 60);
+            phase += 2 * Math.PI * pitch / rate;
+            double attack = Math.Min(1, t / 0.003), decay = Math.Exp(-t * 48);
+            samples[k] = (float)(Math.Sin(phase) * attack * decay * 3800);
+        }
+        return samples;
     }
 
     /// <summary>A clock's tick (higher) or tock (lower): a short woody knock that dies away in about 40 ms.</summary>

@@ -3,15 +3,16 @@ using System.Text.Json.Nodes;
 
 namespace ClickTrail.Core.Video;
 
-/// <summary>How title, section and closing cards are laid out.</summary>
 /// <summary>
 /// How a title card is laid out. Picture: the title and its points on the left, appearing one by one, beside the
-/// scene's picture (its "image") on the right.
+/// scene's picture (its "image") on the right. EndScreen: for the closing card only: the title at the top and room for
+/// a video site's end-screen links (two videos and a subscribe button) with their labels from the card's points; it
+/// lasts at least <see cref="CompositionTimeline.EndScreenSeconds"/> seconds, as end-screen links need.
 /// </summary>
-public enum CardLayout { Centered, Left, Split, Picture }
+public enum CardLayout { Centered, Left, Split, Picture, EndScreen }
 
-/// <summary>How a card's text arrives.</summary>
-public enum CardAnimation { Rise, Zoom, Wipe, Typewriter }
+/// <summary>How a card's text arrives. Words: word by word, each rising into place from behind a line.</summary>
+public enum CardAnimation { Rise, Zoom, Wipe, Typewriter, Words }
 
 /// <summary>How a scene's caption looks.</summary>
 public enum CaptionStyle { Bar, Pill, Minimal }
@@ -39,6 +40,8 @@ public sealed class VideoTemplate
     public string Description { get; set; } = "";
     public CanvasLayer Canvas { get; set; } = new();
     public BrandLayer Brand { get; set; } = new();
+    /// <summary>Sound settings the design comes with (such as its sound effects); the composition's own win.</summary>
+    public VoiceLayer? Voice { get; set; }
     /// <summary>Played before the first scene (unless the video already opens with an intro).</summary>
     public TemplateCard? Intro { get; set; }
     /// <summary>Played after the last scene (unless the video already ends with an outro).</summary>
@@ -115,6 +118,18 @@ public static class VideoTemplates
             Intro = new TemplateCard { Title = "{title}", Seconds = 1.5 },
             Outro = new TemplateCard { Title = "Follow for more", Seconds = 2 },
         },
+        new VideoTemplate
+        {
+            Id = "modern", Name = "Modern",
+            Description = "Deep navy with soft violet glows. Titles arrive word by word, captions light up each word as it is said, quiet whooshes, and an end screen with room for end-screen links.",
+            Canvas = new CanvasLayer { Background = "#0B1020", Background2 = "#060912", Backdrop = Backdrop.Mesh, CardLayout = CardLayout.Left, CardAnimation = CardAnimation.Words,
+                                       CaptionStyle = CaptionStyle.Pill, Captions = true, CaptionWords = true, CornerRadius = 22, TransitionSeconds = 0.6 },
+            Brand = new BrandLayer { Accent = "#8B7CFF" },
+            Voice = new VoiceLayer { Effects = true },
+            Intro = new TemplateCard { Title = "{title}", Subtitle = "{series}", Seconds = 3 },
+            Outro = new TemplateCard { Title = "Thanks for watching", Subtitle = "{channel}", Seconds = 10, Layout = CardLayout.EndScreen },
+            Section = new TemplateCard { Seconds = 2.5 },
+        },
     };
 
     public static VideoTemplate? Find(string? id, IEnumerable<VideoTemplate>? extra = null) =>
@@ -161,6 +176,7 @@ public static class VideoTemplates
             Description = description ?? "Made from \"" + (c.Title ?? "a video") + "\".",
             Canvas = JsonSerializer.Deserialize<CanvasLayer>(json, VideoComposition.Json)!,
             Brand = JsonSerializer.Deserialize<BrandLayer>(brand, VideoComposition.Json)!,
+            Voice = c.Voice.Effects ? new VoiceLayer { Effects = true } : null,
             Transition = c.Scenes.Skip(1).GroupBy(s => s.Transition).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault(),
             Intro = CardOf(c.Scenes.FirstOrDefault(s => s.Role == "intro")),
             Outro = CardOf(c.Scenes.LastOrDefault(s => s.Role == "outro")),
@@ -193,7 +209,7 @@ public static class VideoTemplates
     public static void Apply(JsonObject composition, VideoTemplate template, TemplateContext? context = null)
     {
         var t = JsonSerializer.SerializeToNode(template, VideoComposition.Json)!.AsObject();
-        foreach (var key in new[] { "canvas", "brand" })
+        foreach (var key in new[] { "canvas", "brand", "voice" })
             if (t[key] is JsonObject d) composition[key] = JsonMerge.Merge((JsonObject)d.DeepClone(), composition[key] as JsonObject);
 
         if (composition["scenes"] is not JsonArray scenes) composition["scenes"] = scenes = new JsonArray();
