@@ -28,6 +28,7 @@ internal sealed class VideoPieces
 
     private readonly FrameWorkers _drawers;
     private readonly int _fps, _frames;
+    private readonly EncodingLayer? _coding;
     private readonly RenderCache? _cache;
     private readonly string? _render;
     private readonly IRenderProgress? _steps;
@@ -46,9 +47,10 @@ internal sealed class VideoPieces
 
     /// <param name="cacheFolder">Where pieces are kept between renders; null to keep nothing.</param>
     /// <param name="render">The fingerprint of everything this render is made from (see <see cref="RenderFingerprint"/>), for carrying on.</param>
-    public VideoPieces(FrameWorkers drawers, int fps, int frames, string? cacheFolder, string? render, IProgress<int>? progress)
+    /// <param name="coding">How the pieces are coded (H.264 at a set bit rate when null).</param>
+    public VideoPieces(FrameWorkers drawers, int fps, int frames, string? cacheFolder, string? render, IProgress<int>? progress, EncodingLayer? coding = null)
     {
-        (_drawers, _fps, _frames, _render, _progress) = (drawers, fps, frames, render, progress);
+        (_drawers, _fps, _frames, _render, _progress, _coding) = (drawers, fps, frames, render, progress, coding);
         _steps = progress as IRenderProgress;
         _room = new SemaphoreSlim(drawers.Ahead + 1);
         if (cacheFolder is not null)
@@ -247,7 +249,7 @@ internal sealed class VideoPieces
             }
             using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await VideoWriter.EncodeMp4Async(fs, _drawers.Width, _drawers.Height, _fps, end - start, Frame, null,
-                    counted, ct, ahead: _drawers.Ahead, taken: () => { Interlocked.Decrement(ref _waiting); _room.Release(); }).ConfigureAwait(false);
+                    counted, ct, ahead: _drawers.Ahead, taken: () => { Interlocked.Decrement(ref _waiting); _room.Release(); }, coding: _coding).ConfigureAwait(false);
             if (!Usable(path, end - start))
                 throw new ExportException(ExportError.WriteFailed, $"Piece {number + 1} of the video came out incomplete.");
             return path;
@@ -281,10 +283,14 @@ internal sealed class VideoPieces
         if (frames.Any(f => f is null)) return null;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"clicktrail piece 1|{Builds}|{_drawers.Width}x{_drawers.Height}@{_fps}|{frames.Length}")));
+            $"clicktrail piece 1|{Builds}|{_drawers.Width}x{_drawers.Height}@{_fps}|{frames.Length}{Coded}")));
         foreach (var f in frames) hash.AppendData(f!);
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
+
+    /// <summary>How the pieces are coded, in their key (nothing for the usual H.264 at a set bit rate, so those keys stay as they were).</summary>
+    private string Coded => _coding is null || _coding.Codec == VideoCodec.H264 && _coding.Quality is null ? ""
+        : string.Create(CultureInfo.InvariantCulture, $"|{_coding.Codec}|{_coding.Quality}");
 
     /// <summary>The builds of the code that draws and codes the video.</summary>
     internal static string Builds { get; } = string.Join(",",

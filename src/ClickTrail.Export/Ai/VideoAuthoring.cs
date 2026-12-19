@@ -163,6 +163,24 @@ public static class VideoAuthoring
               exposure and white balance for a webcam or phone picture). On the video, a scene or the presenter.
             - canvas.safeAreas: true for a check render only. It draws the safe areas over the video and saves a list of
               any text that crosses them beside it; turn it off for the finished video.
+            - Shapes: a square (1080 × 1080), portrait (1080 × 1350) or vertical (1080 × 1920) canvas gets larger text
+              and captions; on a vertical one, text, captions and the presenter stay clear of the bands and buttons
+              video sites put over it. canvas.reframe (on for every shape but wide): screens are cut to the frame
+              around the click, a zoom or what is pointed at, so they fill it. render_video's preset ("long", "short",
+              "square", "portrait", "master") or shape makes the same video for another place; chapter, first_scene
+              and last_scene, or from and to (seconds), cut a vertical short from part of it with word-by-word
+              captions and a closing card pointing to the full lesson.
+            - encoding: codec ("h264", plays everywhere; "hevc", a smaller file for the same picture) and quality (1 to
+              100: coded to a quality instead of a set bit rate, so calm scenes take little room; 90 for a master).
+            - For the video site: links [{ text, url }] and credits (lines) for the description; credit on the music,
+              a scene's picture, an image overlay, a sound or the presenter's picture names who made it; cards
+              [{ scene, at, text, link }] say when to show the site's cards (their times are written out to copy);
+              thumbnails (up to three to compare) [{ text (a few big words), subtitle, scene (whose screen is shown,
+              cropped round its click) or image, crop { x, y, width, height }, color, outline, side ("left" or
+              "right": where the words go) }]. Beside the .mp4 come the thumbnails, a sheet showing them at list
+              sizes, the description to paste and a publishing sheet with checks (title length, key words in the
+              first lines, chapters, hashtags), the card and end-screen times and the credits; the title,
+              description, key words, chapters and cover picture are also written inside the .mp4.
             - Pictures: draw your own SVG for each video (simple shapes, the brand colours, one idea per picture)
               rather than generic icons; a picture should show this video's example, not decorate it.
 

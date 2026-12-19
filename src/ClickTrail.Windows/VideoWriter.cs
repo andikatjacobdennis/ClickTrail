@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
 using System.Windows.Media;
@@ -44,24 +45,46 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         encoder.Save(png);
     }
 
-    /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
-    public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
-        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null)
+    /// <summary>The thumbnails the composition asks for: big words beside the screen of the scene named, cropped round its click.</summary>
+    public IReadOnlyList<byte[]> MakeThumbnails(VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, List<string> notes)
     {
-        var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
-        if (problems.Count > 0)
-            throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
-        // The looks are made ready once for every drawer, before the long work: a look file that cannot be used stops
-        // the video here, not after the voice is made.
-        LookBook? looks = null;
-        if (!soundOnly)
+        var made = new List<byte[]>();
+        CompositionTimeline? timeline = null;
+        foreach (var spec in (composition.Thumbnails ?? new List<ThumbnailSpec>()).Take(3))
         {
-            try { looks = LookBook.Prepare(composition); }
-            catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
+            string? picture = spec.Image;
+            PixelPoint? focus = null;
+            if (picture is null && spec.Scene is int n && n >= 1 && n <= composition.Scenes.Count)
+            {
+                var scene = composition.Scenes[n - 1];
+                picture = scene.Kind == SceneKind.Step ? (scene.Step is int step && screenshots.TryGetValue(step, out var shot) ? shot : null) : scene.Image;
+                if (picture is not null && ImageSize(picture) is { } size)
+                {
+                    PixelPoint? click = scene.Step is int s && session?.Steps.FirstOrDefault(x => x.Number == s) is { } recorded
+                        ? Core.Editing.ImageOps.ClickInImage(recorded, size.Width, size.Height) : null;
+                    timeline ??= new CompositionTimeline(composition);
+                    focus = timeline.Focus(n - 1, new ViewRect(0, 0, size.Width, size.Height), click);
+                }
+            }
+            made.Add(ThumbnailMaker.Make(composition, spec, picture, focus, out var note));
+            if (note is not null) notes.Add($"Thumbnail {made.Count}: {note}");
         }
+        return made;
+    }
 
-        // Narration: your own recording when a scene has one, otherwise the computer's voice at the scene's pace. Where
-        // a recording stops dead in the middle of a sound, the moment before is faded so it does not click.
+    public byte[]? CompareSheet(IReadOnlyList<byte[]> thumbnails) => thumbnails.Count == 0 ? null : ThumbnailMaker.CompareSheet(thumbnails);
+
+    /// <summary>How long each scene's narration lasts, as it will be heard (your recordings, else the computer's voice).</summary>
+    public IReadOnlyDictionary<int, double>? NarrationSeconds(VideoComposition composition, CancellationToken ct) =>
+        Narrations(composition, null, ct).All.ToDictionary(n => n.Key, n => n.Value.Seconds);
+
+    /// <summary>
+    /// The narration of every scene that has some: your own recording when a scene has one, otherwise the computer's
+    /// voice at the scene's pace (kept, so asking again is quick). Where a recording stops dead in the middle of a
+    /// sound, the moment before is faded so it does not click. <c>Recorded</c>: the scenes read from your recordings.
+    /// </summary>
+    private (Dictionary<int, PcmAudio> All, HashSet<int> Recorded) Narrations(VideoComposition composition, IProgress<int>? progress, CancellationToken ct)
+    {
         var narrations = new Dictionary<int, PcmAudio>();
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
@@ -72,18 +95,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 throw new ExportException(ExportError.WriteFailed, $"The recording for scene {i + 1} could not be read ({ex.Message}).");
             }
         }
-        // Sounds placed by hand from files, read once each.
-        var soundFiles = new Dictionary<string, PcmAudio>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            try { soundFiles[file] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                throw new ExportException(ExportError.WriteFailed, $"The sound \"{Path.GetFileName(file)}\" could not be read ({ex.Message}).");
-            }
-        }
-        // With "loudness" off, recordings keep the level they were made at.
-        IReadOnlySet<int>? asRecorded = composition.Voice.Loudness ? null : narrations.Keys.ToHashSet();
+        var recorded = narrations.Keys.ToHashSet();
         var toSpeak = Enumerable.Range(0, composition.Scenes.Count)
             .Where(i => !narrations.ContainsKey(i) && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
         if (toSpeak.Count > 0)
@@ -105,6 +117,38 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 steps?.Report(++spoken);
             }
         }
+        return (narrations, recorded);
+    }
+
+    /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
+    public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null)
+    {
+        var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
+        if (problems.Count > 0)
+            throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
+        // The looks are made ready once for every drawer, before the long work: a look file that cannot be used stops
+        // the video here, not after the voice is made.
+        LookBook? looks = null;
+        if (!soundOnly)
+        {
+            try { looks = LookBook.Prepare(composition); }
+            catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
+        }
+
+        var (narrations, recorded) = Narrations(composition, progress, ct);
+        // Sounds placed by hand from files, read once each.
+        var soundFiles = new Dictionary<string, PcmAudio>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try { soundFiles[file] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new ExportException(ExportError.WriteFailed, $"The sound \"{Path.GetFileName(file)}\" could not be read ({ex.Message}).");
+            }
+        }
+        // With "loudness" off, recordings keep the level they were made at.
+        IReadOnlySet<int>? asRecorded = composition.Voice.Loudness ? null : recorded;
         var seconds = narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
         // The pointer's pace, and whether it carries on from one screen to the next, depend on the screens' sizes.
         var sizes = new Dictionary<string, (int Width, int Height)?>(StringComparer.OrdinalIgnoreCase);
@@ -156,15 +200,18 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         // before (in an earlier render, or before a crash) are used again rather than drawn.
         var envelope = SpeechEnvelope(timeline, narrations);
         double reused;
+        EncodingLayer? coding;
+        string? codingNote;
         {
             var cache = CacheFolder;
             var render = cache is null ? null : RenderFingerprint.Of(composition, screenshots, narrations, timeline.FrameCount);
+            (coding, codingNote) = Coding(composition);
             while (true)
             {
                 using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
                     () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks));
                 (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
-                var pieces = new VideoPieces(drawers, composition.Canvas.Fps, timeline.FrameCount, cache, render, progress);
+                var pieces = new VideoPieces(drawers, composition.Canvas.Fps, timeline.FrameCount, cache, render, progress, coding);
                 try
                 {
                     pieces.WriteAsync(destination, sound, channels, watch, ct).GetAwaiter().GetResult();
@@ -185,7 +232,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             using var checker = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
             safe = SafeAreaCheck.Report(timeline, checker);
         }
-        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused);
+        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused, codingNote);
     }
 
     /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>
@@ -296,7 +343,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null, EncodingLayer? coding = null)
     {
         // <taken> is told each time the encoder is done with a frame (made into a sample, or not drawn).
         // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing
@@ -383,7 +430,8 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
         // H.264 encoders stop around 4096 × 2304; larger sizes (8K) need the HEVC encoder when it is installed.
         bool large = (long)w * h > 4096L * 2304;
-        var profile = large ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
+        bool hevc = large || coding?.Codec == VideoCodec.Hevc;
+        var profile = hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
         profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, channels == 2 ? 192_000u : 128_000u);
         profile.Video.Width = (uint)w;
         profile.Video.Height = (uint)h;
@@ -391,6 +439,12 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         profile.Video.FrameRate.Denominator = 1;
         // Screen content is sharp text on flat colour: about 0.08 bits per pixel per frame keeps text crisp.
         profile.Video.Bitrate = (uint)Math.Clamp((long)w * h * fps * 8 / 100, 1_000_000, 200_000_000);
+        if (coding?.Quality is { } quality)
+        {
+            // Coded to a quality instead: each part of the video gets the bits it needs.
+            profile.Video.Properties[RateControlMode] = RateControlQuality;
+            profile.Video.Properties[QualityLevel] = (uint)Math.Clamp(quality, 1, 100);
+        }
 
         // Not disposed: that would close the caller's file before it is flushed and checked.
         var output = destination.AsRandomAccessStream();
@@ -399,6 +453,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         if (!prepared.CanTranscode)
             throw new ExportException(ExportError.WriteFailed, large
                 ? $"This computer has no video encoder for {w} × {h}. Choose 4K or smaller, or install the HEVC video encoder."
+                : hevc ? "This computer's HEVC video encoder could not be started (" + prepared.FailureReason + "). Choose H.264 (\"codec\": \"h264\")."
                 : "This computer's video encoder could not be started (" + prepared.FailureReason + ").");
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
@@ -407,6 +462,42 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             throw failed is ExportException ? failed : new ExportException(ExportError.WriteFailed, $"Frame {Volatile.Read(ref sent) + 1} of the video could not be drawn ({failed.Message}).");
         if (Volatile.Read(ref sent) != frameCount)
             throw new ExportException(ExportError.WriteFailed, $"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written.");
+    }
+
+    // The encoder settings for coding to a quality (the rate control mode, "quality", and the quality level 1-100).
+    private static readonly Guid RateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423"), QualityLevel = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391");
+    private const uint RateControlQuality = 3;
+
+    private static bool? _hevcEncoder;
+
+    /// <summary>Whether this computer has an HEVC video encoder (looked up once). Tests can set it.</summary>
+    internal static bool HasHevcEncoder
+    {
+        get
+        {
+            if (_hevcEncoder is { } known) return known;
+            try
+            {
+                var found = new CodecQuery().FindAllAsync(CodecKind.Video, CodecCategory.Encoder, CodecSubtypes.VideoFormatHevc).AsTask().GetAwaiter().GetResult();
+                return (_hevcEncoder = found.Count > 0).Value;
+            }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException) { return (_hevcEncoder = false).Value; }
+        }
+        set => _hevcEncoder = value;
+    }
+
+    /// <summary>
+    /// The coding to use: the composition's, or H.264 with a note when it asks for HEVC and this computer has no HEVC
+    /// encoder (sizes above 4K need HEVC anyway, and say so when it is missing).
+    /// </summary>
+    internal static (EncodingLayer? Coding, string? Note) Coding(VideoComposition composition)
+    {
+        var coding = composition.Encoding;
+        if (coding?.Codec != VideoCodec.Hevc || HasHevcEncoder) return (coding, null);
+        var (w, h) = composition.Size;
+        if ((long)w * h > 4096L * 2304) return (coding, null);
+        return (new EncodingLayer { Codec = VideoCodec.H264, Quality = coding.Quality },
+            "This computer has no HEVC video encoder, so the video was coded as H.264.");
     }
 
     /// <summary>Codes a sound track (48 kHz, 16-bit, channels interleaved) on its own, as AAC in an .m4a.</summary>

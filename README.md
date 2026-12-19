@@ -238,6 +238,18 @@ and any AI assistant can write them for it.
 * **Personas** set how the narration is written: *Friendly teacher (Indian English)* (warm, analogies, the problem
   before the solution, real code), *Clear professional*, *Patient guide for beginners*, *Senior engineer deep dive*,
   *Quick tips*. Add your own as JSON in `%APPDATA%\ClickTrail\Personas`.
+* **Formats and delivery**: one composition, made for where it is going. Presets: `long` (1920 × 1080),
+  `short` (vertical 1080 × 1920), `square`, `portrait` (4:5) and `master` (4K, HEVC). On square, portrait and
+  vertical frames the text and captions are larger, screens are cut to the frame around the click, and on vertical
+  ones titles, captions, the watermark and the presenter stay clear of the bands and buttons video sites draw over
+  them. A **short** is cut from a chapter, a run of scenes or a stretch of time, with word-by-word captions and a
+  closing card pointing to the full lesson. Coding: H.264 or **HEVC** (`encoding.codec`), at a set bit rate or a
+  **quality** (`encoding.quality`).
+* **Ready to publish**: beside each MP4 come up to three **thumbnails** (big outlined words beside the cropped
+  screen) and a sheet comparing them at list sizes, the **description** to paste (opening, links, chapters, credits,
+  hashtags), and `name.publish.txt` with **checks** against video sites' limits (title length, key words in the
+  first lines, chapters, hashtags), the **card and end-screen times** to copy and the **credits**. The title,
+  description, key words, chapters and cover picture are also written **inside the MP4**.
 * **Playlists** (schema [`clicktrail.playlist.v1`](docs/schema/clicktrail.playlist.v1.json)): many videos sharing
   a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
   the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,
@@ -321,7 +333,8 @@ ClickTrail renders them.
 ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
 ClickTrail video guide|personas|templates|voices
 ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
-ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--overwrite]
+ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset long|short|square|portrait|master]
+       [--shape wide|square|portrait|vertical] [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>] [--overwrite]
 ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
 ClickTrail video template-save <composition-or-template.json> [--out <id>] [--overwrite]
 ClickTrail index <folder>

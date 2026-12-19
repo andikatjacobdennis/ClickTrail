@@ -208,12 +208,12 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawWordCaption(DrawingContext dc, (IReadOnlyList<TimedWord> Words, int Spoken, double SpokenFor) caption, (double Left, double Right)? presenter)
     {
-        double padX = 24 * U, padY = 12 * U, size = 42 * U;
-        double left = 26 * U, right = _width - 26 * U;
-        if (C.Brand.Watermark is { Length: > 0 } mark && C.Brand.WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
+        double padX = 24 * U, padY = 12 * U, size = 42 * U * CaptionScale;
+        double left = 26 * U, right = SafeRight - 26 * U;
+        if (C.Brand.Watermark is { Length: > 0 } mark && WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
         {
             double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
-            if (C.Brand.WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
+            if (WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
         }
         if (presenter is { } span)
         {
@@ -225,12 +225,12 @@ public sealed partial class CompositionRenderer
         var onAccent = ContrastOn(Accent);
         var words = caption.Words.Select((w, i) => Text(w.Text, size, i == caption.Spoken ? onAccent : white, face, 100_000, 1)).ToList();
         double space = size * 0.4;                                        // room for the pill without touching its neighbours
-        double widest = Math.Max(_width * 0.3, Math.Min(_width * 0.7, right - left - padX * 2));
+        double widest = Math.Max(_width * 0.3, Math.Min(_width * (Shape == VideoShape.Wide ? 0.7 : 0.84), right - left - padX * 2));
         var placed = LayOut(words, space, widest, 2, out var widths);
         double lineHeight = words[0].Height, blockWidth = widths.Max(), blockHeight = widths.Count * lineHeight;
         double w = blockWidth + padX * 2, h = blockHeight + padY * 2;
         double bx = Math.Max(left, Math.Min((_width - w) / 2, right - w));
-        var box = new Rect(bx, _height - h - 26 * U, w, h);
+        var box = new Rect(bx, SafeBottom - h - 26 * U, w, h);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x10, 0x13, 0x1C)), null, box, 14 * U, 14 * U);
         var pill = new SolidColorBrush(Accent);
         for (int i = 0; i < placed.Count; i++)

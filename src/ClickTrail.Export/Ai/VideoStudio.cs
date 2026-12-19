@@ -6,6 +6,9 @@ using ClickTrail.Core.Video;
 
 namespace ClickTrail.Export.Ai;
 
+/// <summary>What to make from a composition: a preset for where it is going, another shape, or a short cut from it.</summary>
+public sealed record DeliveryChoice(string? Preset = null, VideoShape? Shape = null, ShortCut? Short = null);
+
 /// <summary>One video of a rendered playlist: its files.</summary>
 public sealed record PlaylistVideo(int Number, string Title, string Video, string Thumbnail, string Description);
 
@@ -26,6 +29,29 @@ public sealed class VideoStudio
     }
 
     public IReadOnlyList<string> Voices => _composer.Voices;
+
+    /// <summary>
+    /// The composition made for where it is going: cut to a short (by chapter, scenes or time, timed with the narration
+    /// as it will be heard), in a preset's size, shape and coding, or in another shape. Notes say what to look at.
+    /// </summary>
+    public VideoComposition ForDelivery(VideoComposition composition, DeliveryChoice choice, out List<string> notes, CancellationToken ct = default)
+    {
+        notes = new List<string>();
+        var c = composition;
+        var preset = choice.Preset is { Length: > 0 } id
+            ? DeliveryPresets.Find(id) ?? throw new ArgumentException($"Unknown preset \"{id}\". Use one of: {string.Join(", ", DeliveryPresets.All.Select(p => p.Id))}.")
+            : null;
+        if (choice.Short is { } cut)
+        {
+            var spoken = cut.From is not null || cut.To is not null ? _composer.NarrationSeconds(composition, ct) : null;
+            c = Shorts.Cut(composition, cut, out var cutNotes, spoken);
+            notes.AddRange(cutNotes);
+            if (preset is not null && preset.Id != "short") c = DeliveryPresets.Apply(c, preset);
+        }
+        else if (preset is not null) c = DeliveryPresets.Apply(c, preset);
+        if (choice.Shape is { } shape) c = DeliveryPresets.Reshape(c, shape);
+        return c;
+    }
 
     /// <summary>Renders one composition to an .mp4 (with chapters, subtitles, description times and its .video.json beside it) or a .wav.</summary>
     public async Task<ExportResult> RenderVideoAsync(VideoComposition composition, string output, bool overwrite,
@@ -94,16 +120,19 @@ public sealed class VideoStudio
             var video = playlist.Videos[i];
             var stem = $"{i + 1:00} - {ExportNaming.SafeName(video.Title)}";
             progress?.Report($"Video {i + 1} of {playlist.Videos.Count}: {video.Title}");
+            // The playlist's tags join the video's own, for its description's hashtags and the key words in the file.
+            if (playlist.Tags is { Count: > 0 } shared)
+                video.Tags = (video.Tags ?? new List<string>()).Concat(shared).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var result = await RenderVideoAsync(video, Path.Combine(full, stem + ".mp4"), overwrite, steps, ct).ConfigureAwait(false);
 
+            // The title card with the series and part, unless the video has thumbnails of its own.
             var thumbnail = Path.Combine(full, stem + ".thumbnail.png");
-            using (var fs = new FileStream(thumbnail, FileMode.Create, FileAccess.Write, FileShare.None))
-                _composer.WriteThumbnail(fs, video, video.Title ?? "", playlist.Title is { Length: > 0 } series ? $"{series} · Part {i + 1}" : null);
+            if (video.Thumbnails is not { Count: > 0 })
+                using (var fs = new FileStream(thumbnail, FileMode.Create, FileAccess.Write, FileShare.None))
+                    _composer.WriteThumbnail(fs, video, video.Title ?? "", playlist.Title is { Length: > 0 } series ? $"{series} · Part {i + 1}" : null);
 
-            var chapters = Path.Combine(full, stem + ".chapters.txt");
+            // The description to paste was written with the video (chapters, links, credits and hashtags).
             var description = Path.Combine(full, stem + ".description.txt");
-            await File.WriteAllTextAsync(description, Description(video, File.Exists(chapters) ? await File.ReadAllTextAsync(chapters, ct).ConfigureAwait(false) : "",
-                playlist.Tags), new UTF8Encoding(false), ct).ConfigureAwait(false);
             made.Add(new PlaylistVideo(i + 1, video.Title ?? stem, result.OutputPath, thumbnail, description));
         }
         var index = new StringBuilder();
@@ -114,17 +143,5 @@ public sealed class VideoStudio
                  .Append(Path.GetFileName(v.Video)).Append(" (thumbnail ").Append(Path.GetFileName(v.Thumbnail)).Append(")\n");
         await File.WriteAllTextAsync(Path.Combine(full, "playlist.md"), index.ToString(), new UTF8Encoding(false), ct).ConfigureAwait(false);
         return made;
-    }
-
-    /// <summary>A video description: its text, the chapter times (video sites turn them into chapters), and hashtags.</summary>
-    public static string Description(VideoComposition video, string chapterTimes, IReadOnlyList<string>? playlistTags)
-    {
-        var sb = new StringBuilder();
-        if (video.Description is { Length: > 0 } d) sb.Append(d.Trim()).Append("\n\n");
-        if (chapterTimes.Trim().Length > 0) sb.Append("Chapters\n").Append(chapterTimes.Trim()).Append("\n\n");
-        var tags = (video.Tags ?? new List<string>()).Concat(playlistTags ?? Array.Empty<string>())
-            .Select(t => new string(t.Where(char.IsLetterOrDigit).ToArray())).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(15).ToList();
-        if (tags.Count > 0) sb.Append(string.Join(" ", tags.Select(t => "#" + t))).Append('\n');
-        return sb.ToString();
     }
 }

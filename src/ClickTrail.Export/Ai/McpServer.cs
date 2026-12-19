@@ -280,9 +280,19 @@ public sealed class McpServer
                 ["description"] = "Renders a video composition (clicktrail.video.v1) to an .mp4 (with chapters, subtitles, description times and the " +
                                   "composition beside it) or its sound to a .wav. Returns the files, or the problems to fix. While an .mp4 " +
                                   "renders, <name>.so-far.mp4 beside it can be watched. Rendering again after a small change, or after a " +
-                                  "render was stopped, draws only what changed or was not finished.",
+                                  "render was stopped, draws only what changed or was not finished. Beside an .mp4 it also writes thumbnails, a " +
+                                  "description to paste and <name>.publish.txt (checks against video sites' limits, card and end-screen times, credits); " +
+                                  "the title, description, chapters and cover go inside the .mp4. A preset, a shape or a part to cut makes the " +
+                                  "video for where it is going (a vertical short from a chapter, a square post, a 4K master).",
                 ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true), ("output", "string", "Full path of the .mp4 or .wav to write.", true),
-                    ("overwrite", "boolean", "Replace an existing file.", false)),
+                    ("overwrite", "boolean", "Replace an existing file.", false),
+                    ("preset", "string", "long, short, square, portrait or master: size, shape and coding for where the video goes.", false),
+                    ("shape", "string", "wide, square, portrait or vertical: the same video in another shape.", false),
+                    ("chapter", "string", "Cut a vertical short from this chapter.", false),
+                    ("first_scene", "integer", "Cut a vertical short from this scene (counted from 1)...", false),
+                    ("last_scene", "integer", "...to this one.", false),
+                    ("from", "number", "Cut a vertical short from this many seconds into the video...", false),
+                    ("to", "number", "...to this many seconds.", false)),
             },
             new JsonObject
             {
@@ -398,7 +408,7 @@ public sealed class McpServer
                 "start_recording" => await RecorderAsync(new[] { "/start", "/gui", "0" }, null, ct).ConfigureAwait(false),
                 "stop_recording" => await RecorderAsync(new[] { "/stop", "/output", CheckedProjectOutput(Required(args, "output")) }, Required(args, "output"), ct).ConfigureAwait(false),
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
-                "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
+                "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), Delivery(args), ct).ConfigureAwait(false),
                 "render_playlist" => await RenderPlaylistAsync(JsonArgument(args, "playlist"), Required(args, "folder"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
                 _ => throw new ArgumentException("Unknown tool: " + name),
             };
@@ -566,16 +576,37 @@ public sealed class McpServer
         return Text(composition.ToJson());
     }
 
-    private async Task<JsonObject> RenderVideoAsync(string json, string output, bool overwrite, CancellationToken ct)
+    private async Task<JsonObject> RenderVideoAsync(string json, string output, bool overwrite, DeliveryChoice? delivery, CancellationToken ct)
     {
         var composition = Core.Video.VideoComposition.FromJson(json);
         var problems = composition.Validate().ToList();
         if (problems.Count > 0) return ToolError("Fix these and render again:\n• " + string.Join("\n• ", problems));
+        var notes = new List<string>();
+        if (delivery is not null) composition = Studio.ForDelivery(composition, delivery, out notes, ct);
         var result = await Studio.RenderVideoAsync(composition, CheckedOutput(output), overwrite, null, ct).ConfigureAwait(false);
         var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
-        var extras = new[] { ".chapters.vtt", ".srt", ".chapters.txt", ".video.json" }.Select(e => stem + e).Where(File.Exists);
-        return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + (result.Note is { } note ? "\n" + note : ""));
+        var extras = new[] { ".chapters.vtt", ".srt", ".chapters.txt", ".video.json", ".description.txt", ".publish.txt", ".thumbnail.png", ".thumbnail-2.png", ".thumbnail-3.png", ".thumbnails.png" }
+            .Select(e => stem + e).Where(File.Exists);
+        return Text("Saved " + result.OutputPath + string.Concat(extras.Select(e => "\n" + e)) + string.Concat(notes.Select(n => "\n" + n))
+                    + (result.Note is { } note ? "\n" + note : ""));
     }
+
+    /// <summary>The preset, shape and part to cut asked for; null when none is.</summary>
+    private static DeliveryChoice? Delivery(JsonObject args)
+    {
+        string? preset = Optional(args, "preset"), shapeName = Optional(args, "shape"), chapter = Optional(args, "chapter");
+        int? first = OptionalInt(args, "first_scene"), last = OptionalInt(args, "last_scene");
+        double? from = OptionalNumber(args, "from"), to = OptionalNumber(args, "to");
+        Core.Video.VideoShape? shape = null;
+        if (shapeName is not null && (shape = Core.Video.VideoShapes.Parse(shapeName)) is null)
+            throw new ArgumentException($"Unknown shape \"{shapeName}\". Use wide, square, portrait or vertical.");
+        var cut = chapter is not null || first is not null || last is not null || from is not null || to is not null
+            ? new Core.Video.ShortCut { Chapter = chapter, FirstScene = first, LastScene = last, From = from, To = to }
+            : null;
+        return preset is null && shape is null && cut is null ? null : new DeliveryChoice(preset, shape, cut);
+    }
+
+    private static double? OptionalNumber(JsonObject args, string name) => args[name] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
 
     private async Task<JsonObject> RenderPlaylistAsync(string json, string folder, bool overwrite, CancellationToken ct)
     {

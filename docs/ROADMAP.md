@@ -244,7 +244,7 @@ locally and free. Items already listed in Batch 6 are not repeated.
 138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
 139. ⬜ Record the sound of one application only
 140. 🔨 Padded background, gradient, glowing mesh or dotted backdrop, rounded corners and shadow around the screen — camera layouts ⬜
-141. 🔨 Vertical 9:16 videos (Shorts template, custom canvas sizes) — following the cursor automatically ⬜
+141. 🔨 Vertical 9:16 videos (Shorts template, custom canvas sizes, screens cut to the upright frame around each click — see 252) — following the pointer as it moves within a scene ⬜
 142. ⬜ Webcam background blur or removal (on-device)
 143. ⬜ Interactive web player export: chapter list, searchable transcript, click to jump
 144. ⬜ Clickable hotspots in the web player
@@ -395,18 +395,31 @@ Built so far: the sound group (228–240), the colour and finish group (242–24
 
 ### Formats and delivery
 
-250. ⬜ Short vertical videos cut from a long one: pick a moment, reframe, add big captions
-251. ⬜ Square (1:1) and portrait (4:5) versions from the same composition
-252. ⬜ Layout changes per shape (titles moved, captions larger) for each aspect ratio
-253. ⬜ Export presets per destination: long video, vertical short, square post, 4K master
-254. ⬜ HEVC and AV1 export, 10-bit colour
-255. ⬜ Two-pass encoding with a quality target
-256. ⬜ Details written into the MP4: title, description, chapters, cover picture
-257. ⬜ Thumbnail editor: big text with an outline, a cropped screen, a preview at small sizes
-258. ⬜ Two or three thumbnail versions to compare
-259. ⬜ Description helper: chapters, links, hashtags, key words in the first lines, title length check
-260. ⬜ Card and end-screen times written out, ready to copy into the video site
-261. ⬜ Credits for the music, pictures and fonts used, ready for the description
+250. ✅ Short vertical videos cut from a long one: a chapter, a run of scenes or a stretch of time (measured with the
+     narration as heard) becomes a 1080 × 1920 short with word-by-word captions, each screen cut to the upright frame
+     around its click, and a closing card pointing to the full lesson; a note when it runs past 3 minutes
+251. ✅ Square (1:1) and portrait (4:5) versions from the same composition (`--shape` or a preset), the original left
+     as it was
+252. ✅ Layout changes per shape: larger text and captions on square, portrait and vertical; on vertical, titles,
+     captions, the watermark and the presenter kept clear of the bands and buttons video sites draw over it; screens
+     cut to the frame's shape around the click, a zoom or what is pointed at (`canvas.reframe`)
+253. ✅ Export presets per destination: long video, vertical short, square post, portrait post, 4K master
+254. 🔨 HEVC export (a smaller file for the same picture; H.264 with a note on a computer without an HEVC encoder).
+     AV1 and 10-bit colour are not offered: the system encoders on the computer it was built and tested on cannot write them
+255. 🔨 A quality target (1 to 100) instead of a set bit rate, so calm scenes take little room. True two-pass coding
+     is not offered: the system encoder ignores the two-pass setting and gives the same file
+256. ✅ Details written into the MP4: title, description, key words, chapters and the cover picture, read back by the
+     system's own file properties; large files are changed in place without copying the picture
+257. ✅ Thumbnail maker: big words with an outline and shadow, the scene's screen cropped round its click (or a
+     picture and crop given), words on either side, and a note when the words are too small to read at list size.
+     Thumbnails are set in the composition (`thumbnails`) rather than dragged about in a window
+258. ✅ Up to three thumbnails to compare, shown side by side at full and list sizes (`name.thumbnails.png`)
+259. ✅ Description helper: the opening, links, chapters, credits and hashtags (`name.description.txt`), with checks for
+     title length, key words in the first lines, chapter rules, hashtags, tag length and links (`name.publish.txt`)
+260. ✅ Card and end-screen times written out in `name.publish.txt`, ready to copy into the video site, with checks
+     (5 cards at most, none in the end screen, an end screen of 5 to 20 s at the very end)
+261. ✅ Credits for the music, pictures, sounds and presenter picture used, ready for the description, with a reminder
+     beside any file whose credit is not given; music, effects and fonts made or found on this computer need none
 
 ### Speed and reliability for long projects
 

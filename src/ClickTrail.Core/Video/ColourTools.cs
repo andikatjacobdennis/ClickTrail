@@ -1300,6 +1300,9 @@ public static class SafeAreas
 {
     public const double Margin = 0.05;
 
+    /// <summary>On a vertical video: the bottom of the band covered at the top, the top of the band covered at the bottom, and the left of the buttons down the right (shares of the frame).</summary>
+    public const double VerticalTop = 0.12, VerticalBottom = 0.8, VerticalButtons = 0.86, VerticalButtonsFrom = 0.45;
+
     public static (double X, double Y, double Width, double Height) Title(int width, int height) =>
         (width * Margin, height * Margin, width * (1 - 2 * Margin), height * (1 - 2 * Margin));
 
@@ -1307,9 +1310,9 @@ public static class SafeAreas
     public static IReadOnlyList<(string Name, double X, double Y, double Width, double Height)> Covered(int width, int height) =>
         height <= width ? Array.Empty<(string, double, double, double, double)>() : new[]
         {
-            ("the top band", 0.0, 0.0, (double)width, height * 0.12),
-            ("the bottom band", 0.0, height * 0.8, (double)width, height * 0.2),
-            ("the buttons on the right", width * 0.86, height * 0.45, width * 0.14, height * 0.35),
+            ("the top band", 0.0, 0.0, (double)width, height * VerticalTop),
+            ("the bottom band", 0.0, height * VerticalBottom, (double)width, height * (1 - VerticalBottom)),
+            ("the buttons on the right", width * VerticalButtons, height * VerticalButtonsFrom, width * (1 - VerticalButtons), height * (VerticalBottom - VerticalButtonsFrom)),
         };
 
     /// <summary>Why a piece of text at this place is not safe, or null when it is.</summary>

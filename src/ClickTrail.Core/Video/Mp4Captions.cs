@@ -160,7 +160,7 @@ public static partial class Mp4Captions
     }
 
     /// <summary>Where the movie header ("moov") is among the file's top-level boxes.</summary>
-    private static (long At, int Size) FindMoov(string path, long length)
+    internal static (long At, int Size) FindMoov(string path, long length)
     {
         using var fs = File.OpenRead(path);
         var head = new byte[16];
@@ -183,7 +183,7 @@ public static partial class Mp4Captions
         throw new InvalidDataException("This MP4 file has no movie header.");
     }
 
-    private static (int Size, string Type) Header(byte[] b, int at, int end)
+    internal static (int Size, string Type) Header(byte[] b, int at, int end)
     {
         if (at + 8 > end) throw new InvalidDataException("A box in the movie header is cut short.");
         long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at));
@@ -244,7 +244,7 @@ public static partial class Mp4Captions
     }
 
     /// <summary>Moves every chunk offset that points past the movie header's start by <paramref name="delta"/>.</summary>
-    private static void ShiftChunkOffsets(byte[] b, int start, int end, long moovAt, int delta)
+    internal static void ShiftChunkOffsets(byte[] b, int start, int end, long moovAt, int delta)
     {
         Walk(b, start, end, (type, at, _) =>
         {
@@ -343,7 +343,7 @@ public static partial class Mp4Captions
         return (ushort)(((code[0] - 0x60) << 10) | ((code[1] - 0x60) << 5) | (code[2] - 0x60));
     }
 
-    private sealed class Writer
+    internal sealed class Writer
     {
         private readonly MemoryStream _s = new();
         public Writer U8(byte v) { _s.WriteByte(v); return this; }
@@ -352,20 +352,21 @@ public static partial class Mp4Captions
         public Writer U64(ulong v) { Span<byte> b = stackalloc byte[8]; BinaryPrimitives.WriteUInt64BigEndian(b, v); _s.Write(b); return this; }
         public Writer Zero(int n) { for (int i = 0; i < n; i++) _s.WriteByte(0); return this; }
         public Writer Ascii(string s) { _s.Write(Encoding.ASCII.GetBytes(s)); return this; }
+        public Writer Bytes(ReadOnlySpan<byte> b) { _s.Write(b); return this; }
         public Writer Full(byte version, uint flags) => U32(((uint)version << 24) | (flags & 0xFFFFFF));
         public Writer Matrix() => U32(0x00010000).U32(0).U32(0).U32(0).U32(0x00010000).U32(0).U32(0).U32(0).U32(0x40000000);
         public Writer Box(string type, Writer body)
         {
             var payload = body.ToArray();
             U32((uint)(8 + payload.Length));
-            Ascii(type);
+            _s.Write(Encoding.Latin1.GetBytes(type));
             _s.Write(payload);
             return this;
         }
         public byte[] ToArray() => _s.ToArray();
     }
 
-    private static void Copy(Stream src, Stream dst, long from, long count)
+    internal static void Copy(Stream src, Stream dst, long from, long count)
     {
         src.Position = from;
         var buffer = new byte[1 << 20];

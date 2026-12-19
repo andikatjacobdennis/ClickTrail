@@ -186,7 +186,6 @@ public sealed partial class CompositionRenderer : IDisposable
     // ------------------------------------------------------------------ frame
 
     private VideoComposition C => _timeline.Composition;
-    private double U => _height / 1080.0;
     private Color Accent => ColourOf(C.Brand.Accent, Color.FromRgb(0xF5, 0xC2, 0x3D));
 
     internal byte[] Render(double time) => Paint(Build(time, ReuseRepeats), time);
@@ -307,7 +306,8 @@ public sealed partial class CompositionRenderer : IDisposable
                 if (_timeline.CaptionWordsAt(time) is { } words) DrawWordCaption(dc, words, PresenterSpan(scene));
             }
             else if (C.Canvas.Captions && _timeline.CaptionAt(time) is { } caption) DrawSubtitle(dc, caption, PresenterSpan(scene));
-            if (C.Canvas.ProgressBar && _timeline.Duration > 0)
+            // A vertical video gets none: video sites draw their own over the bottom of it.
+            if (C.Canvas.ProgressBar && _timeline.Duration > 0 && !Vertical)
             {
                 double bar = 6 * U;
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), null, new Rect(0, _height - bar, _width, bar));
@@ -491,7 +491,8 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture:
                 DrawPictureCard(dc, index, s, local);
                 break;
-            case SceneKind.Card when s.Layout == CardLayout.EndScreen:
+            // Vertical videos get no end screen on video sites: a closing card is drawn plainly there.
+            case SceneKind.Card when s.Layout == CardLayout.EndScreen && !Vertical:
                 DrawEndScreen(dc, s, local);
                 break;
             case SceneKind.Card:
@@ -578,7 +579,8 @@ public sealed partial class CompositionRenderer : IDisposable
             return;
         }
         if (Image(p.Image, fix: p.Fix) is not { } picture) return;
-        double h = _height * Math.Clamp(p.Size, 0.05, 0.5), w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight);
+        double h = PresenterHeight(p), w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight);
+        var corner = PresenterCorner(p);
 
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;          // pops in at the start
         double hop = local < 0.45 && time > 0.6 ? Math.Sin(Math.PI * local / 0.45) * 16 * U : 0; // a little hop on each new scene
@@ -589,8 +591,8 @@ public sealed partial class CompositionRenderer : IDisposable
         double squash = 1 + speaking * 0.04 * Math.Sin(time * 9.5);
 
         double margin = 26 * U;
-        double x = p.Corner is Corner.BottomLeft or Corner.TopLeft ? margin : _width - w - margin;
-        double y = p.Corner is Corner.TopLeft or Corner.TopRight ? margin : _height - h - margin - 12 * U;
+        double x = corner is Corner.BottomLeft or Corner.TopLeft ? margin : _width - w - margin;
+        double y = corner is Corner.TopLeft or Corner.TopRight ? TopMargin(margin) : SafeBottom - h - margin - 12 * U;
         var feet = new Point(x + w / 2, y + h);
         double shadow = Math.Clamp(1 - lift / (40 * U), 0.6, 1);
         dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x55 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 2 * U), w * 0.3 * shadow, 6 * U * shadow);
@@ -612,9 +614,9 @@ public sealed partial class CompositionRenderer : IDisposable
         if (_presenterSpans.TryGetValue(index, out var known)) return known;
         (double Left, double Right)? span = null;
         var scene = C.Scenes[index];
-        if (C.Presenter is { } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && PresenterDirector.Shows(C, scene))
+        if (C.Presenter is { } p && PresenterCorner(p) is Corner.BottomLeft or Corner.BottomRight && PresenterDirector.Shows(C, scene))
         {
-            double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
+            double h = PresenterHeight(p);
             if (IsMascot)
             {
                 _director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds);
@@ -627,7 +629,7 @@ public sealed partial class CompositionRenderer : IDisposable
             else if (Image(p.Image, fix: p.Fix) is { } picture)
             {
                 double w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight), margin = 26 * U;
-                span = p.Corner == Corner.BottomLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
+                span = PresenterCorner(p) == Corner.BottomLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
             }
         }
         _presenterSpans[index] = span;
@@ -644,7 +646,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence)
     {
-        double h = _height * Math.Clamp(p.Size, 0.05, 0.5);
+        double h = PresenterHeight(p);
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
         double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
@@ -662,9 +664,10 @@ public sealed partial class CompositionRenderer : IDisposable
         else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose);
         double w = h;
         double margin = 18 * U;
-        double centre = pose.X > 0 ? pose.X * _width : (p.Corner is Corner.BottomLeft or Corner.TopLeft ? margin + w / 2 : _width - w / 2 - margin);
+        var corner = PresenterCorner(p);
+        double centre = pose.X > 0 ? pose.X * _width : (corner is Corner.BottomLeft or Corner.TopLeft ? margin + w / 2 : _width - w / 2 - margin);
         double x = Math.Clamp(centre - w / 2, 0, _width - w);
-        double y = p.Corner is Corner.TopLeft or Corner.TopRight ? margin : _height - h - margin - 6 * U;
+        double y = corner is Corner.TopLeft or Corner.TopRight ? TopMargin(margin) : SafeBottom - h - margin - 6 * U;
         var feet = new Point(x + w / 2, y + h);
         dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x50 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 4 * U), w * 0.32, 6 * U);
         dc.PushTransform(new ScaleTransform(entrance, entrance, feet.X, feet.Y));
@@ -686,7 +689,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// </summary>
     private void DrawEffects(DrawingContext dc, PresenterPose pose, double time)
     {
-        double ox = pose.X * _width, oy = _height * 0.78;
+        double ox = pose.X * _width, oy = Vertical && C.Presenter is { } standing ? SafeBottom - PresenterHeight(standing) - 24 * U : _height * 0.78;
         if (pose.Action is PresenterAction.Celebrate or PresenterAction.Cheer && pose.ActionTime < 2.2)
         {
             double t = pose.ActionTime;
@@ -741,7 +744,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (_timeline.ChapterAt(time) is not { } chapter) return;
         var text = Text(chapter.Label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
         double pad = 16 * U, bar = 6 * U;
-        var box = new Rect(24 * U, 22 * U, text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
+        var box = new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
         dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X + pad, box.Y + pad * 0.6, bar, box.Height - pad * 1.2), bar / 2, bar / 2);
         dc.DrawText(text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
@@ -754,12 +757,12 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawSubtitle(DrawingContext dc, string caption, (double Left, double Right)? presenter)
     {
         // Keep clear of the presenter and the watermark: the caption is centred where it fits, beside them.
-        double padX = 26 * U, padY = 12 * U;
-        double left = 26 * U, right = _width - 26 * U;
-        if (C.Brand.Watermark is { Length: > 0 } mark && C.Brand.WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
+        double padX = 26 * U, padY = 12 * U, size = 34 * U * CaptionScale;
+        double left = 26 * U, right = SafeRight - 26 * U;
+        if (C.Brand.Watermark is { Length: > 0 } mark && WatermarkCorner is Corner.BottomLeft or Corner.BottomRight)
         {
             double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
-            if (C.Brand.WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
+            if (WatermarkCorner == Corner.BottomRight) right -= mw; else left += mw;
         }
         if (presenter is { } span)
         {
@@ -767,12 +770,12 @@ public sealed partial class CompositionRenderer : IDisposable
             else right = Math.Min(right, span.Left - 16 * U);
         }
         var face = C.Canvas.ReadableFont ? new Typeface(new FontFamily("Verdana"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal) : Regular;
-        double widest = Math.Max(_width * 0.3, Math.Min(_width * 0.66, right - left - padX * 2));
-        FormattedText Caption(double width, int lines) => new(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, 34 * U,
+        double widest = Math.Max(_width * 0.3, Math.Min(_width * (Shape == VideoShape.Wide ? 0.66 : 0.8), right - left - padX * 2));
+        FormattedText Caption(double width, int lines) => new(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size,
             new SolidColorBrush(Color.FromRgb(0xFA, 0xF7, 0xEE)), 1.0)
         {
             MaxTextWidth = width, MaxLineCount = lines,
-            Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = 34 * U * 1.5,
+            Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = size * 1.5,
         };
         var t = Caption(widest, 2);
         // Two lines of about the same length read better than a full line and a lonely word: narrow the caption until
@@ -783,12 +786,12 @@ public sealed partial class CompositionRenderer : IDisposable
             for (double width = Math.Max(_width * 0.25, single * 0.52); width < widest; width += 12 * U)
             {
                 var tryIt = Caption(width, int.MaxValue);
-                if (tryIt.Height <= 34 * U * 1.5 * 2 + 1) { t = Caption(width, 2); break; }
+                if (tryIt.Height <= size * 1.5 * 2 + 1) { t = Caption(width, 2); break; }
             }
         }
         double w = t.Width + padX * 2, h = t.Height + padY * 2;
         double x = Math.Max(left, Math.Min((_width - w) / 2, right - w));
-        var box = new Rect(x, _height - h - 26 * U, w, h);
+        var box = new Rect(x, SafeBottom - h - 26 * U, w, h);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD9, 0x14, 0x17, 0x1F)), null, box, 12 * U, 12 * U);
         dc.DrawText(t, new Point(box.X + padX + (t.Width - t.Width) / 2 - (t.MaxTextWidth - t.Width) / 2, box.Y + padY));
     }
@@ -799,6 +802,16 @@ public sealed partial class CompositionRenderer : IDisposable
     private Rect ContentArea()
     {
         double pad = Math.Clamp(C.Canvas.Padding, 0, 0.3);
+        if (Shape != VideoShape.Wide)
+        {
+            // Below the chapter sign and above the captions (and, on a vertical video, clear of the covered bands and
+            // above a presenter standing at the bottom), so the larger text on these shapes covers none of the screen.
+            double top = SafeTop + (C.Canvas.Signpost ? 90 * U : Vertical ? 30 * U : _height * pad);
+            double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : Vertical ? 40 * U : _height * pad);
+            if (Vertical && C.Presenter is { } p && PresenterCorner(p) is Corner.BottomLeft or Corner.BottomRight)
+                bottom = Math.Min(bottom, SafeBottom - PresenterHeight(p) - 24 * U);
+            return new Rect(_width * pad, top, _width * (1 - 2 * pad), Math.Max(_height * 0.3, bottom - top));
+        }
         var area = new Rect(_width * pad, _height * pad, _width * (1 - 2 * pad), _height * (1 - 2 * pad));
         if (C.Canvas.Captions) area.Height = Math.Max(_height * 0.4, Math.Min(area.Height, _height - 140 * U - area.Y));
         return area;
@@ -899,6 +912,15 @@ public sealed partial class CompositionRenderer : IDisposable
     private Rect ScreenRect(BitmapSource image)
     {
         var area = ContentArea();
+        if (CutShape(image, area) is { } cut)
+        {
+            // Cut to the room's shape (no narrower than the screenshot allows): the camera shows the part around the focus.
+            double cw = area.Width, ch = area.Height;
+            if (cw / ch > cut) cw = ch * cut; else ch = cw / cut;
+            double tallest = Math.Min(image.PixelHeight, image.PixelWidth / cut) * MaxEnlarge * U;
+            if (ch > tallest) (cw, ch) = (cw * tallest / ch, tallest);
+            return new Rect(Math.Round(area.X + (area.Width - cw) / 2), Math.Round(area.Y + (area.Height - ch) / 2), Math.Round(cw), Math.Round(ch));
+        }
         var (x, y, w, h) = VideoPlan.Letterbox(image.PixelWidth, image.PixelHeight, (int)area.Width, (int)area.Height);
         // A small screenshot (a console window cropped to its text) is not blown up to fill the frame: stretched to
         // more than MaxEnlarge times its own pixels (at 1080p) its text turns soft, so it sits smaller and stays sharp.
@@ -1104,7 +1126,8 @@ public sealed partial class CompositionRenderer : IDisposable
         double radius = ScreenRadius;
         if (C.Canvas.Shadow && C.Canvas.Padding > 0 && _shadowDrawn != screen) DrawShadow(dc, screen, radius);
         PixelPoint? click = s.Step is { } n && _clicks.TryGetValue(n, out var c) ? c : null;
-        var view = _timeline.Camera(index, local, image.PixelWidth, image.PixelHeight, click);
+        double? shape = CutShape(image, ContentArea()) is null ? null : screen.Width / screen.Height;
+        var view = _timeline.Camera(index, local, image.PixelWidth, image.PixelHeight, click, shape);
         double scale = screen.Width / view.Width;
         Point Map(double px, double py) => new(screen.X + (px - view.X) * scale, screen.Y + (py - view.Y) * scale);
 
@@ -1317,9 +1340,9 @@ public sealed partial class CompositionRenderer : IDisposable
         double x = (_width - w) / 2;
         double y = o.Place switch
         {
-            TextPlace.Center => (_height - h) / 2,
-            TextPlace.Bottom => _height - h - (C.Canvas.Captions ? 175 : 140) * U, // above two lines of captions
-            _ => 48 * U,
+            TextPlace.Center => SafeTop + (SafeBottom - SafeTop - h) / 2,
+            TextPlace.Bottom => SafeBottom - h - (C.Canvas.Captions ? CaptionRoom : 140 * U), // above two lines of captions
+            _ => TopMargin(48 * U),
         };
         if (at is { } p) (x, y) = (p.X, p.Y);
         var box = new Rect(x, y, w, h);
@@ -1355,9 +1378,9 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         if (C.Canvas.CaptionStyle == CaptionStyle.Pill)
         {
-            var p = Text(caption, 32 * U, Brushes.White, SemiBold, _width * 0.8, 2);
+            var p = Text(caption, 32 * U, Brushes.White, SemiBold, CaptionWidest, 2);
             double padX = 30 * U, padY = 14 * U;
-            var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, _height - p.Height - padY * 2 - (C.Canvas.Captions ? 175 : 50) * U, p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
+            var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, SafeBottom - p.Height - padY * 2 - (C.Canvas.Captions ? CaptionRoom : 50 * U), p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), new Pen(new SolidColorBrush(Accent), 2 * U), pill, pill.Height / 2, pill.Height / 2);
             dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(pill.X + padX * 0.7, pill.Y + pill.Height / 2), 6 * U, 6 * U);
             dc.DrawText(p, new Point(pill.X + padX + 12 * U, pill.Y + padY));
@@ -1365,17 +1388,18 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         if (C.Canvas.CaptionStyle == CaptionStyle.Minimal)
         {
-            var m = Text(caption, 36 * U, Brushes.White, Bold, _width * 0.8, 2);
-            var at = new Point(_width * 0.06, _height - m.Height - (C.Canvas.Captions ? 185 : 64) * U);
-            var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, _width * 0.8, 2);
+            var m = Text(caption, 36 * U, Brushes.White, Bold, CaptionWidest, 2);
+            var at = new Point(_width * 0.06, SafeBottom - m.Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U));
+            var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, CaptionWidest, 2);
             dc.DrawText(shade, new Point(at.X + 2 * U, at.Y + 3 * U));
             dc.DrawText(m, at);
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(at.X, at.Y + m.Height + 8 * U, Math.Min(m.Width, 120 * U), 5 * U));
             return;
         }
-        var t = Text(caption, 34 * U, Brushes.White, SemiBold, _width * 0.8, 2);
+        // Other shapes keep the bar, with its padding, clear of the buttons down the right of a vertical video.
+        var t = Text(caption, 34 * U, Brushes.White, SemiBold, Shape == VideoShape.Wide ? _width * 0.8 : CaptionWidest - 32 * U, 2);
         double pad = 22 * U;
-        var bar = new Rect(_width * 0.06, _height - t.Height - pad * 1.4 - (C.Canvas.Captions ? 175 : 54) * U,Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
+        var bar = new Rect(_width * 0.06, SafeBottom - t.Height - pad * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE0, 0x0B, 0x11, 0x1C)), null, bar, 12 * U, 12 * U);
         dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(bar.X, bar.Y, 7 * U, bar.Height));
         dc.DrawText(t, new Point(bar.X + pad + 10 * U, bar.Y + pad * 0.7));
@@ -1383,10 +1407,12 @@ public sealed partial class CompositionRenderer : IDisposable
 
     private void DrawBrand(DrawingContext dc)
     {
+        double logoBelow = 0;
         if (Image(C.Brand.Logo, LogoSize) is { } logo)
         {
             double h = 64 * U, w = h * logo.PixelWidth / Math.Max(1, logo.PixelHeight);
             var p = CornerPoint(C.Brand.LogoCorner, w, h, 30 * U);
+            logoBelow = C.Brand.LogoCorner == Corner.TopRight ? p.Y + h : 0;
             dc.PushOpacity(0.9);
             dc.DrawImage(logo, new Rect(p.X, p.Y, w, h));
             dc.Pop();
@@ -1394,17 +1420,19 @@ public sealed partial class CompositionRenderer : IDisposable
         if (C.Brand.Watermark is { Length: > 0 } mark)
         {
             var t = Text(mark, 24 * U, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), SemiBold, _width * 0.4, 1);
-            var p = CornerPoint(C.Brand.WatermarkCorner, t.Width, t.Height, 26 * U);
+            var p = CornerPoint(WatermarkCorner, t.Width, t.Height, 26 * U);
+            // Moved to the top of a vertical video, under a logo already there.
+            if (WatermarkCorner != C.Brand.WatermarkCorner && logoBelow > 0) p.Y = Math.Max(p.Y, logoBelow + 10 * U);
             dc.DrawText(t, p);
         }
     }
 
     private Point CornerPoint(Corner corner, double w, double h, double margin) => corner switch
     {
-        Corner.TopLeft => new Point(margin, margin),
-        Corner.BottomLeft => new Point(margin, _height - h - margin - 8 * U),
-        Corner.BottomRight => new Point(_width - w - margin, _height - h - margin - 8 * U),
-        _ => new Point(_width - w - margin, margin),
+        Corner.TopLeft => new Point(margin, TopMargin(margin)),
+        Corner.BottomLeft => new Point(margin, SafeBottom - h - margin - 8 * U),
+        Corner.BottomRight => new Point(_width - w - margin, SafeBottom - h - margin - 8 * U),
+        _ => new Point(_width - w - margin, TopMargin(margin)),
     };
 
     // ------------------------------------------------------------------ cards
@@ -1452,7 +1480,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
 
         double x0 = layout == CardLayout.Centered ? 0 : _width * 0.08;
-        double y = (_height - total) / 2;
+        double y = SafeTop + (SafeBottom - SafeTop - total) / 2;
         double opacity = appear, dy = 0, scale = 1;
         switch (animation)
         {
@@ -1516,7 +1544,7 @@ public sealed partial class CompositionRenderer : IDisposable
 
         double gap = 20 * U, pointGap = 26 * U;
         double total = (eyebrow is null ? 0 : eyebrow.Height + gap) + title.Height + 40 * U + points.Sum(p => p.Height + pointGap);
-        double top = C.Canvas.Captions ? 120 * U : 90 * U, bottom = _height - (C.Canvas.Captions ? 150 * U : 90 * U);
+        double top = SafeTop + (C.Canvas.Captions ? 120 * U : 90 * U), bottom = SafeBottom - (C.Canvas.Captions ? 150 * U : 90 * U);
         double y = Math.Max(top, top + (bottom - top - total) / 2);
 
         // The words change only while they appear, but the picture beside them floats in every frame: they are kept

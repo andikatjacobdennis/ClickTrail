@@ -99,7 +99,8 @@ public sealed record ExportRequest(RecordingSession Session, string DestinationP
 /// many seconds of it were made before and used again.
 /// </summary>
 public sealed record ComposedVideo(Core.Video.CompositionTimeline Timeline, IReadOnlyDictionary<int, double> NarrationSeconds,
-    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null, double? SoundSeconds = null, double ReusedSeconds = 0);
+    string? Loudness = null, IReadOnlyList<SoundStem>? Stems = null, string? SafeAreas = null, double? SoundSeconds = null, double ReusedSeconds = 0,
+    string? Note = null);
 
 /// <summary>One part of a sound track on its own ("voice", "music" or "effects"): 16-bit samples, channels interleaved.</summary>
 public sealed record SoundStem(string Name, short[] Samples, int Channels);
@@ -118,6 +119,19 @@ public interface ICompositionWriter
 
     /// <summary>A 1280 × 720 PNG thumbnail in the composition's look: a large title (and a smaller line above it).</summary>
     void WriteThumbnail(Stream png, Core.Video.VideoComposition composition, string title, string? subtitle);
+
+    /// <summary>How long each scene's narration lasts, in seconds, as it will be heard; null when not known.</summary>
+    IReadOnlyDictionary<int, double>? NarrationSeconds(Core.Video.VideoComposition composition, CancellationToken ct) => null;
+
+    /// <summary>
+    /// The thumbnails the composition asks for (1280 × 720 PNGs, in order), adding to <paramref name="notes"/> any that
+    /// will be hard to read at list size; none when it asks for none.
+    /// </summary>
+    IReadOnlyList<byte[]> MakeThumbnails(Core.Video.VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, List<string> notes) => Array.Empty<byte[]>();
+
+    /// <summary>A PNG showing thumbnails side by side at the sizes they are seen at in lists; null when it cannot be made.</summary>
+    byte[]? CompareSheet(IReadOnlyList<byte[]> thumbnails) => null;
 }
 
 /// <summary>Shrinks a PNG to a maximum width (keeps its proportions); returns false when it could not.</summary>
@@ -540,15 +554,23 @@ public sealed class RecordingExporter : IExportService
             }
         }
         ComposedVideo? made = null;
+        IReadOnlyList<byte[]> thumbnails = Array.Empty<byte[]>();
+        byte[]? cover = null;
+        var notes = new List<string>();
         var target = path.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? path : path + ext;
         var watch = request.Format == ExportFormat.Mp4
             ? Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target) + ".so-far.mp4") : null;
         var result = ExportSingleFile(request.Session, path, ext, request.OverwriteConfirmed,
-            (stream, sources, _) => made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct, watch), ct,
+            (stream, sources, _) =>
+            {
+                made = composer.WriteComposition(stream, composition, request.Session, sources, request.Format == ExportFormat.Wav, progress, ct, watch);
+                if (request.Format == ExportFormat.Mp4) (thumbnails, cover) = Thumbnails(composer, composition, request.Session, sources, notes);
+            }, ct,
             temp =>
             {
                 if (request.Format != ExportFormat.Mp4 || made is null) return;
                 AddCaptionTrack(temp, made.Timeline.Subtitles(made.NarrationSeconds), showByDefault: !composition.Canvas.Captions);
+                AddDetails(temp, composition, made, cover);
                 // Sound and picture checked in the file as it will be saved: every frame there, and the sound as long as made.
                 if (Core.Video.Mp4Pieces.SyncProblem(temp, made.Timeline.FrameCount, composition.Canvas.Fps, made.SoundSeconds) is { } problem)
                     throw new ExportException(ExportError.WriteFailed, "The video was made but failed its final check: " + problem);
@@ -556,6 +578,8 @@ public sealed class RecordingExporter : IExportService
         if (made is { ReusedSeconds: > 0 } again)
             result = result with { Note = string.Create(CultureInfo.InvariantCulture,
                 $"{Math.Round(again.ReusedSeconds):0} of {Math.Round(again.Timeline.FrameCount / (double)composition.Canvas.Fps):0} seconds of the video were already made and were used again.") };
+        if (made?.Note is { } coded) notes.Insert(0, coded);
+        if (notes.Count > 0) result = result with { Note = string.Join(" ", new[] { result.Note }.OfType<string>().Concat(notes)) };
         if (made is not null)
         {
             var stem = Path.Combine(Path.GetDirectoryName(result.OutputPath)!, Path.GetFileNameWithoutExtension(result.OutputPath));
@@ -568,6 +592,15 @@ public sealed class RecordingExporter : IExportService
                     WriteCompanion(stem + ".chapters.txt", made.Timeline.Timestamps());
                     WriteCompanion(stem + ".video.json", composition.ToJson());
                     if (made.SafeAreas is { } safe) WriteCompanion(stem + ".safe-areas.txt", safe);
+                    // For putting it on a video site: the description to paste, and the checks, card times and credits.
+                    var description = Core.Video.PublishSheet.Description(composition, made.Timeline);
+                    WriteCompanion(stem + ".description.txt", description);
+                    WriteCompanion(stem + ".publish.txt", Core.Video.PublishSheet.Sheet(composition, made.Timeline, description, Path.GetFileName(stem) + ".description.txt"));
+                    // The thumbnails asked for, and a sheet comparing them at list sizes; otherwise the title card.
+                    for (int i = 0; i < thumbnails.Count; i++)
+                        WriteBytes(stem + (i == 0 ? ".thumbnail.png" : string.Create(CultureInfo.InvariantCulture, $".thumbnail-{i + 1}.png")), thumbnails[i]);
+                    if (thumbnails.Count > 0 && composer.CompareSheet(thumbnails) is { } sheet) WriteBytes(stem + ".thumbnails.png", sheet);
+                    else if (thumbnails.Count == 0 && cover is not null) WriteBytes(stem + ".thumbnail.png", cover);
                 }
                 // How loud each chapter is, and the voice, music and effects on their own when asked for.
                 if (made.Loudness is { } loudness) WriteCompanion(stem + ".loudness.txt", loudness);
@@ -578,6 +611,53 @@ public sealed class RecordingExporter : IExportService
         }
         return result;
     }
+
+    /// <summary>
+    /// The thumbnails the composition asks for and the cover picture (the first of them, or else the title card in the
+    /// video's look). A thumbnail that cannot be made leaves a note; the video is saved all the same.
+    /// </summary>
+    private static (IReadOnlyList<byte[]> All, byte[]? Cover) Thumbnails(ICompositionWriter composer, Core.Video.VideoComposition composition,
+        RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, List<string> notes)
+    {
+        try
+        {
+            var made = composition.Thumbnails is { Count: > 0 } ? composer.MakeThumbnails(composition, session, screenshots, notes) : Array.Empty<byte[]>();
+            if (made.Count > 0) return (made, made[0]);
+            if (composition.Title is not { Length: > 0 } title) return (made, null);
+            using var png = new MemoryStream();
+            composer.WriteThumbnail(png, composition, title, null);
+            return (made, png.Length > 0 ? png.ToArray() : null);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException or ArgumentException or UnauthorizedAccessException
+                                       or FormatException or System.Runtime.InteropServices.COMException)
+        {
+            notes.Add("The thumbnails could not be made (" + ex.Message + ").");
+            return (Array.Empty<byte[]>(), null);
+        }
+    }
+
+    /// <summary>
+    /// Writes the video's details into the MP4: title, description, key words, chapters and cover picture. A video that
+    /// can't take them is still saved without them.
+    /// </summary>
+    private static void AddDetails(string mp4, Core.Video.VideoComposition composition, ComposedVideo made, byte[]? cover)
+    {
+        try
+        {
+            Core.Video.Mp4Details.Write(mp4, new Core.Video.Mp4Info
+            {
+                Title = composition.Title,
+                Description = Core.Video.PublishSheet.Description(composition, made.Timeline),
+                Keywords = composition.Tags,
+                Chapters = made.Timeline.ChapterList().Select(c => (c.Start, c.Label)).ToList(),
+                Cover = cover,
+                Tool = "ClickTrail",
+            });
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+    }
+
+    private static void WriteBytes(string path, byte[] bytes) => ResilientIO.WriteAtomic(path, s => s.Write(bytes));
 
     /// <summary>
     /// Adds the captions to the video as a track viewers can turn on, off or resize; shown at first only when the picture

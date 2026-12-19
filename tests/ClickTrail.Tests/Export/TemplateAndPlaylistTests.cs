@@ -234,6 +234,15 @@ public sealed partial class VideoTests
         Assert.Contains("full path", TextOf(relative));
         var wrongType = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = Path.Combine(_dir.Path, "x.exe") });
         Assert.Contains(".mp4 or .wav", TextOf(wrongType));
+        var wrongShape = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = Path.Combine(_dir.Path, "x.mp4"), ["shape"] = "round" });
+        Assert.Contains("wide, square, portrait or vertical", TextOf(wrongShape));
+        Assert.False(File.Exists(Path.Combine(_dir.Path, "x.mp4")));
+        var square = Path.Combine(_dir.Path, "Square.mp4");
+        var squared = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = square, ["shape"] = "square" });
+        Assert.Null(squared["isError"]);
+        Assert.Contains("Square.publish.txt", TextOf(squared));
+        var (squareWidth, squareHeight) = VideoComposition.FromJson(File.ReadAllText(Path.Combine(_dir.Path, "Square.video.json"))).Size;
+        Assert.Equal(squareWidth, squareHeight);
 
         var saved = await Call("save_template", new JsonObject { ["template"] = """{ "id": "ai-made", "canvas": { "background": "#123456" } }""" });
         Assert.Contains("ai-made", TextOf(saved));

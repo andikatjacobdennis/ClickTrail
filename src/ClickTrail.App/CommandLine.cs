@@ -87,8 +87,13 @@ internal static class CommandLine
               Saves your own template (from a video you like, or a template file) for every later video.
           ClickTrail video draft <project.ctrail> [--persona <id>] [--voice <name>] [--out <file.json>]
               Writes a narrated video composition for a recording, ready to edit or render.
-          ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--overwrite]
-              Renders a composition: MP4 with chapters, subtitles, description times and thumbnail-ready extras.
+          ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset <id>] [--shape <shape>] [--overwrite]
+                 [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>]
+              Renders a composition: MP4 with chapters, subtitles, its details and cover inside, thumbnails, a
+              description to paste and a publishing sheet (checks, card times, credits).
+              --preset long | short | square | portrait | master: the size, shape and coding for where it goes.
+              --shape wide | square | portrait | vertical: the same video in another shape.
+              --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20).
           ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
               Renders every video of a playlist with thumbnails, descriptions and playlist.md.
 
@@ -114,7 +119,7 @@ internal static class CommandLine
     internal static int Video(string[] args)
     {
         if (args.Length == 0) return Print(HelpText, Usage);
-        string? input = null, output = null, persona = null, voice = null;
+        string? input = null, output = null, persona = null, voice = null, preset = null, shape = null, chapter = null, scenes = null, from = null, to = null;
         bool overwrite = false;
         for (int i = 1; i < args.Length; i++)
         {
@@ -123,6 +128,12 @@ internal static class CommandLine
                 case "--out" or "-o" when i + 1 < args.Length: output = args[++i]; break;
                 case "--persona" when i + 1 < args.Length: persona = args[++i]; break;
                 case "--voice" when i + 1 < args.Length: voice = args[++i]; break;
+                case "--preset" when i + 1 < args.Length: preset = args[++i]; break;
+                case "--shape" when i + 1 < args.Length: shape = args[++i]; break;
+                case "--chapter" when i + 1 < args.Length: chapter = args[++i]; break;
+                case "--scenes" when i + 1 < args.Length: scenes = args[++i]; break;
+                case "--from" when i + 1 < args.Length: from = args[++i]; break;
+                case "--to" when i + 1 < args.Length: to = args[++i]; break;
                 case "--overwrite": overwrite = true; break;
                 default:
                     if (input is null && !args[i].StartsWith('-')) input = args[i];
@@ -218,9 +229,31 @@ internal static class CommandLine
                     c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The composition has problems:\n• " + string.Join("\n• ", problems), Failed);
-                    var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
+                    Core.Video.VideoShape? reshape = null;
+                    if (shape is not null && (reshape = Core.Video.VideoShapes.Parse(shape)) is null)
+                        return Print($"Unknown shape \"{shape}\". Use wide, square, portrait or vertical.", Usage);
+                    Core.Video.ShortCut? cut = null;
+                    if (chapter is not null || scenes is not null || from is not null || to is not null)
+                    {
+                        cut = new Core.Video.ShortCut { Chapter = chapter };
+                        if (scenes is not null)
+                        {
+                            var ends = scenes.Split('-', 2, StringSplitOptions.TrimEntries);
+                            if (!int.TryParse(ends[0], out var first) || !int.TryParse(ends.Length > 1 ? ends[1] : ends[0], out var last))
+                                return Print("Give --scenes as first-last, such as 3-7.", Usage);
+                            (cut.FirstScene, cut.LastScene) = (first, last);
+                        }
+                        if (from is not null) cut.From = Core.Video.Shorts.Time(from) ?? double.NaN;
+                        if (to is not null) cut.To = Core.Video.Shorts.Time(to) ?? double.NaN;
+                        if (cut.From is double.NaN || cut.To is double.NaN) return Print("Give --from and --to as seconds (80) or minutes and seconds (1:20).", Usage);
+                    }
+                    var studio = new VideoStudio(VideoWriter());
+                    var notes = new List<string>();
+                    if (preset is not null || reshape is not null || cut is not null)
+                        c = studio.ForDelivery(c, new DeliveryChoice(preset, reshape, cut), out notes);
+                    var result = studio.RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
                         new Core.Video.RenderProgressWriter(Console.Error.WriteLine)).GetAwaiter().GetResult();
-                    return Print("Saved " + result.OutputPath + (result.Note is { } note ? "\n" + note : ""));
+                    return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
                 }
                 case "playlist":
                 {

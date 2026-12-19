@@ -717,8 +717,13 @@ public sealed class ColourFinishTests : IDisposable
         {
             var found = SafeAreaCheck.Find(narrated, r);
             foreach (var f in found) _output.WriteLine($"tall: \"{f.Text}\" {f.Why}");
-            Assert.Contains(found, f => f.Why.Contains("bottom band"));
+            // Captions on a vertical video are laid out above the band video sites cover...
+            Assert.DoesNotContain(found, f => f.Why.Contains("cover"));
         }
+        // ...and text that does reach into it is found.
+        Assert.Contains("bottom band", SafeAreas.Problem(60, 960 * 0.85, 200, 30, 540, 960));
+        Assert.Contains("buttons on the right", SafeAreas.Problem(470, 600, 50, 30, 540, 960));
+        Assert.Null(SafeAreas.Problem(60, 600, 200, 30, 540, 960));
         var tallFrame = await Frame(tall, 15);
         var tintedTop = At(tallFrame, 540, 270, 40);
         tall.Canvas.SafeAreas = false;
@@ -769,19 +774,24 @@ public sealed class ColourFinishTests : IDisposable
             Look = look,
             Scenes = { new Scene { Kind = SceneKind.Image, Image = photo, Seconds = 4, Zooms = { new Zoom { Start = 0.5, Ease = 3, X = 700, Y = 400, Width = 520, Height = 280, Scale = 1.6 } } } },
         };
-        async Task<double> PerFrame(LookLayer? look)
+        // The three are timed frame by frame in turn, so other work on the computer slows each of them alike.
+        var looks = new LookLayer?[] { null, new() { Preset = "cinematic", Exposure = 0.2 }, new() { Preset = "cinematic", Vignette = 0.4, Grain = 0.2, LightLeaks = 0.3 } };
+        var renderers = looks.Select(l => new CompositionRenderer(new CompositionTimeline(Made(l)), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>())).ToArray();
+        var spent = new double[looks.Length];
+        try
         {
-            var c = Made(look);
-            using var r = new CompositionRenderer(new CompositionTimeline(c), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
-            await r.RenderAsync(20);
-            var watch = Stopwatch.StartNew();
-            for (int f = 21; f < 41; f++) await r.RenderAsync(f);
-            Assert.Equal(0, r.Reused);
-            return watch.Elapsed.TotalMilliseconds / 20;
+            foreach (var r in renderers) await r.RenderAsync(20);
+            for (int f = 21; f < 41; f++)
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    await renderers[i].RenderAsync(f);
+                    spent[i] += watch.Elapsed.TotalMilliseconds;
+                }
+            Assert.All(renderers, r => Assert.Equal(0, r.Reused));
         }
-        double plain = await PerFrame(null);
-        double graded = await PerFrame(new LookLayer { Preset = "cinematic", Exposure = 0.2 });
-        double finished = await PerFrame(new LookLayer { Preset = "cinematic", Vignette = 0.4, Grain = 0.2, LightLeaks = 0.3 });
+        finally { foreach (var r in renderers) r.Dispose(); }
+        double plain = spent[0] / 20, graded = spent[1] / 20, finished = spent[2] / 20;
         _output.WriteLine($"Full HD frame of a zooming photo: {plain:0} ms drawn as it is, {graded:0} ms with a look (+{graded - plain:0} ms), " +
                           $"{finished:0} ms with a look, vignette, grain and light leaks (+{finished - plain:0} ms)");
         // Generous: this computer runs other work too. The numbers above are the measure.

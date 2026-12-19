@@ -36,6 +36,16 @@ public sealed class VideoComposition
     public LookLayer? Look { get; set; }
     /// <summary>Fixes for every scene's screenshot or picture (a scene can have its own instead). Off unless given.</summary>
     public PictureFix? Fix { get; set; }
+    /// <summary>How the video is coded (H.264 or HEVC, a bit rate or a quality). Off unless given.</summary>
+    public EncodingLayer? Encoding { get; set; }
+    /// <summary>Links for the description (each a "text" and a "url").</summary>
+    public List<VideoLink>? Links { get; set; }
+    /// <summary>When to show the video site's cards (links to other videos or pages): their times are written out to copy.</summary>
+    public List<CardCue>? Cards { get; set; }
+    /// <summary>Credits for the description beyond those given with the music, pictures and sounds, one line each.</summary>
+    public List<string>? Credits { get; set; }
+    /// <summary>Up to three thumbnails to make and compare; the first is the video's cover picture.</summary>
+    public List<ThumbnailSpec>? Thumbnails { get; set; }
     public List<Scene> Scenes { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -138,6 +148,21 @@ public sealed class VideoComposition
         else if (!VideoResolution.Presets.Any(p => string.Equals(p.Name, Canvas.Resolution, StringComparison.OrdinalIgnoreCase)))
             yield return "\"canvas.resolution\" must be one of: " + string.Join(", ", VideoResolution.Presets.Select(p => p.Name)) + ".";
         if (!VideoOptions.FrameRates.Contains(Canvas.Fps)) yield return "\"canvas.fps\" must be 15, 24, 30 or 60.";
+        if (Encoding?.Quality is < 1 or > 100) yield return "\"encoding.quality\" must be 1 to 100.";
+        if (Thumbnails is { Count: > 3 }) yield return "Give at most three \"thumbnails\" to compare.";
+        foreach (var (thumb, n) in (Thumbnails ?? new List<ThumbnailSpec>()).Select((x, i) => (x, i + 1)))
+        {
+            if (thumb.Scene is { } ts && (ts < 1 || ts > Scenes.Count)) yield return $"Thumbnail {n}: \"scene\" must be 1 to {Scenes.Count}.";
+            if (thumb.Crop is { } crop && (crop.Width <= 0 || crop.Height <= 0)) yield return $"Thumbnail {n}: \"crop\" needs a width and height above 0.";
+        }
+        foreach (var (card, n) in (Cards ?? new List<CardCue>()).Select((x, i) => (x, i + 1)))
+        {
+            if (card.Scene is { } cs && (cs < 1 || cs > Scenes.Count)) yield return $"Card {n}: \"scene\" must be 1 to {Scenes.Count}.";
+            if (card.At < 0) yield return $"Card {n}: \"at\" must be 0 or more seconds.";
+            if (string.IsNullOrWhiteSpace(card.Text)) yield return $"Card {n} needs a \"text\" saying what it is for.";
+        }
+        foreach (var link in Links ?? new List<VideoLink>())
+            if (string.IsNullOrWhiteSpace(link.Url)) yield return "Every link needs a \"url\".";
         if (Canvas.Padding is < 0 or > 0.3) yield return "\"canvas.padding\" must be between 0 and 0.3.";
         if (Canvas.TransitionSeconds is < 0.1 or > 3) yield return "\"canvas.transitionSeconds\" must be between 0.1 and 3.";
         foreach (var colour in new[] { ("canvas.background", Canvas.Background), ("canvas.background2", Canvas.Background2), ("brand.accent", Brand.Accent) })
@@ -299,6 +324,7 @@ public sealed class VideoComposition
         Recording = Full(Recording);
         if (Look is { } look) look.Cube = Full(look.Cube);
         if (Music is { File.Length: > 0 } m) m.File = Full(m.File)!;
+        foreach (var thumb in Thumbnails ?? new List<ThumbnailSpec>()) thumb.Image = Full(thumb.Image);
         foreach (var s in Scenes)
         {
             s.Image = Full(s.Image);
@@ -411,6 +437,11 @@ public sealed class CanvasLayer
     /// video. Turn it off again for the finished video.
     /// </summary>
     public bool SafeAreas { get; set; }
+    /// <summary>
+    /// Screens cut to the frame's shape around what is clicked or pointed at, so they fill a square or upright frame
+    /// instead of sitting small in the middle of it. Null: on for every shape but wide.
+    /// </summary>
+    public bool? Reframe { get; set; }
 }
 
 /// <summary>
@@ -557,6 +588,8 @@ public sealed class MusicLayer
     public string File { get; set; } = "";
     /// <summary>Music made by ClickTrail when there is no file: "calm" (soft chords) or "bright" (chords with a light arpeggio).</summary>
     public string? Style { get; set; }
+    /// <summary>Who made the music, and its licence, for the description's credits.</summary>
+    public string? Credit { get; set; }
     public double Volume { get; set; } = 0.25;
     /// <summary>Lower the music while the voice speaks.</summary>
     public bool Duck { get; set; } = true;
@@ -584,6 +617,8 @@ public sealed class PresenterLayer
     /// <summary>A short word printed down the mascot's barrel, such as the channel's name.</summary>
     public string? Label { get; set; }
     public string Image { get; set; } = "";
+    /// <summary>Who made the presenter's picture, for the description's credits.</summary>
+    public string? Credit { get; set; }
     public Corner Corner { get; set; } = Corner.BottomRight;
     /// <summary>Its height as a share of the frame.</summary>
     public double Size { get; set; } = 0.2;
@@ -702,6 +737,8 @@ public sealed class Scene
     public List<DiagramEdge> Edges { get; set; } = new();
     /// <summary>The words spoken over this scene. The scene lasts until they have been said.</summary>
     public string? Narration { get; set; }
+    /// <summary>Who made the scene's picture, and its licence, for the description's credits.</summary>
+    public string? Credit { get; set; }
     /// <summary>Your own recording of this scene's narration (a WAV file); used instead of the computer's voice.</summary>
     public string? NarrationFile { get; set; }
     /// <summary>This scene's speaking pace, instead of the voice's (slower for key points, a little faster for asides).</summary>
@@ -748,6 +785,8 @@ public sealed class SceneSound
     public double Volume { get; set; } = 1;
     /// <summary>Where it is heard, from -1 (left) to 1 (right); 0 is the middle. Any pan makes the sound track stereo.</summary>
     public double? Pan { get; set; }
+    /// <summary>Who made the sound, for the description's credits.</summary>
+    public string? Credit { get; set; }
 }
 
 /// <summary>The camera moves in on a region (or the click) from <see cref="Start"/>, holds, and moves back out at <see cref="End"/>.</summary>
@@ -792,6 +831,8 @@ public sealed class Overlay
     public string? Image { get; set; }
     /// <summary>Where a text overlay sits when it has no x, y.</summary>
     public TextPlace Place { get; set; } = TextPlace.Top;
+    /// <summary>Who made an image overlay's picture, for the description's credits.</summary>
+    public string? Credit { get; set; }
     /// <summary>Defaults to the brand's accent colour.</summary>
     public string? Color { get; set; }
     /// <summary>
@@ -1280,14 +1321,21 @@ public sealed class CompositionTimeline
     /// The part of an image (width × height) the camera shows at <paramref name="local"/>: the whole image, moving in
     /// smoothly on each zoom's region and back out.
     /// </summary>
-    public ViewRect Camera(int scene, double local, int width, int height, PixelPoint? click)
+    public ViewRect Camera(int scene, double local, int width, int height, PixelPoint? click) => Camera(scene, local, width, height, click, null);
+
+    /// <summary>
+    /// The part of the screenshot in view, for a screen of the given shape (<paramref name="aspect"/>, width over
+    /// height): a screen cut to a narrower shape shows the part around the scene's focus (see <see cref="Focus"/>),
+    /// and zooms keep that shape. Null: the screenshot's own shape.
+    /// </summary>
+    public ViewRect Camera(int scene, double local, int width, int height, PixelPoint? click, double? aspect)
     {
         var full = new ViewRect(0, 0, Math.Max(1, width), Math.Max(1, height));
         var s = Composition.Scenes[scene];
-        var view = full;
+        var view = aspect is { } a ? Cropped(full, a, Focus(scene, full, click)) : full;
         foreach (var z in s.Zooms)
         {
-            if (Region(z, full, click) is not { } target) continue;
+            if (Region(z, full, click, aspect) is not { } target) continue;
             double end = z.End ?? Lengths[scene] + z.Ease;
             double ease = Math.Max(0.05, z.Ease);
             double amount = local < z.Start ? 0
@@ -1300,16 +1348,53 @@ public sealed class CompositionTimeline
         return view;
     }
 
-    /// <summary>A zoom's region, widened to the frame's shape and kept inside the image.</summary>
-    public ViewRect? Region(Zoom z, ViewRect full, PixelPoint? click)
+    /// <summary>The largest part of the image of the given shape, centred on <paramref name="focus"/> as far as the image allows.</summary>
+    public static ViewRect Cropped(ViewRect full, double aspect, PixelPoint focus)
     {
-        double aspect = full.Width / full.Height;
+        double w = full.Width, h = full.Height;
+        if (w / h > aspect) w = h * aspect; else h = w / aspect;
+        return new ViewRect(Math.Clamp(focus.X - w / 2, 0, full.Width - w), Math.Clamp(focus.Y - h / 2, 0, full.Height - h), w, h);
+    }
+
+    /// <summary>
+    /// What a scene is about, in screenshot pixels: the click; else the first zoom's region; else the first box,
+    /// highlight, spotlight, arrow tip, ripple, typing or the place the pointer goes; else the middle.
+    /// </summary>
+    public PixelPoint Focus(int scene, ViewRect full, PixelPoint? click)
+    {
+        if (click is { } c) return c;
+        var s = Composition.Scenes[scene];
+        foreach (var z in s.Zooms)
+            if (z.Target == ZoomTarget.Region && z.Width is > 0 && z.Height is > 0)
+                return new PixelPoint((int)Math.Round((z.X ?? 0) + z.Width.Value / 2), (int)Math.Round((z.Y ?? 0) + z.Height.Value / 2));
+        foreach (var o in s.Overlays)
+        {
+            switch (o.Type)
+            {
+                case OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Typing when o.X is { } x && o.Y is { } y:
+                    return new PixelPoint((int)Math.Round(x + (o.Width ?? 0) / 2), (int)Math.Round(y + (o.Height ?? 0) / 2));
+                case OverlayType.Arrow or OverlayType.Pointer when o.ToX is { } tx && o.ToY is { } ty:
+                    return new PixelPoint((int)Math.Round(tx), (int)Math.Round(ty));
+                case OverlayType.Ripple or OverlayType.Pointer when o.X is { } x && o.Y is { } y:
+                    return new PixelPoint((int)Math.Round(x), (int)Math.Round(y));
+            }
+        }
+        return new PixelPoint((int)Math.Round(full.Width / 2), (int)Math.Round(full.Height / 2));
+    }
+
+    /// <summary>A zoom's region, widened to the frame's shape and kept inside the image.</summary>
+    public ViewRect? Region(Zoom z, ViewRect full, PixelPoint? click) => Region(z, full, click, null);
+
+    /// <summary>A zoom's region, widened to the screen's shape (<paramref name="shape"/>; null: the image's) and kept inside the image.</summary>
+    public ViewRect? Region(Zoom z, ViewRect full, PixelPoint? click, double? shape)
+    {
+        double aspect = shape ?? full.Width / full.Height;
         double w, h, cx, cy;
         if (z.Target == ZoomTarget.Click)
         {
             if (click is not { } c) return null;
-            w = full.Width / Math.Max(1, z.Scale);
             h = full.Height / Math.Max(1, z.Scale);
+            w = shape is null ? full.Width / Math.Max(1, z.Scale) : h * aspect;
             (cx, cy) = (c.X, c.Y);
         }
         else
@@ -1320,8 +1405,17 @@ public sealed class CompositionTimeline
             // Keep the image's shape so nothing is stretched: grow the short side.
             if (w / h < aspect) w = h * aspect; else h = w / aspect;
         }
-        w = Math.Min(w, full.Width);
-        h = Math.Min(h, full.Height);
+        if (shape is null)
+        {
+            w = Math.Min(w, full.Width);
+            h = Math.Min(h, full.Height);
+        }
+        else
+        {
+            // Smaller, keeping the shape, when the region in that shape is larger than the image.
+            double k = Math.Min(1, Math.Min(full.Width / w, full.Height / h));
+            (w, h) = (w * k, h * k);
+        }
         return new ViewRect(Math.Clamp(cx - w / 2, 0, full.Width - w), Math.Clamp(cy - h / 2, 0, full.Height - h), w, h);
     }
 
