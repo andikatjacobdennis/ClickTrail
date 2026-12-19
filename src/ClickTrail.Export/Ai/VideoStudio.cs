@@ -76,6 +76,16 @@ public sealed class VideoStudio
         var full = Path.GetFullPath(folder);
         if (Path.GetDirectoryName(full) is not { } parent || !Directory.Exists(parent))
             throw new ArgumentException("The folder to save the playlist in must be inside an existing folder.");
+        if (!overwrite)
+        {
+            // Every file the playlist writes, checked before any video is made: a file already there is never
+            // replaced without leave, and no render time is spent first.
+            var stems = playlist.Videos.Select((v, i) => Path.Combine(full, $"{i + 1:00} - {ExportNaming.SafeName(v.Title)}"));
+            var taken = stems.SelectMany(s => new[] { s + ".mp4", s + ".thumbnail.png", s + ".description.txt" })
+                .Append(Path.Combine(full, "playlist.md")).FirstOrDefault(File.Exists);
+            if (taken is not null)
+                throw new ExportException(ExportError.DestinationExists, $"\"{taken}\" already exists. Choose another folder, or allow replacing files.");
+        }
         Directory.CreateDirectory(full);
         var made = new List<PlaylistVideo>();
         for (int i = 0; i < playlist.Videos.Count; i++)

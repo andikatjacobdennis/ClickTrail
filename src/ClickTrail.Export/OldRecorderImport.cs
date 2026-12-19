@@ -42,16 +42,28 @@ public static class OldRecorderImport
             using var zip = ZipFile.OpenRead(path);
             var entry = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".mht", StringComparison.OrdinalIgnoreCase))
                         ?? throw new InvalidDataException("This ZIP file does not contain a recording.");
-            if (entry.Length > MaxArchiveBytes) throw new InvalidDataException("The recording is too large.");
-            using var reader = new StreamReader(entry.Open(), Encoding.Latin1);
-            mht = reader.ReadToEnd();
+            using var s = entry.Open();
+            mht = ReadLatin1(s, entry.Length);
         }
         else
         {
-            if (new FileInfo(path).Length > MaxArchiveBytes) throw new InvalidDataException("The recording is too large.");
-            mht = File.ReadAllText(path, Encoding.Latin1);
+            using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            mht = ReadLatin1(s, s.Length);
         }
         return Parse(mht);
+    }
+
+    /// <summary>
+    /// Reads at most <paramref name="claimed"/> bytes as text (one character per byte). The size a ZIP gives is only
+    /// a claim: a small file that unpacks to far more is refused once it passes it, never read whole.
+    /// </summary>
+    internal static string ReadLatin1(Stream stream, long claimed)
+    {
+        if (claimed > MaxArchiveBytes || claimed < 0) throw new InvalidDataException("The recording is too large.");
+        var bytes = new byte[claimed];
+        int read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        if (stream.ReadByte() >= 0) throw new InvalidDataException("The recording is damaged: it holds more than its archive says.");
+        return Encoding.Latin1.GetString(bytes, 0, read);
     }
 
     /// <summary>Parses the MIME archive text (read as Latin-1 so bytes survive until each part is decoded).</summary>
@@ -59,16 +71,21 @@ public static class OldRecorderImport
     {
         var boundary = Regex.Match(mht, @"boundary=""?([^""\r\n;]+)""?", RegexOptions.IgnoreCase, Limit);
         if (!boundary.Success) throw new InvalidDataException("This file is not a recording from the step recorder.");
-        var parts = mht.Split("--" + boundary.Groups[1].Value);
+        var marker = "--" + boundary.Groups[1].Value;
         string? html = null;
         var images = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var part in parts)
+        // Each part is looked at where it is in the text, one at a time: no copy of the whole archive is made
+        // (a large recording was held three times over before).
+        for (int from = 0; from <= mht.Length;)
         {
+            int next = mht.IndexOf(marker, from, StringComparison.Ordinal);
+            var part = mht.AsSpan(from, (next < 0 ? mht.Length : next) - from);
+            from = next < 0 ? mht.Length + 1 : next + marker.Length;
             int split = part.IndexOf("\r\n\r\n", StringComparison.Ordinal);
             int sepLen = 4;
             if (split < 0) { split = part.IndexOf("\n\n", StringComparison.Ordinal); sepLen = 2; }
             if (split < 0) continue;
-            var headers = part[..split];
+            var headers = part[..split].ToString();
             var content = part[(split + sepLen)..];
             string Header(string name) => Regex.Match(headers, @"^" + name + @":\s*(.+?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline, Limit).Groups[1].Value;
             var type = Header("Content-Type");
@@ -78,7 +95,7 @@ public static class OldRecorderImport
             {
                 "base64" => Base64(content),
                 "quoted-printable" => QuotedPrintable(content),
-                _ => Encoding.Latin1.GetBytes(content),
+                _ => Latin1Bytes(content),
             };
             if (type.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) && html is null)
             {
@@ -167,25 +184,36 @@ public static class OldRecorderImport
     private static string Decode(string xml) =>
         System.Net.WebUtility.HtmlDecode(Regex.Replace(xml, @"<!\[CDATA\[(.*?)\]\]>", "$1", RegexOptions.Singleline, Limit)).Trim();
 
-    private static byte[] Base64(string text)
+    private static byte[] Latin1Bytes(ReadOnlySpan<char> text)
     {
-        var clean = new StringBuilder(text.Length);
-        foreach (char c in text) if (char.IsLetterOrDigit(c) || c is '+' or '/' or '=') clean.Append(c);
-        try { return Convert.FromBase64String(clean.ToString()); }
-        catch (FormatException) { return Array.Empty<byte>(); }
+        var bytes = new byte[text.Length];
+        Encoding.Latin1.GetBytes(text, bytes);
+        return bytes;
     }
 
-    private static byte[] QuotedPrintable(string text)
+    private static byte[] Base64(ReadOnlySpan<char> text)
+    {
+        // Only base64 characters are kept (line breaks and spaces go); ASCII only, as letters from other
+        // alphabets are not part of it.
+        var clean = new char[text.Length];
+        int n = 0;
+        foreach (char c in text) if (char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=') clean[n++] = c;
+        var bytes = new byte[n / 4 * 3 + 3];
+        return Convert.TryFromBase64Chars(clean.AsSpan(0, n), bytes, out int written) ? bytes[..written] : Array.Empty<byte>();
+    }
+
+    private static byte[] QuotedPrintable(ReadOnlySpan<char> text)
     {
         var bytes = new List<byte>(text.Length);
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '=' && i + 2 < text.Length)
+            if (c == '=')
             {
-                if (text[i + 1] == '\r' && text[i + 2] == '\n') { i += 2; continue; }
-                if (text[i + 1] == '\n') { i += 1; continue; }
-                if (byte.TryParse(text.AsSpan(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b)) { bytes.Add(b); i += 2; continue; }
+                // A soft line break ("=" at a line's end) joins lines, also on the very last line.
+                if (i + 2 < text.Length && text[i + 1] == '\r' && text[i + 2] == '\n') { i += 2; continue; }
+                if (i + 1 < text.Length && text[i + 1] == '\n') { i += 1; continue; }
+                if (i + 2 < text.Length && byte.TryParse(text.Slice(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b)) { bytes.Add(b); i += 2; continue; }
             }
             bytes.Add((byte)c);
         }

@@ -147,7 +147,7 @@ public sealed class ProjectAndSharingTests : IDisposable
         Assert.ThrowsAny<InvalidDataException>(() => ProjectFile.Import(garbage, _store));
 
         var badJson = MakeZip(zip => AddText(zip, "project.json", "{ not json"));
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => ProjectFile.Import(badJson, _store));
+        Assert.Throws<InvalidDataException>(() => ProjectFile.Import(badJson, _store));
     }
 
     [Fact]

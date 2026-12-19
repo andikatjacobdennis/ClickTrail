@@ -74,6 +74,7 @@ public partial class App : PrismApplication
             catch (Exception ex)
             {
                 AppLog.Error("Command line", ex);
+                try { Console.Error.WriteLine("ClickTrail could not finish: " + ex.Message); } catch (IOException) { }
                 code = CommandLine.Failed;
             }
             Shutdown(code);

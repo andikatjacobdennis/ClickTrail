@@ -92,7 +92,7 @@ public sealed class SettingsPersistenceTests : IDisposable
     }
 
     [Fact]
-    public void Output_location_in_a_deleted_folder_is_dropped_but_other_settings_load()
+    public void Output_location_in_a_folder_out_of_reach_is_kept_and_other_settings_load()
     {
         var gone = Path.Combine(_dir, "gone");
         Directory.CreateDirectory(gone);
@@ -102,8 +102,13 @@ public sealed class SettingsPersistenceTests : IDisposable
 
         var again = new JsonFileSettingsService(FilePath);
         Assert.Null(again.LoadProblem);
-        Assert.Null(again.Current.OutputLocation);
+        // Kept: the folder may be on a drive that is only not connected now. Saving other changes keeps it too.
+        Assert.Equal(Path.Combine(gone, "x.md"), again.Current.OutputLocation);
         Assert.Equal(7, again.Current.RecentScreenCaptureCount);
+        Assert.Empty(again.TryUpdate(again.Current with { RecentScreenCaptureCount = 8 }));
+        Assert.Equal(Path.Combine(gone, "x.md"), new JsonFileSettingsService(FilePath).Current.OutputLocation);
+        // A new location must still be somewhere that exists.
+        Assert.NotEmpty(again.TryUpdate(again.Current with { OutputLocation = Path.Combine(_dir, "other-gone", "y.md") }));
     }
 
     [Fact]

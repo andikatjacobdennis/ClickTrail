@@ -249,13 +249,15 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 comment.Frame?.Dispose();
                 throw new InvalidOperationException("No recording is active.");
             }
+            // Only the part of the screen that is being recorded, as for a click's screenshot.
+            var (frame, failure) = comment.Frame is { } taken ? KeepInScope(taken) : (null, comment.CaptureFailure);
             var ctx = new ActionContext
             {
-                Frame = comment.Frame,
-                CaptureFailure = comment.CaptureFailure,
-                CaptureDisabled = comment.Frame is null && comment.CaptureFailure is null,
+                Frame = frame,
+                CaptureFailure = failure,
+                CaptureDisabled = frame is null && failure is null,
             };
-            if (comment.Frame is { } f) ctx.Masked = MaskWindows(f);
+            if (frame is { } f) ctx.Masked = MaskWindows(f);
             await writer.WriteAsync(new StepDraft(ActionKind.Comment, comment.Timestamp, null, ctx, comment)).ConfigureAwait(false);
         }
         finally
@@ -476,6 +478,32 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         return RecordingScope.Accepts(options, process, isMouse ? e.Point : null, target?.Bounds, monitors);
     }
 
+    /// <summary>
+    /// A screenshot taken apart from a click, cut to what is being recorded (the area, the program, the screen). When
+    /// none of that is on it, it is not kept: the step says why instead.
+    /// </summary>
+    private (CapturedFrame? Frame, string? Failure) KeepInScope(CapturedFrame frame)
+    {
+        var options = _settings.Current.Recording ?? RecordingOptions.Defaults;
+        if (options.Scope == RecordScope.Everything) return (frame, null);
+        PixelRect? area;
+        try
+        {
+            IReadOnlyList<PixelRect> monitors;
+            try { monitors = _capture.GetMonitorBounds(); } catch { monitors = Array.Empty<PixelRect>(); }
+            area = RecordingScope.AllowedArea(options, frame.Bounds, options.Scope == RecordScope.OneApp ? _windows.VisibleWindows() : Array.Empty<VisibleWindow>(), monitors);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { area = null; }
+        var kept = area is { } a ? RecordingScope.Crop(frame, a) : null;
+        if (kept is null)
+        {
+            frame.Dispose();
+            return (null, "the screenshot showed nothing of what is being recorded, so it was not kept");
+        }
+        if (!ReferenceEquals(kept, frame)) frame.Dispose();
+        return (kept, null);
+    }
+
     /// <summary>Blacks out the windows of programs chosen in Settings; never fails the step.</summary>
     private int MaskWindows(CapturedFrame frame)
     {
@@ -544,19 +572,19 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             try { r = _capture.CaptureMonitorAt(capturePoint); }
             catch (OutOfMemoryException) { r = CaptureResult.Failed("the computer ran out of memory for the screenshot"); }
             catch (Exception ex) { r = CaptureResult.Failed("unexpected capture error (" + ex.GetType().Name + ")"); }
-            if (r.Frame is not null)
+            CapturedFrame? frame = r.Frame;
+            // One app or one area: keep only that part (smaller files, nothing else on show).
+            if (frame is not null && RecordingScope.CropFor(_settings.Current.Recording ?? RecordingOptions.Defaults, target?.Bounds) is { } keep)
             {
-                var frame = r.Frame;
-                // One app or one area: keep only that part (smaller files, nothing else on show).
-                if (RecordingScope.CropFor(_settings.Current.Recording ?? RecordingOptions.Defaults, target?.Bounds) is { } keep)
-                {
-                    try
-                    {
-                        var cropped = RecordingScope.Crop(frame, keep);
-                        if (!ReferenceEquals(cropped, frame)) { frame.Dispose(); frame = cropped; }
-                    }
-                    catch (ArgumentException) { /* the area is off this screen: keep the whole screenshot */ }
-                }
+                // Nothing of the recorded area on this screen: no screenshot, rather than everything else on it.
+                CapturedFrame? cropped;
+                try { cropped = RecordingScope.Crop(frame, keep); }
+                catch (ArgumentException) { cropped = null; }
+                if (!ReferenceEquals(cropped, frame)) { frame.Dispose(); frame = cropped; }
+                if (frame is null) r = CaptureResult.Failed("the screenshot showed nothing of what is being recorded, so it was not kept");
+            }
+            if (frame is not null)
+            {
                 frame.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
                 ctx.Masked = MaskWindows(frame);
                 ctx.Frame = frame;
@@ -777,11 +805,14 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            var lines = await _ocr.RecognizeAsync(path, cts.Token).ConfigureAwait(false);
             // Screenshot pixels: the frame may be scaled relative to the screen.
             var size = ImageSize(path);
             double sx = size is { } z ? z.Width / (double)b.Width : 1, sy = size is { } y ? y.Height / (double)b.Height : 1;
             var click = new PixelPoint((int)((p.X - b.X) * sx), (int)((p.Y - b.Y) * sy));
+            // Only a strip around the pointer is read, wide enough for a whole label: the rest of the screen is not
+            // needed, and reading all of it for every click was slow.
+            var near = new PixelRect(click.X - NameStripWidth / 2, click.Y - NameStripHeight / 2, NameStripWidth, NameStripHeight);
+            var lines = await _ocr.RecognizeAsync(path, near, cts.Token).ConfigureAwait(false);
             if (ScreenText.NameAt(lines, click) is not { } name) return;
             step.TargetName = name;
             step.InspectionNote = (step.InspectionNote is null ? "" : step.InspectionNote + "; ") + "name read from the screen";
@@ -793,6 +824,9 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             // Reading the screen is a bonus; the step is recorded without a name.
         }
     }
+
+    /// <summary>The area read for a click's name, in screenshot pixels, centred on the pointer.</summary>
+    internal const int NameStripWidth = 900, NameStripHeight = 140;
 
     private static (int Width, int Height)? ImageSize(string png)
     {

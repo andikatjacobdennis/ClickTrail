@@ -115,7 +115,8 @@ public sealed class RecorderViewModel : BindableBase
     }
 
     /// <summary>Saves the screen video with chapters and captions placed where each step happened.</summary>
-    public bool SaveScreenVideo()
+    /// <remarks>The video can be gigabytes: it is copied away from the window's thread, which stays responsive.</remarks>
+    public async Task<bool> SaveScreenVideoAsync()
     {
         var session = _recording.Session;
         if (session?.ScreenVideoFile is not { } file || _store.FolderOf(session.Id) is not { } folder) return false;
@@ -130,7 +131,8 @@ public sealed class RecorderViewModel : BindableBase
         if (target is null) return false;
         try
         {
-            File.Copy(source, target, overwrite: true);
+            SetBusy(true);
+            await Task.Run(() => ResilientIO.CopyAtomic(source, target));
             var plan = ClickTrail.Core.Video.VideoTimeline.Plan(session, session.ScreenVideoSeconds, session.VideoPauses);
             var stem = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target));
             File.WriteAllText(stem + ".chapters.vtt", ClickTrail.Core.Video.VideoText.Chapters(plan));
@@ -144,6 +146,10 @@ public sealed class RecorderViewModel : BindableBase
         {
             _messages.ShowError("The video could not be saved.\n\n" + ex.Message);
             return false;
+        }
+        finally
+        {
+            SetBusy(false);
         }
     }
 
@@ -314,7 +320,7 @@ public sealed class RecorderViewModel : BindableBase
         StatisticsCommand = new DelegateCommand(ShowStatistics, () => State == RecorderState.Review && _recording.Session is not null);
         CompareCommand = new DelegateCommand(() => _ = CompareWithAsync(null), () => State == RecorderState.Review && _recording.Session is not null);
         EmailCommand = new DelegateCommand(() => Email(), () => State == RecorderState.Review && _recording.Session is not null);
-        SaveScreenVideoCommand = new DelegateCommand(() => SaveScreenVideo(), () => CanEdit && HasScreenVideo);
+        SaveScreenVideoCommand = new DelegateCommand(() => _ = SaveScreenVideoAsync(), () => CanEdit && HasScreenVideo);
         WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
@@ -559,7 +565,7 @@ public sealed class RecorderViewModel : BindableBase
     }
 
     /// <summary>After a save: copy to the chosen folder and run the chosen command (both optional).</summary>
-    private void AfterSave(string output)
+    private async Task AfterSaveAsync(string output)
     {
         var s = _settings.Current;
         var source = output.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(output)! : output; // Markdown: the whole folder
@@ -567,10 +573,14 @@ public sealed class RecorderViewModel : BindableBase
         {
             try
             {
-                Directory.CreateDirectory(folder);
-                var target = Path.Combine(folder, Path.GetFileName(source));
-                if (Directory.Exists(source)) CopyFolder(source, target);
-                else File.Copy(source, target, overwrite: true);
+                // Off the window's thread (a video can be large), and whole or not at all.
+                await Task.Run(() =>
+                {
+                    Directory.CreateDirectory(folder);
+                    var target = Path.Combine(folder, Path.GetFileName(source));
+                    if (Directory.Exists(source)) CopyFolder(source, target);
+                    else ResilientIO.CopyAtomic(source, target);
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -591,7 +601,7 @@ public sealed class RecorderViewModel : BindableBase
             Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, dir)));
         Directory.CreateDirectory(target);
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(target, Path.GetRelativePath(source, file)), overwrite: true);
+            ResilientIO.CopyAtomic(file, Path.Combine(target, Path.GetRelativePath(source, file)));
     }
 
     /// <summary>Splits "program args" (the program may be quoted) and puts the saved file's path, quoted, for {file}.</summary>
@@ -799,7 +809,12 @@ public sealed class RecorderViewModel : BindableBase
         set
         {
             if (!SetProperty(ref _searchText, value ?? "")) return;
-            if (State == RecorderState.Review && _recording.Session is { } s) BuildReview(s);
+            if (State != RecorderState.Review || _recording.Session is not { } s) return;
+            // Typing in the search box only filters: the steps' items (and their loaded pictures) are kept.
+            if (s.Id == _reviewSessionId && ReferenceEquals(_reviewed, s) && ReviewItems.Count > 0
+                && _stepItems.Count == s.Steps.Count && _stepItems.Select(x => x.Step).SequenceEqual(s.Steps, ReferenceEqualityComparer.Instance))
+                ShowFiltered(s);
+            else BuildReview(s);
         }
     }
 
@@ -1268,13 +1283,37 @@ public sealed class RecorderViewModel : BindableBase
             Services.ThumbnailCache.Shared.Clear(); // images of the previous recording are no longer needed
             _cachedImagesFor = session.Id;
         }
-        var steps = session.Steps
-            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile), session.StartedAt))
+        _stepItems = session.Steps
+            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile), session.StartedAt) { SessionId = session.Id })
             .ToList();
         var query = _searchText.Trim();
-        var shown = query.Length == 0 ? steps : steps.Where(s => Matches(s.Step, query)).ToList();
+        var shown = query.Length == 0 ? _stepItems : _stepItems.Where(s => Matches(s.Step, query)).ToList();
         ReviewItems.Add(new ReviewHeaderViewModel(session, query.Length == 0 ? null : shown.Count));
         foreach (var s in shown) ReviewItems.Add(s);
+    }
+
+    /// <summary>Every step's item for the review shown, filtered or not.</summary>
+    private List<StepViewModel> _stepItems = new();
+
+    /// <summary>
+    /// Shows the steps that match the search: items that stay are left where they are (only those that go are
+    /// removed and those that come back put in), so a long review is not rebuilt for every letter typed.
+    /// </summary>
+    private void ShowFiltered(RecordingSession session)
+    {
+        var query = _searchText.Trim();
+        var shown = query.Length == 0 ? _stepItems : _stepItems.Where(s => Matches(s.Step, query)).ToList();
+        var keep = new HashSet<object>(shown, ReferenceEqualityComparer.Instance);
+        ReviewItems[0] = new ReviewHeaderViewModel(session, query.Length == 0 ? null : shown.Count);
+        int i = 1;
+        foreach (var s in shown)
+        {
+            // Both lists are in step order, so what is between here and this step is no longer shown.
+            while (i < ReviewItems.Count && !ReferenceEquals(ReviewItems[i], s) && !keep.Contains(ReviewItems[i])) ReviewItems.RemoveAt(i);
+            if (i < ReviewItems.Count && ReferenceEquals(ReviewItems[i], s)) { i++; continue; }
+            ReviewItems.Insert(i++, s);
+        }
+        while (ReviewItems.Count > i) ReviewItems.RemoveAt(ReviewItems.Count - 1);
     }
 
     internal static bool Matches(RecordedStep s, string query)
@@ -1414,12 +1453,27 @@ public sealed class RecorderViewModel : BindableBase
     }
 
     /// <summary>
+    /// The open recording, when <paramref name="step"/> is one of its steps. A screenshot window left open from an
+    /// earlier recording must not change the step with the same number in this one.
+    /// </summary>
+    private RecordingSession? SessionOf(StepViewModel step)
+    {
+        var session = _recording.Session;
+        if (session is null) return null;
+        if (step.SessionId != Guid.Empty && step.SessionId != session.Id)
+        {
+            _messages.ShowError("This screenshot belongs to a recording that is no longer open, so it was not changed.");
+            return null;
+        }
+        return session;
+    }
+
+    /// <summary>
     /// Permanently blacks out areas of a step's screenshot (image pixels) after confirmation. Used by the viewer.
     /// </summary>
     public Task<bool> RedactAsync(StepViewModel step, IReadOnlyList<PixelRect> imageRects)
     {
-        var session = _recording.Session;
-        if (!CanEdit || session is null || imageRects.Count == 0) return Task.FromResult(false);
+        if (!CanEdit || imageRects.Count == 0 || SessionOf(step) is not { } session) return Task.FromResult(false);
         var question = $"Permanently hide {imageRects.Count} {(imageRects.Count == 1 ? "area" : "areas")} of the screenshot for step {step.Number}?\n\n" +
                        "The covered pixels are replaced with black in this recording and in everything you save from it. This cannot be undone.";
         if (!_messages.AskYesNo(question)) return Task.FromResult(false);
@@ -1447,8 +1501,7 @@ public sealed class RecorderViewModel : BindableBase
     /// </summary>
     public Task<bool> EditImageAsync(StepViewModel step, ImageEdit edit)
     {
-        var session = _recording.Session;
-        if (!CanEdit || session is null || edit.IsEmpty) return Task.FromResult(false);
+        if (!CanEdit || edit.IsEmpty || SessionOf(step) is not { } session) return Task.FromResult(false);
         int hidden = edit.RedactionCount;
         if (hidden > 0)
         {
@@ -1472,12 +1525,12 @@ public sealed class RecorderViewModel : BindableBase
         return Task.FromResult(true);
     }
 
-    public bool CanRevertImage(StepViewModel step) => _recording.Session is { } s && _editor.CanRevertImage(s, step.Number);
+    public bool CanRevertImage(StepViewModel step) =>
+        _recording.Session is { } s && (step.SessionId == Guid.Empty || step.SessionId == s.Id) && _editor.CanRevertImage(s, step.Number);
 
     public Task<bool> RevertImageAsync(StepViewModel step)
     {
-        var session = _recording.Session;
-        if (!CanEdit || session is null) return Task.FromResult(false);
+        if (!CanEdit || SessionOf(step) is not { } session) return Task.FromResult(false);
         try
         {
             if (!_editor.RevertImage(session, step.Number)) return Task.FromResult(false);
@@ -1733,7 +1786,7 @@ public sealed class RecorderViewModel : BindableBase
                 using (frame)
                 {
                     var bounds = session.Steps.First(s => s.Number == number).ScreenshotBounds;
-                    _editor.ReplaceScreenshot(session, number, frame);
+                    _editor.PutScreenshot(session, number, frame); // saved once, below, not once per picture
                     session.Steps.First(s => s.Number == number).ScreenshotBounds = bounds; // keep the click position usable
                 }
             }
@@ -1784,7 +1837,9 @@ public sealed class RecorderViewModel : BindableBase
             return false;
         session = _recording.Session ?? session;
         var defaultName = ExportNaming.DefaultRecordingName(session.StartedAt);
-        var choice = preset ?? _files.ShowSaveDialog(defaultName, _settings.Current.OutputLocation ?? _uiState?.SuggestSavePath(defaultName));
+        // The saved location only when its folder can be reached now (it may be on a drive that is not connected).
+        var saved = _settings.Current.OutputLocation is { } o && Directory.Exists(Path.GetDirectoryName(o)) ? o : null;
+        var choice = preset ?? _files.ShowSaveDialog(defaultName, saved ?? _uiState?.SuggestSavePath(defaultName));
         if (choice is null) return false;
         if (!_policy.AllowsFormat(ExportFormats.Name(choice.Format)))
         {
@@ -1830,7 +1885,7 @@ public sealed class RecorderViewModel : BindableBase
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);
             _uiState?.Update(s => s with { LastSavePath = result.OutputPath });
-            AfterSave(result.OutputPath);
+            await AfterSaveAsync(result.OutputPath);
             // Screenshots of removed steps go now, except those undo can still bring back (they go with the history).
             _editor.PurgeRemovedScreenshots(session, _review.FilesInHistory(session));
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -1978,13 +2033,8 @@ public sealed class RecorderViewModel : BindableBase
             _messages.ShowError($"The file \"{path}\" no longer exists.");
             return false;
         }
-        if (State == RecorderState.Review)
-        {
-            if (!await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before opening another one?")) return false;
-            TryCloseSession(deleteData: true);
-            ReviewItems.Clear();
-            _machine.Fire(RecorderTrigger.Reset);
-        }
+        bool closeCurrent = State == RecorderState.Review;
+        if (closeCurrent && !await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before opening another one?")) return false;
         RecordingSession session;
         try
         {
@@ -1993,15 +2043,22 @@ public sealed class RecorderViewModel : BindableBase
                 ? await Task.Run(() => ImportOldRecording(path))
                 : await Task.Run(() => ProjectFile.Import(path, _store));
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                                       or System.Text.Json.JsonException or NotSupportedException or TimeoutException)
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
         {
+            // Whatever is wrong with the file, the recording open now stays open.
             _messages.ShowError("The project could not be opened.\n\n" + ex.Message);
             return false;
         }
         finally
         {
             SetBusy(false);
+        }
+        // Only now that the other recording is ready is the current one closed.
+        if (closeCurrent)
+        {
+            TryCloseSession(deleteData: true);
+            ReviewItems.Clear();
+            _machine.Fire(RecorderTrigger.Reset);
         }
         _recording.OpenForReview(session);
         BuildReview(session);

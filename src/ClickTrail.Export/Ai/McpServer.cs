@@ -50,18 +50,86 @@ public sealed class McpServer
         _version = version;
     }
 
-    /// <summary>Serves until the input ends.</summary>
+    /// <summary>
+    /// Serves until the input ends. Requests are answered one at a time, in order (two tools never operate the
+    /// computer or render at once), but reading goes on meanwhile: a ping is answered at once, and a request the
+    /// assistant cancels (notifications/cancelled) is stopped, or skipped if it has not begun. Requests read before
+    /// the input ends are still answered.
+    /// </summary>
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken ct = default)
     {
-        while (await input.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        using var writing = new SemaphoreSlim(1, 1);
+        var calls = new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>();
+        var queue = System.Threading.Channels.Channel.CreateUnbounded<(string Line, string? Key, CancellationTokenSource Stop)>();
+
+        async Task Write(JsonObject response)
         {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            var response = await HandleLineAsync(line, ct).ConfigureAwait(false);
-            if (response is null) continue;
-            await output.WriteLineAsync(response.ToJsonString()).ConfigureAwait(false);
-            await output.FlushAsync(ct).ConfigureAwait(false);
+            await writing.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await output.WriteLineAsync(response.ToJsonString()).ConfigureAwait(false);
+                await output.FlushAsync(ct).ConfigureAwait(false);
+            }
+            finally { writing.Release(); }
+        }
+
+        var worker = Task.Run(async () =>
+        {
+            await foreach (var (line, key, stop) in queue.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                JsonObject? response = null;
+                try
+                {
+                    if (!stop.IsCancellationRequested) response = await HandleLineAsync(line, stop.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    response = null;   // cancelled by the assistant: the protocol asks for no answer
+                }
+                finally
+                {
+                    if (key is not null) calls.TryRemove(key, out _);
+                    stop.Dispose();
+                }
+                if (response is not null) await Write(response).ConfigureAwait(false);
+            }
+        }, CancellationToken.None);
+
+        try
+        {
+            while (await input.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                JsonObject? request = null;
+                try { request = JsonNode.Parse(line) as JsonObject; } catch (JsonException) { }
+                var method = MethodOf(request);
+                if (method == "notifications/cancelled")
+                {
+                    if (request!["params"]?["requestId"] is { } cancelled && calls.TryGetValue(cancelled.ToJsonString(), out var running))
+                        try { running.Cancel(); } catch (ObjectDisposedException) { /* just finished */ }
+                    continue;
+                }
+                if (method == "ping" && request!.ContainsKey("id"))
+                {
+                    await Write(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = request["id"]?.DeepClone(), ["result"] = new JsonObject() }).ConfigureAwait(false);
+                    continue;
+                }
+                var key = request is not null && request.ContainsKey("id") ? request["id"]?.ToJsonString() ?? "null" : null;
+                var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                if (key is not null) calls[key] = stop;
+                await queue.Writer.WriteAsync((line, key, stop), ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            queue.Writer.TryComplete();
+            await worker.ConfigureAwait(false);
         }
     }
+
+    /// <summary>The request's method, or null when there is none or it is not text.</summary>
+    private static string? MethodOf(JsonObject? request) =>
+        request?["method"] is JsonValue m && m.TryGetValue<string>(out var method) ? method : null;
 
     /// <summary>Handles one message; null for notifications (no reply).</summary>
     public async Task<JsonObject?> HandleLineAsync(string line, CancellationToken ct = default)
@@ -71,7 +139,7 @@ public sealed class McpServer
         catch (JsonException) { return Error(null, -32700, "Parse error"); }
         if (message is not JsonObject request) return Error(null, -32600, "Invalid request");
         var id = request["id"]?.DeepClone();
-        var method = request["method"]?.GetValue<string>();
+        var method = MethodOf(request);
         bool isNotification = !request.ContainsKey("id");
         if (method is null) return isNotification ? null : Error(id, -32600, "Invalid request");
         try
@@ -95,6 +163,11 @@ public sealed class McpServer
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException)
         {
             return isNotification ? null : Error(id, -32602, ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Anything else is answered too: one failed request never ends the server.
+            return isNotification ? null : Error(id, -32603, "Internal error: " + ex.Message);
         }
     }
 
@@ -336,6 +409,11 @@ public sealed class McpServer
         catch (InvalidOperationException ex) when (name.StartsWith("ui_", StringComparison.Ordinal))
         {
             return ToolError(ex.Message); // e.g. a password field: the assistant is told, and can ask the user
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or ArgumentException or InvalidOperationException or FormatException))
+        {
+            // A program that would not start, a system error, a fault: the assistant is told what went wrong.
+            return ToolError(name + " did not work: " + ex.Message);
         }
     }
 

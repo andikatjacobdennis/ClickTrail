@@ -58,6 +58,9 @@ public sealed class StepViewModel : BindableBase
     private readonly DateTimeOffset _sessionStart;
 
     /// <param name="sessionStart">Start of the recording (times on other days then include the date).</param>
+    /// <summary>The recording this step belongs to (empty when not known).</summary>
+    public Guid SessionId { get; init; }
+
     public StepViewModel(RecordedStep step, Func<string?> resolvePath, DateTimeOffset? sessionStart = null)
     {
         Step = step;

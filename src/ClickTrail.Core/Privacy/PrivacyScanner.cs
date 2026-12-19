@@ -16,6 +16,13 @@ public interface ITextRecognizer
     /// <summary>False when the system has no text recognition for the user's languages.</summary>
     bool IsAvailable { get; }
     Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The words in <paramref name="area"/> of the image (in image pixels), placed in the whole image. Reading a
+    /// small area takes a fraction of the time of the whole screen.
+    /// </summary>
+    Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, Model.PixelRect area, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(imagePath, cancellationToken);
 }
 
 /// <summary>Where a finding is.</summary>

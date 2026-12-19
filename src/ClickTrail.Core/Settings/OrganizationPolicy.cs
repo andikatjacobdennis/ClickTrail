@@ -35,11 +35,38 @@ public sealed record OrganizationPolicy
         {
             CheckBeforeSaving = CheckBeforeSaving ?? privacy.CheckBeforeSaving,
             HidePasswordFields = HidePasswordFields ?? privacy.HidePasswordFields,
-            CustomTerms = privacy.CustomTerms.Concat(CustomTerms).Distinct(StringComparer.OrdinalIgnoreCase).Take(PrivacyOptions.MaxTerms).ToList(),
+            // The rules' words first: a full list of the user's own never pushes them out.
+            CustomTerms = CustomTerms.Concat(privacy.CustomTerms).Distinct(StringComparer.OrdinalIgnoreCase).Take(PrivacyOptions.MaxTerms).ToList(),
         };
         var recording = s.Recording ?? RecordingOptions.Defaults;
         if (GlobalHotkeys is { } g) recording = recording with { GlobalHotkeys = g };
         int keep = MaxScreenshots > 0 ? Math.Min(s.RecentScreenCaptureCount, MaxScreenshots) : s.RecentScreenCaptureCount;
+        return s with { Privacy = privacy, Recording = recording, RecentScreenCaptureCount = keep };
+    }
+
+    /// <summary>
+    /// The part of <paramref name="s"/> that is the user's own, to keep in their file: what a rule decides stays as
+    /// the user had it in <paramref name="saved"/>, and the rules' words are not added to the user's list. Kept
+    /// otherwise, they would stay after the rule is lifted.
+    /// </summary>
+    public RecorderSettings UserPart(RecorderSettings s, RecorderSettings saved)
+    {
+        if (!IsManaged) return s;
+        var privacy = s.Privacy ?? PrivacyOptions.Defaults;
+        var before = saved.Privacy ?? PrivacyOptions.Defaults;
+        privacy = privacy with
+        {
+            CheckBeforeSaving = CheckBeforeSaving is null ? privacy.CheckBeforeSaving : before.CheckBeforeSaving,
+            HidePasswordFields = HidePasswordFields is null ? privacy.HidePasswordFields : before.HidePasswordFields,
+            CustomTerms = privacy.CustomTerms
+                .Where(t => !CustomTerms.Contains(t, StringComparer.OrdinalIgnoreCase) || before.CustomTerms.Contains(t, StringComparer.OrdinalIgnoreCase))
+                .ToList(),
+        };
+        var recording = s.Recording ?? RecordingOptions.Defaults;
+        if (GlobalHotkeys is not null) recording = recording with { GlobalHotkeys = (saved.Recording ?? RecordingOptions.Defaults).GlobalHotkeys };
+        // Unchanged from what Settings showed (the rule's limit): the user's own number is kept for when the rule is lifted.
+        int keep = MaxScreenshots > 0 && s.RecentScreenCaptureCount == Math.Min(saved.RecentScreenCaptureCount, MaxScreenshots)
+            ? saved.RecentScreenCaptureCount : s.RecentScreenCaptureCount;
         return s with { Privacy = privacy, Recording = recording, RecentScreenCaptureCount = keep };
     }
 
@@ -70,6 +97,6 @@ public sealed class PolicySettingsService : ISettingsService
     public OrganizationPolicy Policy { get; }
     public ISettingsService Inner => _inner;
     public RecorderSettings Current => Policy.Enforce(_inner.Current);
-    public IReadOnlyList<string> TryUpdate(RecorderSettings settings) => _inner.TryUpdate(Policy.Enforce(settings));
+    public IReadOnlyList<string> TryUpdate(RecorderSettings settings) => _inner.TryUpdate(Policy.UserPart(settings, _inner.Current));
     public event EventHandler<RecorderSettings>? Changed;
 }

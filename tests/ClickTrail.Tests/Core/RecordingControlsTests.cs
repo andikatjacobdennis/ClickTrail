@@ -73,8 +73,14 @@ public sealed class RecordingScopeTests
         using var frame = CapturedFrame.Allocate(new PixelRect(0, 0, 200, 100));
         var scaled = new CapturedFrame(new PixelRect(0, 0, 400, 200), 200, 100, frame.Stride, frame.Pixels);
         using var cropped = RecordingScope.Crop(scaled, new PixelRect(100, 50, 200, 100));
-        Assert.Equal((100, 50), (cropped.Width, cropped.Height));
+        Assert.Equal((100, 50), (cropped!.Width, cropped.Height));
         Assert.Same(scaled, RecordingScope.Crop(scaled, new PixelRect(0, 0, 400, 200))); // nothing to cut
+        // None of the area on this screen: nothing is kept (not the whole screen).
+        Assert.Null(RecordingScope.Crop(scaled, new PixelRect(500, 0, 100, 100)));
+        // An edge that rounding takes past the frame is kept inside it.
+        var odd = new CapturedFrame(new PixelRect(0, 0, 301, 201), 200, 100, frame.Stride, frame.Pixels);
+        using var edge = RecordingScope.Crop(odd, new PixelRect(150, 100, 151, 101));
+        Assert.Equal((101, 51), (edge!.Width, edge.Height));   // to the frame's right and bottom edges, not past them
     }
 
     [Fact]

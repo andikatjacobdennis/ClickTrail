@@ -185,7 +185,8 @@ public sealed class RecordingExporterTests : IDisposable
         var path = Path.Combine(_out, "Packed.zip");
         await _exporter.ExportAsync(new ExportRequest(_session, path, ExportFormat.MarkdownZip));
         using var zip = ZipFile.OpenRead(path);
-        Assert.Equal(new[] { "Packed/Packed.md", "Packed/screenshots/step-0001.png", "Packed/screenshots/step-0002.png" },
+        // The same files as a Markdown folder: the steps as data are next to the Markdown in every Markdown save.
+        Assert.Equal(new[] { "Packed/Packed.md", "Packed/Packed.steps.json", "Packed/screenshots/step-0001.png", "Packed/screenshots/step-0002.png" },
             zip.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.Ordinal));
         using var reader = new StreamReader(zip.GetEntry("Packed/Packed.md")!.Open());
         var md = await reader.ReadToEndAsync();

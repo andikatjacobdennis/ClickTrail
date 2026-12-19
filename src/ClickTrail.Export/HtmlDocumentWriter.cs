@@ -54,7 +54,10 @@ public static class HtmlDocumentWriter
 
             if (imageSources.TryGetValue(s.Number, out var src))
             {
-                sb.Append($"<figure><a href=\"{H(src)}\"><img src=\"{H(src)}\" alt=\"Screenshot for step {s.Number}\" loading=\"lazy\"></a>");
+                // A picture inside the page (single-file HTML) is written once: as a link too, it would double the
+                // file's size, and browsers do not open such links anyway.
+                var img = $"<img src=\"{H(src)}\" alt=\"Screenshot for step {s.Number}\" loading=\"lazy\">";
+                sb.Append(src.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "<figure>" + img : $"<figure><a href=\"{H(src)}\">{img}</a>");
                 if (s.RedactedAreas > 0) sb.Append("<figcaption>Parts of this screenshot were redacted.</figcaption>");
                 sb.Append("</figure>\n");
             }

@@ -84,21 +84,35 @@ public static class GuideCompare
         var a = before.Steps.ToList();
         var b = after.Steps.ToList();
         int n = Math.Min(a.Count, 5000), m = Math.Min(b.Count, 5000);
-        var lcs = new int[n + 1, m + 1];
-        for (int i = n - 1; i >= 0; i--)
-        for (int j = m - 1; j >= 0; j--)
-            lcs[i, j] = Key(a[i]) == Key(b[j]) ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+        // Each step's key made once and numbered, so the table compares numbers, not texts made again each time.
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        int Id(RecordedStep s) { var k = Key(s); if (!ids.TryGetValue(k, out var id)) ids[k] = id = ids.Count; return id; }
+        var ka = a.Take(n).Select(Id).ToArray();
+        var kb = b.Take(m).Select(Id).ToArray();
+        // Steps the same at the start and the end are matched directly: two versions of a guide mostly agree, and
+        // the table (rows times columns) is then only as large as the part that differs.
+        int head = 0;
+        while (head < n && head < m && ka[head] == kb[head]) head++;
+        int tail = 0;
+        while (tail < n - head && tail < m - head && ka[n - 1 - tail] == kb[m - 1 - tail]) tail++;
+        int rows = n - head - tail, cols = m - head - tail;
+        var lcs = new int[rows + 1, cols + 1];
+        for (int i = rows - 1; i >= 0; i--)
+        for (int j = cols - 1; j >= 0; j--)
+            lcs[i, j] = ka[head + i] == kb[head + j] ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
 
         var raw = new List<Change>();
+        for (int i = 0; i < head; i++) raw.Add(new Change(ChangeKind.Same, a[i], b[i]));
         int x = 0, y = 0;
-        while (x < n && y < m)
+        while (x < rows && y < cols)
         {
-            if (Key(a[x]) == Key(b[y])) { raw.Add(new Change(ChangeKind.Same, a[x++], b[y++])); }
-            else if (lcs[x + 1, y] >= lcs[x, y + 1]) raw.Add(new Change(ChangeKind.Removed, a[x++], null));
-            else raw.Add(new Change(ChangeKind.Added, null, b[y++]));
+            if (ka[head + x] == kb[head + y]) { raw.Add(new Change(ChangeKind.Same, a[head + x++], b[head + y++])); }
+            else if (lcs[x + 1, y] >= lcs[x, y + 1]) raw.Add(new Change(ChangeKind.Removed, a[head + x++], null));
+            else raw.Add(new Change(ChangeKind.Added, null, b[head + y++]));
         }
-        while (x < n) raw.Add(new Change(ChangeKind.Removed, a[x++], null));
-        while (y < m) raw.Add(new Change(ChangeKind.Added, null, b[y++]));
+        while (x < rows) raw.Add(new Change(ChangeKind.Removed, a[head + x++], null));
+        while (y < cols) raw.Add(new Change(ChangeKind.Added, null, b[head + y++]));
+        for (int i = tail; i > 0; i--) raw.Add(new Change(ChangeKind.Same, a[n - i], b[m - i]));
 
         // Between two matching steps, a removed and an added step that are alike (same action and program, shared
         // words in the element's name) are one changed step: a renamed button, another choice in the same place.

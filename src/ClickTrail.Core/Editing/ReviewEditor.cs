@@ -76,7 +76,19 @@ public sealed class ReviewEditor : IReviewEditor
 
     private static void Restore(RecordingSession s, Snapshot snap)
     {
+        // Pictures are not part of this history (image edits have their own way back): a step whose picture is still
+        // there keeps what describes the picture as it is now. Restored from before a crop, its old position on the
+        // screen and hidden-area count would no longer match the picture.
+        var pictures = new Dictionary<string, RecordedStep>(StringComparer.OrdinalIgnoreCase);
+        foreach (var x in s.Steps)
+            if (x.ScreenshotFile is { } file) pictures.TryAdd(file, x);
         s.Steps = snap.Steps.Select(x => x.Clone()).ToList();
+        foreach (var x in s.Steps)
+            if (x.ScreenshotFile is { } file && pictures.TryGetValue(file, out var now))
+            {
+                x.ScreenshotBounds = now.ScreenshotBounds;
+                x.RedactedAreas = now.RedactedAreas;
+            }
         s.Title = snap.Title;
         s.Author = snap.Author;
         s.Summary = snap.Summary;
@@ -98,20 +110,23 @@ public sealed class ReviewEditor : IReviewEditor
     {
         if (!_histories.TryGetValue(session.Id, out var h) || h.Undo.Count == 0) return false;
         var previous = h.Undo.Last!.Value;
-        h.Undo.RemoveLast();
-        h.Redo.Push(Take(session));
+        var now = Take(session);
         Restore(session, previous);
-        Commit(session);
+        SaveOrTakeBack(session, now);
+        h.Undo.RemoveLast();
+        h.Redo.Push(now);
         return true;
     }
 
     public bool Redo(RecordingSession session)
     {
         if (!_histories.TryGetValue(session.Id, out var h) || h.Redo.Count == 0) return false;
-        var next = h.Redo.Pop();
-        h.Undo.AddLast(Take(session));
+        var next = h.Redo.Peek();
+        var now = Take(session);
         Restore(session, next);
-        Commit(session);
+        SaveOrTakeBack(session, now);
+        h.Redo.Pop();
+        h.Undo.AddLast(now);
         return true;
     }
 
@@ -324,9 +339,43 @@ public sealed class ReviewEditor : IReviewEditor
         for (int i = 0; i < s.Steps.Count; i++) s.Steps[i].Number = i + 1;
     }
 
+    /// <summary>
+    /// Saves an edit made after a checkpoint. When saving fails, the edit is taken back (the session and its history
+    /// are as before it), so what is shown is what is saved; the failure is passed on to be reported.
+    /// </summary>
     private void Commit(RecordingSession session)
     {
+        if (!_histories.TryGetValue(session.Id, out var h) || h.Undo.Last is not { } checkpoint)
+        {
+            session.IsSaved = false;
+            _store?.Save(session);
+            return;
+        }
+        try
+        {
+            SaveOrTakeBack(session, checkpoint.Value);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            h.Undo.RemoveLast();   // the edit was taken back: nothing to undo
+            throw;
+        }
+    }
+
+    /// <summary>Saves; when that fails, puts the session back as <paramref name="before"/> and passes the failure on.</summary>
+    private void SaveOrTakeBack(RecordingSession session, Snapshot before)
+    {
+        bool wasSaved = session.IsSaved;
         session.IsSaved = false;
-        _store?.Save(session);
+        try
+        {
+            _store?.Save(session);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Restore(session, before);
+            session.IsSaved = wasSaved;
+            throw;
+        }
     }
 }

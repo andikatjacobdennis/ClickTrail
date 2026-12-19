@@ -48,6 +48,11 @@ public interface ISessionEditor
     bool EditImage(RecordingSession session, int stepNumber, ImageEdit edit) => false;
     /// <summary>Uses another picture as the step's screenshot (the previous one can be restored with <see cref="RevertImage"/>).</summary>
     bool ReplaceScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => false;
+    /// <summary>
+    /// For a session being built (an import): puts the picture in place for the step without keeping a version to
+    /// go back to and without saving the session; the caller saves once when every picture is in.
+    /// </summary>
+    bool PutScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => ReplaceScreenshot(session, stepNumber, image);
     bool CanRevertImage(RecordingSession session, int stepNumber) => false;
     /// <summary>Restores the screenshot as it was before the last image edit or replacement.</summary>
     bool RevertImage(RecordingSession session, int stepNumber) => false;
@@ -203,14 +208,18 @@ public sealed class SessionEditor : ISessionEditor
         return true;
     }
 
-    public bool ReplaceScreenshot(RecordingSession session, int stepNumber, CapturedFrame image)
+    public bool ReplaceScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => Put(session, stepNumber, image, building: false);
+
+    public bool PutScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => Put(session, stepNumber, image, building: true);
+
+    private bool Put(RecordingSession session, int stepNumber, CapturedFrame image, bool building)
     {
         var step = session.Steps.FirstOrDefault(s => s.Number == stepNumber);
         if (step is null || step.IsNote || image.Width < 1 || image.Height < 1) return false;
         var current = step.ScreenshotFile is null ? null : _store.ResolveScreenshot(session.Id, step.ScreenshotFile);
         if (current is not null)
         {
-            KeepVersion(session.Id, step, current);
+            if (!building) KeepVersion(session.Id, step, current);
             _store.ReplaceScreenshot(session.Id, step.ScreenshotFile!, s => _encoder.EncodePng(image, s));
         }
         else
@@ -225,7 +234,7 @@ public sealed class SessionEditor : ISessionEditor
         step.ScreenshotBounds = null; // a picture from elsewhere: the click position no longer applies
         step.RedactedAreas = 0;
         session.IsSaved = false;
-        _store.Save(session);
+        if (!building) _store.Save(session);
         return true;
     }
 

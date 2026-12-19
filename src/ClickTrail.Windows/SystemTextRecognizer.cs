@@ -33,7 +33,13 @@ public sealed class SystemTextRecognizer : ITextRecognizer
         }
     }
 
-    public async Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(imagePath, null, cancellationToken);
+
+    public Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, PixelRect area, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(imagePath, (PixelRect?)area, cancellationToken);
+
+    private async Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, PixelRect? area, CancellationToken cancellationToken)
     {
         var engine = _engine.Value;
         if (engine is null) return Array.Empty<OcrLine>();
@@ -44,8 +50,11 @@ public sealed class SystemTextRecognizer : ITextRecognizer
             using var stream = file.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(cancellationToken).ConfigureAwait(false);
             uint w = decoder.PixelWidth, h = decoder.PixelHeight;
+            // Only the area asked for (cut while decoding), or the whole image.
+            var clip = area is { } a ? a.Intersect(new PixelRect(0, 0, (int)w, (int)h)) : new PixelRect(0, 0, (int)w, (int)h);
+            if (clip.IsEmpty) return Array.Empty<OcrLine>();
             uint max = OcrEngine.MaxImageDimension;
-            double scale = Math.Min(1.0, Math.Min(max / (double)w, max / (double)h));
+            double scale = Math.Min(1.0, Math.Min(max / (double)clip.Width, max / (double)clip.Height));
             var transform = new BitmapTransform();
             if (scale < 1.0)
             {
@@ -53,6 +62,12 @@ public sealed class SystemTextRecognizer : ITextRecognizer
                 transform.ScaledHeight = Math.Max(1, (uint)(h * scale));
                 transform.InterpolationMode = BitmapInterpolationMode.Fant;
             }
+            if (area is not null)
+                transform.Bounds = new BitmapBounds
+                {
+                    X = (uint)(clip.X * scale), Y = (uint)(clip.Y * scale),
+                    Width = Math.Max(1, (uint)(clip.Width * scale)), Height = Math.Max(1, (uint)(clip.Height * scale)),
+                };
             using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
                 ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask(cancellationToken).ConfigureAwait(false);
             var result = await engine.RecognizeAsync(bitmap).AsTask(cancellationToken).ConfigureAwait(false);
@@ -60,7 +75,7 @@ public sealed class SystemTextRecognizer : ITextRecognizer
             return result.Lines.Select(line => new OcrLine(line.Words.Select(word =>
             {
                 var r = word.BoundingRect;
-                return new OcrWord(word.Text, new PixelRect((int)Math.Floor(r.X * back), (int)Math.Floor(r.Y * back),
+                return new OcrWord(word.Text, new PixelRect(clip.X + (int)Math.Floor(r.X * back), clip.Y + (int)Math.Floor(r.Y * back),
                     (int)Math.Ceiling(r.Width * back), (int)Math.Ceiling(r.Height * back)));
             }).ToList())).ToList();
         }

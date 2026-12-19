@@ -38,6 +38,11 @@ internal static class CommandLine
                 _ => Print(HelpText),
             };
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Never a silent failure: the terminal says what went wrong.
+            return Print($"ClickTrail could not finish \"{command}\": {ex.Message}", Failed);
+        }
         finally
         {
             Console.Out.Flush();
@@ -266,7 +271,8 @@ internal static class CommandLine
         var utf8 = new UTF8Encoding(false);
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
-        var settings = new JsonFileSettingsService();
+        // The organisation's words are hidden too, not only the user's own.
+        var settings = new PolicySettingsService(JsonFileSettingsService.ForReading(), Windows.PolicyReader.Read());
         var recent = new RecentFiles();
         // Operating the computer is never on by default: the user adds --allow-ui-control to the assistant's settings.
         bool allowUi = args.Contains("--allow-ui-control", StringComparer.OrdinalIgnoreCase);
@@ -341,10 +347,10 @@ internal static class CommandLine
         {
             var store = new FileRecordingStore(work);
             var session = ProjectFile.Import(project, store);
-            var userSettings = new JsonFileSettingsService().Current;
+            var userSettings = new PolicySettingsService(JsonFileSettingsService.ForReading(), policy).Current;
             var result = new RecordingExporter(store, new Windows.VideoWriter(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator())), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
                 .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
-                    userSettings.LogoPath, userSettings.MaxImageWidth, JpegQuality: userSettings.JpegQuality)).GetAwaiter().GetResult();
+                    userSettings.LogoPath, userSettings.MaxImageWidth, userSettings.Markdown, JpegQuality: userSettings.JpegQuality)).GetAwaiter().GetResult();
             return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException

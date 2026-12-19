@@ -76,10 +76,19 @@ public static class ProjectFile
         var jsonEntry = zip.GetEntry("project.json") ?? throw new InvalidDataException("This file is not a ClickTrail project.");
         if (jsonEntry.Length > 256L * 1024 * 1024) throw new InvalidDataException("The project description is too large.");
         Document doc;
-        using (var js = jsonEntry.Open())
+        try
+        {
+            using var js = jsonEntry.Open();
             doc = JsonSerializer.Deserialize<Document>(js, Json) ?? throw new InvalidDataException("The project is empty.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("The project's description is damaged (" + ex.Message + ")", ex);
+        }
         if (doc.Format != "clicktrail.project" || doc.Session is null) throw new InvalidDataException("This file is not a ClickTrail project.");
         if (doc.Version > FormatVersion) throw new InvalidDataException("This project was made with a newer version of ClickTrail.");
+        // Lists written as null, or with empty entries, read as empty or without them.
+        doc.Session.Steps = (doc.Session.Steps ?? new()).Where(s => s is not null).ToList();
         if (doc.Session.Steps.Count > MaxSteps) throw new InvalidDataException("The project has too many steps.");
         return doc.Session;
     }

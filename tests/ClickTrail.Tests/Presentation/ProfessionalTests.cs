@@ -104,7 +104,9 @@ public sealed class ProfessionalTests : IDisposable
         }));
         var s = service.Current;
         Assert.True(s.Privacy.CheckBeforeSaving);
-        Assert.Equal(new[] { "mine", "Project Falcon" }, s.Privacy.CustomTerms);
+        Assert.Equal(new[] { "Project Falcon", "mine" }, s.Privacy.CustomTerms);   // the rule's words first, never pushed out
+        // The user's own file keeps only what is theirs, so nothing stays behind when the rules are lifted.
+        Assert.Equal(new[] { "mine" }, inner.Current.Privacy!.CustomTerms);
         Assert.Equal(10, s.RecentScreenCaptureCount);
         Assert.False(s.Recording.GlobalHotkeys);
         Assert.True(policy.AllowsFormat("PDF"));

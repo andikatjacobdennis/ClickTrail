@@ -185,10 +185,16 @@ public static class PdfDocumentWriter
                 current = word;
                 while (current.Length > 1 && Measure(current, font, size) > width)
                 {
-                    int cut = current.Length - 1;
-                    while (cut > 1 && Measure(current[..cut], font, size) > width) cut--;
-                    result.Add(current[..cut]);
-                    current = current[cut..];
+                    // The longest start that fits, found by halving: trying one letter shorter each time took
+                    // minutes on a very long word (a pasted address or code).
+                    int lo = 1, hi = current.Length - 1;
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi + 1) / 2;
+                        if (Measure(current[..mid], font, size) <= width) lo = mid; else hi = mid - 1;
+                    }
+                    result.Add(current[..lo]);
+                    current = current[lo..];
                 }
             }
             result.Add(current);
@@ -370,21 +376,59 @@ public static class PdfDocumentWriter
         /// <summary>A JPEG file embedded as it is (the PDF reader decodes it); null for decoded PNG pixels in <see cref="Rgb"/>.</summary>
         public byte[]? Jpeg { get; init; }
         public int Components { get; init; } = 3;
+        /// <summary>
+        /// The packed pixel data of an 8-bit RGB PNG, embedded as it is with the PNG row filters declared (PDF
+        /// readers undo them); null when the pixels were decoded into <see cref="Rgb"/>.
+        /// </summary>
+        public byte[]? PngData { get; init; }
 
-        /// <summary>A PNG (decoded) or a JPEG (kept as it is), told apart by the first bytes.</summary>
+        /// <summary>
+        /// A JPEG or an 8-bit RGB PNG (the app's screenshots) kept packed as it is, any other PNG decoded; told
+        /// apart by the first bytes. Unpacking each screenshot and packing it again made PDFs slow to save.
+        /// </summary>
         public static RgbImage FromFile(byte[] data)
         {
-            if (!ExportImages.IsJpeg(data)) return FromPng(data);
+            if (!ExportImages.IsJpeg(data)) return Packed(data) ?? FromPng(data);
             var (width, height, components) = ExportImages.JpegFrame(data);
             return new RgbImage { Width = width, Height = height, Jpeg = data, Components = components };
         }
 
-        public static RgbImage FromPng(byte[] png)
+        /// <summary>
+        /// An 8-bit, non-interlaced RGB PNG kept packed, after a check that its data unpacks to exactly its rows,
+        /// each with a known filter (unpacking is quick; packing again is what was slow). Null for any other PNG.
+        /// </summary>
+        internal static RgbImage? Packed(byte[] png)
+        {
+            var (width, height, bitDepth, colorType, interlace, idat) = Chunks(png);
+            using (idat)
+            {
+                if (bitDepth != 8 || interlace != 0 || colorType != 2 || width <= 0 || height <= 0) return null;
+                long rowBytes = (long)width * 3 + 1, expected = rowBytes * height, at = 0;
+                idat.Position = 0;
+                var buffer = new byte[1 << 16];
+                using (var z = new ZLibStream(idat, CompressionMode.Decompress, leaveOpen: true))
+                {
+                    int n;
+                    while ((n = z.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        // The first byte of every row names its filter: 0 to 4.
+                        for (long row = (at + rowBytes - 1) / rowBytes * rowBytes; row < at + n; row += rowBytes)
+                            if (row < expected && buffer[row - at] > 4) throw new InvalidDataException("Unknown PNG filter.");
+                        at += n;
+                        if (at > expected) throw new InvalidDataException("The PNG image holds more data than its size.");
+                    }
+                }
+                if (at != expected) throw new InvalidDataException("Truncated PNG image data.");
+                return new RgbImage { Width = width, Height = height, PngData = idat.ToArray() };
+            }
+        }
+
+        private static (int Width, int Height, int BitDepth, int ColorType, int Interlace, MemoryStream Idat) Chunks(byte[] png)
         {
             ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
             if (png.Length < 33 || !png.AsSpan(0, 8).SequenceEqual(signature)) throw new InvalidDataException("Not a PNG image.");
             int width = 0, height = 0, colorType = -1, bitDepth = 0, interlace = 0;
-            using var idat = new MemoryStream();
+            var idat = new MemoryStream();
             int pos = 8;
             while (pos + 12 <= png.Length)
             {
@@ -404,6 +448,13 @@ public static class PdfDocumentWriter
                 else if (type == "IEND") break;
                 pos += 12 + length;
             }
+            return (width, height, bitDepth, colorType, interlace, idat);
+        }
+
+        public static RgbImage FromPng(byte[] png)
+        {
+            var (width, height, bitDepth, colorType, interlace, idat) = Chunks(png);
+            using var _ = idat;
             if (bitDepth != 8 || interlace != 0 || colorType is not (2 or 6) || width <= 0 || height <= 0)
                 throw new NotSupportedException("Only 8-bit, non-interlaced RGB or RGBA PNG images are supported.");
             int channels = colorType == 6 ? 4 : 3, stride = width * channels;
@@ -503,14 +554,21 @@ public static class PdfDocumentWriter
                 return jpegId;
             }
             byte[] compressed;
-            using (var ms = new MemoryStream())
+            string decode = "";
+            if (image.PngData is { } packed)
             {
+                compressed = packed;
+                decode = $" /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns {image.Width} >>";
+            }
+            else
+            {
+                using var ms = new MemoryStream();
                 using (var z = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true)) z.Write(image.Rgb);
                 compressed = ms.ToArray();
             }
             var header = Encoding.ASCII.GetBytes(
                 $"<< /Type /XObject /Subtype /Image /Width {image.Width} /Height {image.Height} /ColorSpace /DeviceRGB " +
-                $"/BitsPerComponent 8 /Filter /FlateDecode /Length {compressed.Length} >>\nstream\n");
+                $"/BitsPerComponent 8 /Filter /FlateDecode{decode} /Length {compressed.Length} >>\nstream\n");
             int number = Add(Concat(header, compressed, Encoding.ASCII.GetBytes("\nendstream")));
             int id = _imageObjects.Count + 1;
             _imageObjects[id] = number;

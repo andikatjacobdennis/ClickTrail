@@ -187,15 +187,20 @@ public sealed class RecordingExporter : IExportService
         return (folder, Path.Combine(folder, name + ".md"), name);
     }
 
+    /// <summary>Formats whose screenshots are pictures in a document (where a size limit and JPEG make sense).</summary>
+    internal static bool ForDocuments(ExportFormat f) =>
+        f is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav or ExportFormat.Json or ExportFormat.Text);
+
     private ExportResult Export(ExportRequest request, IProgress<int>? progress, CancellationToken ct)
     {
         _context = new ExportContext
         {
             Logo = request.Logo is { } logo && File.Exists(logo) && logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                    && request.Format is not (ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav) ? logo : null,
-            MaxWidth = request.Format is ExportFormat.Project ? 0 : request.MaxImageWidth,
-            JpegQuality = request.Format is ExportFormat.Project or ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav or ExportFormat.Json
-                ? 0 : Math.Clamp(request.JpegQuality, 0, 100),
+            // Smaller pictures are for documents. A video is drawn from the full screenshots (shrunk ones look soft
+            // when the video is larger), a project keeps them as recorded, and text has none.
+            MaxWidth = ForDocuments(request.Format) ? request.MaxImageWidth : 0,
+            JpegQuality = ForDocuments(request.Format) ? Math.Clamp(request.JpegQuality, 0, 100) : 0,
             Markdown = request.Markdown,
         };
         try
@@ -402,7 +407,6 @@ public sealed class RecordingExporter : IExportService
         var dir = Path.GetDirectoryName(zipPath)!;
         var name = ExportNaming.SafeName(Path.GetFileNameWithoutExtension(zipPath));
         var temp = Path.Combine(dir, $".{name}.partial-{Guid.NewGuid():N}.zip");
-        string? mdStaging = null;
         try
         {
             int screenshots, without;
@@ -411,21 +415,25 @@ public sealed class RecordingExporter : IExportService
 
             if (markdown)
             {
-                mdStaging = Path.Combine(Path.GetTempPath(), "ClickTrailExport", Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(mdStaging);
-                var (written, _) = StageMarkdown(session, mdStaging, name, progress, ct);
-                Verify(mdStaging, name, written);
-                screenshots = written.Count;
-                without = session.Steps.Count - written.Count;
+                // Straight into the archive: each screenshot is read once, not copied to a folder first and again
+                // from there. The same files as a Markdown folder, the steps as data included.
+                var (sources, notes) = CollectScreenshots(session);
+                var files = sources.ToDictionary(p => p.Key, p => ExportNaming.ScreenshotFileName(p.Key, ExportImages.Extension(p.Value)));
+                screenshots = sources.Count;
+                without = session.Steps.Count - sources.Count;
                 using var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
                 {
-                    AddFile(zip, name + "/" + name + ".md", Path.Combine(mdStaging, name + ".md"), entryTime);
-                    foreach (var (number, (_, fileName)) in written.OrderBy(p => p.Key))
+                    AddText(zip, name + "/" + name + ".md", MarkdownDocumentWriter.Write(session, files.Keys.ToHashSet(), notes, _context?.Markdown,
+                        files.ToDictionary(p => p.Key, p => ExportNaming.ScreenshotFolder + "/" + p.Value)), entryTime);
+                    AddText(zip, name + "/" + name + ".steps.json", Ai.StepsJson.Write(session, s => files.TryGetValue(s.Number, out var shot)
+                        ? ExportNaming.ScreenshotFolder + "/" + shot : null), entryTime);
+                    int done = 0;
+                    foreach (var (number, source) in sources.OrderBy(p => p.Key))
                     {
                         ct.ThrowIfCancellationRequested();
-                        AddFile(zip, name + "/" + ExportNaming.ScreenshotFolder + "/" + fileName,
-                            Path.Combine(mdStaging, ExportNaming.ScreenshotFolder, fileName), entryTime);
+                        AddFile(zip, name + "/" + ExportNaming.ScreenshotFolder + "/" + files[number], source, entryTime);
+                        progress?.Report(++done);
                     }
                 }
                 fs.Flush(flushToDisk: true);
@@ -462,10 +470,6 @@ public sealed class RecordingExporter : IExportService
         {
             TryDeleteFile(temp);
             throw;
-        }
-        finally
-        {
-            if (mdStaging is not null) TryDeleteDirectory(mdStaging);
         }
     }
 
@@ -651,6 +655,15 @@ public sealed class RecordingExporter : IExportService
             AddFile(zip, name + "/" + images[number], file, entryTime);
             progress?.Report(++done);
         }
+    }
+
+    private static void AddText(ZipArchive zip, string entryName, string text, DateTimeOffset time)
+    {
+        var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+        entry.LastWriteTime = time;
+        using var es = entry.Open();
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes(text);
+        es.Write(bytes);
     }
 
     private static void AddFile(ZipArchive zip, string entryName, string source, DateTimeOffset time)

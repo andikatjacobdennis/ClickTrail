@@ -151,7 +151,7 @@ public sealed class ScreenVideoTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         files.SaveFilePath = target;
         Assert.True(vm.SaveScreenVideoCommand.CanExecute());
-        Assert.True(vm.SaveScreenVideo());
+        Assert.True(await vm.SaveScreenVideoAsync());
         Assert.True(File.Exists(target));
         Assert.True(File.Exists(Path.Combine(_dir.Path, "out", "Guide screen.chapters.vtt")));
     }

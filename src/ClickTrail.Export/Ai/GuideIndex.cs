@@ -57,7 +57,18 @@ public static class GuideIndex
         return result.OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    private static bool LooksLikeSteps(string file) => new FileInfo(file).Length < 64L * 1024 * 1024;
+    /// <summary>
+    /// A steps file names its schema at the start: only files whose first few kilobytes do are read whole. A folder
+    /// can hold thousands of other JSON files, and reading each of them whole made indexing slow.
+    /// </summary>
+    private static bool LooksLikeSteps(string file)
+    {
+        if (new FileInfo(file).Length >= 64L * 1024 * 1024) return false;
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var head = new byte[4096];
+        int read = fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        return Encoding.UTF8.GetString(head, 0, read).Contains(StepsJson.Schema, StringComparison.Ordinal);
+    }
 
     private static bool IsClickTrailMarkdown(string file, out string title, out int steps)
     {

@@ -63,6 +63,13 @@ public static class ResilientIO
         }
     }
 
+    /// <summary>
+    /// Copies a file through a temporary file beside the target, so a copy that fails part way (a full disk, a
+    /// removed drive) never leaves half a file under the target's name, and an older target stays whole.
+    /// </summary>
+    public static void CopyAtomic(string source, string target) =>
+        WriteAtomic(target, fs => { using var from = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20); from.CopyTo(fs, 1 << 20); });
+
     /// <summary>Deletes a file if it exists, retrying transient failures; returns false if it is still there.</summary>
     public static bool TryDelete(string path)
     {

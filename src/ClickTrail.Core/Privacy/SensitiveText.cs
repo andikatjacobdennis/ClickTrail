@@ -106,10 +106,23 @@ public static class SensitiveText
         return result.OrderBy(f => f.Start).ToList();
     }
 
+    /// <summary>
+    /// Patterns made from custom entries, kept: every piece of text is checked against every entry (up to 200), and
+    /// making a pattern costs far more than using one. A pattern is safe to use from several threads at once.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex?> Made = new(StringComparer.Ordinal);
+
     /// <summary>A custom entry is a plain word or phrase (case-insensitive), or a pattern written as /pattern/.</summary>
     public static Regex? CustomPattern(string? term)
     {
         if (string.IsNullOrWhiteSpace(term)) return null;
+        if (Made.TryGetValue(term, out var made)) return made;
+        if (Made.Count >= 2048) Made.Clear();   // lists change rarely: far more entries than one list means old ones
+        return Made[term] = MakePattern(term);
+    }
+
+    private static Regex? MakePattern(string term)
+    {
         var t = term.Trim();
         try
         {
