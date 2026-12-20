@@ -1,0 +1,14 @@
+{
+  "title": "My first video",
+  "music": { "style": "upbeat" },
+  "scenes": [
+    { "kind": "card", "role": "intro", "title": "Hello, *ClickTrail*", "subtitle": "My first video", "seconds": 3 },
+    { "kind": "code", "title": "Hello.cs", "language": "csharp", "seconds": 5,
+      "code": "var name = \"Asha\";\nConsole.WriteLine($\"Hello, {name}!\");" },
+    { "kind": "diagram", "title": "How an order is paid", "seconds": 6,
+      "diagram": { "type": "sequence", "text": [ "User -> Shop: order", "Shop -> Bank: pay", "Bank --> Shop: approved", "Shop --> User: receipt" ] } },
+    { "kind": "chart", "title": "Orders each month", "seconds": 5,
+      "chart": { "type": "column", "labels": [ "Jan", "Feb", "Mar" ], "series": [ { "name": "Orders", "values": [ 12, 19, 27 ] } ] } },
+    { "kind": "card", "role": "outro", "title": "Thanks for watching", "seconds": 3 }
+  ]
+}
