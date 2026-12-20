@@ -206,4 +206,20 @@ public sealed class LookCheckTests
                                         || n.Text.Contains("WriteLine", StringComparison.Ordinal));
         Assert.Equal(3, notes.Count);
     }
+
+    [Fact]
+    public void Commands_links_plurals_of_code_names_and_words_said_twice_on_purpose_are_not_slips()
+    {
+        var c = Video(new Scene
+        {
+            Kind = SceneKind.Card, Title = "Roots and leaks", Seconds = 3,
+            Description = "Every lesson, by ID: https://example.com/tree/main/HEAP/HEAP-080",
+            Narration = "Two ints and a struct's fields. The command D D shows memory. b plus plus adds one. Run !gcroot and !dumpheap -stat.",
+        }, Code("struct Point { int X; int Y; }", "Point.cs"));
+        var notes = Sta(() => SystemSpelling.For("en-IN") is { } check ? ContentChecks.Misspellings(c, check) : null);
+        if (notes is null) return;   // no spelling checker for English on this computer
+        foreach (var n in notes) _output.WriteLine(n.Text);
+        Assert.Empty(notes);
+        Assert.Empty(ContentChecks.Spellings(c));   // HEAP in the link is not another way of writing "heap"
+    }
 }

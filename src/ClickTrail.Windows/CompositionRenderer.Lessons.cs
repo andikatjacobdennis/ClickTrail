@@ -909,6 +909,19 @@ public sealed partial class CompositionRenderer
         if (_lessonAreas.TryGetValue(index, out var known)) return known;
         var s = C.Scenes[index];
         var own = ClearOf(index, s, Rooms(new[] { index }));
+        // A label that would make the code much smaller, shown for only part of the scene: the window rests large and
+        // makes room only while the label shows (see LessonAreaAt).
+        if (s.Kind == SceneKind.Code && LabelTimes(index) is { Count: > 0 } times)
+        {
+            var free = ClearOf(index, s, new List<Rect>());
+            double length = _timeline.Lengths[index];
+            double busy = times.Sum(x => Math.Max(0, Math.Min(length, x.To) - Math.Max(0, x.From)));
+            if (Fill(index, s, own) < Fill(index, s, free) * (1 - BreatheCost) && busy < length * 0.6)
+            {
+                _breaths[index] = (free, own, times);
+                return _lessonAreas[index] = free;
+            }
+        }
         var window = SameWindow(index).ToList();
         if (window.Count > 1)
         {
@@ -921,6 +934,29 @@ public sealed partial class CompositionRenderer
     /// <summary>How much smaller a scene's code may be to keep its window still with the scenes beside it (0.06: 6 %).</summary>
     private const double SharedRoomCost = 0.06;
 
+    /// <summary>
+    /// How much smaller a scene's code may be made for the whole scene to keep clear of a label shown for part of it
+    /// (0.08: 8 %); beyond that the window makes room only while the label shows.
+    /// </summary>
+    private const double BreatheCost = 0.08;
+
+    /// <summary>Code scenes whose window makes room only while a label shows: where it rests, where it goes, and when (seconds into the scene).</summary>
+    private readonly Dictionary<int, (Rect Resting, Rect Room, List<(double From, double To)> Times)> _breaths = new();
+
+    /// <summary>When the key-term labels and corner countdowns of a scene show, in seconds into the scene.</summary>
+    private List<(double From, double To)> LabelTimes(int index)
+    {
+        var list = new List<(double From, double To)>();
+        double start = _timeline.Starts[index], length = _timeline.Lengths[index];
+        if (C.Terms is { Count: > 0 })
+            foreach (var (term, at) in _timeline.TermTimes())
+                if (at is { } a && a < start + length && a + KeyTerms.Seconds(term) > start)
+                    list.Add((a - start, a - start + KeyTerms.Seconds(term)));
+        foreach (var m in _timeline.Countdowns(index).Where(m => m.Place != TextPlace.Center))
+            list.Add(m.Card ? (0, length) : (m.Start - 0.5, m.Start + m.Seconds + 1.2));
+        return list;
+    }
+
     /// <summary>How long a window takes to glide to its place when the scene before showed it elsewhere.</summary>
     internal const double GlideSeconds = 0.6;
 
@@ -931,13 +967,26 @@ public sealed partial class CompositionRenderer
     private Rect LessonAreaAt(int index, double local)
     {
         var area = LessonArea(index);
+        if (!_poster && _breaths.TryGetValue(index, out var breath))
+        {
+            // In just before the label comes (or at once, for one there from the start), out just after it goes.
+            double w = 0;
+            foreach (var (from, to) in breath.Times)
+            {
+                double come = from <= GlideSeconds ? 1 : VideoPlan.Ease(Math.Clamp((local - (from - GlideSeconds)) / GlideSeconds, 0, 1));
+                double go = VideoPlan.Ease(Math.Clamp((to + GlideSeconds - local) / GlideSeconds, 0, 1));
+                w = Math.Max(w, Math.Min(come, go));
+            }
+            area = Between(breath.Resting, breath.Room, w);
+        }
         if (index == 0 || _poster || local >= GlideSeconds || !SameWindow(index).Contains(index - 1)) return area;
-        var before = LessonArea(index - 1);
+        var before = LessonAreaAt(index - 1, _timeline.Lengths[index - 1]);
         if (before == area) return area;
-        double e = VideoPlan.Ease(Math.Clamp(local / GlideSeconds, 0, 1));
-        return new Rect(before.X + (area.X - before.X) * e, before.Y + (area.Y - before.Y) * e,
-            before.Width + (area.Width - before.Width) * e, before.Height + (area.Height - before.Height) * e);
+        return Between(before, area, VideoPlan.Ease(Math.Clamp(local / GlideSeconds, 0, 1)));
     }
+
+    private static Rect Between(Rect a, Rect b, double e) =>
+        e <= 0 ? a : e >= 1 ? b : new Rect(a.X + (b.X - a.X) * e, a.Y + (b.Y - a.Y) * e, a.Width + (b.Width - a.Width) * e, a.Height + (b.Height - a.Height) * e);
 
     /// <summary>The rooms the key-term labels and corner countdowns take over these scenes.</summary>
     private List<Rect> Rooms(IEnumerable<int> scenes)
@@ -1036,11 +1085,15 @@ public sealed partial class CompositionRenderer
         _ => area.Width * area.Height,
     };
 
-    /// <summary>For checks: where a lesson scene draws, the rooms its labels take, what its content covers, and (for a memory scene) its scale.</summary>
+    /// <summary>
+    /// For checks: where a lesson scene draws while its labels show, the rooms they take, what its content covers, and
+    /// (for a memory scene) its scale.
+    /// </summary>
     internal (Rect Area, Rect Terms, IReadOnlyList<Rect> Countdowns, Rect Held, double Scale) RoomsOf(int index)
     {
         var s = C.Scenes[index];
         var area = LessonArea(index);
+        if (_breaths.TryGetValue(index, out var breath)) area = breath.Room;
         return (area, TermRoom(index), _timeline.Countdowns(index).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom).ToList(),
             Held(index, s, area), s.Kind == SceneKind.Memory && s.Steps.Count > 0 ? LayOutMemory(MemoryOf(s).Needs, area).K : 1);
     }

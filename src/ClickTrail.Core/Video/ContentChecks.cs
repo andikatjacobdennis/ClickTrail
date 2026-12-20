@@ -708,7 +708,7 @@ public static partial class ContentChecks
         void Read(int? scene, string? text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            text = Regex.Replace(text, @"\[[^\]]*\]|`[^`]*`", m => new string(' ', m.Length), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+            text = Regex.Replace(text, @"\[[^\]]*\]|`[^`]*`|" + Link, m => new string(' ', m.Length), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
             IReadOnlyList<Misspelling> slips;
             try { slips = check(text); }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return; }
@@ -716,7 +716,9 @@ public static partial class ContentChecks
             {
                 if (slip.Start < 0 || slip.Start + slip.Length > text.Length) continue;
                 string word = text.Substring(slip.Start, slip.Length);
-                if (!slip.Repeated && Ignored(word, known)) continue;
+                if (!slip.Repeated && (Ignored(word, known) || Command(text, slip.Start))) continue;
+                // Letters spelled out ("D D", "S L H") and operators said aloud ("b plus plus") are said twice on purpose.
+                if (slip.Repeated && (word.Length == 1 || word.Equals("plus", StringComparison.OrdinalIgnoreCase) || word.Equals("minus", StringComparison.OrdinalIgnoreCase))) continue;
                 string key = slip.Repeated ? word.ToLowerInvariant() + " " + word.ToLowerInvariant() : word;
                 if (!found.TryGetValue(key, out var seen)) found[key] = seen = (slip.Suggestion, slip.Repeated, new SortedSet<int>());
                 seen.Scenes.Add(scene is { } i ? i + 1 : 0);
@@ -747,9 +749,20 @@ public static partial class ContentChecks
         return notes;
     }
 
+    /// <summary>A link: its parts are not words of the video's prose.</summary>
+    private const string Link = @"(?i)\b(?:https?://|www\.)\S+";
+
+    /// <summary>A command or an option, not a word: "!gcroot", "$HOME", "%PATH%", " -stat".</summary>
+    private static bool Command(string text, int start) =>
+        start > 0 && (text[start - 1] is '!' or '$' or '%' or '\\'
+            || text[start - 1] == '-' && (start == 1 || char.IsWhiteSpace(text[start - 2])));
+
     private static bool Ignored(string word, HashSet<string> known)
     {
         if (known.Contains(word) || word.Any(char.IsDigit) || word.Any(ch => ch is '_' or '#' or '+' or '.' or '/' or '\\' or '@')) return true;
+        // A name from the code said as a plural or with "'s": "ints", "structs", "the struct's fields".
+        foreach (var ending in new[] { "'s", "\u2019s", "es", "s" })
+            if (word.Length > ending.Length + 1 && word.EndsWith(ending, StringComparison.OrdinalIgnoreCase) && known.Contains(word[..^ending.Length])) return true;
         if (word.Length > 1 && word.All(ch => !char.IsLetter(ch) || char.IsUpper(ch))) return true;   // a name in capitals (HTML)
         return word.Skip(1).Any(char.IsUpper);                                                          // capitals inside (WriteLine, eBook)
     }
@@ -770,7 +783,7 @@ public static partial class ContentChecks
         void Read(int? scene, string? text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            text = Regex.Replace(text, @"\[[^\]]*\]", " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));   // [pause] and the like
+            text = Regex.Replace(text, @"\[[^\]]*\]|" + Link, " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));   // [pause] and the like, and links
             try
             {
                 foreach (Match m in Word().Matches(text))

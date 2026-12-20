@@ -21,6 +21,15 @@ internal static class CommandLine
     public static bool IsCommand(string[] args) =>
         args.Length > 0 && Commands.Contains(args[0], StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// What to do when a part of ClickTrail itself (a library it is built with) is not in its folder, as happens with a
+    /// build folder copied in part or left from an older build: an assembly's name carries its version.
+    /// </summary>
+    internal static string MissingPart(Exception ex) =>
+        ((ex as FileNotFoundException)?.FileName ?? (ex as FileLoadException)?.FileName) is { } name && name.Contains("Version=", StringComparison.Ordinal)
+            ? " Part of ClickTrail is missing from its folder: build it again into an empty folder, so every file it needs is copied next to it."
+            : "";
+
     public static int Run(string[] args)
     {
         var command = args[0].ToLowerInvariant();
@@ -41,7 +50,7 @@ internal static class CommandLine
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Never a silent failure: the terminal says what went wrong.
-            return Print($"ClickTrail could not finish \"{command}\": {ex.Message}", Failed);
+            return Print($"ClickTrail could not finish \"{command}\": {ex.Message}{MissingPart(ex)}", Failed);
         }
         finally
         {
@@ -98,7 +107,8 @@ internal static class CommandLine
               description to paste and a publishing sheet (checks, card times, credits).
               --preset long | short | square | portrait | master: the size, shape and coding for where it goes.
               --shape wide | square | portrait | vertical: the same video in another shape.
-              --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20).
+              --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20);
+              add --shape wide to keep the video's own shape.
           ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
               Renders every video of a playlist with thumbnails, descriptions, playlist.md and glossary.md.
           ClickTrail video sheet <composition.json> --out <file.pdf> [--overwrite]
@@ -320,6 +330,8 @@ internal static class CommandLine
                         if (to is not null) cut.To = Core.Video.Shorts.Time(to) ?? double.NaN;
                         if (cut.From is double.NaN || cut.To is double.NaN) return Print("Give --from and --to as seconds (80) or minutes and seconds (1:20).", Usage);
                     }
+                    if (cut is not null && reshape is null && preset is null)
+                        Console.Error.WriteLine("A cut is made as a vertical short (1080 × 1920) with large captions and a closing card. Add --shape wide to keep the video's own shape.");
                     var studio = new VideoStudio(VideoWriter());
                     var notes = new List<string>();
                     if (preset is not null || reshape is not null || cut is not null)
@@ -362,7 +374,7 @@ internal static class CommandLine
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException or ArgumentException
                                        or System.Text.Json.JsonException)
         {
-            return Print("The video could not be made: " + ex.Message, Failed);
+            return Print("The video could not be made: " + ex.Message + MissingPart(ex), Failed);
         }
         catch (OperationCanceledException)
         {

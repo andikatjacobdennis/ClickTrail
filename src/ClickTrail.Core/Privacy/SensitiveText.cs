@@ -49,7 +49,8 @@ public static class SensitiveText
         (SensitiveKind.IpAddress, new(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])", Opts, Limit)),
         (SensitiveKind.IpAddress, new(@"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?![\w:])", Opts, Limit)),
         (SensitiveKind.BankAccount, new(@"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", Opts, Limit)),
-        (SensitiveKind.CardNumber, new(@"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])", Opts, Limit)),
+        // Never next to letters (a hex number such as 0x0000000000000190 is not a card).
+        (SensitiveKind.CardNumber, new(@"(?<![\w-])(?:\d[ -]?){12,18}\d(?![\w-])", Opts, Limit)),
         (SensitiveKind.Phone, new(@"(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{2,5}(?:[ .-]\d{2,5}){1,4}(?!\w)|(?<![\w+])\+\d{9,15}(?!\w)", Opts, Limit)),
     };
 
@@ -142,7 +143,7 @@ public static class SensitiveText
         string digits = new(value.Where(char.IsDigit).ToArray());
         return kind switch
         {
-            SensitiveKind.CardNumber => digits.Length is >= 13 and <= 19 && Luhn(digits) && digits.Distinct().Count() > 1,
+            SensitiveKind.CardNumber => digits.Length is >= 13 and <= 19 && digits[0] != '0' && Luhn(digits) && digits.Distinct().Count() > 1,
             SensitiveKind.BankAccount => IbanValid(value),
             SensitiveKind.Phone => digits.Length is >= 9 and <= 15 && !LooksLikeDateOrVersion(value),
             SensitiveKind.IpAddress => value != "0.0.0.0" && !value.StartsWith("127.", StringComparison.Ordinal),

@@ -179,10 +179,10 @@ public sealed class LessonLayoutTests
             Code = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"int value{i} = {i};   // a comment that makes this line so long that the window fills the width of the frame as well as its height, end")),
         };
         var c = Video(Part("Here is the whole program."), Part("Every value lives on the heap here."));
-        c.Terms = new() { new KeyTerm { Term = "heap", Meaning = "the memory where objects live" } };
+        c.Scenes[1].Countdown = 5;   // a ring there for the whole scene
         var t = Timeline(c);
         using var r = Renderer(t);
-        // The label in the second scene would make the first scene's code clearly smaller: each takes its own room.
+        // The ring in the second scene would make the first scene's code clearly smaller: each takes its own room.
         var first = r.LongestLine(0)!.Value.Size;
         var second = r.LongestLine(1)!.Value.Size;
         _output.WriteLine($"{first} {second} {r.RoomsOf(0)} {r.RoomsOf(1)} {string.Join(",", t.TermTimes().Select(x => x.At))}");
@@ -198,6 +198,39 @@ public sealed class LessonLayoutTests
         double before = Size(start + 0.02), during = Size(start + 0.3), after = Size(start + 1.0);
         _output.WriteLine($"{before} {during} {after}");
         Assert.True(before > during + 0.3 && during > after + 0.3, $"{before} {during} {after}");
+        return 0;
+    });
+
+    [Fact]
+    public void A_window_makes_room_for_a_label_only_while_it_shows_when_that_would_cost_much() => Sta(() =>
+    {
+        var scene = new Scene
+        {
+            Kind = SceneKind.Code, Title = "Program.cs", Language = "csharp",
+            Narration = "Look at it again. The heap is where every value lives, line after line, with nothing new to add here.",
+            Code = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"int value{i} = {i};   // a comment that makes this line so long that the window fills the width of the frame as well as its height, end")),
+        };
+        var c = Video(scene);
+        c.Terms = new() { new KeyTerm { Term = "heap", Meaning = "the memory where objects live" } };
+        var t = Timeline(c);
+        using var r = Renderer(t);
+        double Size(double time)
+        {
+            var pixels = r.Render(time);
+            var (_, texts) = LookCheck.Read(r.LastDrawing!, pixels, r.Width, r.Height);
+            return texts.Where(x => x.Text.StartsWith("int value", StringComparison.Ordinal)).Max(x => x.Em);
+        }
+        double at = t.TermTimes().Single().At!.Value, shows = KeyTerms.Seconds(c.Terms[0]);
+        Assert.True(at + shows + 0.8 < t.Lengths[0], $"the label goes at {at + shows:0.0} s, the scene ends at {t.Lengths[0]:0.0} s");
+        double before = Size(at - 1.0), during = Size(at + 1.0), after = Size(at + shows + 0.8);
+        _output.WriteLine($"{before} {during} {after} at {at:0.00}");
+        // Large for most of the scene; smaller only while the label is there, gliding in before it comes and back after.
+        Assert.True(during < before * 0.94, $"{before} {during}");
+        Assert.Equal(before, after, 2);
+        Assert.Equal(before, r.LongestLine(0)!.Value.Size, 1);
+        // While it shows, the window is clear of it.
+        var rooms = r.RoomsOf(0);
+        Assert.False(rooms.Held.IntersectsWith(rooms.Terms), $"window {rooms.Held} under the label {rooms.Terms}");
         return 0;
     });
 

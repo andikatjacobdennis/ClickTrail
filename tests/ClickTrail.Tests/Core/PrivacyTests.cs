@@ -29,6 +29,7 @@ public sealed class SensitiveTextTests
     [InlineData("id 3f2504e0-4f89-11d3-9a0c-0305e82c3301 here", SensitiveKind.Identifier, "3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
     [InlineData("Pay to GB82 WEST 1234 5698 7654 32 now", SensitiveKind.BankAccount, "GB82 WEST 1234 5698 7654 32")]
     [InlineData("card 4111 1111 1111 1111 exp", SensitiveKind.CardNumber, "4111 1111 1111 1111")]
+    [InlineData("pay with 4111111111111111.", SensitiveKind.CardNumber, "4111111111111111")]
     [InlineData("key AKIAIOSFODNN7EXAMPLE used", SensitiveKind.ApiKey, "AKIAIOSFODNN7EXAMPLE")]
     [InlineData("use sk-test-4eC39HqLyjWDarjtT1zdp7dc ok", SensitiveKind.ApiKey, "sk-test-4eC39HqLyjWDarjtT1zdp7dc")]
     [InlineData("Server=db;User Id=sa;Password=Hunter2x;", SensitiveKind.ConnectionSecret, "Password=Hunter2x")]
@@ -47,6 +48,8 @@ public sealed class SensitiveTextTests
     [InlineData("Screen 1920 × 1080, step 12 of 40")]
     [InlineData("card 4111 1111 1111 1112 is not valid")]
     [InlineData("Order 12345 shipped")]
+    [InlineData("0x000000F247FFE1C8 = 0x0000000000000190")]
+    [InlineData("dd 0000000000000190 L2")]
     [InlineData("User left-clicked “Save” in Example Editor")]
     public void Ordinary_text_is_not_reported(string text) => Assert.Empty(SensitiveText.Find(text));
 
