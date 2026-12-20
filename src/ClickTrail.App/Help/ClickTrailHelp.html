@@ -4,17 +4,78 @@
 <meta charset="utf-8">
 <title>ClickTrail Help</title>
 <style>
-body { font-family: "Segoe UI", Tahoma, sans-serif; font-size: 10pt; margin: 24px; max-width: 760px; color: #000; }
-h1 { font-size: 16pt; color: #1F497D; } h2 { font-size: 12pt; color: #1F497D; margin-top: 20px; }
-code { font-family: Consolas, monospace; } li { margin: 3px 0; }
+:root { color-scheme: light dark; --text: #1a1a1a; --muted: #5c5c5c; --accent: #0f5fa8; --rule: #e2e2e2;
+        --panel: #f6f7f9; --key: #f3f3f3; --key-border: #c4c4c4; --page: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #ececec; --muted: #a8a8a8; --accent: #6cb4ff; --rule: #3a3a3a;
+          --panel: #242629; --key: #33363a; --key-border: #5a5e63; --page: #1b1c1e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-family: system-ui, sans-serif; font-size: 15px; line-height: 1.6; }
+main { max-width: 820px; margin: 0 auto; padding: 32px 28px 48px; }
+header { border-bottom: 1px solid var(--rule); padding-bottom: 18px; }
+h1 { font-size: 30px; font-weight: 600; margin: 0 0 6px; }
+.lead { font-size: 17px; color: var(--muted); margin: 0; }
+h2 { font-size: 20px; font-weight: 600; margin: 36px 0 8px; scroll-margin-top: 16px; }
+a { color: var(--accent); }
+nav.contents { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 20px; margin: 22px 0 0; }
+nav.contents h2 { font-size: 15px; margin: 0 0 6px; }
+nav.contents ol { columns: 2; column-gap: 32px; margin: 0; padding-left: 22px; }
+nav.contents li { margin: 2px 0; break-inside: avoid; }
+li { margin: 4px 0; }
+code, kbd { font-family: ui-monospace, monospace; font-size: 0.9em; }
+kbd { background: var(--key); border: 1px solid var(--key-border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 0; }
+th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--rule); }
+th { font-size: 13px; font-weight: 600; color: var(--muted); }
+td:last-child { white-space: nowrap; }
+.top { font-size: 13px; }
+footer { padding: 14px 0 28px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; }
+.inner { max-width: 820px; margin: 0 auto; padding: 0 28px; }
+@media (max-width: 640px) { nav.contents ol { columns: 1; } td:last-child { white-space: normal; } }
+@media print { nav.contents, .top { display: none; } a { color: inherit; } }
 </style>
 </head>
 <body>
-<h1>ClickTrail Help</h1>
-<p>ClickTrail records the steps you take on this computer, with a screenshot and a short description of each
+<main>
+<header>
+<h1>ClickTrail user guide</h1>
+<p class="lead">ClickTrail records the steps you take on this computer, with a screenshot and a short description of each
 click and keyboard shortcut, so you can show someone else exactly what happened.</p>
+</header>
 
-<h2>Your first guide and video</h2>
+<nav class="contents" id="contents" aria-label="Contents">
+<h2>Contents</h2>
+<ol>
+<li><a href="#your-first-guide-and-video">Your first guide and video</a></li>
+<li><a href="#record-steps">Record steps</a></li>
+<li><a href="#recording-while-another-program-is-in-front">Recording while another program is in front</a></li>
+<li><a href="#save">Save</a></li>
+<li><a href="#making-a-video">Making a video</a></li>
+<li><a href="#narration-and-sound">Narration and sound</a></li>
+<li><a href="#tutorial-videos-templates-and-playlists">Tutorial videos, templates and playlists</a></li>
+<li><a href="#recording-a-screen-video">Recording a screen video</a></li>
+<li><a href="#copy-and-paste">Copy and paste</a></li>
+<li><a href="#recordings-from-the-old-step-recorder">Recordings from the old step recorder</a></li>
+<li><a href="#open-a-project-or-a-recent-file">Open a project or a recent file</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#appearance">Appearance</a></li>
+<li><a href="#click-highlights">Click highlights</a></li>
+<li><a href="#editing-the-guide">Editing the guide</a></li>
+<li><a href="#editing-screenshots">Editing screenshots</a></li>
+<li><a href="#removing-steps-and-hiding-information">Removing steps and hiding information</a></li>
+<li><a href="#finding-private-information-automatically">Finding private information automatically</a></li>
+<li><a href="#using-a-guide-with-an-ai-assistant">Using a guide with an AI assistant</a></li>
+<li><a href="#finding-your-way">Finding your way</a></li>
+<li><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
+<li><a href="#opening-projects-and-scripting">Opening projects and scripting</a></li>
+<li><a href="#support">Support</a></li>
+<li><a href="#recovering-a-recording">Recovering a recording</a></li>
+<li><a href="#privacy">Privacy</a></li>
+</ol>
+</nav>
+
+<h2 id="your-first-guide-and-video">Your first guide and video</h2>
 <ol>
 <li>Select <b>Start Record</b> (Alt+A), do the task as you always do, then select <b>Stop Record</b> (Alt+O).</li>
 <li>In the review, check each step. <b>Edit...</b> changes a step's words; <b>Redact...</b> hides a password, key or
@@ -29,7 +90,9 @@ name with solid black.</li>
 <p>The same task, step by step with a picture of each step, is in the tutorial on the project's page:
 <a href="https://github.com/andikatjacobdennis/ClickTrail/blob/main/docs/TUTORIAL.md">ClickTrail tutorial</a>.</p>
 
-<h2>Record steps</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="record-steps">Record steps</h2>
 <ol>
 <li>Select <b>Start Record</b> (Alt+A).</li>
 <li>Perform the steps in other applications. Each click, double-click, right-click, scroll and keyboard shortcut becomes a step.</li>
@@ -38,7 +101,9 @@ name with solid black.</li>
 <li>Select <b>Stop Record</b> (Alt+O) to review the recorded steps.</li>
 </ol>
 
-<h2>Recording while another program is in front</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="recording-while-another-program-is-in-front">Recording while another program is in front</h2>
 <ul>
 <li><b>Global shortcuts</b> work wherever you are: Ctrl+Alt+F9 starts or resumes, Ctrl+Alt+F10 pauses,
 Ctrl+Alt+F11 stops, Ctrl+Alt+F12 adds a comment and Ctrl+Alt+F8 adds a step with a screenshot right now.
@@ -46,11 +111,14 @@ Turn them off on the Recording page of Settings if another program needs these k
 <li>While recording, a red dot in the notification area shows that ClickTrail is recording (amber when paused).
 Click it to bring the recorder back; right-click it for Pause, Resume, Comment, Screenshot now and Stop.</li>
 <li><b>Pill</b> on the toolbar turns the recorder into a small floating bar with the step count and the same
-buttons. It stays on top, can be dragged anywhere and never appears in screenshots.</li>
+buttons. It stays on top, can be dragged anywhere and never appears in screenshots. <b>Comment</b> keeps the pill;
+<b>Expand</b> brings back the full toolbar.</li>
 <li>When the computer is locked, recording pauses by itself; resume it when you are back.</li>
 </ul>
 
-<h2>Save</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="save">Save</h2>
 <p>In the review window, select <b>Save</b> and choose a file type:</p>
 <ul>
 <li><b>ZIP File with web archive</b>: a ZIP archive containing an MHTML (.mht) document with every step and screenshot.</li>
@@ -65,21 +133,28 @@ buttons. It stays on top, can be dragged anywhere and never appears in screensho
 <li><b>ClickTrail project</b> (.ctrail): everything, including the screenshots, so you can open it later and keep editing.</li>
 </ul>
 <p>Existing files are only replaced after you confirm. An existing folder is never replaced.
-After saving, <b>Open file</b> opens the result and <b>Show in folder</b> shows where it is.</p>
+After saving, <b>Open file</b> opens the result, <b>E-mail</b> opens a new message in your mail program with the
+file attached (you check and send it yourself), and <b>Show in folder</b> shows where it is.</p>
 
-<h2>Making a video</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="making-a-video">Making a video</h2>
 <p>In the Save dialog choose <b>Video made from the steps (*.mp4)</b> or <b>Animated GIF made from the steps (*.gif)</b>.
 Each step's screenshot is shown for a few seconds, zooming in on the click, with the step title along the bottom.
 Chapters and captions are saved next to an MP4. The <b>Video</b> page of Settings sets the size (VGA up to 8K), frames
 per second, seconds per step and the effects.</p>
 
-<h2>Narration and sound</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="narration-and-sound">Narration and sound</h2>
 <p>On the <b>Video</b> page of Settings, tick <b>Read each step aloud</b> and choose a voice: each step's title and comment
 is read, and the step lasts until the voice has finished. <b>Click sounds</b> adds a soft click with each click. For
 natural-sounding voices (American, British and Indian English), select <b>Download</b> once (about 330 MB); after that
 they speak on this computer with no connection. Save as <b>Narration sound track (*.wav)</b> for the sound alone.</p>
 
-<h2>Tutorial videos, templates and playlists</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="tutorial-videos-templates-and-playlists">Tutorial videos, templates and playlists</h2>
 <p>Choose <b>Tutorial</b> on the Video page to make a presenter's video instead of a plain one: a title card, the screen
 framed on a background, the pointer gliding to each click, zooms, captions, narration written in the chosen
 <b>persona</b>'s style (for example the friendly teacher), and a closing card. Pick a <b>template</b> for the design:
@@ -92,31 +167,41 @@ next to it (<code>.video.json</code>) so it can be changed and made again with <
 sounds, animated diagrams, voice-overs, thumbnails and descriptions. Ask it, for example, for a playlist on design
 patterns; it reads ClickTrail's guide, writes the scripts and ClickTrail renders the videos.</p>
 
-<h2>Recording a screen video</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="recording-a-screen-video">Recording a screen video</h2>
 <p>On the <b>Video</b> page of Settings, tick <b>Also record a screen video while recording steps</b>. While you record,
 ClickTrail also films the screen (or the area chosen on the Recording page), with the pointer. Pausing leaves no gap
 in the video, and ClickTrail's own windows do not appear in it. In the review, select <b>Save video</b>; chapters and
 captions are saved next to it, each starting where its step happened.</p>
 
-<h2>Copy and paste</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="copy-and-paste">Copy and paste</h2>
 <ul>
 <li><b>Copy</b> on the review toolbar (Ctrl+Shift+C) copies the whole guide with its screenshots. Paste it into a
 document or an e-mail; apps that only take text get the plain text.</li>
 <li><b>Copy</b> next to a step copies that step's screenshot and text, to paste into a chat or a ticket.</li>
 </ul>
 
-<h2>Recordings from the old step recorder</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="recordings-from-the-old-step-recorder">Recordings from the old step recorder</h2>
 <p><b>Open</b> also accepts the <code>.zip</code> or <code>.mht</code> files saved by the step recorder that came with
 Windows. They open as a new recording with their steps, times and screenshots, ready to edit and save as DOCX, PDF and
 more.</p>
 
-<h2>Open a project or a recent file</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="open-a-project-or-a-recent-file">Open a project or a recent file</h2>
 <p><b>Open</b> (Ctrl+O) lists the files you saved or opened most recently and has <b>Open a project...</b> to pick a
 <code>.ctrail</code> file. A project opens in the review window, ready to edit and save again in any format.
 A project from someone else is checked first: damaged or oversized files are refused, and nothing in it can write
 outside ClickTrail's own folder.</p>
 
-<h2>Settings</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="settings">Settings</h2>
 <ul>
 <li><b>Output Location</b>: the file name and folder offered by default when you save.</li>
 <li><b>Enable screen capture</b>: choose <b>No</b> to record descriptions without screenshots.</li>
@@ -134,11 +219,15 @@ window), an area of the screen only (<b>Choose area...</b>, then drag), or one s
 <p>ClickTrail also remembers where you put the toolbar, and offers the folder and file type you saved to last time.</p>
 <p>Settings are saved and used again the next time you start ClickTrail.</p>
 
-<h2>Appearance</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="appearance">Appearance</h2>
 <p>In <b>Settings</b>, under <b>Appearance</b>, choose the <b>Modern</b> style (Windows 11 look) with the <b>System</b>
 theme (follows the light or dark setting of Windows), <b>Light</b> or <b>Dark</b>, or the compact <b>Classic</b> style.</p>
 
-<h2>Click highlights</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="click-highlights">Click highlights</h2>
 <p>While recording, clicks show a short yellow ripple (one ring for a click, two for a double-click, an "R" or "M"
 badge for right and middle clicks, an arrow for drags) and saved screenshots get a matching marker. In
 <b>Settings</b>, under <b>Click highlights</b>, you can turn live effects, the pointer halo and screenshot markers on
@@ -146,7 +235,9 @@ or off separately, change size, colour, opacity and animation length, try them i
 <b>Restore Defaults</b>. Live effects never appear in screenshots, and are also hidden from other screen recording
 and screen sharing tools.</p>
 
-<h2>Editing the guide</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="editing-the-guide">Editing the guide</h2>
 <ul>
 <li><b>Edit title and details...</b> (or <b>Title and details</b> on the toolbar): the title, author and introduction
 used in the review and in every saved file.</li>
@@ -164,7 +255,9 @@ file or a picture copied to the clipboard.</li>
 review. Hiding information (below) cannot be undone.</li>
 </ul>
 
-<h2>Editing screenshots</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="editing-screenshots">Editing screenshots</h2>
 <p>Select <b>Edit image...</b> next to a step (or in the enlarged screenshot) and choose a tool:</p>
 <ul>
 <li><b>Arrow</b>, <b>Box</b>, <b>Ellipse</b> and <b>Highlight</b>: drag to draw. <b>Number</b>: click to place
@@ -177,7 +270,9 @@ numbered circles 1, 2, 3. <b>Text</b>: type the text in the box on the toolbar, 
 thing you added and <b>Cancel</b> (Esc) leaves the screenshot unchanged. After applying, <b>Revert image</b> puts back
 the screenshot as it was before.</p>
 
-<h2>Removing steps and hiding information</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="removing-steps-and-hiding-information">Removing steps and hiding information</h2>
 <p>In the review, select <b>Remove</b> next to a step to remove it; the remaining steps are renumbered and
 <b>Undo</b> brings it back. Select <b>Redact...</b> to open the screenshot with the hiding tools:</p>
 <ul>
@@ -188,8 +283,12 @@ the screenshot as it was before.</p>
 <p>Hidden areas cannot be recovered: ClickTrail asks before applying, and earlier versions of that screenshot are
 deleted so nothing hidden survives. Save again afterwards so the saved file contains your changes.</p>
 
-<h2>Finding private information automatically</h2>
-<p><b>Privacy</b> on the review toolbar has two commands:</p>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="finding-private-information-automatically">Finding private information automatically</h2>
+<p><b>Tools</b> on the review toolbar has four commands. <b>Guide statistics</b> shows how many steps and notes the
+guide has, how long it took and its slowest step. <b>Compare with another recording...</b> shows which steps were added,
+removed or changed. The other two find private information:</p>
 <ul>
 <li><b>Check for private information...</b> looks in the step texts and, with the text recognition built into
 Windows, in the text of every screenshot. It finds e-mail addresses, phone numbers, IP addresses, identifiers,
@@ -205,7 +304,9 @@ are blacked out in the screenshot. Each step's details list what kind of thing w
 Everything runs on this computer; nothing is sent anywhere. The <b>Privacy</b> page of Settings turns these on or
 off and holds your own words to find (one per line, or a /pattern/).</p>
 
-<h2>Using a guide with an AI assistant</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="using-a-guide-with-an-ai-assistant">Using a guide with an AI assistant</h2>
 <ul>
 <li><b>Copy for AI</b> on the review toolbar copies the steps with instructions for an assistant: write a standard
 operating procedure, test cases, a bug report, a how-to, a draft automation script, or a translation. Paste it into
@@ -223,11 +324,15 @@ recording. A red banner shows at the top of the screen while it is in control. <
 corner of the screen to stop it.</b> It never types into password fields; it asks you instead.</li>
 </ul>
 
-<h2>Finding your way</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="finding-your-way">Finding your way</h2>
 <ul>
+<li>Rest the pointer on any button or setting to see what it does and its keyboard shortcut. The tips also show on
+greyed-out buttons.</li>
 <li>Press <b>Ctrl+K</b> anywhere and type part of a command's name, for example <i>save</i>, <i>privacy</i> or <i>test cases</i>.
 Only commands that can run right now are listed; Enter runs the highlighted one.</li>
-<li>The <b>Quick tour</b> (in the <b>?</b> menu) explains recording, reviewing, privacy and sharing in five short pages.
+<li>The <b>Quick tour</b> (on the <b>Help</b> menu, the <b>?</b> button at the top right) explains recording, reviewing, privacy and sharing in five short pages.
 It also opens the first time ClickTrail starts.</li>
 <li>Above the review, a tip suggests something useful for this recording. <b>Don't show again</b> hides that tip for good.</li>
 <li>In Settings, type in <b>Find a setting</b> to jump to the page that has it.</li>
@@ -237,7 +342,43 @@ theirs. A preset never changes your output folder.</li>
 <li>The keys of the global shortcuts can be changed on the Recording page of Settings, for example to Ctrl+Shift+F9.</li>
 </ul>
 
-<h2>Opening projects and scripting</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
+<p>The same list is in ClickTrail: press <kbd>Ctrl+/</kbd>, or select <b>Keyboard shortcuts</b> on the <b>Help</b> menu.</p>
+<table>
+<tr><th>Where</th><th>What it does</th><th>Keys</th></tr>
+<tr><td>Recording</td><td>Start recording</td><td><kbd>Alt+A</kbd></td></tr>
+<tr><td>Recording</td><td>Pause recording</td><td><kbd>Alt+U</kbd></td></tr>
+<tr><td>Recording</td><td>Resume recording</td><td><kbd>Alt+S</kbd></td></tr>
+<tr><td>Recording</td><td>Stop recording and review</td><td><kbd>Alt+O</kbd></td></tr>
+<tr><td>Recording</td><td>Highlight an area and add a comment</td><td><kbd>Alt+C</kbd></td></tr>
+<tr><td>From any program</td><td>Start or resume</td><td><kbd>Ctrl+Alt+F9</kbd></td></tr>
+<tr><td>From any program</td><td>Pause</td><td><kbd>Ctrl+Alt+F10</kbd></td></tr>
+<tr><td>From any program</td><td>Stop and review</td><td><kbd>Ctrl+Alt+F11</kbd></td></tr>
+<tr><td>From any program</td><td>Add a comment</td><td><kbd>Ctrl+Alt+F12</kbd></td></tr>
+<tr><td>From any program</td><td>Add a step with a screenshot now</td><td><kbd>Ctrl+Alt+F8</kbd></td></tr>
+<tr><td>Review</td><td>Save</td><td><kbd>Ctrl+S</kbd></td></tr>
+<tr><td>Review</td><td>Copy the whole guide</td><td><kbd>Ctrl+Shift+C</kbd></td></tr>
+<tr><td>Review</td><td>Undo the last edit</td><td><kbd>Ctrl+Z</kbd></td></tr>
+<tr><td>Review</td><td>Redo</td><td><kbd>Ctrl+Y</kbd> or <kbd>Ctrl+Shift+Z</kbd></td></tr>
+<tr><td>Review</td><td>Find steps</td><td><kbd>Ctrl+F</kbd></td></tr>
+<tr><td>Review</td><td>Clear the search (in the Find box)</td><td><kbd>Esc</kbd></td></tr>
+<tr><td>Screenshot viewer</td><td>Previous / next step</td><td><kbd>Left</kbd> / <kbd>Right</kbd></td></tr>
+<tr><td>Image editor</td><td>Apply the changes</td><td><kbd>Ctrl+Enter</kbd></td></tr>
+<tr><td>Image editor</td><td>Remove the last mark</td><td><kbd>Ctrl+Z</kbd></td></tr>
+<tr><td>Image editor</td><td>Leave without changes</td><td><kbd>Esc</kbd></td></tr>
+<tr><td>Anywhere</td><td>Open a project or a recent file</td><td><kbd>Ctrl+O</kbd></td></tr>
+<tr><td>Anywhere</td><td>Find any command by name</td><td><kbd>Ctrl+K</kbd></td></tr>
+<tr><td>Anywhere</td><td>Settings</td><td><kbd>Ctrl+,</kbd></td></tr>
+<tr><td>Anywhere</td><td>Keyboard shortcuts</td><td><kbd>Ctrl+/</kbd></td></tr>
+<tr><td>Anywhere</td><td>This user guide</td><td><kbd>F1</kbd></td></tr>
+</table>
+<p>The keys that work from any program can be changed, or turned off, on the <b>Recording</b> page of Settings.</p>
+
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="opening-projects-and-scripting">Opening projects and scripting</h2>
 <ul>
 <li>Double-click a <code>.ctrail</code> project to open it in ClickTrail. If ClickTrail is already running, the project
 opens there.</li>
@@ -247,20 +388,26 @@ opens there.</li>
 after saving).</li>
 </ul>
 
-<h2>Support</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="support">Support</h2>
 <ul>
-<li><b>? → Save diagnostics for support</b> saves a ZIP to send to whoever helps you. It contains versions, your
+<li><b>Help</b> (the <b>?</b> button at the top right) → <b>Save diagnostics for support...</b> saves a ZIP to send to whoever helps you. It contains versions, your
 settings without personal values, and the types of errors that happened. It never contains recordings, screenshots,
 texts, window titles or file names.</li>
 <li>For bug reports, turn on <b>Program versions</b> on the Recording page of Settings.</li>
 <li>Some settings may be set by your organisation; Settings says which.</li>
 </ul>
 
-<h2>Recovering a recording</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="recovering-a-recording">Recovering a recording</h2>
 <p>If ClickTrail closes unexpectedly, it offers the unsaved recording the next time it starts: open it to review
 and save, delete it, or keep it for later. Edits made in the review are kept too.</p>
 
-<h2>Privacy</h2>
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="privacy">Privacy</h2>
 <ul>
 <li>Recordings stay on this computer. Nothing is uploaded, and recording never starts automatically.</li>
 <li>Text you type is not recorded. Only keyboard shortcuts and navigation keys (such as Ctrl+S, Enter or Tab) are recorded.</li>
@@ -268,6 +415,10 @@ and save, delete it, or keep it for later. Edits made in the review are kept too
 <li>Windows running as administrator, User Account Control prompts and the lock screen cannot be recorded or captured from a normal ClickTrail window. Such steps are missing or are shown without a screenshot, with an explanation.</li>
 </ul>
 
-<p>ClickTrail is an independent project.</p>
+<p class="top"><a href="#contents">Back to contents</a></p>
+</main>
+<footer>
+<div class="inner">ClickTrail is an independent project. This guide is installed with ClickTrail and works without an internet connection.</div>
+</footer>
 </body>
 </html>

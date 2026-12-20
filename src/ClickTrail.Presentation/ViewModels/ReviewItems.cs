@@ -78,6 +78,16 @@ public sealed class StepViewModel : BindableBase
         : $"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}";
 
     public bool IsNote => Step.IsNote;
+
+    private bool _hasPrevious;
+    private bool _hasNext;
+
+    /// <summary>A step is shown above this one (the Previous link has somewhere to go).</summary>
+    public bool HasPrevious { get => _hasPrevious; set => SetProperty(ref _hasPrevious, value); }
+
+    /// <summary>A step is shown below this one (the Next link has somewhere to go).</summary>
+    public bool HasNext { get => _hasNext; set => SetProperty(ref _hasNext, value); }
+
     /// <summary>The text shown in the note box: a note step's text, or a recorded step's comment.</summary>
     public string? Comment => Step.IsNote ? Step.Description : string.IsNullOrEmpty(Step.Comment) ? null : Step.Comment;
     public bool HasComment => Comment is not null;

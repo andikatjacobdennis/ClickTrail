@@ -180,13 +180,19 @@ public sealed class Win32FileDialogService : IFileDialogService
 
 public interface IShellService
 {
-    void OpenHelp();
+    /// <summary>Opens the user guide. False when it could not be opened (missing, or no program opens web pages).</summary>
+    bool OpenHelp();
     /// <summary>Opens a file with its default app.</summary>
     void OpenFile(string path) { }
+    /// <summary>Opens a secure (https) web page in the browser. False when it could not be opened.</summary>
+    bool OpenWebPage(string url) => false;
     /// <summary>Shows a file selected in the file manager.</summary>
     void ShowInFolder(string path) { }
-    /// <summary>Opens a new message in the mail program with the file attached. False when there is no mail program.</summary>
-    bool ComposeMail(string subject, string body, string attachment) => false;
+    /// <summary>
+    /// Opens a new message in the mail program with the file attached. Ends when the message is sent or closed; false when
+    /// there is no mail program. Never blocks the window while the message is open.
+    /// </summary>
+    Task<bool> ComposeMailAsync(string subject, string body, string attachment) => Task.FromResult(false);
     /// <summary>Runs a program (after-save actions). False when it could not be started.</summary>
     bool Run(string program, string arguments) => false;
 }
@@ -194,11 +200,36 @@ public interface IShellService
 public sealed class ShellService : IShellService
 {
     /// <summary>Opens the local help page shipped with the application (no network access).</summary>
-    public void OpenHelp()
+    public bool OpenHelp()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Help", "ClickTrailHelp.html");
-        if (!File.Exists(path)) return;
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        var path = HelpPath;
+        if (!File.Exists(path)) return false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false; // no program opens web pages
+        }
+    }
+
+    /// <summary>The user guide shipped next to the program.</summary>
+    public static string HelpPath => Path.Combine(AppContext.BaseDirectory, "Help", "ClickTrailHelp.html");
+
+    public bool OpenWebPage(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false; // no web browser
+        }
     }
 
     public void OpenFile(string path)
@@ -208,9 +239,9 @@ public sealed class ShellService : IShellService
         catch (System.ComponentModel.Win32Exception) { /* no app is associated with this file type */ }
     }
 
-    public bool ComposeMail(string subject, string body, string attachment)
+    public async Task<bool> ComposeMailAsync(string subject, string body, string attachment)
     {
-        var result = ClickTrail.Windows.MailHandoff.Compose(subject, body, attachment);
+        var result = await ClickTrail.Windows.MailHandoff.ComposeAsync(subject, body, attachment);
         if (result != ClickTrail.Windows.MailHandoff.Result.NoMailProgram) return true;
         // No mail program answers the simple mail interface: open a new message without the attachment and show the file.
         try

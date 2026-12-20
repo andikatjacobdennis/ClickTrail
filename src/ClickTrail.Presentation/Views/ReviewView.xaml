@@ -32,10 +32,10 @@
                            Visibility="{Binding HasIntroduction, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Margin="0,6,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditDetailsCommand, ElementName=Root}"
-                               ToolTip="Title, author and introduction used in the review and in every export">Edit title and details...</Hyperlink>
+                               ToolTip="The guide's title, author and introduction, used here and in every saved guide.">Edit title and details...</Hyperlink>
                     <Run Text="   " />
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.AddNoteCommand, ElementName=Root}"
-                               ToolTip="Add a text-only note before the first step">Add a note at the start...</Hyperlink>
+                               ToolTip="Add a step with text only, before the first step: for example what the guide is for.">Add a note at the start...</Hyperlink>
                 </TextBlock>
                 <TextBlock TextWrapping="Wrap" Margin="0,8,0,0">
                     These are the steps recorded on this computer. Screenshots show everything that was visible on the
@@ -48,10 +48,12 @@
                 <TextBlock Text="{Binding Notes}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Margin="0,10,0,0">
-                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToSteps_Click">Review the recorded steps</Hyperlink>
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToSteps_Click"
+                               ToolTip="Scroll down to the first step.">Review the recorded steps</Hyperlink>
                 </TextBlock>
                 <TextBlock Margin="0,2,0,0">
-                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="SlideShow_Click">Review the recorded steps as a slide show</Hyperlink>
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="SlideShow_Click"
+                               ToolTip="Show the steps one at a time, full size. Use the arrow keys to move between them.">Review the recorded steps as a slide show</Hyperlink>
                 </TextBlock>
                 <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,12,0,0" />
             </StackPanel>
@@ -70,31 +72,33 @@
                 </StackPanel.Style>
                 <DockPanel Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
                     <TextBlock DockPanel.Dock="Right" Margin="12,3,6,3" VerticalAlignment="Top">
-                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Previous_Click">Previous</Hyperlink>
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Previous_Click" IsEnabled="{Binding HasPrevious}"
+                                   ToolTip="Scroll to the step above. Greyed out on the first step.">Previous</Hyperlink>
                         <Run Text=" " />
-                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Next_Click">Next</Hyperlink>
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Next_Click" IsEnabled="{Binding HasNext}"
+                                   ToolTip="Scroll to the step below. Greyed out on the last step.">Next</Hyperlink>
                         <Run Text="   " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.CopyStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Copy this step's screenshot and text, to paste into chat or a ticket">Copy</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="Copy this step's screenshot and text, ready to paste into a chat or a ticket.">Copy</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Change the description or the note of this step">Edit...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="Change this step's text or its note.">Edit...</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditImageCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Arrows, boxes, text, numbers, highlights, crop and close-ups">Edit image...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="Draw on this screenshot: arrows, boxes, text, numbers and highlights. You can also crop it and add a close-up of the click.">Edit image...</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RedactCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Hide parts of this screenshot before sharing">Redact...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="Cover private parts of this screenshot, such as names or numbers, before you share the guide.">Redact...</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RemoveStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Remove this step from the recording">Remove</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="Remove this step from the recording. Undo (Ctrl+Z) brings it back.">Remove</Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="More_Click"
-                                   ToolTip="Move, add a note, merge, split, replace the screenshot, leave out of the export">More...</Hyperlink>
+                                   ToolTip="More for this step: move it, add a note after it, merge or split it, take a new screenshot, or leave it out of saved guides.">More...</Hyperlink>
                     </TextBlock>
                     <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="6,4,0,0" IsChecked="{Binding IsIncluded, Mode=OneWay}"
                               Command="{Binding DataContext.ToggleIncludeCommand, ElementName=Root}" CommandParameter="{Binding}"
-                              ToolTip="Include this step when saving (unticked steps stay here but are left out of every export)"
+                              ToolTip="Include this step in saved guides. Unticked steps stay here but are left out when you save or copy."
                               AutomationProperties.Name="{Binding Number, StringFormat='Include step {0} in the export'}" />
                     <TextBlock Text="{Binding Header}" FontWeight="Bold" TextWrapping="Wrap" Padding="6,3,6,3" />
                 </DockPanel>
@@ -118,7 +122,7 @@
                 <TextBlock Margin="0,6,0,0" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Text="Parts of this screenshot were redacted."
                            Visibility="{Binding IsRedacted, Converter={StaticResource BoolToVisibility}}" />
-                <Button Style="{StaticResource ImageButtonStyle}" Margin="0,6,0,0" ToolTip="Click to enlarge"
+                <Button Style="{StaticResource ImageButtonStyle}" Margin="0,6,0,0" ToolTip="Click to see the screenshot full size, and to edit or redact it."
                         AutomationProperties.Name="{Binding Number, StringFormat='Screenshot for step {0}'}"
                         Visibility="{Binding HasScreenshot, Converter={StaticResource BoolToVisibility}}"
                         Command="{Binding DataContext.ShowScreenshotCommand, ElementName=Root}" CommandParameter="{Binding}">
@@ -168,7 +172,7 @@
                  VirtualizingPanel.VirtualizationMode="Recycling" AllowDrop="True"
                  SelectionChanged="Thumbnails_SelectionChanged" PreviewMouseLeftButtonDown="Thumbnails_PreviewMouseDown"
                  PreviewMouseMove="Thumbnails_PreviewMouseMove" DragOver="Thumbnails_DragOver" Drop="Thumbnails_Drop"
-                 AutomationProperties.Name="Step thumbnails" ToolTip="Click a step to go to it; drag a step to move it"
+                 AutomationProperties.Name="Step thumbnails" ToolTip="Click a step to go to it. Drag a step up or down to move it."
                  Visibility="{Binding DataContext.ShowThumbnails, ElementName=Root, Converter={StaticResource BoolToVisibility}}">
             <ListBox.Resources>
                 <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">

@@ -30,4 +30,10 @@
 
     <SolidColorBrush x:Key="OverlayFogBrush" Color="#A6FFFFFF" />
     <SolidColorBrush x:Key="OverlaySelectionBrush" Color="#FF00C000" />
+    <!-- Tooltips: the system tooltip colours, so contrast themes keep them readable. -->
+    <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="{x:Static SystemColors.InfoColor}" />
+    <SolidColorBrush x:Key="ToolTipTextBrush" Color="{x:Static SystemColors.InfoTextColor}" />
+    <SolidColorBrush x:Key="ToolTipMutedTextBrush" Color="{x:Static SystemColors.InfoTextColor}" />
+    <SolidColorBrush x:Key="ToolTipBorderBrush" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="ToolTipKeyBackgroundBrush" Color="{x:Static SystemColors.InfoColor}" />
 </ResourceDictionary>

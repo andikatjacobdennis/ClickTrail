@@ -114,5 +114,72 @@
     <Style x:Key="ReviewLinkStyle" TargetType="Hyperlink">
         <Setter Property="Foreground" Value="{DynamicResource ReviewLinkBrush}" />
         <Setter Property="TextDecorations" Value="Underline" />
+        <Style.Triggers>
+            <!-- A link that cannot be used now (Previous on the first step) must not look clickable. -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+                <Setter Property="TextDecorations" Value="{x:Null}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <local:TextToVisibilityConverter x:Key="TipTextToVisibility" />
+    <local:AnyTextToVisibilityConverter x:Key="TipAnyTextToVisibility" />
+
+    <!--
+        Balloon tooltip for every control: a rounded card under the control with a soft shadow. The control's
+        ToolTip text is the explanation; Tip.Title adds a bold first line and Tip.Shortcut the keys, drawn as a key cap.
+    -->
+    <Style TargetType="ToolTip">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Placement" Value="Bottom" />
+        <Setter Property="VerticalOffset" Value="2" />
+        <Setter Property="Foreground" Value="{DynamicResource ToolTipTextBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <!-- The margin leaves room for the shadow inside the tooltip's own transparent window. -->
+                    <Grid Margin="6,2,10,12">
+                        <Border Background="{DynamicResource ToolTipBackgroundBrush}" BorderBrush="{DynamicResource ToolTipBorderBrush}"
+                                BorderThickness="1" CornerRadius="7" Padding="11,8,11,9" MaxWidth="360" SnapsToDevicePixels="True">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.22" Color="#000000" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <DockPanel.Visibility>
+                                        <MultiBinding Converter="{StaticResource TipAnyTextToVisibility}">
+                                            <Binding Path="PlacementTarget.(local:Tip.Title)" RelativeSource="{RelativeSource TemplatedParent}" />
+                                            <Binding Path="PlacementTarget.(local:Tip.Shortcut)" RelativeSource="{RelativeSource TemplatedParent}" />
+                                        </MultiBinding>
+                                    </DockPanel.Visibility>
+                                    <Border DockPanel.Dock="Right" Margin="16,0,0,0" Padding="6,0,6,1" CornerRadius="4" BorderThickness="1"
+                                            VerticalAlignment="Top" Background="{DynamicResource ToolTipKeyBackgroundBrush}"
+                                            BorderBrush="{DynamicResource ToolTipBorderBrush}"
+                                            Visibility="{Binding PlacementTarget.(local:Tip.Shortcut), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource TipTextToVisibility}}">
+                                        <TextBlock Text="{Binding PlacementTarget.(local:Tip.Shortcut), RelativeSource={RelativeSource TemplatedParent}}"
+                                                   Foreground="{DynamicResource ToolTipMutedTextBrush}" FontSize="11.5" />
+                                    </Border>
+                                    <TextBlock Text="{Binding PlacementTarget.(local:Tip.Title), RelativeSource={RelativeSource TemplatedParent}}"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <ContentPresenter>
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextWrapping" Value="Wrap" />
+                                            <Setter Property="LineHeight" Value="19" />
+                                            <Setter Property="Foreground" Value="{DynamicResource ToolTipTextBrush}" />
+                                        </Style>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>

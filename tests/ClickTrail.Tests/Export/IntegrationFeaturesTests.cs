@@ -104,13 +104,30 @@ public sealed class IntegrationFeaturesTests : IDisposable
         await vm.StartAsync();
         await vm.StopAsync();
 
-        Assert.False(vm.Email());                      // nothing saved yet
+        Assert.False(await vm.EmailAsync());                      // nothing saved yet
         Assert.Empty(shell.Mails);
         Assert.True(await vm.SaveAsync());
         Assert.True(File.Exists(Path.Combine(copyTo, "Guide.pdf")));
         Assert.Equal(("notify.exe", $"--done \"{saved}\""), Assert.Single(shell.Runs));
-        Assert.True(vm.Email());
+        Assert.True(await vm.EmailAsync());
         Assert.Equal(saved, Assert.Single(shell.Mails).Attachment);
+
+        // While the mail program's message is open, ClickTrail is not waiting on it: only E-mail is greyed out.
+        shell.MailWindow = new TaskCompletionSource<bool>();
+        var open = vm.EmailAsync();
+        Assert.False(open.IsCompleted);
+        Assert.False(vm.EmailCommand.CanExecute());
+        Assert.True(vm.CopyGuideCommand.CanExecute());
+        Assert.False(await vm.EmailAsync());            // a second message is not stacked on the first
+        shell.MailWindow.SetResult(true);
+        Assert.True(await open);
+        Assert.True(vm.EmailCommand.CanExecute());
+        Assert.Equal(2, shell.Mails.Count);
+
+        // Help that cannot open says where the guide is, instead of doing nothing.
+        shell.HelpWorks = false;
+        vm.HelpCommand.Execute();
+        Assert.Contains(messages.Errors, e => e.Contains("ClickTrailHelp.html", StringComparison.Ordinal));
 
         bool reported = false;
         vm.ReportRequested += (_, r) => reported = r.Title == "Guide statistics";

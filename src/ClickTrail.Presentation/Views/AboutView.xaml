@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:prism="http://prismlibrary.com/"
+             xmlns:vm="clr-namespace:ClickTrail.Presentation.ViewModels"
              prism:Dialog.WindowStartupLocation="CenterOwner"
              FontFamily="{DynamicResource UiFontFamily}"
              FontSize="{DynamicResource UiFontSize}"
@@ -15,17 +16,80 @@
             <Setter Property="Background" Value="{DynamicResource DialogBackgroundBrush}" />
         </Style>
     </prism:Dialog.WindowStyle>
-    <StackPanel Margin="{DynamicResource DialogPadding}" Width="360">
-        <StackPanel Orientation="Horizontal">
-            <Image Source="pack://application:,,,/ClickTrail.Presentation;component/Assets/ClickTrail.ico" Width="32" Height="32" />
-            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding ProductName}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding Version}" />
+    <UserControl.Resources>
+        <Style x:Key="AboutHeading" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+        <Style x:Key="AboutSection" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource ReviewDividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Margin" Value="0,14,0,0" />
+            <Setter Property="Padding" Value="0,12,0,0" />
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Margin="{DynamicResource DialogPadding}" Width="440">
+        <!-- Who we are: the icon, the name, the version and what ClickTrail does, in one sentence. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image x:Name="AppIcon" Width="64" Height="64" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
+                   AutomationProperties.Name="ClickTrail icon" />
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding ProductName}" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Version}" Foreground="{DynamicResource ReviewMutedTextBrush}" Margin="0,2,0,0" />
             </StackPanel>
-        </StackPanel>
-        <TextBlock Text="{Binding Ownership}" TextWrapping="Wrap" Margin="0,12,0,0" />
-        <TextBlock Text="{Binding Privacy}" TextWrapping="Wrap" Margin="0,8,0,0" />
-        <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" IsCancel="True"
-                Command="{Binding OkCommand}" HorizontalAlignment="Right" Margin="0,14,0,0" />
+        </Grid>
+        <TextBlock Text="{Binding Tagline}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,16,0,0" />
+        <TextBlock Text="{Binding Ownership}" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+        <Border Style="{StaticResource AboutSection}">
+            <StackPanel>
+                <TextBlock Text="Your privacy" Style="{StaticResource AboutHeading}" />
+                <TextBlock Text="{Binding Privacy}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource AboutSection}">
+            <StackPanel>
+                <TextBlock Text="Help and support" Style="{StaticResource AboutHeading}" />
+                <WrapPanel>
+                    <TextBlock Margin="0,2,18,2">
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding OpenHelpCommand}"
+                                   ToolTip="Open the user guide that came with ClickTrail, in your web browser. It works without an internet connection. (F1 in the main window.)"
+                                   AutomationProperties.Name="User guide">User guide</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Margin="0,2,18,2">
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:ProjectLinks.Home}"
+                                   ToolTip="{Binding HomeLink, StringFormat='The project page, with the tutorial, the source code and the full documentation: {0}'}"
+                                   AutomationProperties.Name="Project page">Project page</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Margin="0,2,18,2">
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:ProjectLinks.Problems}"
+                                   ToolTip="{Binding ProblemsLink, StringFormat='Tell us about a problem or ask for a feature: {0}. Copy the version information first and paste it into your report.'}"
+                                   AutomationProperties.Name="Report a problem">Report a problem</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Margin="0,2,0,2">
+                        <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:ProjectLinks.Latest}"
+                                   ToolTip="{Binding LatestLink, StringFormat='See whether a newer version is out, and download it: {0}'}"
+                                   AutomationProperties.Name="Latest version">Latest version</Hyperlink>
+                    </TextBlock>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Text="{Binding Copyright}" Foreground="{DynamicResource ReviewMutedTextBrush}" TextWrapping="Wrap" Margin="0,16,0,0" />
+
+        <DockPanel Margin="0,16,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Left" MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,0" Content="_Copy version information"
+                    Command="{Binding CopyVersionCommand}"
+                    ToolTip="Copy the ClickTrail version and the system version, to paste into a problem report or a message to whoever helps you." />
+            <TextBlock DockPanel.Dock="Left" Text="{Binding CopyStatus}" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                       VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.LiveSetting="Polite" />
+            <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK"
+                    IsDefault="True" IsCancel="True" Command="{Binding OkCommand}" />
+        </DockPanel>
     </StackPanel>
 </UserControl>

@@ -23,4 +23,9 @@
     <SolidColorBrush x:Key="FocusStrokeBrush" Color="#FF1A1A1A" />
     <SolidColorBrush x:Key="OverlayFogBrush" Color="#A6FFFFFF" />
     <SolidColorBrush x:Key="OverlaySelectionBrush" Color="#FF00C000" />
+    <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="ToolTipTextBrush" Color="#FF1A1A1A" />
+    <SolidColorBrush x:Key="ToolTipMutedTextBrush" Color="#FF5C5C5C" />
+    <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#FFD6D6D6" />
+    <SolidColorBrush x:Key="ToolTipKeyBackgroundBrush" Color="#FFF3F3F3" />
 </ResourceDictionary>

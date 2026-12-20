@@ -10,15 +10,24 @@ public static class MailHandoff
 {
     public enum Result { Opened, Cancelled, NoMailProgram }
 
-    public static Result Compose(string subject, string body, string attachment)
+    /// <summary>
+    /// Opens the compose window. The task ends when the user sends or closes the message (or at once when there is no
+    /// mail program). The call runs on its own thread and nothing waits for it, so ClickTrail keeps responding while
+    /// the compose window, or the system's "no mail program" prompt, is open.
+    /// </summary>
+    public static Task<Result> ComposeAsync(string subject, string body, string attachment)
     {
-        Result outcome = Result.NoMailProgram;
-        // The mail program's window may be modal to the calling thread: use a separate STA thread so ClickTrail keeps responding.
-        var thread = new Thread(() => outcome = ComposeCore(subject, body, attachment)) { IsBackground = true, Name = "ClickTrail mail" };
+        var done = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { done.TrySetResult(ComposeCore(subject, body, attachment)); }
+            catch (Exception ex) when (ex is COMException or SEHException or ArgumentException or OutOfMemoryException) { done.TrySetResult(Result.NoMailProgram); }
+        })
+        { IsBackground = true, Name = "ClickTrail mail" };
+        // The simple mail interface expects a single-threaded apartment, like a window's thread.
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        thread.Join(TimeSpan.FromMinutes(30));
-        return outcome;
+        return done.Task;
     }
 
     private static Result ComposeCore(string subject, string body, string attachment)

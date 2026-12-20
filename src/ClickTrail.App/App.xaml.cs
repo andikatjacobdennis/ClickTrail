@@ -100,6 +100,8 @@ public partial class App : PrismApplication
             return;
         }
         _startArgs = e.Args;
+        // Tooltips: half a second to appear, long enough to read, and shown on greyed-out buttons too.
+        Presentation.Controls.Tip.ConfigureDefaults();
         // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once.
         if (Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
             AppLog.Error("Legacy data folder could not be moved", null);

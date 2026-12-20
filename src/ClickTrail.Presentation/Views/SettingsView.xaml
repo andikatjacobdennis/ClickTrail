@@ -77,21 +77,21 @@
                        Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <DockPanel Grid.Row="0" Grid.Column="1">
                     <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Browse..." Margin="6,0,0,0"
-                            Command="{Binding BrowseCommand}" />
-                    <TextBox x:Name="OutputBox" Width="260" Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
+                            Command="{Binding BrowseCommand}" ctl:Tip.Title="Choose the save location" ToolTip="Pick the folder and file name that Save suggests for a new guide." />
+                    <TextBox x:Name="OutputBox" Width="260" ToolTip="The folder and file name that Save suggests for a new guide." Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
                              VerticalContentAlignment="Center" />
                 </DockPanel>
 
                 <Label Grid.Row="1" Grid.Column="0" Content="_Enable screen capture:" Target="{Binding ElementName=YesRadio}"
                        Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
-                    <RadioButton x:Name="YesRadio" Content="_Yes" GroupName="Capture" IsChecked="{Binding EnableScreenCapture}" />
-                    <RadioButton Content="_No" GroupName="Capture" IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
+                    <RadioButton x:Name="YesRadio" Content="_Yes" GroupName="Capture" ToolTip="Take a screenshot for every step (recommended)." IsChecked="{Binding EnableScreenCapture}" />
+                    <RadioButton Content="_No" GroupName="Capture" ToolTip="Record the steps as text only, with no screenshots." IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
                 </StackPanel>
 
                 <Label Grid.Row="2" Grid.Column="0" Content="Number of recent screen _captures to store:" Target="{Binding ElementName=CountBox}"
                        Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
-                <TextBox x:Name="CountBox" Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
+                <TextBox x:Name="CountBox" ToolTip="Only the newest screenshots are kept: 1 to 999, 25 by default. Older steps keep their text but lose their picture." Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
                          Text="{Binding RecentCaptureCount, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" />
 
                 <!-- Appearance (added): modern Fluent look in light/dark, or the classic look. Saved between runs. -->
@@ -105,10 +105,10 @@
                         </Grid.ColumnDefinitions>
                         <Label Content="_Window style:" Target="{Binding ElementName=StyleBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox x:Name="StyleBox" Grid.Column="1" MinWidth="110" ItemsSource="{Binding Styles}" SelectedItem="{Binding SelectedStyle}"
-                                  AutomationProperties.Name="Window style" />
+                                  AutomationProperties.Name="Window style" ToolTip="Modern has the current look, in light or dark. Classic keeps the traditional look and the colours of a high-contrast theme." />
                         <Label Grid.Column="2" Content="_Theme:" Target="{Binding ElementName=ThemeBox}" Padding="0" VerticalAlignment="Center" Margin="18,0,8,0" />
                         <ComboBox x:Name="ThemeBox" Grid.Column="3" MinWidth="110" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}"
-                                  IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" />
+                                  IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" ToolTip="Light, dark, or the same as the system. Only for the Modern style." />
                     </Grid>
                 </GroupBox>
 
@@ -117,18 +117,18 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <ComboBox MinWidth="220" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name"
-                                          AutomationProperties.Name="Preset" />
+                                          AutomationProperties.Name="Preset" ToolTip="Ready-made groups of settings, and the ones you saved yourself." />
                                 <Button Content="_Apply" Margin="6,0,0,0" Padding="10,1" Command="{Binding ApplyPresetCommand}"
-                                        ToolTip="Fill in every page with this preset (OK keeps it, Cancel forgets it)" />
-                                <Button Content="E_xport..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ExportPresetCommand}" ToolTip="Save it as a file to share" />
-                                <Button Content="_Delete" Margin="6,0,0,0" Padding="10,1" Command="{Binding DeletePresetCommand}" />
+                                        ToolTip="Fill in every page with this preset. OK keeps it; Cancel forgets it. Choose a preset first." />
+                                <Button Content="E_xport..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ExportPresetCommand}" ToolTip="Save the chosen preset as a file to share. Choose a preset first." />
+                                <Button Content="_Delete" Margin="6,0,0,0" Padding="10,1" Command="{Binding DeletePresetCommand}" ToolTip="Delete the chosen preset. Presets that come with ClickTrail cannot be deleted." />
                             </StackPanel>
                             <TextBlock Text="{Binding PresetDescription}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <TextBox Width="180" Text="{Binding NewPresetName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New preset name"
                                          ToolTip="A name for the settings as they are on all pages now" />
-                                <Button Content="_Save as preset" Margin="6,0,0,0" Padding="10,1" Command="{Binding SavePresetCommand}" />
-                                <Button Content="_Import..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ImportPresetCommand}" ToolTip="Add a preset file someone shared" />
+                                <Button Content="_Save as preset" Margin="6,0,0,0" Padding="10,1" Command="{Binding SavePresetCommand}" ToolTip="Save the settings on every page as a preset, with the name typed on the left. Type a name first." />
+                                <Button Content="_Import..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ImportPresetCommand}" ToolTip="Add a preset file that someone shared with you." />
                             </StackPanel>
                             <TextBlock Text="{Binding PresetStatus}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         </StackPanel>
@@ -154,20 +154,20 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="Show click _effects while recording" IsChecked="{Binding ShowLiveIndicators}" />
-                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Show a _halo around the pointer while recording" IsChecked="{Binding ShowCursorHalo}" Margin="0,4,0,0" />
-                        <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="_Mark clicks on saved screenshots" IsChecked="{Binding AnnotateScreenshots}" Margin="0,4,0,0" />
+                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="Show click _effects while recording" IsChecked="{Binding ShowLiveIndicators}" ToolTip="Show a short animated ring where you click while you record." />
+                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Show a _halo around the pointer while recording" IsChecked="{Binding ShowCursorHalo}" ToolTip="Show a soft circle around the pointer while you record, so it is easy to follow." Margin="0,4,0,0" />
+                        <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="_Mark clicks on saved screenshots" IsChecked="{Binding AnnotateScreenshots}" ToolTip="Draw a marker where you clicked on each saved screenshot." Margin="0,4,0,0" />
 
                         <Label Grid.Row="3" Content="Si_ze:" Target="{Binding ElementName=SizeSlider}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
                         <Slider x:Name="SizeSlider" Grid.Row="3" Grid.Column="1" Minimum="16" Maximum="96" SmallChange="2" LargeChange="8"
                                 Value="{Binding MarkerSize}" IsSnapToTickEnabled="True" TickFrequency="2" Margin="0,10,0,0"
-                                AutomationProperties.Name="Marker size" />
+                                AutomationProperties.Name="Marker size" ToolTip="How big the click marker is, in pixels." />
                         <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding MarkerSize, StringFormat={}{0:0} px}" MinWidth="44" Margin="8,10,0,0" VerticalAlignment="Center" />
 
                         <Label Grid.Row="4" Content="Co_lour:" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="130" HorizontalAlignment="Left" Margin="0,8,0,0"
                                   ItemsSource="{Binding ColorPresets}" Text="{Binding MarkerColor, UpdateSourceTrigger=PropertyChanged}"
-                                  AutomationProperties.Name="Marker colour (#RRGGBB)" />
+                                  AutomationProperties.Name="Marker colour (#RRGGBB)" ToolTip="The marker colour: pick one, or type a colour such as #FFD400." />
                         <Border Grid.Row="4" Grid.Column="2" Width="18" Height="18" Margin="8,8,0,0" HorizontalAlignment="Left"
                                 BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
                             <Border.Background>
@@ -178,16 +178,16 @@
                         <Label Grid.Row="5" Content="O_pacity:" Target="{Binding ElementName=OpacitySlider}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <Slider x:Name="OpacitySlider" Grid.Row="5" Grid.Column="1" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10"
                                 Value="{Binding OpacityPercent}" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,8,0,0"
-                                AutomationProperties.Name="Marker opacity" />
+                                AutomationProperties.Name="Marker opacity" ToolTip="How solid the marker is: at 100% it hides what is under it; lower values let it show through." />
                         <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding OpacityPercent, StringFormat={}{0:0}%}" Margin="8,8,0,0" VerticalAlignment="Center" />
 
                         <Label Grid.Row="6" Content="_Animation (ms):" Target="{Binding ElementName=DurationBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <TextBox x:Name="DurationBox" Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
+                        <TextBox x:Name="DurationBox" ToolTip="How long the click animation lasts: 100 to 2000 milliseconds, 400 by default." Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
                                  Text="{Binding AnimationMs, UpdateSourceTrigger=PropertyChanged}" />
 
                         <DockPanel Grid.Row="7" Grid.ColumnSpan="3" Margin="0,10,0,0">
                             <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Restore Defaults" VerticalAlignment="Bottom"
-                                    Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" />
+                                    Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" ToolTip="Put the settings on this page back to how they were when ClickTrail was installed." />
                             <ctl:ClickPreview Settings="{Binding PreviewSettings}" />
                         </DockPanel>
                     </Grid>
@@ -213,7 +213,7 @@
                         <Label Content="_Record:" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <ComboBox x:Name="ScopeBox" MinWidth="190" ItemsSource="{Binding ScopeOptions}" DisplayMemberPath="Label"
-                                      SelectedValuePath="Value" SelectedValue="{Binding Scope}" AutomationProperties.Name="What to record" />
+                                      SelectedValuePath="Value" SelectedValue="{Binding Scope}" AutomationProperties.Name="What to record" ToolTip="Record everything, one program only, one screen only, or an area of the screen only." />
                             <TextBox Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center" Text="{Binding ScopeApp, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="The program to record, for example notepad" AutomationProperties.Name="Program to record"
                                      Visibility="{Binding IsOneApp, Converter={StaticResource BoolToVisibility}}" />
@@ -223,21 +223,21 @@
                                 <TextBlock Text="{Binding ScopeRegionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <ComboBox MinWidth="170" Margin="8,0,0,0" ItemsSource="{Binding Monitors}" SelectedIndex="{Binding ScopeMonitor}"
-                                      AutomationProperties.Name="Screen to record" Visibility="{Binding IsMonitor, Converter={StaticResource BoolToVisibility}}" />
+                                      AutomationProperties.Name="Screen to record" ToolTip="The screen to record when this computer has more than one." Visibility="{Binding IsMonitor, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
 
                         <Label Grid.Row="1" Content="Count_down:" Target="{Binding ElementName=CountdownBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
                             <ComboBox x:Name="CountdownBox" MinWidth="60" ItemsSource="{Binding CountdownOptions}" SelectedItem="{Binding CountdownSeconds}"
-                                      AutomationProperties.Name="Countdown in seconds before recording starts" />
+                                      AutomationProperties.Name="Countdown in seconds before recording starts" ToolTip="Seconds to wait after Start Record, so you can get the screen ready. 0 starts at once." />
                             <TextBlock Text="seconds before recording starts (0 = at once)" Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
 
                         <Label Grid.Row="2" Content="Stop _after:" Target="{Binding ElementName=MaxStepsBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBox x:Name="MaxStepsBox" Width="56" Text="{Binding MaxSteps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Step limit" />
+                            <TextBox x:Name="MaxStepsBox" Width="56" Text="{Binding MaxSteps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Step limit" ToolTip="Stop recording by itself after this many steps. 0 means no limit." />
                             <TextBlock Text="steps or" Margin="6,0,6,0" VerticalAlignment="Center" />
-                            <TextBox Width="56" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Time limit in minutes" />
+                            <TextBox Width="56" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Time limit in minutes" ToolTip="Stop recording by itself after this many minutes. 0 means no limit." />
                             <TextBlock Text="minutes (0 = no limit)" Margin="6,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
 
@@ -254,7 +254,7 @@
                         <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
                             <CheckBox Content="_Global shortcuts (keys below)" IsChecked="{Binding GlobalHotkeys}"
                                       ToolTip="Start, pause, stop, comment and take a screenshot while another program is in front" />
-                            <CheckBox Content="_Pause when the computer is locked" Margin="16,0,0,0" IsChecked="{Binding PauseWhenLocked}" />
+                            <CheckBox Content="_Pause when the computer is locked" Margin="16,0,0,0" IsChecked="{Binding PauseWhenLocked}" ToolTip="Recording pauses when you lock the computer and stays paused until you select Resume." />
                             <CheckBox Content="Program _versions (for bug reports)" Margin="16,0,0,0" IsChecked="{Binding ProgramVersions}"
                                       ToolTip="Each step notes the version of the program it happened in; the Windows build is always noted" />
                         </StackPanel>
@@ -271,23 +271,23 @@
                         <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,8,0,0" IsEnabled="{Binding GlobalHotkeys}">
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
                                 <TextBlock Text="Start/resume" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyStart, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to start or resume" />
+                                <TextBox Width="104" Text="{Binding KeyStart, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to start or resume" ToolTip="Type a key combination such as Ctrl+Alt+F9. It works while another program is in front." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
                                 <TextBlock Text="Pause" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyPause, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to pause" />
+                                <TextBox Width="104" Text="{Binding KeyPause, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to pause" ToolTip="Type a key combination such as Ctrl+Alt+F10. It works while another program is in front." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
                                 <TextBlock Text="Stop" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyStop, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to stop" />
+                                <TextBox Width="104" Text="{Binding KeyStop, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to stop" ToolTip="Type a key combination such as Ctrl+Alt+F11. It works while another program is in front." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
                                 <TextBlock Text="Comment" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyComment, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to add a comment" />
+                                <TextBox Width="104" Text="{Binding KeyComment, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to add a comment" ToolTip="Type a key combination such as Ctrl+Alt+F12. It works while another program is in front." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
                                 <TextBlock Text="Screenshot now" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyCapture, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to take a screenshot step now" />
+                                <TextBox Width="104" Text="{Binding KeyCapture, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to take a screenshot step now" ToolTip="Type a key combination such as Ctrl+Alt+F8. It works while another program is in front." />
                             </StackPanel>
                         </WrapPanel>
                     </Grid>
@@ -297,7 +297,7 @@
                 <StackPanel Margin="4,14,4,4">
                     <CheckBox Content="_Check for private information before saving" IsChecked="{Binding CheckBeforeSaving}"
                               ToolTip="Looks for e-mail addresses, phone and card numbers, keys, tokens and your own words in the texts and screenshots" />
-                    <CheckBox Content="Black out _password fields in screenshots while recording" IsChecked="{Binding HidePasswordFields}" Margin="0,8,0,0" />
+                    <CheckBox Content="Black out _password fields in screenshots while recording" IsChecked="{Binding HidePasswordFields}" ToolTip="Password boxes are covered in black on every screenshot taken while recording." Margin="0,8,0,0" />
                     <Label Content="_Words to always find (one per line; /pattern/ for a pattern):" Target="{Binding ElementName=TermsBox}"
                            Padding="0" Margin="0,14,0,4" />
                     <TextBox x:Name="TermsBox" Height="150" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
@@ -327,41 +327,41 @@
                                Text="Save as &quot;Video made from the steps (*.mp4)&quot; or &quot;Animated GIF&quot; to turn a recording into a video. Chapters (.chapters.vtt), captions (.srt) and chapter times (.chapters.txt) are saved next to an MP4." />
                     <Label Grid.Row="1" Content="Video _size:" Target="{Binding ElementName=SizeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
-                        <ComboBox x:Name="SizeBox" MinWidth="200" ItemsSource="{Binding VideoSizes}" SelectedItem="{Binding VideoSize}" AutomationProperties.Name="Video size" />
-                        <ComboBox MinWidth="70" Margin="12,0,0,0" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FramesPerSecond}" AutomationProperties.Name="Frames per second" />
+                        <ComboBox x:Name="SizeBox" MinWidth="200" ItemsSource="{Binding VideoSizes}" SelectedItem="{Binding VideoSize}" AutomationProperties.Name="Video size" ToolTip="The width and height of videos made from the steps." />
+                        <ComboBox MinWidth="70" Margin="12,0,0,0" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FramesPerSecond}" AutomationProperties.Name="Frames per second" ToolTip="More frames give smoother motion and bigger files. 30 suits most guides." />
                         <TextBlock Text="frames per second" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <Label Grid.Row="2" Content="_Each step:" Target="{Binding ElementName=SecondsBox}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
                     <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
-                        <TextBox x:Name="SecondsBox" Width="56" Text="{Binding SecondsPerStep, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Seconds per step" />
+                        <TextBox x:Name="SecondsBox" Width="56" Text="{Binding SecondsPerStep, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Seconds per step" ToolTip="How long each step stays on screen in a video made from the steps." />
                         <TextBlock Text="seconds" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0">
-                        <CheckBox Content="_Zoom in on each click" IsChecked="{Binding ZoomToClick}" Margin="0,0,16,6" />
-                        <CheckBox Content="Step _titles" IsChecked="{Binding StepTitles}" Margin="0,0,16,6" />
-                        <CheckBox Content="_Keyboard shortcuts" IsChecked="{Binding KeyOverlay}" Margin="0,0,16,6" />
-                        <CheckBox Content="Click _ripple" IsChecked="{Binding ClickRipple}" Margin="0,0,16,6" />
-                        <CheckBox Content="_Fade between steps" IsChecked="{Binding Fade}" Margin="0,0,16,6" />
+                        <CheckBox Content="_Zoom in on each click" IsChecked="{Binding ZoomToClick}" ToolTip="The video moves in close to each click, then back out." Margin="0,0,16,6" />
+                        <CheckBox Content="Step _titles" IsChecked="{Binding StepTitles}" ToolTip="Show each step's text on the video." Margin="0,0,16,6" />
+                        <CheckBox Content="_Keyboard shortcuts" IsChecked="{Binding KeyOverlay}" ToolTip="Show the keys pressed in a step, such as Ctrl+S, on the video." Margin="0,0,16,6" />
+                        <CheckBox Content="Click _ripple" IsChecked="{Binding ClickRipple}" ToolTip="Draw a ripple where each click happens in the video." Margin="0,0,16,6" />
+                        <CheckBox Content="_Fade between steps" IsChecked="{Binding Fade}" ToolTip="Fade smoothly from one step to the next instead of cutting." Margin="0,0,16,6" />
                     </WrapPanel>
                     <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,10,0,0">
                         <CheckBox Content="Also record a _screen video while recording steps" IsChecked="{Binding RecordScreen}"
                                   ToolTip="A real video of the screen (the area chosen on the Recording page, or the screen with the pointer). In the review, Save video saves it with a chapter at each step." />
-                        <CheckBox Content="Show the _pointer in the screen video" IsChecked="{Binding CursorInVideo}" Margin="22,6,0,0"
+                        <CheckBox Content="Show the _pointer in the screen video" IsChecked="{Binding CursorInVideo}" ToolTip="Include the mouse pointer in the screen video." Margin="22,6,0,0"
                                   IsEnabled="{Binding RecordScreen}" />
                     </StackPanel>
                     <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,10,0,0">
                         <CheckBox Content="_Read each step aloud" IsChecked="{Binding Narrate}" IsEnabled="{Binding NarrationAvailable}" VerticalAlignment="Center" Margin="0,0,8,4"
                                   ToolTip="A voice on this computer reads each step's title and comment; steps last until it has finished. Nothing leaves this computer." />
                         <ComboBox MinWidth="190" ItemsSource="{Binding Voices}" SelectedItem="{Binding Voice}" IsEnabled="{Binding Narrate}" Margin="0,0,16,4"
-                                  AutomationProperties.Name="Voice" />
+                                  AutomationProperties.Name="Voice" ToolTip="The voice that reads the steps aloud. Natural voices appear here after you download them." />
                         <CheckBox Content="Click so_unds" IsChecked="{Binding ClickSounds}" VerticalAlignment="Center" Margin="0,0,0,4"
                                   ToolTip="A soft click where each click happens. Save as &quot;Narration sound track (*.wav)&quot; for the sound alone." />
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Width="560" HorizontalAlignment="Left">
                             <TextBlock Text="{Binding VoiceModelStatus}" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" MaxWidth="330" />
                             <Button Content="_Download" Padding="10,1" Margin="0,0,6,0" Command="{Binding DownloadVoicesCommand}"
                                     ToolTip="Natural-sounding voices that run on this computer. Downloaded once; after that nothing is sent anywhere." />
-                            <Button Content="Stop" Padding="10,1" Margin="0,0,6,0" Command="{Binding CancelVoicesDownloadCommand}" />
-                            <Button Content="Re_move" Padding="10,1" Command="{Binding RemoveVoicesCommand}" />
+                            <Button Content="Stop" Padding="10,1" Margin="0,0,6,0" Command="{Binding CancelVoicesDownloadCommand}" ToolTip="Stop the download. Nothing is kept." />
+                            <Button Content="Re_move" Padding="10,1" Command="{Binding RemoveVoicesCommand}" ToolTip="Delete the downloaded natural voices to free disk space. You can download them again later." />
                         </StackPanel>
                     </WrapPanel>
                     <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0">
@@ -369,7 +369,7 @@
                                   SelectedValue="{Binding VideoStyle}" Margin="0,0,10,4" AutomationProperties.Name="Video style"
                                   ToolTip="Tutorial videos have a presenter: narration in the persona's words, a framed screen, the pointer moving to each click, title and closing cards. The composition is saved beside the video (.video.json) to change and make again." />
                         <ComboBox MinWidth="190" ItemsSource="{Binding PersonaChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                  SelectedValue="{Binding Persona}" IsEnabled="{Binding IsTutorial}" Margin="0,0,10,4" AutomationProperties.Name="Presenter persona" />
+                                  SelectedValue="{Binding Persona}" IsEnabled="{Binding IsTutorial}" Margin="0,0,10,4" AutomationProperties.Name="Presenter persona" ToolTip="Who presents a tutorial video, and so the tone of its narration. Only for tutorial videos." />
                         <ComboBox MinWidth="160" ItemsSource="{Binding TemplateChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                   SelectedValue="{Binding Template}" IsEnabled="{Binding IsTutorial}" Margin="0,0,0,4" AutomationProperties.Name="Video template"
                                   ToolTip="A design: background, colours, title animation, captions, transitions, opening and closing cards. Your own templates go in %APPDATA%\ClickTrail\Templates." />
@@ -396,13 +396,13 @@
                         </Grid.RowDefinitions>
                         <Label Content="_Logo (PNG):" Target="{Binding ElementName=LogoBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <DockPanel Grid.Column="1">
-                            <Button DockPanel.Dock="Right" Content="Bro_wse..." Margin="6,0,0,0" Padding="10,1" Command="{Binding BrowseLogoCommand}" />
+                            <Button DockPanel.Dock="Right" Content="Bro_wse..." Margin="6,0,0,0" Padding="10,1" Command="{Binding BrowseLogoCommand}" ToolTip="Pick a PNG picture to show above the title of saved guides." />
                             <TextBox x:Name="LogoBox" Text="{Binding LogoPath, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="Shown above the title of saved DOCX, PDF, web pages and Markdown" AutomationProperties.Name="Logo for title pages" />
                         </DockPanel>
                         <Label Grid.Row="1" Content="Shrink screenshots _wider than:" Target="{Binding ElementName=WidthBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBox x:Name="WidthBox" Width="64" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Largest screenshot width in pixels" />
+                            <TextBox x:Name="WidthBox" Width="64" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Largest screenshot width in pixels" ToolTip="Screenshots wider than this are scaled down in saved documents. 0 keeps their full size." />
                             <TextBlock Text="pixels (0 = keep them as they are; smaller files)" Margin="6,0,0,0" VerticalAlignment="Center" />
                             <CheckBox x:Name="JpegCheck" Content="Save as _JPEG, quality" IsChecked="{Binding UseJpeg}" Margin="16,0,6,0" VerticalAlignment="Center"
                                       ToolTip="Screenshots in documents become JPEG pictures: often five to ten times smaller, slightly less sharp. Projects and videos keep the originals." />
@@ -415,7 +415,7 @@
                                       ToolTip="Title, author, date and steps in a header that static documentation-site generators read" />
                             <TextBlock Text="notes as" Margin="14,0,6,0" VerticalAlignment="Center" />
                             <ComboBox x:Name="NotesBox" MinWidth="170" ItemsSource="{Binding NotesOptions}" DisplayMemberPath="Label"
-                                      SelectedValuePath="Value" SelectedValue="{Binding MarkdownNotes}" AutomationProperties.Name="How notes look in Markdown" />
+                                      SelectedValuePath="Value" SelectedValue="{Binding MarkdownNotes}" AutomationProperties.Name="How notes look in Markdown" ToolTip="How notes and comments are written in Markdown files." />
                         </StackPanel>
                         <Label Grid.Row="3" Content="After saving, _copy to:" Target="{Binding ElementName=CopyBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <TextBox x:Name="CopyBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding AfterSaveCopyFolder, UpdateSourceTrigger=PropertyChanged}"
@@ -431,10 +431,10 @@
 
         <Button Grid.Row="3" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
                 MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,2" Content="_Keyboard shortcuts..."
-                Command="{Binding ShortcutsCommand}" ToolTip="Every shortcut ClickTrail understands (Ctrl+/)" />
+                Command="{Binding ShortcutsCommand}" ctl:Tip.Shortcut="Ctrl+/" ToolTip="Every key ClickTrail understands, in the app and while another program is in front." />
         <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" Command="{Binding OkCommand}" />
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" Margin="6,0,0,0" />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" Command="{Binding OkCommand}" ToolTip="Keep the changes on every page and close." />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" ToolTip="Close without keeping any change." Margin="6,0,0,0" />
         </StackPanel>
     </Grid>
 </UserControl>

@@ -64,7 +64,9 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(RecorderViewModel.IsReviewMode)) ApplyLayout(_vm.IsReviewMode);
         if (e.PropertyName is nameof(RecorderViewModel.StatusLine) or nameof(RecorderViewModel.IsRecordingOrPaused)) UpdateTray();
-        if (e.PropertyName == nameof(RecorderViewModel.IsRecordingOrPaused) && !_vm.IsRecordingOrPaused && _pill is not null) RestoreFromPill();
+        // The pill stays while a comment is written (Comment on the pill); it gives way to the full window once the
+        // recording has stopped or failed.
+        if (e.PropertyName == nameof(RecorderViewModel.State) && _pill is not null && !KeepsPill(_vm.State)) RestoreFromPill();
         if (e.PropertyName == nameof(RecorderViewModel.GlobalHotkeysEnabled)) RegisterHotkeys();
         if (e.PropertyName == nameof(RecorderViewModel.IsRecordingVideo))
         {
@@ -144,13 +146,10 @@ public partial class MainWindow : Window
         var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         foreach (var pack in ClickTrail.Export.Ai.PromptPacks.All)
         {
-            menu.Items.Add(new System.Windows.Controls.MenuItem
-            {
-                Header = pack.Name.Replace("_", "__"),
-                Command = _vm.CopyForAiCommand,
-                CommandParameter = pack,
-                ToolTip = pack.Prompt.Length == 0 ? "The steps as text and JSON, with no instructions" : pack.Prompt,
-            });
+            menu.Items.Add(MenuItemWithTip(pack.Name.Replace("_", "__"), _vm.CopyForAiCommand, pack.Name,
+                pack.Prompt.Length == 0
+                    ? "Copies the steps as text and as structured data, with no request. Private details found by the privacy check are hidden; screenshots are not included."
+                    : "Copies the steps with this request, ready to paste into an assistant: \u201C" + pack.Prompt + "\u201D", pack));
         }
         menu.IsOpen = true;
         e.Handled = true;
@@ -160,20 +159,27 @@ public partial class MainWindow : Window
     {
         if (sender is not System.Windows.Controls.Button button) return;
         var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Guide _statistics", Command = _vm.StatisticsCommand });
-        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "C_ompare with another recording...", Command = _vm.CompareCommand });
+        menu.Items.Add(MenuItemWithTip("Guide _statistics", _vm.StatisticsCommand, "Guide statistics",
+            "How many steps and notes the guide has, how long it took, the slowest step and how many screenshots it holds."));
+        menu.Items.Add(MenuItemWithTip("C_ompare with another recording...", _vm.CompareCommand, "Compare with another recording",
+            "Choose another recording of the same task to see which steps were added, removed or changed."));
         menu.Items.Add(new System.Windows.Controls.Separator());
-        menu.Items.Add(new System.Windows.Controls.MenuItem
-        {
-            Header = "_Check for private information...", Command = _vm.CheckPrivacyCommand,
-            ToolTip = "Looks in the step texts and, on this computer, in the text of every screenshot",
-        });
-        menu.Items.Add(new System.Windows.Controls.MenuItem
-        {
-            Header = "_Replace my user name, computer name and user folder in the texts", Command = _vm.RemoveIdentityCommand,
-        });
+        menu.Items.Add(MenuItemWithTip("_Check for private information...", _vm.CheckPrivacyCommand, "Check for private information",
+            "Looks for e-mail addresses, numbers, names and similar details in the step texts and, on this computer, in the text of every screenshot. You choose what to hide."));
+        menu.Items.Add(MenuItemWithTip("_Replace my user name, computer name and user folder in the texts", _vm.RemoveIdentityCommand,
+            "Replace my names in the texts",
+            "Changes your user name to [user], the computer name to [computer] and your user folder to %USERPROFILE% in every step text. Undo (Ctrl+Z) puts them back."));
         menu.IsOpen = true;
         e.Handled = true;
+    }
+
+    /// <summary>A menu item with a titled tooltip that opens to the right, so it never covers the next item.</summary>
+    private static System.Windows.Controls.MenuItem MenuItemWithTip(string header, System.Windows.Input.ICommand command, string title, string tip, object? parameter = null)
+    {
+        var item = new System.Windows.Controls.MenuItem { Header = header, Command = command, CommandParameter = parameter, ToolTip = tip };
+        ClickTrail.Presentation.Controls.Tip.SetTitle(item, title);
+        System.Windows.Controls.ToolTipService.SetPlacement(item, System.Windows.Controls.Primitives.PlacementMode.Right);
+        return item;
     }
 
     private void PillButton_Click(object sender, RoutedEventArgs e)
@@ -185,6 +191,11 @@ public partial class MainWindow : Window
         Hide();
         _pill.Show();
     }
+
+    /// <summary>The states in which the small pill can stand in for the window.</summary>
+    internal static bool KeepsPill(ClickTrail.Core.State.RecorderState state) =>
+        state is ClickTrail.Core.State.RecorderState.Recording or ClickTrail.Core.State.RecorderState.Paused
+            or ClickTrail.Core.State.RecorderState.Commenting;
 
     private void RestoreFromPill()
     {

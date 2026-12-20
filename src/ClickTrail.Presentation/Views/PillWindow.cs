@@ -42,12 +42,19 @@ public sealed class PillWindow : Window
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 6, 4) };
         panel.Children.Add(dot);
         panel.Children.Add(status);
-        panel.Children.Add(PillButton("Pause", vm.PauseCommand, "Pause (Ctrl+Alt+F10)"));
-        panel.Children.Add(PillButton("Resume", vm.ResumeCommand, "Resume (Ctrl+Alt+F9)"));
-        panel.Children.Add(PillButton("Comment", vm.AddCommentCommand, "Highlight an area and add a comment (Ctrl+Alt+F12)"));
-        panel.Children.Add(PillButton("Shot", vm.CaptureNowCommand, "Add a step with a screenshot now (Ctrl+Alt+F8)"));
-        panel.Children.Add(PillButton("Stop", vm.StopCommand, "Stop recording and review (Ctrl+Alt+F11)"));
-        var expand = PillButton("Expand", null, "Show the full recorder");
+        // The keys shown are the user's own global shortcuts (Settings > Recording), when those are switched on.
+        var keys = vm.GlobalHotkeysEnabled ? vm.GlobalShortcuts : null;
+        panel.Children.Add(PillButton("Pause", vm.PauseCommand, "Pause recording", keys?.Pause,
+            "Stop adding steps for a moment, for example while you type a password."));
+        panel.Children.Add(PillButton("Resume", vm.ResumeCommand, "Resume recording", keys?.StartOrResume,
+            "Carry on adding steps to the same recording."));
+        panel.Children.Add(PillButton("Comment", vm.AddCommentCommand, "Add a comment", keys?.Comment,
+            "Drag over part of the screen to highlight it, then type a note. The pill stays."));
+        panel.Children.Add(PillButton("Shot", vm.CaptureNowCommand, "Take a screenshot step", keys?.CaptureNow,
+            "Add a step with a screenshot of the screen as it is now, without clicking anything."));
+        panel.Children.Add(PillButton("Stop", vm.StopCommand, "Stop recording", keys?.Stop,
+            "Finish the recording and review the steps."));
+        var expand = PillButton("Expand", null, "Show the toolbar", null, "Swap the pill for the full ClickTrail toolbar.");
         expand.Click += (_, _) => ExpandRequested?.Invoke(this, EventArgs.Empty);
         panel.Children.Add(expand);
 
@@ -69,7 +76,7 @@ public sealed class PillWindow : Window
         };
     }
 
-    private static Button PillButton(string text, System.Windows.Input.ICommand? command, string tip)
+    private static Button PillButton(string text, System.Windows.Input.ICommand? command, string title, string? keys, string tip)
     {
         var b = new Button
         {
@@ -80,6 +87,8 @@ public sealed class PillWindow : Window
         // Commands that do not apply right now (Pause while paused...) are hidden rather than greyed, to stay small.
         if (command is not null)
             b.SetBinding(VisibilityProperty, new Binding(nameof(IsEnabled)) { Source = b, Converter = new BooleanToVisibilityConverter() });
+        ClickTrail.Presentation.Controls.Tip.SetTitle(b, title);
+        ClickTrail.Presentation.Controls.Tip.SetShortcut(b, keys);
         return b;
     }
 

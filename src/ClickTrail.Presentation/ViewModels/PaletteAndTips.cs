@@ -70,17 +70,17 @@ public static class Tour
     {
         new Page("Welcome to ClickTrail",
             "ClickTrail turns what you do on screen into a step-by-step guide with screenshots. Everything stays on this computer."),
-        new Page("1. Record",
+        new Page("Record",
             "Select Start Record (Alt+A) and do the task in any program. Each click and keyboard shortcut becomes a step. " +
             "Add Comment highlights an area and adds a note. From another program use Ctrl+Alt+F9 to F12, or make the recorder a small pill."),
-        new Page("2. Review and edit",
+        new Page("Review and edit",
             "After Stop Record you see every step. Edit the text, add notes, move, merge or split steps, and draw arrows, numbers and " +
             "close-ups on screenshots. Undo (Ctrl+Z) works for every text and order change."),
-        new Page("3. Hide private information",
-            "Privacy → Check for private information finds e-mail addresses, phone and card numbers, keys and your own words, in the texts " +
-            "and in the screenshots, and hides what you tick. It also runs before saving."),
-        new Page("4. Save and share",
-            "Save as Markdown, DOCX, PDF, a web page, text, JSON or a project to edit later. Copy puts the guide on the clipboard, and " +
-            "Copy for AI prepares it for an AI assistant. Press Ctrl+K any time to find a command."),
+        new Page("Hide private information",
+            "Tools → Check for private information finds e-mail addresses, phone and card numbers, keys and your own words, in the texts " +
+            "and in the screenshots, and hides what you tick. It also runs before you save, unless you turn that off in Settings."),
+        new Page("Save and share",
+            "Save as a PDF or DOCX document, a web page, Markdown, text, a video or a project to edit later. Copy puts the guide on the clipboard, and " +
+            "Copy for AI prepares it for an AI assistant. Press Ctrl+K any time to find a command, and F1 for the user guide."),
     };
 }

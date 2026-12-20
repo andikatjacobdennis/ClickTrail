@@ -31,7 +31,7 @@ narrated video, with a picture of every step. The [README](../README.md) shows w
 | Record a task | **Start Record** (Alt+A), do the task, **Stop Record** (Alt+O). From any program: Ctrl+Alt+F9 and Ctrl+Alt+F11. |
 | Add a comment while recording | **Add Comment** (Alt+C), drag over the area, type the comment. |
 | Change a step's words or add a note | In the review, **Edit...** next to the step. |
-| Hide a password, key or name | **Redact...** next to the step, drag over it, **Apply**. Or **Privacy → Check for private information** to find them all. |
+| Hide a password, key or name | **Redact...** next to the step, drag over it, **Apply**. Or **Tools → Check for private information** to find them all. |
 | Leave a step out | Untick the box next to its title. |
 | Save a guide | **Save**, then PDF, DOCX, web page, Markdown, plain text or a project. |
 | Make a video from the steps | **Save** → **Video made from the steps (\*.mp4)**. For narration and a presenter: **? → Settings... → Video → Tutorial**. See the [tutorial, part 4](TUTORIAL.md#part-4-turn-the-steps-into-a-video). |
@@ -555,7 +555,7 @@ hidden (`/gui 0`) recording is saved with `/stop /output`, ClickTrail exits, as 
 
 ## Automatic privacy checks (offline)
 
-**Privacy → Check for private information** scans the step texts and, using the text recognition built into Windows,
+**Tools → Check for private information** scans the step texts and, using the text recognition built into Windows,
 the words in every screenshot. It reports e-mail addresses, phone numbers, IPv4/IPv6 addresses, GUIDs, bank account
 numbers (mod-97 checked) and card numbers (Luhn checked), API keys and personal access tokens, JWTs, connection-string
 passwords, signed URLs, and your own words or `/patterns/`. Each finding shows a masked hint only; ticked findings

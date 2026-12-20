@@ -68,7 +68,7 @@ shared. Hide it:
 undone, so ClickTrail asks first. **Pixelate** and **Blur** are there too, but they hide less well. Do the same on
 each step that shows the key.
 
-> **Tip:** **Privacy → Check for private information** looks for email addresses, phone and card numbers, keys and
+> **Tip:** **Tools → Check for private information** looks for email addresses, phone and card numbers, keys and
 > words you choose, in the texts and in the screenshots. You tick what to hide and it hides them all at once.
 > Everything runs on your computer.
 

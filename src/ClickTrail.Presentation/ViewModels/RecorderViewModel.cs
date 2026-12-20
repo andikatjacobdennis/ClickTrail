@@ -263,7 +263,7 @@ public sealed class RecorderViewModel : BindableBase
         NewRecordingCommand = new DelegateCommand(() => _ = NewRecordingAsync(), () => !_busy && State == RecorderState.Review);
         SaveCommand = new DelegateCommand(() => _ = SaveAsync(), () => CanFire(RecorderTrigger.BeginExport));
         SettingsCommand = new DelegateCommand(ShowSettings, () => !_busy && State is RecorderState.Idle or RecorderState.Review);
-        HelpCommand = new DelegateCommand(() => _shell.OpenHelp());
+        HelpCommand = new DelegateCommand(OpenHelp);
         AboutCommand = new DelegateCommand(() => _dialogs.ShowDialog(DialogNames.About, new DialogParameters(), _ => { }));
         ShortcutsCommand = new DelegateCommand(() => _dialogs.ShowDialog(DialogNames.Shortcuts, new DialogParameters(), _ => { }));
         // Typed as object: the review list recycles item containers, so during a container swap the bound
@@ -319,7 +319,7 @@ public sealed class RecorderViewModel : BindableBase
         DiagnosticsCommand = new DelegateCommand(() => SaveDiagnostics(), () => !_busy);
         StatisticsCommand = new DelegateCommand(ShowStatistics, () => State == RecorderState.Review && _recording.Session is not null);
         CompareCommand = new DelegateCommand(() => _ = CompareWithAsync(null), () => State == RecorderState.Review && _recording.Session is not null);
-        EmailCommand = new DelegateCommand(() => Email(), () => State == RecorderState.Review && _recording.Session is not null);
+        EmailCommand = new DelegateCommand(() => _ = EmailAsync(), () => State == RecorderState.Review && _recording.Session is not null && !_mailOpen);
         SaveScreenVideoCommand = new DelegateCommand(() => _ = SaveScreenVideoAsync(), () => CanEdit && HasScreenVideo);
         WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
@@ -383,11 +383,26 @@ public sealed class RecorderViewModel : BindableBase
         _ => "Start Record",
     };
 
+    /// <summary>The main button's tooltip: title, keys and what it does.</summary>
+    public string PrimaryTipTitle => PrimaryAction switch
+    {
+        PrimaryAction.Pause => "Pause recording",
+        PrimaryAction.Resume => "Resume recording",
+        _ => "Start recording",
+    };
+
+    public string PrimaryShortcut => PrimaryAction switch
+    {
+        PrimaryAction.Pause => "Alt+U",
+        PrimaryAction.Resume => "Alt+S",
+        _ => "Alt+A",
+    };
+
     public string PrimaryToolTip => PrimaryAction switch
     {
-        PrimaryAction.Pause => "Pause Record (Alt+U)",
-        PrimaryAction.Resume => "Resume Record (Alt+S)",
-        _ => "Start Record (Alt+A)",
+        PrimaryAction.Pause => "Stop adding steps for a moment, for example while you type a password. Resume carries on in the same recording.",
+        PrimaryAction.Resume => "Carry on adding steps to the same recording.",
+        _ => "Each click becomes a step with a screenshot. Select Stop Record when you are done to review the steps.",
     };
 
     public int RecordedStepCount
@@ -547,11 +562,24 @@ public sealed class RecorderViewModel : BindableBase
         return report;
     }
 
-    /// <summary>Opens a new e-mail with the saved file attached (the user sends it from their mail program).</summary>
-    public bool Email()
+    /// <summary>Help (F1): the user guide in the web browser, or a clear message when it cannot be opened.</summary>
+    private void OpenHelp()
+    {
+        if (_shell.OpenHelp()) return;
+        _messages.ShowError("The user guide could not be opened. It is the file Help\\ClickTrailHelp.html in the folder where " +
+                            "ClickTrail is installed; open it with your web browser. If the file is missing, repair or reinstall ClickTrail.");
+    }
+
+    private bool _mailOpen;
+
+    /// <summary>
+    /// Opens a new e-mail with the saved file attached (the user sends it from their mail program). ClickTrail keeps
+    /// working while the message is open; E-mail is greyed out until it is sent or closed.
+    /// </summary>
+    public async Task<bool> EmailAsync()
     {
         var session = _recording.Session;
-        if (session is null) return false;
+        if (session is null || _mailOpen) return false;
         if (_lastSavedPath is not { } path || !File.Exists(path) || path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
         {
             _messages.ShowInformation("Save the guide first as a single file (PDF, DOCX, web page, ZIP or project), then select E-mail to attach it.");
@@ -559,7 +587,17 @@ public sealed class RecorderViewModel : BindableBase
         }
         var body = session.DisplayTitle + " — " + session.Steps.Count + " steps, recorded " +
                    session.StartedAt.ToString("d", System.Globalization.CultureInfo.CurrentCulture) + ". The guide is attached.";
-        if (_shell.ComposeMail(session.DisplayTitle, body, path)) return true;
+        _mailOpen = true;
+        EmailCommand.RaiseCanExecuteChanged();
+        try
+        {
+            if (await _shell.ComposeMailAsync(session.DisplayTitle, body, path)) return true;
+        }
+        finally
+        {
+            _mailOpen = false;
+            EmailCommand.RaiseCanExecuteChanged();
+        }
         _messages.ShowError("No mail program is set up on this computer. The file is at:\n\n" + path);
         return false;
     }
@@ -849,6 +887,8 @@ public sealed class RecorderViewModel : BindableBase
         RaisePropertyChanged(nameof(StatusLine));
         RaisePropertyChanged(nameof(IsRecordingOrPaused));
         RaisePropertyChanged(nameof(PrimaryToolTip));
+        RaisePropertyChanged(nameof(PrimaryTipTitle));
+        RaisePropertyChanged(nameof(PrimaryShortcut));
         RaisePropertyChanged(nameof(HasUnsavedRecording));
         RaiseCommands();
     }
@@ -1290,6 +1330,17 @@ public sealed class RecorderViewModel : BindableBase
         var shown = query.Length == 0 ? _stepItems : _stepItems.Where(s => Matches(s.Step, query)).ToList();
         ReviewItems.Add(new ReviewHeaderViewModel(session, query.Length == 0 ? null : shown.Count));
         foreach (var s in shown) ReviewItems.Add(s);
+        MarkNeighbours(shown);
+    }
+
+    /// <summary>The first shown step has no Previous and the last no Next: those links are greyed out.</summary>
+    internal static void MarkNeighbours(IReadOnlyList<StepViewModel> shown)
+    {
+        for (int i = 0; i < shown.Count; i++)
+        {
+            shown[i].HasPrevious = i > 0;
+            shown[i].HasNext = i < shown.Count - 1;
+        }
     }
 
     /// <summary>Every step's item for the review shown, filtered or not.</summary>
@@ -1314,6 +1365,7 @@ public sealed class RecorderViewModel : BindableBase
             ReviewItems.Insert(i++, s);
         }
         while (ReviewItems.Count > i) ReviewItems.RemoveAt(ReviewItems.Count - 1);
+        MarkNeighbours(shown);
     }
 
     internal static bool Matches(RecordedStep s, string query)

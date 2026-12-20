@@ -114,6 +114,7 @@ public sealed class TourWindow : Window
         SetResourceReference(BackgroundProperty, "DialogBackgroundBrush");
         SetResourceReference(FontFamilyProperty, "UiFontFamily");
         SetResourceReference(FontSizeProperty, "UiFontSize");
+        _back.ToolTip = "Go back to the previous page.";
         _back.Click += (_, _) => Show(_page - 1);
         _next.Click += (_, _) => { if (_page == _pages.Count - 1) Close(); else Show(_page + 1); };
         var buttons = new DockPanel { LastChildFill = false };
@@ -143,9 +144,16 @@ public sealed class TourWindow : Window
         _page = Math.Clamp(page, 0, _pages.Count - 1);
         _title.Text = _pages[_page].Title;
         _text.Text = _pages[_page].Text;
-        _count.Text = _pages.Count == 1 ? "" : $"{_page + 1} of {_pages.Count}";
+        _count.Text = Progress(_page, _pages.Count);
         _back.Visibility = _pages.Count == 1 ? Visibility.Collapsed : Visibility.Visible;
         _back.IsEnabled = _page > 0;
         _next.Content = _page == _pages.Count - 1 ? "_Done" : "_Next";
+        _next.ToolTip = _page == _pages.Count - 1
+            ? "Close the tour and start using ClickTrail. Open it again any time from Help."
+            : "Go to the next page. Press Esc to close the tour at any time; open it again from Help.";
     }
+
+    /// <summary>"●●○○○   Page 2 of 5": where you are, as dots and in words. Nothing for a single page.</summary>
+    internal static string Progress(int page, int count) =>
+        count <= 1 ? "" : new string('\u25CF', page + 1) + new string('\u25CB', count - page - 1) + $"   Page {page + 1} of {count}";
 }

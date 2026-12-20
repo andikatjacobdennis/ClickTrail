@@ -160,7 +160,9 @@ internal sealed class FakeEditor : ClickTrail.Core.Editing.ISessionEditor
 
 internal sealed class NullShell : IShellService
 {
-    public void OpenHelp() { }
+    public bool OpenHelp() { HelpOpened++; return HelpWorks; }
+    public int HelpOpened { get; private set; }
+    public bool HelpWorks { get; set; } = true;
     public List<string> Opened { get; } = new();
     public List<string> Revealed { get; } = new();
     public void OpenFile(string path) => Opened.Add(path);
@@ -168,7 +170,13 @@ internal sealed class NullShell : IShellService
     public List<(string Program, string Arguments)> Runs { get; } = new();
     public List<(string Subject, string Attachment)> Mails { get; } = new();
     public bool Run(string program, string arguments) { Runs.Add((program, arguments)); return true; }
-    public bool ComposeMail(string subject, string body, string attachment) { Mails.Add((subject, attachment)); return true; }
+    /// <summary>Set to keep the message "open" until the test completes it.</summary>
+    public TaskCompletionSource<bool>? MailWindow { get; set; }
+    public Task<bool> ComposeMailAsync(string subject, string body, string attachment)
+    {
+        Mails.Add((subject, attachment));
+        return MailWindow?.Task ?? Task.FromResult(true);
+    }
 }
 
 public class RecorderViewModelTests

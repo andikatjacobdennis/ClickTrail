@@ -495,7 +495,12 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
         {
             if (!_closed) _messages.ShowInformation("The download was stopped. Nothing was kept.");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or InvalidDataException)
+        catch (System.Net.Http.HttpRequestException)
+        {
+            // Almost always no connection (or a proxy in the way): say what to do, not the socket error.
+            if (!_closed) _messages.ShowError("The natural voices could not be downloaded. Check that this computer is connected to the internet, then select Download again.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             if (!_closed) _messages.ShowError("The natural voices could not be downloaded: " + ex.Message);
         }
@@ -802,26 +807,79 @@ public sealed class SettingsViewModel : BindableBase, IDialogAware
     }
 }
 
+/// <summary>The project's web pages, opened from About (and only on request).</summary>
+public static class ProjectLinks
+{
+    public const string Home = "https://github.com/andikatjacobdennis/ClickTrail";
+    public const string Problems = Home + "/issues";
+    public const string Latest = Home + "/releases/latest";
+}
+
 public sealed class AboutViewModel : BindableBase, IDialogAware
 {
-    public AboutViewModel()
+    private readonly IShellService _shell;
+    private readonly IClipboardService _clipboard;
+    private readonly IMessageService _messages;
+    private string _copyStatus = "";
+
+    public AboutViewModel(IShellService shell, IClipboardService clipboard, IMessageService messages)
     {
+        _shell = shell;
+        _clipboard = clipboard;
+        _messages = messages;
         OkCommand = new DelegateCommand(() => RequestClose?.Invoke(new DialogResult(ButtonResult.OK)));
         var asm = Assembly.GetEntryAssembly() ?? typeof(AboutViewModel).Assembly;
-        Version = "Version " + (asm.GetName().Version?.ToString(3) ?? "1.0.0");
+        VersionNumber = asm.GetName().Version?.ToString(3) ?? "1.0.0";
+        Version = $"Version {VersionNumber} · {(Environment.Is64BitProcess ? "64-bit" : "32-bit")}";
+        // "Copyright (c) 2026 ClickTrail Project contributors" from the build, shown with the © sign.
+        var copyright = asm.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright;
+        Copyright = string.IsNullOrWhiteSpace(copyright)
+            ? "© ClickTrail Project contributors"
+            : copyright.Replace("Copyright (c)", "©", StringComparison.OrdinalIgnoreCase).Replace("Copyright", "©", StringComparison.OrdinalIgnoreCase);
+        OpenHelpCommand = new DelegateCommand(() => { if (!_shell.OpenHelp()) ShowCannotOpen("the user guide"); });
+        OpenLinkCommand = new DelegateCommand<string>(url =>
+        {
+            if (url is not (ProjectLinks.Home or ProjectLinks.Problems or ProjectLinks.Latest)) return;
+            if (!_shell.OpenWebPage(url)) ShowCannotOpen(url);
+        });
+        CopyVersionCommand = new DelegateCommand(() =>
+        {
+            CopyStatus = _clipboard.SetText(VersionInfo) ? "Copied." : "Could not copy. Try again.";
+        });
     }
 
     public string Title => "About ClickTrail";
     public event Action<IDialogResult>? RequestClose;
     public DelegateCommand OkCommand { get; }
+    public DelegateCommand OpenHelpCommand { get; }
+    public DelegateCommand<string> OpenLinkCommand { get; }
+    public DelegateCommand CopyVersionCommand { get; }
 
     public string ProductName => "ClickTrail";
+    public string VersionNumber { get; }
     public string Version { get; }
+    public string Copyright { get; }
+    public string Tagline => "Do a task on screen once. Get a step-by-step guide and a finished tutorial video.";
     public string Ownership =>
-        "ClickTrail turns what you do on screen into step-by-step guides. It is an independent project.";
+        "ClickTrail is an independent project. It is free, works offline and keeps your recordings on this computer.";
     public string Privacy =>
-        "Recordings stay on this computer. Typed text is not recorded, but screenshots show whatever was visible " +
-        "on the screen. Review recordings before sharing them.";
+        "Recordings stay on this computer and nothing is uploaded. ClickTrail never records the text you type, " +
+        "passwords or the clipboard. Screenshots show whatever is on the screen, so review a guide before you share it.";
+
+    public string HomeLink => ProjectLinks.Home;
+    public string ProblemsLink => ProjectLinks.Problems;
+    public string LatestLink => ProjectLinks.Latest;
+
+    /// <summary>What support needs to know, in a form that pastes into a message or a problem report.</summary>
+    public string VersionInfo =>
+        $"ClickTrail {VersionNumber} ({(Environment.Is64BitProcess ? "64-bit" : "32-bit")})\n" +
+        $"Windows {Environment.OSVersion.Version}\n";
+
+    /// <summary>"Copied." after Copy version information.</summary>
+    public string CopyStatus { get => _copyStatus; private set => SetProperty(ref _copyStatus, value); }
+
+    private void ShowCannotOpen(string what) =>
+        _messages.ShowError($"ClickTrail could not open {what}. Check that a web browser is set up on this computer.");
 
     public bool CanCloseDialog() => true;
     public void OnDialogClosed() { }
