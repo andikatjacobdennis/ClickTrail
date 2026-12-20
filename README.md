@@ -15,6 +15,7 @@
   <a href="#get-started-in-three-steps">Get started</a> ·
   <a href="#make-a-video-from-one-file">Make a video</a> ·
   <a href="#what-a-video-can-show">Gallery</a> ·
+  <a href="docs/TUTORIAL.md">Tutorial</a> ·
   <a href="docs/USER-GUIDE.md">User guide</a> ·
   <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
@@ -86,6 +87,9 @@ hide private parts with **Redact...**. Then **Save**. Every format is free, with
   <img src="docs/readme/review-light.png" width="100%"
        alt="The review: three recorded steps down the left; the first step's screenshot with the Profile item marked in green and the access key hidden with a black box.">
 </picture>
+
+**Next:** the [tutorial](docs/TUTORIAL.md) follows one task from recording to a PDF guide and a narrated video,
+with a picture of every step. It also shows how to make a video from a screenshot you already have.
 
 ## Make a video from one file
 
@@ -215,7 +219,9 @@ pwsh -File installer/build-installer.ps1
 
 ## Learn more
 
+* [Tutorial](docs/TUTORIAL.md): one task, step by step, from recording to a guide and a video.
 * [User guide](docs/USER-GUIDE.md): every feature in detail, from recording to playlists of videos.
+* [Samples](docs/sample/README.md): recordings and video files to open and try.
 * [Video format](docs/schema/clicktrail.video.v1.json): every scene kind, overlay and setting.
 * [How diagrams are laid out](docs/uml/layout.md): the layout methods, and the papers they come from.
 * [Architecture](docs/ARCHITECTURE.md), [Verification](docs/VERIFICATION.md),

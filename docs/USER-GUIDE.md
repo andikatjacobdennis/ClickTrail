@@ -1,14 +1,53 @@
 # ClickTrail user guide
 
-Everything ClickTrail does, in detail. New here? Start with the [README](../README.md): it shows what ClickTrail makes
-and gets you from installing to your first guide and first video in a few minutes.
+Everything ClickTrail does, in detail.
+
+**New here?** Follow the [tutorial](TUTORIAL.md): one real task, recorded once, shared as a PDF guide and as a
+narrated video, with a picture of every step. The [README](../README.md) shows what ClickTrail makes.
 
 > ClickTrail is an independent project. It does not launch or embed any other program; all recording, capture and
 > export code is in this repository. The icon and all artwork are original.
 
+## Contents
+
+* [Common tasks](#common-tasks)
+* [Install](#install)
+* Guides: [Recording](#using-it) · [Click highlights](#click-highlights-added-feature) · [Appearance](#appearance) ·
+  [Editing before sharing](#editing-before-sharing)
+* Videos: [Videos made from the steps](#videos-made-from-the-steps) ·
+  [Tutorial videos and playlists](#professional-tutorial-videos-and-playlists)
+* [More ways in and out](#more-ways-in-and-out) · [Any application](#any-application) ·
+  [Fits into how you work](#fits-into-how-you-work) · [Easy to find, easy to set up](#easy-to-find-easy-to-set-up)
+* [Use with AI assistants](#use-with-ai-assistants) · [Command line](#command-line)
+* [For organisations and support](#for-organisations-and-support)
+* Privacy and safety: [Automatic privacy checks](#automatic-privacy-checks-offline) · [Reliability](#reliability) ·
+  [What is recorded](#what-is-recorded--privacy)
+* [For developers](#for-developers): build, run and test
+
+## Common tasks
+
+| I want to… | Do this |
+|---|---|
+| Record a task | **Start Record** (Alt+A), do the task, **Stop Record** (Alt+O). From any program: Ctrl+Alt+F9 and Ctrl+Alt+F11. |
+| Add a comment while recording | **Add Comment** (Alt+C), drag over the area, type the comment. |
+| Change a step's words or add a note | In the review, **Edit...** next to the step. |
+| Hide a password, key or name | **Redact...** next to the step, drag over it, **Apply**. Or **Privacy → Check for private information** to find them all. |
+| Leave a step out | Untick the box next to its title. |
+| Save a guide | **Save**, then PDF, DOCX, web page, Markdown, plain text or a project. |
+| Make a video from the steps | **Save** → **Video made from the steps (\*.mp4)**. For narration and a presenter: **? → Settings... → Video → Tutorial**. See the [tutorial, part 4](TUTORIAL.md#part-4-turn-the-steps-into-a-video). |
+| Change a video and make it again | Edit the `.video.json` saved beside it, then `ClickTrail video check` and `ClickTrail video render`. See the [tutorial, part 5](TUTORIAL.md#part-5-make-the-video-better). |
+| Make a video from screenshots I already have | An `image` scene with a pointer. See the [tutorial, part 6](TUTORIAL.md#part-6-make-a-video-from-a-screenshot-you-already-have). |
+| Make a video with code, diagrams or charts | Write one video file. See the [README](../README.md#make-a-video-from-one-file) and `ClickTrail video guide`. |
+| Make a vertical short | `ClickTrail video render my.video.json --out short.mp4 --preset short` |
+| Open an old recording | **Open** (Ctrl+O). Also opens recordings from the old step recorder that came with Windows. |
+| Get back a recording after a crash | Start ClickTrail again: it offers the unsaved recording. |
+| Let an AI assistant read my guides | Add ClickTrail's MCP server to the assistant. See [Use with AI assistants](#use-with-ai-assistants). |
+| Uninstall | **Settings › Apps** in Windows. Your recordings and settings are kept unless you tick the box to delete them. |
+
 ## Install
 
-Run `ClickTrail-Setup-<version>-x64.exe`. It installs ClickTrail for the current user (no administrator rights),
+Download the setup from the [latest release](https://github.com/andikatjacobdennis/ClickTrail/releases/latest) and run
+it. It installs ClickTrail for the current user (no administrator rights),
 adds it to the Start menu (and, if you like, the desktop), and lists it in **Settings › Apps › Installed apps**, where
 **Uninstall** removes it again. Updating is the same: run a newer setup; your settings and recordings are kept.
 ClickTrail brings its own runtime, so nothing else needs to be installed.
@@ -27,30 +66,8 @@ Exit codes: 0 success, 1 cancelled, 2 failed, 3 ClickTrail is running. Setup wri
 Uninstall removes only the files setup installed (listed in `install-manifest.txt`) and never touches your recordings
 unless you tick *Also delete my settings and unsaved recordings*.
 
-Build the setup yourself with:
-
-```bash
-pwsh -File installer/build-installer.ps1
-```
-
-## Build and run
-
-Requirements: Windows 10 1809+ or Windows 11 (x64), .NET SDK 10.0 (10.0.100 or later feature band; `global.json` rolls forward).
-
-```bash
-dotnet build ClickTrail.sln -c Release
-```
-
-```bash
-dotnet run --project src/ClickTrail.App -c Release
-```
-
-The executable is `src/ClickTrail.App/bin/Release/net10.0-windows10.0.19041.0/ClickTrail.exe`. No administrator
-rights are needed. A self-contained build can be produced with:
-
-```bash
-dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o artifacts/publish
-```
+The setup is not signed yet, so Windows may say that it does not know the publisher: choose **More info**, then
+**Run anyway**. To build it yourself, see [For developers](#for-developers).
 
 ## Using it
 
@@ -152,6 +169,8 @@ If ClickTrail closes unexpectedly, the next start offers to recover the unsaved 
 
 ## Videos made from the steps
 
+Step by step, with pictures: [tutorial, parts 4 and 5](TUTORIAL.md#part-4-turn-the-steps-into-a-video).
+
 Save as **Video made from the steps (\*.mp4)** or **Animated GIF** (also `ClickTrail export … --format mp4|gif`).
 Each step is shown for a few seconds; the camera eases in towards the click and back out, a ripple marks the click,
 the step title appears in a bar along the bottom, keyboard shortcuts appear as a badge, and steps cross-fade. Notes
@@ -177,7 +196,9 @@ is downloaded once (about 330 MB, Settings → Video → Download) and then spea
 ## Professional tutorial videos and playlists
 
 ClickTrail can make finished tutorial videos ready for any video site — from a recording, from scratch, or a whole playlist —
-and any AI assistant can write them for it.
+and any AI assistant can write them for it. To start, follow the [tutorial](TUTORIAL.md) (a video from a recording,
+and from a screenshot) and the [README](../README.md#make-a-video-from-one-file) (a video from one file); this
+section lists everything a video can do.
 
 * **Tutorial style** (Settings → Video → *Tutorial*): a presenter's video drafted from the recording — a title card,
   the screen framed on a background with rounded corners and a shadow, the pointer gliding to each click, a ripple
@@ -557,7 +578,34 @@ Details: [docs/ARCHITECTURE.md](ARCHITECTURE.md#fault-tolerance-and-resource-pre
 * Windows security boundaries are respected: windows running as administrator, UAC prompts and the lock
   screen cannot be observed or captured; such steps are missing or shown without a screenshot, with the reason.
 
-## Tests
+## For developers
+
+### Build and run
+
+Requirements: Windows 10 1809+ or Windows 11 (x64), .NET SDK 10.0 (10.0.100 or later feature band; `global.json` rolls forward).
+
+```bash
+dotnet build ClickTrail.sln -c Release
+```
+
+```bash
+dotnet run --project src/ClickTrail.App -c Release
+```
+
+The executable is `src/ClickTrail.App/bin/Release/net10.0-windows10.0.19041.0/ClickTrail.exe`. No administrator
+rights are needed. A self-contained build can be produced with:
+
+```bash
+dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o artifacts/publish
+```
+
+The setup, written to `artifacts/installer`:
+
+```bash
+pwsh -File installer/build-installer.ps1
+```
+
+### Tests
 
 ```bash
 dotnet test tests/ClickTrail.Tests
@@ -572,8 +620,10 @@ ran on 2026-11-27 (1 monitor, 1920×1080 at 100%), when **17/17** passed. The en
 real mouse and keyboard) last completed before the rename to ClickTrail. Details and the
 checks that remain pending are in [docs/VERIFICATION.md](VERIFICATION.md).
 
-## Documentation
+### Documentation
 
+* [docs/TUTORIAL.md](TUTORIAL.md) — one task from recording to a guide and a video, with pictures
+* [docs/POLICY.md](POLICY.md) — rules administrators can set for everyone
 * [docs/ARCHITECTURE.md](ARCHITECTURE.md) — layers, recording pipeline, state machine, coordinate spaces, persistence
 * [docs/VERIFICATION.md](VERIFICATION.md) — test results, manual checklist, known limitations
 * [docs/DEPENDENCIES.md](DEPENDENCIES.md) — pinned packages and licences

@@ -1,5 +1,7 @@
 # Verification
 
+For developers and testers: what was tested, when, and on what computer; newest first. Using ClickTrail? Start with the [tutorial](TUTORIAL.md) and the [user guide](USER-GUIDE.md).
+
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401, **one monitor**
 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 

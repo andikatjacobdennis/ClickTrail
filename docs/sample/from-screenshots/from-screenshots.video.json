@@ -1,0 +1,18 @@
+{
+  "title": "Change your email address",
+  "voice": { "name": "Heart (natural, American, female)" },
+  "scenes": [
+    { "kind": "card", "role": "intro", "title": "Change your *email* address", "subtitle": "Team Tasks help",
+      "narration": "Change your email address in three clicks." },
+    { "kind": "image", "image": "settings-window.png", "caption": "Profile, Email, Save",
+      "narration": "Open your Profile. Click the Email box and type the new address. Then click Save.",
+      "overlays": [
+        { "type": "pointer", "x": 800, "y": 600, "toX": 180, "toY": 112, "click": "left", "at": { "word": "Profile" } },
+        { "type": "pointer", "toX": 810, "toY": 416, "click": "left", "at": { "word": "Email" } },
+        { "type": "text", "text": "Type the new address here.", "place": "top", "at": { "word": "type" } },
+        { "type": "pointer", "toX": 1110, "toY": 800, "click": "left", "at": { "word": "Save" } }
+      ] },
+    { "kind": "card", "role": "outro", "title": "That's it!", "subtitle": "Change your email address",
+      "narration": "That is all." }
+  ]
+}

@@ -1,5 +1,7 @@
 # Architecture
 
+For developers: how ClickTrail is built, from recording to saving. Using ClickTrail? Start with the [tutorial](TUTORIAL.md) and the [user guide](USER-GUIDE.md).
+
 ## Projects
 
 | Project | Target | Responsibility |

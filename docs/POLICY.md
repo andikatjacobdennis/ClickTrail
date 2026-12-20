@@ -1,5 +1,15 @@
 # Organisation policy
 
+For IT administrators. People who use ClickTrail do not need this page: see the [tutorial](TUTORIAL.md) and the
+[user guide](USER-GUIDE.md).
+
+To install ClickTrail for many people, run the setup silently. Exit codes and the uninstaller are in the
+[user guide](USER-GUIDE.md#install).
+
+```
+ClickTrail-Setup-2.0.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+```
+
 Administrators can set rules for everyone by writing registry values under
 
 ```
@@ -15,7 +25,7 @@ Values that are missing, of the wrong type or out of range are ignored.
 | `CheckBeforeSaving` | DWORD 0/1 | Always (1) or never (0) run the privacy check before saving. |
 | `HidePasswordFields` | DWORD 0/1 | Black out clicked password fields while recording. |
 | `CustomTerms` | MULTI_SZ, or REG_SZ separated by `;` | Words or `/patterns/` always looked for, added to the user's own list. |
-| `AllowedFormats` | REG_SZ, e.g. `pdf;md;docx` | Save types allowed (names: `mht`, `md`, `mdzip`, `docx`, `pdf`, `html`, `htmlzip`, `txt`, `json`, `ctrail`). Applies to Save, `/stop /output` and `ClickTrail export`. |
+| `AllowedFormats` | REG_SZ, e.g. `pdf;md;docx` | Save types allowed (names: `mht`, `md`, `mdzip`, `docx`, `pdf`, `html`, `htmlzip`, `txt`, `json`, `ctrail`, `mp4`, `gif`, `wav`). Applies to Save, `/stop /output` and `ClickTrail export`. |
 | `DisableAiFeatures` | DWORD 0/1 | Turns off Copy for AI and `ClickTrail mcp`. |
 | `GlobalHotkeys` | DWORD 0/1 | Global shortcuts on or off. |
 | `MaxScreenshots` | DWORD 1–999 | At most this many screenshots kept per recording. |

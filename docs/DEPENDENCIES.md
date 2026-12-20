@@ -1,5 +1,7 @@
 # Dependencies
 
+For developers: the packages ClickTrail is built with, and their licences. Using ClickTrail? Start with the [tutorial](TUTORIAL.md) and the [user guide](USER-GUIDE.md).
+
 All versions are pinned centrally in `Directory.Packages.props`. The SDK is pinned by `global.json`
 (10.0.100, `latestFeature` roll-forward; built and tested with 10.0.401).
 
