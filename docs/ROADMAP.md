@@ -30,8 +30,8 @@ Step names come from the richest source each application offers, falling back au
 | ERP desktop clients | UI Automation / the client's own accessibility interface | ⬜ (#104) |
 | Remote and virtual desktop sessions, mainframe terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (the OCR built into Windows), labelled "read from screen" | ✅ (#105) |
 
-Status: ✅ done · 🔨 in progress · ⬜ planned. Features are built in tested batches; each batch ends with the
-unit tests green and the app checked on screen.
+Status: ✅ done · 🔨 in progress · 🟡 partly done · ⬜ planned. Features are built in tested batches; each batch ends
+with the unit tests green and the app checked on screen.
 
 ## Why users would switch (positioning, from the Nov 2026 market scan)
 
@@ -142,18 +142,23 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 64. ✅ Export MP4 and animated GIF (with GIF size optimisation) — WebM ⬜
 65. ✅ Steps become video chapters (WebVTT, video-site chapter timestamps) — chapter markers inside the MP4 ⬜
 66. ✅ One recording → video + matching Markdown guide (chapters at each step)
-67. ⬜ Auto-zoom to the clicked element's bounds (UI Automation), smooth pan
+67. 🟡 Auto-zoom to the clicked element's bounds (UI Automation), smooth pan — step-made videos zoom in on the click
+     point, easing in and out; the element's bounds are recorded but not yet used
 68. ✅ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
-69. ⬜ Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`)
+69. 🟡 Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`) — the keys overlay
+     shows a command's name when the author writes it (624); a built-in list of names is not yet
 70. ✅ Click ripples rendered into the video (optional) — cursor highlight ⬜
-71. ⬜ Cursor smoothing
-72. ⬜ Microphone narration
+71. 🟡 Cursor smoothing — the pointer drawn in composed and step-made videos moves on smooth, human curves (123); the
+     screen video keeps the real pointer as it moved
+72. 🟡 Microphone narration — your own narration files can be used for a scene or a sentence (181); recording from the
+     microphone in the app is not yet
 73. ⬜ System audio
 74. ⬜ Webcam bubble (position, size, shape)
 75. ✅ Captions (SRT/VTT) from step text — speech-to-text of narration ⬜
 76. ⬜ Trim start/end and cut sections
 77. ⬜ Speed up long typing / idle stretches automatically
-78. ⬜ Re-take one step and splice it into the video and guide
+78. 🟡 Re-take one step and splice it into the video and guide — a step's screenshot can be retaken (18), and the guide
+     and step-made videos use the new one; re-recording the action into the screen video is not yet
 79. ✅ Pause/resume without gaps in the final video
 80. ⬜ Redaction applied to video frames too (same OCR/secret rules)
 81. ⬜ Opt-in terminal/editor code capture into fenced code blocks (UIA TextPattern), clearly flagged
@@ -223,8 +228,11 @@ connects an AI tool themselves.
 Gathered from the current feature set of the market-leading commercial screen recorder/editor; everything here runs
 locally and free. Items already listed in Batch 6 are not repeated.
 
-121. ⬜ Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards
-122. ⬜ Replace, enlarge or hide the cursor after recording
+121. 🟡 Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards — each
+     click point and each drag's timed path are kept as data and drawn again in step-made videos; the pointer's whole
+     path and shape are not yet
+122. 🟡 Replace, enlarge or hide the cursor after recording — in compositions the drawn pointer can be an arrow, cross,
+     pen or beam, and shows only where asked; a size, and changes in the recorded screen video, are not yet
 123. ✅ Smooth cursor path between clicks: a person's hand in composed videos (gently curved reaches at a person's pace, a settle and a press, carried on from scene to scene, the screen changing as the click lands) and recorded drag paths drawn again with their rhythm
 124. 🔨 Spotlight on any region (composed videos) — magnifier lens ⬜
 125. ✅ Optional click sound (made in the app, timed to each click ripple)
@@ -236,7 +244,8 @@ locally and free. Items already listed in Batch 6 are not repeated.
 130. ✅ Transitions between steps: fade, cut, slide, zoom and wipe, with a chosen length
 131. ⬜ Edit the video by editing its transcript (delete words to cut)
 132. ⬜ Remove filler words and long pauses
-133. ⬜ Noise removal for narration (on-device)
+133. 🟡 Noise removal for narration (on-device) — `voice.gate` turns the background down by 18 dB in the pauses of your
+     own recordings; noise under the speech is not yet removed
 134. ✅ Loudness normalisation, levelling (every narration brought to the same level) and music ducked under the voice
 135. ✅ Narration generated from step text (on-device text-to-speech, choice of voice, shortcut names spoken)
 136. ✅ Animated word-by-word captions: a few words at a time, the word being said lit up, timed to the voice itself (its pauses found in the sound), lines never ending on "the" or "to"; the subtitles file follows the same timing
@@ -253,7 +262,9 @@ locally and free. Items already listed in Batch 6 are not repeated.
 147. ✅ Watermark or logo overlay (any corner)
 148. 🔨 Batch rendering of whole playlists — a queue for any exports ⬜
 149. ✅ Audio-only export (the narration and click sound track as WAV)
-150. ⬜ Replace one step's image while keeping its edits; open a screenshot in another image editor
+150. 🟡 Replace one step's image while keeping its edits; open a screenshot in another image editor — a screenshot can
+     be replaced from a file or the clipboard, or retaken, but its edits are not kept; opening it in another image
+     editor is not yet
 151. ⬜ Import existing videos to add captions, chapters and effects
 152. ✅ PDF with embedded fonts for all scripts (subset, searchable) — shaping for Arabic, Hebrew and Indic scripts ⬜
 
@@ -316,7 +327,8 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 186. ⬜ Keyframes for any overlay property (position, size, opacity, rotation) with easing curves
 187. ⬜ Curved motion paths for overlays
 188. ⬜ Adjustment layers: a look, blur or zoom applied to everything beneath for a stretch of time
-189. ⬜ Nested scenes: a group of scenes reused in several videos as one block
+189. 🟡 Nested scenes: a group of scenes reused in several videos as one block — `video compile` joins chapters or runs
+     of scenes from other compositions into one video; a block among a composition's own scenes is not yet
 190. ⬜ Shape masks with soft edges, and mattes
 191. ⬜ Overlay blend modes (screen, multiply, overlay) and opacity
 192. ⬜ Version history of a composition, with a side-by-side compare
@@ -333,17 +345,20 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 200. ⬜ 3D tilt of the screen (the floating-screen look) with a depth shadow
 201. ⬜ Depth on cards: layers that move at different speeds
 202. ⬜ Frosted-glass panels behind text
-203. ⬜ Code change scenes: added and removed lines animate in green and red between two versions
-204. ⬜ Terminal scenes: commands typed, output appearing line by line
-205. ⬜ Animated charts built from data: bars grow, lines draw
+203. ✅ Code change scenes: added and removed lines animate in green and red between two versions — built as 273, with
+     orange and blue instead of red and green
+204. ✅ Terminal scenes: commands typed, output appearing line by line — built as 269
+205. ✅ Animated charts built from data: bars grow, lines draw — built as the chart scenes (405, 591–597)
 206. ⬜ Counters that count up to a number
 207. ⬜ Animated step badges (1, 2, 3) placed on the screen
 208. ⬜ Motion tracking: a label or blur follows a moving element on the screen
 
 ### Text and titles
 
-209. ⬜ Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal
-210. ⬜ Arrows and underlines that draw themselves
+209. 🟡 Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal — card titles rise, zoom,
+     wipe, type letter by letter or come in word by word; blur in, bounce and presets for other text are not yet
+210. 🟡 Arrows and underlines that draw themselves — arrow overlays grow from tail to tip; underlines that draw
+     themselves are not yet
 211. ⬜ Your own font files in a template
 212. 🟡 Keyword emphasis: words marked in a title are drawn as the accent or highlighted (275); marks in the
      spoken script are not yet shown on screen
@@ -381,7 +396,8 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 238. ✅ Effects panned left and right with the pointer's position ("voice.panEffects"; the sound track becomes stereo)
 239. ✅ Loudness meter (loudness and true peak) for each section (name.loudness.txt beside every video, per chapter)
 240. ✅ Separate sound files: voice, music and effects each as its own WAV ("voice.stems")
-241. ⬜ Voice marks in the script: stress a word, slower, softer, pause lengths
+241. 🟡 Voice marks in the script: stress a word, slower, softer, pause lengths — `[pause]` marks, several adding up to
+     a longer pause; stress, slower and softer are not yet
 
 ### Colour and finish
 
@@ -504,7 +520,8 @@ Found in a trial lesson and fixed:
 279. ⬜ Chips that pop in one by one with a small overshoot, timed to the words that name them
 280. ⬜ Hit-stops: a short hold on a strong moment, at most a few in a video and far apart
 281. ⬜ Number tiles and corner badges for steps and counts
-282. ⬜ Dots that flow along a diagram's arrows while it is explained
+282. ✅ Dots that flow along a diagram's arrows while it is explained — built as 397: a dot for each message, in order or
+     when its words are said
 283. ⬜ A soft glow around highlighted lines of code
 284. ⬜ Cutting on the beat, made exact: the beat found from the low drum alone, a grid fitted to it, the fit checked
      against numbers before it is used, and the finished sound checked again after the render
@@ -531,12 +548,17 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 294. ⬜ Typing with a human touch: a planned slip, a short pause and a backspace (off by default)
 295. ⬜ An output panel under the code that fills as the lines that print are run
 296. ⬜ A word of code (a name, a value) is underlined when the narration names it
-297. ⬜ Arrays and lists drawn as numbered boxes; swaps, inserts and removals move (for sorting and searching)
-298. ⬜ Trees and linked lists drawn from data, placed automatically; visiting a node lights it
-299. ⬜ Flowcharts from a short outline (start, steps, choices, loops), laid out automatically and drawn step by step
-300. ⬜ Sequence diagrams from text: lifelines and messages drawn one at a time with the narration
-301. ⬜ Table scenes: rows that arrive one at a time, a sort that moves rows to their places, marked cells
-302. ⬜ Growth charts for running time (n, n log n, n²) drawn as the narration compares them
+297. ✅ Arrays and lists drawn as numbered boxes; swaps, inserts and removals move (for sorting and searching) — built as
+     408, 409 and 415
+298. ✅ Trees and linked lists drawn from data, placed automatically; visiting a node lights it — built as 404 and 409; a
+     tree is a search tree made from its items, and a tree of any other shape is drawn as a graph
+299. ✅ Flowcharts from a short outline (start, steps, choices, loops), laid out automatically and drawn step by step —
+     built as 391; the outline is written as lines such as `Paid? -> Ship: yes`
+300. ✅ Sequence diagrams from text: lifelines and messages drawn one at a time with the narration — built as 389
+301. 🟡 Table scenes: rows that arrive one at a time, a sort that moves rows to their places, marked cells — a table's
+     cells are marked and filled one at a time (414); rows that arrive whole and a sort that moves rows are not yet
+302. ✅ Growth charts for running time (n, n log n, n²) drawn as the narration compares them — built as 406: curves such
+     as `n log2(n)` drawn one for each sentence
 
 ### Teaching and practice
 
@@ -572,26 +594,37 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 321. ⬜ Chapter cards with a large number and the place in the video (3 of 7)
 322. ⬜ A corner ring that fills as the video plays, with the chapter's name
 323. ⬜ Highlight boxes that move and reshape from one place to the next instead of fading out and in
-324. ⬜ Camera moves between points of interest along a gentle curve, easing at both ends
+324. 🟡 Camera moves between points of interest along a gentle curve, easing at both ends — zooms and code focus ease at
+     both ends; the path between points is straight, not yet curved
 325. ⬜ Depth in a push-in: the backdrop, cards and text move at slightly different speeds
 326. ⬜ One light for the whole video: every window, card and label casts its shadow the same way
-327. ⬜ Shape wipes: a circle or a bar in the accent colour carries one scene into the next
+327. 🟡 Shape wipes: a circle or a bar in the accent colour carries one scene into the next — the `wipe` transition is a
+     bar in the accent colour; the circle is not yet
 328. ⬜ A short burst of sparkles or a tick when a program runs right (rare, and off by default)
-329. ⬜ Style presets for a whole video (calm, lively, plain): easings, transitions, backdrop and sound cues together
+329. 🟡 Style presets for a whole video (calm, lively, plain): easings, transitions, backdrop and sound cues together —
+     the built-in templates set the backdrop, card animation, transition, caption style and sound effects together;
+     presets named calm, lively and plain, and easings (278), are not yet
 330. ⬜ The accent colour taken from the brand logo, checked for contrast
 
 ### Sound
 
 331. ⬜ Code read the way people say it ("x equals x plus one", "i less than ten"), with rules for each language
 332. ⬜ Words the voice may say wrong (names in code, short forms) listed before rendering, each with a way to set it
-333. ⬜ Sound for each kind of movement: a soft whoosh for a camera move, a pop for a chip, a tick for a step
-334. ⬜ Music that changes with the chapter (calm for ideas, lighter for practice), crossfaded at the change
+333. 🟡 Sound for each kind of movement: a soft whoosh for a camera move, a pop for a chip, a tick for a step — a whoosh
+     with slide, zoom and wipe transitions, and a pop when a call-out or picture appears; a whoosh for camera moves
+     inside a scene and a tick for each step are not yet
+334. 🟡 Music that changes with the chapter (calm for ideas, lighter for practice), crossfaded at the change — each
+     scene's music can change, crossfaded; music set by chapter and chosen by the kind of chapter is not yet
 335. ⬜ The voice slows a little on lines of code and returns to its pace for plain talk (within set limits)
-336. ⬜ Room tone under the narration, so silences never drop to dead quiet
-337. ⬜ Loudness by chapter, with a warning when one chapter is much louder than the rest
+336. 🟡 Room tone under the narration, so silences never drop to dead quiet — with `voice.gate`, the pauses in your own
+     recordings get the room's own quiet sound; room tone under a computer voice is not yet
+337. ✅ Loudness by chapter, with a warning when one chapter is much louder than the rest — built as 239, with a note
+     when a chapter is 3 LU or more louder or quieter than the rest
 338. ⬜ Key sounds that follow the typing: space and enter sound different, fast typing sounds lighter
-339. ⬜ Music that ends on its own last beat with the video, not faded at a random point
-340. ⬜ The voice kept in the middle and the music and sounds to the sides, checked after mixing
+339. ✅ Music that ends on its own last beat with the video, not faded at a random point — built as 235
+340. 🟡 The voice kept in the middle and the music and sounds to the sides, checked after mixing — the voice stays in
+     the middle and effects can go to either side (`voice.panEffects`); music to the sides and a check after mixing are
+     not yet
 
 ### Checks before rendering
 
@@ -621,29 +654,38 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 
 353. ⬜ A blog post from the video: headings from the chapters, code blocks, stills at the key moments, the glossary
 354. ⬜ Slides (PDF) of the cards, code and diagrams, one a scene, for a class
-355. ⬜ A sound-only version with chapter marks, for listening
+355. 🟡 A sound-only version with chapter marks, for listening — `--out name.wav` writes the sound alone; chapter marks
+     in it are not yet
 356. ⬜ A course page (HTML) for a playlist: each video's description, chapters, practice files and glossary
 357. ⬜ A comment ready to pin: chapters, practice files and a question for viewers
-358. ⬜ Short clips picked from the video (a reveal, a fix, a result), cut to vertical with captions
+358. 🟡 Short clips picked from the video (a reveal, a fix, a result), cut to vertical with captions — `--chapter`,
+     `--scenes` or `--from`/`--to` cut a vertical short with captions (250); picking the clips by itself is not yet
 359. ⬜ Title and description choices within the video sites' lengths, with the words people search for first
 360. ⬜ Title, description and chapters in other languages (on-device or with your own key)
-361. ⬜ End screens planned with the next video of the playlist, checked to sit clear of the content
+361. 🟡 End screens planned with the next video of the playlist, checked to sit clear of the content — a playlist's
+     closing card names the next video, and the end-screen card leaves room for the site's links; checking that they sit
+     clear of the content is not yet
 362. ⬜ What changed since the last render, scene by scene, for a re-upload note
 363. ⬜ A "what you need" list (tools, versions, files) for the description, from the composition
-364. ⬜ An upload checklist: thumbnail size, title length, chapters from 0:00, captions present, settings to set
+364. 🟡 An upload checklist: thumbnail size, title length, chapters from 0:00, captions present, settings to set —
+     `name.publish.txt` checks the title length, chapters from 0:00, the description and the end screen; thumbnail size,
+     captions present and the settings to set are not yet
 
 ### Speed and reliability
 
 365. ⬜ A render queue in the app: several videos in order, paused and resumed, and kept after a restart
-366. ⬜ Rendering at low priority so the computer stays usable, with a time it will finish
+366. 🟡 Rendering at low priority so the computer stays usable, with a time it will finish — render progress says how
+     long is left; rendering at low priority is not yet
 367. ⬜ The disk space a render needs, worked out first; a render stops cleanly before the disk is full
 368. ⬜ Drawing time for each scene in the render notes, so slow scenes are found
-369. ⬜ A hardware video encoder when the computer has one, compared with the software encoder for quality first
+369. 🟡 A hardware video encoder when the computer has one, compared with the software encoder for quality first — a
+     hardware encoder is used when there is one; comparing it with the software encoder for quality is not yet
 370. ⬜ Pieces shared between the videos of a playlist (the same opening and closing drawn once)
 371. ⬜ A broken picture or sound names its scene and file; the rest renders with a clear placeholder
 372. ⬜ Memory use kept flat on long videos, measured on a three-hour render
-373. ⬜ A check after rendering: the video is opened again and its length, sound and a frame a chapter compared with
-     the plan
+373. 🟡 A check after rendering: the video is opened again and its length, sound and a frame a chapter compared with
+     the plan — every video is read back and its frames and its picture and sound lengths checked (266); comparing a
+     frame from each chapter is not yet
 374. ⬜ A small review copy made beside the full video, for a quick look on a phone
 
 ### Writing videos in the app
@@ -651,14 +693,17 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 375. ⬜ Live preview: the composition file is watched and the preview updates when it is saved
 376. ⬜ A storyboard: one still a scene in a grid; drag to reorder, open a scene with a double-click
 377. ⬜ A scene gallery (code walk, quiz, recap, opening, closing, pause and try), added with one click
-378. ⬜ Script import: a plain text or Markdown script whose headings become chapters and scenes
+378. 🟡 Script import: a plain text or Markdown script whose headings become chapters and scenes — the assistant tool
+     `rough_cut` turns a script's headings into chapters and its paragraphs into scenes (178); importing a script in the
+     app is not yet
 379. ⬜ Check results in the app, with a click to go to the scene and time
 380. ⬜ Word timing: the narration's words on its sound wave; drag a word to move what happens with it
 381. ⬜ Find and replace across every scene's text and code
 382. ⬜ Notes for the author on each scene, never shown in the video
 383. ⬜ Copy, split and join scenes
 384. ⬜ Undo and redo for composition edits, with a history
-385. ⬜ Your own templates: save a video's look, voice and layout under a name
+385. 🟡 Your own templates: save a video's look, voice and layout under a name — `video template-save` keeps the canvas,
+     brand, transition and cards under a name; the voice, the colour look and saving in the app are not yet
 386. ⬜ A keyboard shortcut for every writing action, listed in the command palette
 
 ## Batch 15 — Diagrams, data structures and maths 🔨
@@ -732,10 +777,12 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 423. ✅ Colour-coded terms that keep their colour (and a mark, for viewers who see colour differently) through every step
      (each named part has its colour and its own underline: solid, dashed, dotted or double)
 424. ⬜ Formulae inside cards, captions, code comments and diagram labels, not only on their own
-425. ⬜ Big-O notation with its growth curves, and a table of operations and their costs
+425. 🟡 Big-O notation with its growth curves, and a table of operations and their costs — growth curves can be plotted
+     (406); typeset Big-O labels and a table of operations are not yet
 426. ⬜ Truth tables and logic gates built up row by row
 427. ⬜ Geometry: points, lines, angles, circles and polygons with their measures, constructions drawn by the pen
-428. ⬜ Automata: states and transitions, with an input read one symbol at a time and the current state lit
+428. 🟡 Automata: states and transitions, with an input read one symbol at a time and the current state lit — a state
+     diagram lights the current state as the words name it (390); an input read one symbol at a time is not yet
 429. ✅ Proofs: numbered statements with their reasons, each shown as it is said (`numbered`, each line's `note`)
 430. ⬜ Numbers and units written the viewer's way: digit grouping, the decimal mark, units spaced
 
@@ -743,8 +790,9 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 431. ⬜ A gallery of ready-made scenes to start from: class diagram, sequence, linked-list insert, sort walk-through,
      a worked formula
-432. ⬜ Checks before rendering: a formula that cannot be read, an arrow to a box that is not there, boxes that
-     overlap, labels too small for a phone
+432. 🟡 Checks before rendering: a formula that cannot be read, an arrow to a box that is not there, boxes that
+     overlap, labels too small for a phone — a formula that cannot be read and an arrow to a box that is not there are
+     reported, and text too small for a phone is found in the drawn frames (341); boxes that overlap are not yet
 433. ⬜ A diagram or formula saved as a sharp picture (SVG and PNG) for the description, slides or notes
 434. ⬜ Formulae and symbols said in plain words for the voice ("x squared over two"), which the author can change
 
@@ -758,22 +806,29 @@ composition asks for it.
 ### Software design and patterns
 
 435. ⬜ Design pattern scenes: the pattern's class diagram beside its code, each class lit as its code is shown
-436. ⬜ Refactoring before and after: the problem in the code marked, then the change made line by line, with the class
-     diagram changing with it
-437. ⬜ Principle cards: a design rule with a small broken example and its fixed version side by side
+436. 🟡 Refactoring before and after: the problem in the code marked, then the change made line by line, with the class
+     diagram changing with it — a code change is shown line by line (273) and the problem lines can be lit; the class
+     diagram changing beside it is not yet
+437. 🟡 Principle cards: a design rule with a small broken example and its fixed version side by side — a code scene's
+     `wrong` shows the broken and the fixed code side by side (312); the rule as a card's heading is not yet
 438. ⬜ Which class uses which, worked out from the code and drawn as arrows over it
 439. ⬜ Call flow: an arrow jumps from a call to the method it runs and back again, across files
 440. ⬜ Several files at once: tabs that switch, the file being talked about in front
-441. ⬜ Object life: objects appear when made and fade when nothing uses them, beside the code that makes them
+441. 🟡 Object life: objects appear when made and fade when nothing uses them, beside the code that makes them — in
+     memory scenes new objects pop in and objects taken away fade, beside the code (271); working out when nothing uses
+     an object is not yet
 442. ⬜ One call, two classes: the same call with another class behind it gives another result, side by side
-443. ⬜ Layers of an application (screens, logic, data) as bands, with a request going down and the answer coming up
+443. 🟡 Layers of an application (screens, logic, data) as bands, with a request going down and the answer coming up —
+     the layers scene draws a program's layers, and data on the move (397) sends a request down a row of boxes and the
+     answer back; the two together are not yet
 444. ⬜ How tightly classes depend on each other, drawn as thicker or thinner lines, before and after a change
 445. ⬜ Code review scenes: comments beside lines, answered one at a time
 446. ⬜ Test first: the failing test (red), the least code that passes (green), then the tidy-up, as three marked steps
 447. ⬜ Test results as a list that fills with ticks and crosses as the tests run
 448. ⬜ Which lines the tests ran, shown as a bar beside each line; lines never run are marked
 449. ⬜ An error travelling up the call stack, frame by frame, until something catches it
-450. ⬜ Pattern quiz: a problem told in words, three patterns to choose from, the answer with its reason
+450. ✅ Pattern quiz: a problem told in words, three patterns to choose from, the answer with its reason — with the quiz
+     card (303)
 
 ### Version control
 
@@ -781,10 +836,12 @@ composition asks for it.
 452. ⬜ Branch and merge: a new lane splits off, commits land on it, and it joins back
 453. ⬜ Rebase: commits lift off and land again, one by one, on the new base
 454. ⬜ The three places a change can be (working files, staged, committed) as boxes, files moving as commands run
-455. ⬜ Merge conflicts: both sides with their markers, then the result chosen
+455. 🟡 Merge conflicts: both sides with their markers, then the result chosen — by hand today: a code change (273) from
+     the file with its markers to the result; nothing tells the two sides apart yet
 456. ⬜ Local and remote copies side by side, push and pull moving commits across
 457. ⬜ Tags and "you are here" as labels that move along the graph
-458. ⬜ A file's history: the file at each commit, the lines that changed marked
+458. 🟡 A file's history: the file at each commit, the lines that changed marked — by hand today: a code change (273)
+     for each version; commit labels and reading a repository are not yet
 459. ⬜ Undoing: what each undo command changes, shown on the graph and the three places
 460. ⬜ Pull request scenes: the change, the comments, the checks, then the merge
 461. ⬜ Commit messages typed from a template, with a check of the first line's length
@@ -794,19 +851,25 @@ composition asks for it.
 
 ### Cloud, delivery pipelines and operations
 
-465. ⬜ Pipeline scenes: stages and jobs as boxes that light up as they run, with their times and results
+465. 🟡 Pipeline scenes: stages and jobs as boxes that light up as they run, with their times and results — a flow
+     diagram lights each stage as its name is said; times and results are not yet
 466. ⬜ The pipeline file beside the pipeline, each block lit as its stage runs
 467. ⬜ Releases going through environments (test, staging, live) as lanes, approvals as gates that open
 468. ⬜ Infrastructure written as code: the file on one side, each resource appearing on the other as its block is read
 469. ⬜ Containers: an image built layer by layer, then started as running boxes with their ports
 470. ⬜ Scaling: copies of a service added and taken away as the load on a small chart rises and falls
-471. ⬜ Logs that scroll with the lines that matter lit, and a filter typed to find them
-472. ⬜ Dashboards built from given numbers: tiles and charts, the value that matters called out
+471. 🟡 Logs that scroll with the lines that matter lit, and a filter typed to find them — terminal scenes scroll and
+     light the chosen lines (269); a filter that narrows the lines is not yet
+472. 🟡 Dashboards built from given numbers: tiles and charts, the value that matters called out — a chart from given
+     numbers calls out the value that matters; tiles and several charts on one screen are not yet
 473. ⬜ Alerts: a limit line on a chart, crossed, then the alert arriving
 474. ⬜ The running cost beside an architecture diagram, for cloud lessons
 475. ⬜ Secrets shown only by name, their values always as dots, in code, consoles and portals
-476. ⬜ One request followed through every service it touches, with the time spent at each
-477. ⬜ Recorded portal screens tidied: account names, ids and keys hidden automatically
+476. 🟡 One request followed through every service it touches, with the time spent at each — data on the move (397)
+     follows a request from box to box; the time spent at each is not yet
+477. 🟡 Recorded portal screens tidied: account names, ids and keys hidden automatically — the recorder's privacy check
+     finds keys, tokens, ids and e-mail addresses in screenshots and blacks them out after a review; account names, and
+     hiding without the review, are not yet
 478. ⬜ Long outputs of cloud commands folded to the lines that matter, with "… 40 lines" between
 479. ⬜ Health of each service as a dot that turns green or red as the story goes
 480. ⬜ Rolling back: a release goes out, the problem shows, and the earlier release comes back
@@ -825,21 +888,26 @@ composition asks for it.
 490. ⬜ Documents and key–value data as nested boxes, beside the same data as a table
 491. ⬜ Data files (comma-separated, JSON) opened as tables with each column's type
 492. ⬜ Cleaning data: before and after for each step, the cells it changed marked
-493. ⬜ A query explained clause by clause, each clause lit as it is said
+493. 🟡 A query explained clause by clause, each clause lit as it is said — code focus lights a line for each sentence,
+     so a query with one clause on each line works; nothing reads the clauses yet
 
 ### Networks, systems and running things at once
 
-494. ⬜ Messages moving between computers along a path, their headers opened up
+494. 🟡 Messages moving between computers along a path, their headers opened up — data on the move (397) carries a
+     message along a path of computers; opening its headers is not yet
 495. ⬜ The layers of a network message wrapping on the way down and unwrapping on the way up
-496. ⬜ Looking up a name: followed from server to server until the address comes back
-497. ⬜ Handshakes played step by step (connect, secure, ask, answer)
+496. ✅ Looking up a name: followed from server to server until the address comes back — with data on the move (397), the
+     servers written by hand
+497. ✅ Handshakes played step by step (connect, secure, ask, answer) — as a sequence diagram (389), a message for each
+     sentence
 498. ⬜ Web requests and answers as cards with their headers and body, status codes in colour
 499. ⬜ Threads as lanes on a timeline, with locks, waits, and the moment two threads clash
 500. ⬜ Waiting code: tasks starting, waiting and finishing on a timeline beside the code, the waiting points marked
 501. ⬜ Memory pages: mapped, a page missing, and brought in
 502. ⬜ Processes taking turns on the cores, with how long each waits
 503. ⬜ Deadlock: two threads each holding what the other wants, the circle drawn, then the fix
-504. ⬜ A queue between a producer and a consumer that fills and empties
+504. 🟡 A queue between a producer and a consumer that fills and empties — a flow scene's queue fills in front of a slow
+     station and drains; a producer and a consumer as threads are not yet
 505. ⬜ Caches: hits and misses lit, with the time each costs
 506. ⬜ Binary, hexadecimal and decimal side by side, bits flipping as a value changes
 507. ⬜ Bitwise operations worked bit by bit
@@ -848,25 +916,33 @@ composition asks for it.
 ### Whole courses and learning
 
 509. ⬜ A course map: every video as a box, with what each needs first drawn as arrows
-510. ⬜ Where a video sits in its course, at its start ("video 4 of 12: what you know so far")
+510. 🟡 Where a video sits in its course, at its start ("video 4 of 12: what you know so far") — a template's opening
+     card can show the series and the part, and `needs` adds what to know first; "of 12" and what you know so far are
+     not yet
 511. ⬜ Recaps that bring back terms from earlier videos at growing gaps, so they are remembered
 512. ⬜ Printable flashcards from a course's key terms
-513. ⬜ A short quiz at the end of each chapter, with the answers in a comment ready to pin
+513. 🟡 A short quiz at the end of each chapter, with the answers in a comment ready to pin — quiz cards can end each
+     chapter, and their answers go in the handouts; adding them by themselves and a comment to pin are not yet
 514. ⬜ A course test in the description, each answer linked to its time in the video
 515. ⬜ A difficulty mark on each chapter, so viewers can skip what they know
 516. ⬜ Exercises that get harder step by step, the first one worked through
 517. ⬜ The common mistakes of each topic, gathered at the end of a course
-518. ⬜ A course glossary with each term's video and time, and how to say it
+518. 🟡 A course glossary with each term's video and time, and how to say it — the playlist glossary gives each term's
+     video and time; how to say it is not yet
 519. ⬜ A printable page to mark finishing a course
 520. ⬜ Length and pace suggested from a lesson's topic and level
 521. ⬜ Links for each chapter, each checked to open before rendering
-522. ⬜ A short revision copy of a lesson, made from its recap and key scenes
+522. 🟡 A short revision copy of a lesson, made from its recap and key scenes — `video compile` and
+     `--chapter`/`--scenes` make a shorter video from chosen parts; choosing the recap and key scenes by themselves is
+     not yet
 
 ### Reach and the app
 
-523. ⬜ Diagrams and formulae described in words for viewers who cannot see them, as an extra sound track
+523. 🟡 Diagrams and formulae described in words for viewers who cannot see them, as an extra sound track — each scene's
+     `description` is read on an audio-description track; describing diagrams and formulae by themselves is not yet
 524. ⬜ A high-contrast copy of a video, rendered from the same composition
-525. ⬜ Easy-to-read captions: a clear font, more space, never all capitals
+525. 🟡 Easy-to-read captions: a clear font, more space, never all capitals — `canvas.readableFont` gives captions a
+     clearer font; more space and never all capitals are not yet
 526. ⬜ Maths and code in captions written so they read right (symbols in words where needed)
 527. ⬜ A signer's video placed in a corner, kept clear of the content
 528. ⬜ A slower narration track for viewers learning in a second language (the same video, the voice at 85 %)
@@ -875,7 +951,9 @@ composition asks for it.
 531. ⬜ A start page with recent compositions, templates and the scene gallery
 532. ⬜ Search across every composition on the computer: find the video that explained a term
 533. ⬜ A check for new versions that says what is new and never installs without asking
-534. ⬜ A problem report that gathers the logs and the composition (private text masked) ready to send
+534. 🟡 A problem report that gathers the logs and the composition (private text masked) ready to send — Save
+     diagnostics for support makes a ZIP of the versions, the settings without personal values, and the logs; the
+     composition, with private text masked, is not yet
 
 ## Batch 17 — Chemistry and 3D ⬜
 
