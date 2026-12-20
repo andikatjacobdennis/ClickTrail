@@ -114,6 +114,41 @@ public sealed class ReadmePicturesTool : IDisposable
     }
 
     /// <summary>
+    /// For the short intro video: the toolbar before a recording and while it records, drawn from the app's own main
+    /// window (CT_INTRO_DIR).
+    /// </summary>
+    [Fact]
+    public async Task Pictures_for_the_intro()
+    {
+        if (Environment.GetEnvironmentVariable("CT_INTRO_DIR") is not { Length: > 0 } outDir) return;
+        var recording = new RecorderViewModel(new FakeRecordingService(), new InMemorySettingsService(), new FakeExporter(), _store, new FakeCapture(),
+            new FakeCommentUi(), new FakeMessages(), new FakeFiles(), new FakeDialogs(), new NullShell(), new FakeClock(), new FakeOverlay(), new FakeEditor(),
+            new FakeEditUi(), new ClickTrail.Core.Editing.ReviewEditor());
+        await recording.StartAsync();
+        Assert.True(recording.IsRecordingOrPaused);
+        StaTest.Run(() =>
+        {
+            AddControls();
+            Toolbar(_vm, Path.Combine(outDir, "toolbar-idle.png"));
+            Toolbar(recording, Path.Combine(outDir, "toolbar-recording.png"));
+        });
+        // The pretend recording is left as it is: stopping it would update a window that belongs to the drawing thread.
+    }
+
+    /// <summary>The main window's toolbar as it is now, at twice the size.</summary>
+    private static void Toolbar(RecorderViewModel vm, string path)
+    {
+        var window = new MainWindow(vm);
+        var bar = (FrameworkElement)window.FindName("Toolbar");
+        ((System.Windows.Controls.Panel)bar.Parent).Children.Remove(bar);
+        foreach (var key in window.Resources.Keys) bar.Resources[key] = window.Resources[key];
+        bar.DataContext = vm;
+        bar.SetResourceReference(TextElement.FontFamilyProperty, "UiFontFamily");
+        bar.SetResourceReference(TextElement.FontSizeProperty, "UiFontSize");
+        Save(ThemeVariant.ModernLight, bar, 600, 52, path, "ToolbarBackgroundBrush");
+    }
+
+    /// <summary>
     /// Three clicks in the program's window (Profile, the Email box with a note, and Save), each screenshot marked as the
     /// recorder marks it, with the access key hidden by the app's redaction or left as it was recorded; then the review.
     /// </summary>
