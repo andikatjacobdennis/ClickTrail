@@ -47,7 +47,7 @@ and Vo ("A technique for drawing directed graphs", 1993):
    tree first, a tree moves by the least slack of its edges to the other trees. That makes the edge tight, and the tree
    joins the one at the edge's other end. A tree that moves is never larger than the one it joins, so a node moves at
    most log₂ n times: O(m log n) in all. Growing one tree and moving all of it each time, as in the paper, is O(n·m).
-   (Joining the smaller to the larger is the union by size of Tarjan, 1975.)
+   (Joining the smaller to the larger is union by size, from the disjoint-set forests of Galler and Fischer, 1964.)
 3. **Cut values.** Removing a tree edge splits the tree in two. Its cut value is the total weight of the edges from the
    tail's side to the head's side, less the weight of the edges the other way. The values are found in one pass from
    the leaves up: for a node, the sum over its edges of ± their weight (out minus in) is added up over the subtree.
@@ -396,7 +396,8 @@ It measures:
 
 No fixture and no random graph may break a rule. Six diagrams in parts (from 2 parts of 8 boxes to 12 lone boxes)
 must break no rule either, and no two of their boxes may overlap. Layouts of 200 boxes must take less than 10 seconds,
-and one of 800 boxes less than 30.
+and one of 800 boxes less than 30 (`UmlLayoutSpeedTests`, in the same file, which runs alone so that other tests do not
+slow it).
 
 The methods are also proved on their own, against brute force (`LayoutMethodTests`):
 
@@ -425,7 +426,7 @@ To write the table and save every drawing as a picture:
 
 ```powershell
 $env:CT_UML_BENCH = "$PWD\bench.tsv"; $env:CT_UML_GALLERY = "$PWD\gallery"
-dotnet test tests/ClickTrail.Tests/ClickTrail.Tests.csproj --filter "FullyQualifiedName~UmlLayoutBenchmarkTests|FullyQualifiedName~UmlFixtureTests"
+dotnet test tests/ClickTrail.Tests/ClickTrail.Tests.csproj --filter "FullyQualifiedName~UmlLayoutBenchmarkTests|FullyQualifiedName~UmlLayoutSpeedTests|FullyQualifiedName~UmlFixtureTests"
 ```
 
 ## Results
