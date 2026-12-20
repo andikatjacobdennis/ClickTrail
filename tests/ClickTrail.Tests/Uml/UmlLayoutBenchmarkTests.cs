@@ -53,6 +53,34 @@ public sealed class UmlLayoutBenchmarkTests
         }
     }
 
+    public static TheoryData<int, int> PartGraphs() => new() { { 2, 8 }, { 3, 6 }, { 4, 5 }, { 6, 1 }, { 8, 1 }, { 12, 1 } };
+
+    [Theory]
+    [MemberData(nameof(PartGraphs))]
+    public void Diagrams_in_parts_are_packed_and_measured(int parts, int boxes)
+    {
+        var text = UmlQuality.RandomParts(parts, boxes, 1);
+        var clock = Stopwatch.StartNew();
+        var d = UmlHarness.Draw(UmlHarness.Scene(text.ToArray()));
+        double ms = clock.Elapsed.TotalMilliseconds;
+        var m = UmlQuality.Of(d);
+        Write(string.Create(CultureInfo.InvariantCulture,
+            $"parts {parts}x{boxes}\t{d.Edges.Count}\t{m.Crossings}\t{m.Bends}\t{m.Length:0.0}\t{m.Fill:0.00}\t{m.Problems}\t{ms:0}\t{Broken(d)}"));
+        Assert.Equal(parts * boxes, d.Record.Shapes.Count);
+        Assert.True(m.Problems == 0, string.Join("; ", UmlRules.Check(d)));
+        var shapes = d.Record.Shapes;
+        for (int i = 0; i < shapes.Count; i++)
+            for (int j = i + 1; j < shapes.Count; j++)
+                Assert.False(shapes[i].X < shapes[j].X + shapes[j].W - 1 && shapes[j].X < shapes[i].X + shapes[i].W - 1
+                    && shapes[i].Y < shapes[j].Y + shapes[j].H - 1 && shapes[j].Y < shapes[i].Y + shapes[i].H - 1,
+                    $"{shapes[i].Id} and {shapes[j].Id} overlap");
+        if (Environment.GetEnvironmentVariable("CT_UML_GALLERY") is { Length: > 0 } gallery)
+        {
+            Directory.CreateDirectory(gallery);
+            UmlHarness.SavePng(d, Path.Combine(gallery, $"parts-{parts}x{boxes}.png"));
+        }
+    }
+
     [Fact]
     public void The_fixtures_are_measured()
     {
@@ -89,5 +117,19 @@ public sealed class UmlLayoutBenchmarkTests
             Assert.Equal(200, laid.Centres.Count);
             Assert.True(ms < 10_000, $"{ms:0} ms");
         }
+    }
+
+    [Fact]
+    public void A_layout_of_eight_hundred_boxes_takes_seconds_not_minutes()
+    {
+        var text = UmlQuality.RandomGraph(800, 1);
+        var links = text.Select(t => t.Split(" -> ")).Select(p => (int.Parse(p[0][1..]), int.Parse(p[1][1..]))).ToList();
+        var sizes = Enumerable.Range(0, 800).Select(_ => (160.0, 60.0)).ToList();
+        var clock = Stopwatch.StartNew();
+        var laid = DiagramLayout.Layered(sizes, links, false, 110, 70, null, null);
+        double ms = clock.Elapsed.TotalMilliseconds;
+        Write(string.Create(CultureInfo.InvariantCulture, $"layout 800/1\t{links.Count}\t\t\t\t\t\t{ms:0}"));
+        Assert.Equal(800, laid.Centres.Count);
+        Assert.True(ms < 30_000, $"{ms:0} ms");
     }
 }

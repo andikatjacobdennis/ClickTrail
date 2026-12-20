@@ -272,9 +272,8 @@ public static partial class DiagramLayout
         int firstMiddle = firstPort + 2 * ports, firstBoundary = firstMiddle + middles.Count;
         static long Up(double x) => (long)Math.Ceiling(x - 1e-9);
         var bend = lines.Select(l => BendWeight * l.Weight).ToArray();
-        int rounds = firstBoundary + boundaries <= 800 ? Reweightings : 0;
         long[] x = Array.Empty<long>();
-        for (int round = 0; round <= rounds; round++)
+        for (int round = 0; round <= Reweightings; round++)
         {
             var solver = new NetworkSimplex(firstBoundary + boundaries);
             foreach (var row in layers)
@@ -312,7 +311,9 @@ public static partial class DiagramLayout
                     solver.Add(firstBoundary + lane, firstBoundary + lane + 1, StraightWeight, Up(Math.Max(least, gap)));
                 }
             }
-            try { x = solver.Solve(); }
+            // Each round after the first starts from the last answer: the constraints are the same, only the weights
+            // changed, so few exchanges are left to make.
+            try { x = solver.Solve(start: x.Length > 0 ? x : null); }
             catch (InvalidOperationException) when (hard.Count > 0)
             {
                 // The lines by corners ask for more than the layers can give together: they are left to the costs.
@@ -320,7 +321,7 @@ public static partial class DiagramLayout
                 round--;
                 continue;
             }
-            if (round == rounds) break;
+            if (round == Reweightings) break;
             double scale = gap * BendScale;
             for (int k = 0; k < lines.Count; k++)
             {

@@ -81,4 +81,20 @@ internal static class UmlQuality
         }
         return text;
     }
+
+    /// <summary>
+    /// A diagram of <paramref name="parts"/> random layered graphs of <paramref name="boxes"/> boxes each, not joined to
+    /// one another (a part of one box is a box on its own, such as a class with no relationships).
+    /// </summary>
+    public static List<string> RandomParts(int parts, int boxes, int seed)
+    {
+        var text = new List<string>();
+        for (int p = 0; p < parts; p++)
+        {
+            string prefix = ((char)('A' + p)).ToString();
+            if (boxes == 1) text.Add($"{prefix}0");
+            else text.AddRange(RandomGraph(boxes, seed * 31 + p).Select(t => t.Replace("B", prefix)));
+        }
+        return text;
+    }
 }

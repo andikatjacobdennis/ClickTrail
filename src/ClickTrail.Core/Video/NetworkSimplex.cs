@@ -47,11 +47,15 @@ public sealed class NetworkSimplex
     /// <summary>
     /// The optimal ranks, each connected part shifted so that its least rank is 0. No cycle of the edges may have lengths that add up to more than 0.
     /// Stops after <paramref name="maxExchanges"/> exchanges (the ranks are then feasible but may not be optimal).
+    /// <paramref name="start"/> (a warm start) gives ranks to begin from, such as the answer to the same constraints
+    /// with other weights: from near the optimum, few exchanges are left to make. Any rank too low to meet the
+    /// constraints is raised first, so the start need not be feasible.
     /// </summary>
-    public long[] Solve(int maxExchanges = 100_000)
+    public long[] Solve(int maxExchanges = 100_000, IReadOnlyList<long>? start = null)
     {
         Exchanges = 0;
         var rank = new long[_n];
+        if (start is not null && start.Count == _n) for (int v = 0; v < _n; v++) rank[v] = start[v];
         // Parallel edges: one edge with the summed weight and the longest length.
         var merged = new Dictionary<(int, int), (long W, long L)>();
         foreach (var (t, h, w, l) in _edges)
@@ -60,9 +64,9 @@ public sealed class NetworkSimplex
         var incident = Enumerable.Range(0, _n).Select(_ => new List<int>()).ToArray();
         for (int k = 0; k < edges.Length; k++) { incident[edges[k].Tail].Add(k); incident[edges[k].Head].Add(k); }
 
-        // A first feasible ranking: the least ranks of at least 0 that meet every constraint, by longest paths
-        // (Bellman–Ford, with a queue of the nodes whose rank went up). A node raised more often than there are nodes
-        // lies on a cycle that asks for more than it gives back, and then no ranks meet the constraints.
+        // A first feasible ranking: the least ranks, at least the start (0 if none), that meet every constraint, by
+        // longest paths (Bellman–Ford, with a queue of the nodes whose rank went up). A node raised more often than
+        // there are nodes lies on a cycle that asks for more than it gives back, and then no ranks meet the constraints.
         {
             var queue = new Queue<int>(Enumerable.Range(0, _n));
             var queued = Enumerable.Repeat(true, _n).ToArray();
@@ -119,68 +123,83 @@ public sealed class NetworkSimplex
     private void SolvePart(List<int> nodes, (int Tail, int Head, long W, long L)[] edges, List<int>[] incident, long[] rank, int maxExchanges)
     {
         long Slack(int k) => rank[edges[k].Head] - rank[edges[k].Tail] - edges[k].L;
-        var inTree = new bool[_n];
         var treeEdge = new bool[edges.Length];
         var treeAt = Enumerable.Range(0, _n).Select(_ => new List<int>()).ToArray();
-        int size = 1;
-        inTree[nodes[0]] = true;
 
-        // A feasible tree: grow the tight tree; while it does not reach every node, move it by the least slack of an
-        // edge leaving it, so that edge becomes tight and the tree can grow again.
-        void Grow()
+        // A feasible tree, by merging trees: first each node joins the tight tree found from the first node not yet in
+        // one (a walk along edges of no slack). Then, smallest tree first, a tree moves by the least slack of the edges
+        // between it and the others, which makes that edge tight, and joins the tree at its other end. The trees that
+        // move are never larger than the ones they join, so a node moves at most log₂ n times: O(m log n) in all, where
+        // growing one tree and moving it each time takes O(n m). (Gansner, Koutsofios, North and Vo, section 2.3, grow
+        // one tree; merging the smallest first is the union by size of Tarjan, 1975.)
+        var tree = new int[_n];
+        foreach (int v in nodes) tree[v] = -1;
+        var members = new List<List<int>?>();
+        var reach = new Stack<int>();
+        foreach (int s in nodes)
         {
-            var stack = new Stack<int>(nodes.Where(v => inTree[v]));
-            while (stack.Count > 0)
+            if (tree[s] >= 0) continue;
+            var own = new List<int> { s };
+            tree[s] = members.Count;
+            reach.Push(s);
+            while (reach.Count > 0)
             {
-                int u = stack.Pop();
+                int u = reach.Pop();
                 foreach (int k in incident[u])
                 {
                     int w = edges[k].Tail == u ? edges[k].Head : edges[k].Tail;
-                    if (inTree[w] || Slack(k) != 0) continue;
-                    inTree[w] = true;
+                    if (tree[w] >= 0 || Slack(k) != 0) continue;
+                    tree[w] = tree[s];
                     treeEdge[k] = true;
                     treeAt[u].Add(k);
                     treeAt[w].Add(k);
-                    size++;
-                    stack.Push(w);
+                    own.Add(w);
+                    reach.Push(w);
                 }
             }
+            members.Add(own);
         }
-        Grow();
-        while (size < nodes.Count)
+        var smallest = new PriorityQueue<int, (int Size, int Tree)>();
+        for (int t = 0; t < members.Count; t++) smallest.Enqueue(t, (members[t]!.Count, t));
+        int trees = members.Count;
+        while (trees > 1)
         {
+            smallest.TryDequeue(out int t, out var key);
+            var own = members[t];
+            // A tree already merged, or listed again since at a larger size.
+            if (own is null || own.Count != key.Size) continue;
             int best = -1;
             long least = long.MaxValue;
-            foreach (int v in nodes)
-            {
-                if (!inTree[v]) continue;
+            foreach (int v in own)
                 foreach (int k in incident[v])
                 {
-                    if (inTree[edges[k].Tail] == inTree[edges[k].Head]) continue;
+                    if (tree[edges[k].Tail] == tree[edges[k].Head]) continue;
                     long s = Slack(k);
                     if (s < least || (s == least && k < best)) { least = s; best = k; }
                 }
-            }
-            // The tree is at the tail: move it forward; at the head: move it back.
-            long delta = inTree[edges[best].Tail] ? least : -least;
-            foreach (int v in nodes) if (inTree[v]) rank[v] += delta;
-            Grow();
+            // The tree is at the tail: it moves forward; at the head: back. No edge it has to another tree has less
+            // slack than the one chosen, so every edge stays feasible.
+            long delta = tree[edges[best].Tail] == t ? least : -least;
+            foreach (int v in own) rank[v] += delta;
+            int other = tree[edges[best].Tail] == t ? tree[edges[best].Head] : tree[edges[best].Tail];
+            treeEdge[best] = true;
+            treeAt[edges[best].Tail].Add(best);
+            treeAt[edges[best].Head].Add(best);
+            foreach (int v in own) tree[v] = other;
+            members[other]!.AddRange(own);
+            members[t] = null;
+            smallest.Enqueue(other, (members[other]!.Count, other));
+            trees--;
         }
 
-        // Postorder numbers: low and lim of each node (the numbers of its subtree run from low to lim), and the tree edge
-        // to its parent. Numbering a subtree again keeps its numbers in the same range.
-        var low = new int[_n];
-        var lim = new int[_n];
+        // The tree hangs from the first node: each node's tree edge to its parent (-1 at the top).
         var parentEdge = new int[_n];
-        var byNumber = new int[nodes.Count + 1];
-        var walk = new Stack<(int Node, int Index)>();
-        int Number(int top, int parent, int first, List<int>? order)
+        int root = nodes[0];
+        var postorder = new List<int>(nodes.Count);
         {
-            int next = first;
-            parentEdge[top] = parent;
-            low[top] = next;
-            walk.Clear();
-            walk.Push((top, 0));
+            var walk = new Stack<(int Node, int Index)>();
+            parentEdge[root] = -1;
+            walk.Push((root, 0));
             while (walk.Count > 0)
             {
                 var (u, i) = walk.Pop();
@@ -191,19 +210,13 @@ public sealed class NetworkSimplex
                     if (k == parentEdge[u]) continue;
                     int w = edges[k].Tail == u ? edges[k].Head : edges[k].Tail;
                     parentEdge[w] = k;
-                    low[w] = next;
                     walk.Push((w, 0));
                     continue;
                 }
-                byNumber[next] = u;
-                lim[u] = next++;
-                order?.Add(u);
+                postorder.Add(u);
             }
-            return next;
         }
-        int root = nodes[0];
-        var postorder = new List<int>(nodes.Count);
-        Number(root, -1, 1, postorder);
+        int Parent(int v) => edges[parentEdge[v]].Tail == v ? edges[parentEdge[v]].Head : edges[parentEdge[v]].Tail;
 
         // Cut values from the leaves up. The cut value of a tree edge is the weight of the edges from the side of its
         // tail to the side of its head, less the weight of those the other way (the tree edge itself counted). With F(S)
@@ -227,33 +240,26 @@ public sealed class NetworkSimplex
             }
             cut[k] = value;
         }
-        bool Under(int v, int top) => low[top] <= lim[v] && lim[v] <= lim[top];
 
-        // The ranks of a subtree moved by delta.
-        void Move(int top, long delta)
+        // Marks made new for each exchange by a new stamp, so that none has to be cleared: which side's walk reached a
+        // node, and which end's climb passed it.
+        var reached = new int[_n];
+        var passed = new int[_n];
+        int stamp = 0;
+        var walks = new[] { new Stack<int>(), new Stack<int>() };
+        var found = new[] { new List<int>(), new List<int>() };
+
+        // From v up to top, each parent edge's cut value changed by the leaving edge's: up if the climb goes along the
+        // edge in the direction given, down if against it.
+        void Climb(int v, int top, long value, bool forward)
         {
-            var stack = new Stack<int>();
-            stack.Push(top);
-            while (stack.Count > 0)
-            {
-                int u = stack.Pop();
-                rank[u] += delta;
-                foreach (int k in treeAt[u])
-                    if (k != parentEdge[u]) stack.Push(edges[k].Tail == u ? edges[k].Head : edges[k].Tail);
-            }
-        }
-        // From v up to the first node whose subtree holds w, each parent edge's cut value changed by the leaving
-        // edge's: up if the walk goes along the edge in the direction given, down if against it. Returns that node.
-        int Climb(int v, int w, long value, bool forward)
-        {
-            while (!(low[v] <= lim[w] && lim[w] <= lim[v]))
+            while (v != top)
             {
                 int k = parentEdge[v];
                 bool along = v == edges[k].Tail ? forward : !forward;
                 cut[k] += along ? value : -value;
-                v = lim[edges[k].Tail] > lim[edges[k].Head] ? edges[k].Tail : edges[k].Head;
+                v = Parent(v);
             }
-            return v;
         }
 
         int search = 0;
@@ -267,44 +273,104 @@ public sealed class NetworkSimplex
                 if (treeEdge[k] && cut[k] < 0) { leave = k; search = k + 1; break; }
             }
             if (leave < 0) break;
-            // The entering edge: from the head side of the cut to the tail side, with the least slack.
             int tail = edges[leave].Tail, head = edges[leave].Head;
-            bool tailBelow = lim[tail] < lim[head];
-            int cutRoot = tailBelow ? tail : head;
+            stamp++;
+
+            // The two sides of the cut, the tail's (0) and the head's (1), walked along the tree a node at a time each in
+            // turn until one is done: that one is the smaller, found in at most twice its size.
+            int done = -1;
+            for (int s = 0; s < 2; s++)
+            {
+                walks[s].Clear();
+                found[s].Clear();
+                int from = s == 0 ? tail : head;
+                reached[from] = 2 * stamp + s;
+                walks[s].Push(from);
+            }
+            while (done < 0)
+                for (int s = 0; s < 2; s++)
+                {
+                    if (walks[s].Count == 0) { done = s; break; }
+                    int u = walks[s].Pop();
+                    found[s].Add(u);
+                    foreach (int k in treeAt[u])
+                    {
+                        if (k == leave) continue;
+                        int w = edges[k].Tail == u ? edges[k].Head : edges[k].Tail;
+                        if (reached[w] == 2 * stamp + s) continue;
+                        reached[w] = 2 * stamp + s;
+                        walks[s].Push(w);
+                    }
+                }
+            var smaller = found[done];
+            int mark = 2 * stamp + done;
+
+            // The entering edge: from the head's side of the cut to the tail's, with the least slack (the lower number
+            // on a tie). Every edge across has one end on the smaller side.
             int enter = -1;
             long least = long.MaxValue;
-            void Consider(int k)
-            {
-                if (treeEdge[k]) return;
-                bool tailUnder = Under(edges[k].Tail, cutRoot), headUnder = Under(edges[k].Head, cutRoot);
-                if (!(tailBelow ? !tailUnder && headUnder : tailUnder && !headUnder)) return;
-                long s = Slack(k);
-                if (s < least || (s == least && k < enter)) { least = s; enter = k; }
-            }
-            // The edges across the cut: from the nodes of the part cut off when it is the smaller, else all of them.
-            if (2 * (lim[cutRoot] - low[cutRoot] + 1) < nodes.Count)
-            {
-                for (int number = low[cutRoot]; number <= lim[cutRoot]; number++)
-                    foreach (int k in incident[byNumber[number]]) Consider(k);
-            }
-            else
-                for (int k = 0; k < edges.Length; k++) Consider(k);
+            foreach (int v in smaller)
+                foreach (int k in incident[v])
+                {
+                    if (treeEdge[k]) continue;
+                    bool tailOn = reached[edges[k].Tail] == mark, headOn = reached[edges[k].Head] == mark;
+                    if (!(done == 0 ? !tailOn && headOn : tailOn && !headOn)) continue;
+                    long slack = Slack(k);
+                    if (slack < least || (slack == least && k < enter)) { least = slack; enter = k; }
+                }
             if (enter < 0) break;
-            // The side cut off moves so that the entering edge becomes tight: the tail side back, or the head side on.
-            if (least > 0) Move(cutRoot, tailBelow ? -least : least);
-            // Cut values change only along the tree path the entering edge closes; numbers only below where it meets.
+            // The smaller side moves so that the entering edge becomes tight: the tail's side back, or the head's on.
+            if (least > 0)
+            {
+                long delta = done == 0 ? -least : least;
+                foreach (int v in smaller) rank[v] += delta;
+            }
+
+            // Cut values change only along the tree path the entering edge closes: from each of its ends up to where
+            // the two climbs meet, climbed a step each in turn so that neither goes higher than it must.
+            int c = edges[enter].Tail, d = edges[enter].Head, meet = -1;
+            passed[c] = 2 * stamp;
+            passed[d] = 2 * stamp + 1;
+            for (int a = c, b = d; meet < 0; )
+            {
+                if (parentEdge[a] >= 0)
+                {
+                    a = Parent(a);
+                    if (passed[a] == 2 * stamp + 1) { meet = a; break; }
+                    passed[a] = 2 * stamp;
+                }
+                if (parentEdge[b] >= 0)
+                {
+                    b = Parent(b);
+                    if (passed[b] == 2 * stamp) { meet = b; break; }
+                    passed[b] = 2 * stamp + 1;
+                }
+            }
             long value = cut[leave];
-            int meet = Climb(edges[enter].Tail, edges[enter].Head, value, true);
-            Climb(edges[enter].Head, edges[enter].Tail, value, false);
+            Climb(c, meet, value, true);
+            Climb(d, meet, value, false);
             cut[enter] = -value;
             cut[leave] = 0;
+
+            // The part below the leaving edge hangs from the entering edge instead: the parents along the path from
+            // the entering edge's end in that part up to the leaving edge turn round.
+            int below = parentEdge[tail] == leave ? tail : head;
+            int hung = below == tail ? edges[enter].Head : edges[enter].Tail;
+            for (int v = hung, edge = enter; ; )
+            {
+                int next = parentEdge[v];
+                int above = edges[next].Tail == v ? edges[next].Head : edges[next].Tail;
+                parentEdge[v] = edge;
+                if (v == below) break;
+                edge = next;
+                v = above;
+            }
             treeEdge[leave] = false;
             treeAt[tail].Remove(leave);
             treeAt[head].Remove(leave);
             treeEdge[enter] = true;
-            treeAt[edges[enter].Tail].Add(enter);
-            treeAt[edges[enter].Head].Add(enter);
-            Number(meet, parentEdge[meet], low[meet], null);
+            treeAt[c].Add(enter);
+            treeAt[d].Add(enter);
             Exchanges++;
         }
     }

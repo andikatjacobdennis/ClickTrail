@@ -13,6 +13,7 @@ The code is in `src/ClickTrail.Core/Video`:
 | 3. Order in each layer | `Diagrams.Layering.cs` (`Order`) | Weighted median sweeps, exact order for small layers, transposition |
 | 4. Places along the layers | `Diagrams.Layering.cs` (`Positions`, `Zones`, `Balance`) | Network simplex on an auxiliary graph, with ports and reweighted bends |
 | 5. Lines | `Diagrams.Channels.cs` | Ports on each side, straight runs, corners of decisions, tracks in channels |
+| Parts | `Diagrams.Parts.cs` (`InParts`) | Divide and conquer: each part laid out alone, the parts packed in shelves |
 
 The framework of stages 1 to 4 is the layered method of Sugiyama, Tagawa and Toda (1981).
 
@@ -41,16 +42,24 @@ and Vo ("A technique for drawing directed graphs", 1993):
    pass over the constraints). This also allows constraints of any length, even negative ones, which stage 4 needs.
    If some cycle of constraints asks for more than it gives back, no solution exists. The pass finds this when a node
    is raised more than n times, and it says so.
-2. **A tight spanning tree.** A tree is grown from edges with no slack. While it does not reach every node, the edge
-   with the least slack that leaves the tree is made tight by moving the whole tree by that slack.
+2. **A tight spanning tree, by merging trees.** First every node joins a tree of edges with no slack. Then, smallest
+   tree first, a tree moves by the least slack of its edges to the other trees. That makes the edge tight, and the tree
+   joins the one at the edge's other end. A tree that moves is never larger than the one it joins, so a node moves at
+   most log₂ n times: O(m log n) in all. Growing one tree and moving all of it each time, as in the paper, is O(n·m).
+   (Joining the smaller to the larger is the union by size of Tarjan, 1975.)
 3. **Cut values.** Removing a tree edge splits the tree in two. Its cut value is the total weight of the edges from the
    tail's side to the head's side, less the weight of the edges the other way. The values are found in one pass from
    the leaves up: for a node, the sum over its edges of ± their weight (out minus in) is added up over the subtree.
 4. **Exchanges.** A tree edge with a negative cut value can be left. The entering edge is a non-tree edge crossing the
-   same cut the other way, with the least slack. The edges are swapped, the nodes on one side move by that slack, and
-   only the cut values on the tree path between the edge's ends change. The tree is numbered in postorder (`low`,
-   `lim`), so whether a node is below an edge is one comparison. After an exchange only the subtree under the lowest
-   common ancestor is numbered again.
+   same cut the other way, with the least slack. The edges are swapped, and the nodes on the smaller side move by that
+   slack (only differences of ranks count, so either side may move). The smaller side is found by walking both sides
+   of the cut along the tree, a node each in turn, until one walk ends: at most twice its size. Every edge across the
+   cut has one end on it, so the entering edge is found from it too. Only the cut values on the tree path that the
+   entering edge closes change. That path is found by climbing the parent links from both its ends, a step each in
+   turn, until they meet. Then the parent links from the entering edge's end up to the leaving edge turn round. The
+   paper numbers the tree in postorder instead, and numbers the subtree under the meeting point again after each
+   exchange. On a layout of 800 boxes, that numbering took three quarters of the time.
+5. **A warm start.** The solver can start from any ranks; ranks too low to meet the constraints are raised first.
 
 Each connected part is solved on its own and starts at layer 0. Parallel edges are merged (weights added, the longest
 length kept).
@@ -111,7 +120,8 @@ subject to  x(b) − x(a) ≥ ρ(a, b)    for neighbours a, b in a layer (a firs
   `β(e) = B·Ω(e)·s / (j(e) + s)`, with s = 0.5 gap.
   This is iteratively reweighted ℓ1 minimisation (Candès, Wakin and Boyd, "Enhancing sparsity by reweighted ℓ1
   minimization", 2008). It moves the answer towards the fewest lines that bend: a line that must bend anyway stops
-  pulling boxes off lines that can be straight. With more than 800 variables it is solved once.
+  pulling boxes off lines that can be straight. Each round starts from the last round's answer (step 5 of stage 2):
+  the constraints are the same and only the weights changed, so the later rounds cost little.
 - **The third term** draws a box towards the middle one m(b) of the boxes on one side (both middle ones when they are
   even in number), with weight Ψ = 1. Where the lines alone would leave a parent anywhere between its children, it
   sits over the middle.
@@ -162,6 +172,61 @@ The router (`ChannelRouter`) draws each line in straight pieces across and down:
    takes the track above it, else their two runs down would lie on top of each other. Otherwise the part whose lines
    would cross the other's fewer times goes above.
 
+## Diagrams in parts, and large diagrams
+
+**Divide and conquer** (`Diagrams.Parts.cs`, `InParts`). Boxes not joined by lines, such as classes with no
+relationships, form separate parts. Each part is laid out on its own by stages 1 to 4, so the boxes of one part are
+never mixed in among another's, and the exact methods stay fast because each part is small. The parts are then packed
+in shelves, in the order they are written. A shelf holds parts side by side across the layers, and its layers line up,
+each as thick as its thickest box in any of its parts, so the router's channels hold for every part. Shelves follow one
+another down the layers. For a space of shape A (its width over its height), a way of breaking the parts into shelves
+S₁ … S_k gives a drawing of width W and height H:
+
+```
+W = max over i of ( Σ widths of the parts in Sᵢ + gaps between them )
+H = Σ over i of depth(Sᵢ) + gaps between the shelves
+s = min( A / W , 1 / H )        the scale the drawing can have in the space
+```
+
+(W and H swap when the layers run across.) Each k from 1 to the number of parts is tried, filling shelves in order up
+to the total width over k. The breaking with the largest s is kept, the fewest shelves on a tie. A part with a line
+that goes round the outside of its layers takes a shelf of its own, so that nothing beside it is in the way. Packing is
+used where the renderer lays out free boxes. It is not used in swim lanes, whose lanes fix where boxes go. It is not
+used for the use cases in a subject either: they stay in one column, so that a straight line from an actor never
+passes over another case.
+
+How much of the frame the drawing fills (the benchmark's `fill`), with parts laid out together as one graph and then
+with packing:
+
+| Diagram | Fill, as one graph | Fill, packed |
+|---|---|---|
+| 12 lone boxes | 0.04 (one row of tiny boxes) | 0.39 (4 × 3) |
+| 8 lone boxes | 0.05 | 0.23 (4 × 2) |
+| 6 lone boxes | 0.07 | 0.17 (3 × 2) |
+| 2 parts of 8 boxes | 0.38 | 0.42 |
+| 3 parts of 6 boxes | 0.42 | 0.48 |
+| 4 parts of 5 boxes | 0.59 | 0.59 (one row is already best) |
+
+**Large diagrams.** A scene shows at most 30 boxes, so that each can be read; larger diagrams are split over scenes.
+The engine itself is timed up to 800 boxes on random layered graphs, laid out alone. The solver's merging of trees and
+its walks on the smaller side (stage 2) make each solve of stage 4 about three times faster. The walks change no
+exchange, but the merged first tree can end at another optimum when several cost the same. Large graphs now also get
+the two reweighting rounds, which the warm start makes cheap (at 800 boxes, 1616 more exchanges and about 0.1 s).
+Before, graphs with more than 800 variables in stage 4 were solved once. Together these changed the benchmark a little:
+one random graph lost 2 bends, three others' lines changed length by under 0.5 %, and the fixtures did not change. In
+one swim-lane scene the end dot moved to the end of the stretch where the line from the box above it stays straight,
+which makes the other line into it 35 pixels shorter.
+
+| Boxes | Before | Now, with the two extra rounds |
+|---|---|---|
+| 200 | 448 ms | 296 ms |
+| 400 | 1212 ms | 547 ms |
+| 800 | 5534 ms | 2320 ms |
+
+At 800 boxes about three quarters of the time left is in stage 4, and stages 1 to 4 run up to three times. (A line back
+up goes round the outside only when both its boxes are at an edge of their layers, which is known only after a
+layout.)
+
 ## Constants
 
 | Name | Value | Meaning |
@@ -194,14 +259,25 @@ It measures:
   layout itself: *line-along* (two lines on top of each other the opposite ways, or with no box in common) and
   *line-step* (a step aside of less than 8 pixels before the line goes on the same way).
 
-No fixture and no random graph may break a rule. Layouts of 200 boxes are timed on their own and must take less than
-10 seconds.
+No fixture and no random graph may break a rule. Six diagrams in parts (from 2 parts of 8 boxes to 12 lone boxes)
+must break no rule either, and no two of their boxes may overlap. Layouts of 200 boxes must take less than 10 seconds,
+and one of 800 boxes less than 30.
 
-The methods are also proved on their own, against brute force (`LayoutMethodTests`): on hundreds of small problems
-made at random, the network simplex method finds the least cost there is and meets every constraint, or says that no
-answer exists when none does; the accumulator tree counts the same crossings as comparing every pair of lines; and the
-exact one-sided order has no more crossings than any other order of its layer. Each readability rule is shown to catch
-a fault put in on purpose (`UmlCheckProofTests`).
+The methods are also proved on their own, against brute force (`LayoutMethodTests`):
+
+- on hundreds of small problems made at random, the network simplex method finds the least cost there is and meets
+  every constraint, or says that no answer exists when none does. Problems of five nodes and up to twelve edges make it
+  merge many first trees and walk both sides of a cut;
+- on problems of 5 to 60 nodes, it reaches the same cost from a cold start, from random ranks (most of them not
+  feasible) and from its own answer;
+- the accumulator tree counts the same crossings as comparing every pair of lines;
+- the exact one-sided order has no more crossings than any other order of its layer;
+- parts packed together keep the places along the layers and the layers that each has when laid out alone, every box
+  inside the drawing, none on another, and each in the band the router is told.
+
+The solver's proofs were checked by putting faults in on purpose: moving the smaller side the wrong way, or a first tree
+the wrong way, makes three of them fail. Each readability rule is shown to catch a fault put in on purpose
+(`UmlCheckProofTests`).
 
 To write the table and save every drawing as a picture:
 
@@ -217,21 +293,21 @@ isotonic regression), run with the same benchmark and the same rules copied into
 
 | Measure | Old engine | This engine |
 |---|---|---|
-| Random graphs: bends | 856 | 412 (52 % fewer) |
+| Random graphs: bends | 856 | 410 (52 % fewer) |
 | Random graphs: crossings | 75 | 76 |
-| Random graphs: line length | 1324 | 1290 (3 % shorter) |
+| Random graphs: line length | 1324 | 1289 (3 % shorter) |
 | Random graphs: rules broken | 60 (57 small steps, 3 lines on top of each other) | 0 |
 | Fixtures: bends | 39 | 24 (38 % fewer) |
 | Fixtures: crossings | 0 | 0 |
 | Fixtures: line length | 142.2 | 133.0 (6 % shorter) |
 | Fixtures: rules broken | 1 (a small step) | 0 |
-| Layout of 200 boxes | 460 to 1131 ms | 507 to 820 ms |
+| Layout of 200 boxes | 460 to 1131 ms | 434 to 773 ms |
 
 By size of the random graphs (6 graphs each):
 
 | Boxes | Bends, old | Bends, new | Crossings, old | Crossings, new |
 |---|---|---|---|---|
-| 10 | 108 | 56 | 4 | 5 |
+| 10 | 108 | 54 | 4 | 5 |
 | 20 | 298 | 146 | 24 | 26 |
 | 30 | 450 | 210 | 47 | 45 |
 

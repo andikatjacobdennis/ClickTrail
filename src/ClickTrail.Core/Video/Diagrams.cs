@@ -468,12 +468,15 @@ public static partial class DiagramLayout
     /// the places a long line passes through the layers between its ends, and the lines that lead back up a long way
     /// (they go round the outside instead, so that they do not push the boxes of the main line apart).
     /// <paramref name="styles"/> says how lines meet each box (as the router will draw them), so that the places chosen
-    /// let as many lines as can be run straight; spread along each side when not given.
+    /// let as many lines as can be run straight; spread along each side when not given. When <paramref name="aspect"/>
+    /// is given (the width over the height of the space the drawing will fill), boxes not joined by lines are laid out
+    /// part by part and the parts packed to fill that space (<see cref="InParts"/>), unless they are in swim lanes.
     /// </summary>
     public static LayeredLayout Layered(
         IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
-        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, IReadOnlyList<PortStyle>? styles = null)
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, IReadOnlyList<PortStyle>? styles = null, double? aspect = null)
     {
+        if (aspect is > 0 && lanes is null && InParts(sizes, links, across, layerGap, gap, styles, aspect.Value) is { } parts) return parts;
         // A line back up goes round the outside only when both its boxes are at the same edge of their layers; the
         // others pass through the layers like any long line.
         var kept = new HashSet<(int, int)>();

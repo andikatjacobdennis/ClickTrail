@@ -847,7 +847,9 @@ public sealed partial class CompositionRenderer
                 ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U));
         else
         {
-            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, null, null, nodes.Select(n => PortStyleOf(n.Kind)).ToList());
+            // Parts not joined by lines are packed to fill the room the diagram will have.
+            double aspect = Math.Max(10, area.Width - 60 * U) / Math.Max(10, area.Height - 40 * U);
+            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, null, null, nodes.Select(n => PortStyleOf(n.Kind)).ToList(), aspect);
             (centres, width, height) = (laid.Centres, laid.Width, laid.Height);
         }
         // Room for labels round the edge; a small diagram grows a little, a big one shrinks to fit.

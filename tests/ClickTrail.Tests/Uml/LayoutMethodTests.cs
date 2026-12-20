@@ -106,6 +106,88 @@ public sealed class LayoutMethodTests
     }
 
     [Fact]
+    public void Network_simplex_finds_the_least_cost_of_five_node_problems_with_many_edges()
+    {
+        // Five nodes and up to twelve edges: many first trees to merge, and exchanges on both sides of a cut.
+        var random = new Seeded(13);
+        int solved = 0;
+        for (int trial = 0; trial < 60; trial++)
+        {
+            const int n = 5;
+            var hidden = Enumerable.Range(0, n).Select(_ => (long)random.Next(3)).ToArray();
+            var edges = new List<(int Tail, int Head, long Weight, long Length)>();
+            int count = 4 + random.Next(9);
+            for (int e = 0; e < count; e++)
+            {
+                int tail = random.Next(n), head = random.Next(n);
+                // Lengths the hidden ranks meet (so that every problem has an answer), from -3 to 2.
+                if (tail != head) edges.Add((tail, head, random.Next(5), hidden[head] - hidden[tail] - random.Next(2)));
+            }
+            // A vertex of the problem is a tree of tight edges: it spans at most 3 for each of its 4 edges.
+            const int top = 4 * 3;
+            long best = long.MaxValue;
+            var x = new long[n];
+            void Try(int k)
+            {
+                if (k == n)
+                {
+                    if (edges.All(e => x[e.Head] - x[e.Tail] >= e.Length))
+                        best = Math.Min(best, edges.Sum(e => e.Weight * (x[e.Head] - x[e.Tail])));
+                    return;
+                }
+                for (int v = 0; v <= top; v++)
+                {
+                    x[k] = v;
+                    Try(k + 1);
+                }
+            }
+            Try(0);
+            var solver = new NetworkSimplex(n);
+            foreach (var e in edges) solver.Add(e.Tail, e.Head, e.Weight, e.Length);
+            var answer = solver.Solve();
+            foreach (var e in edges) Assert.True(answer[e.Head] - answer[e.Tail] >= e.Length, $"trial {trial}: {e} not met");
+            Assert.Equal(best, edges.Sum(e => e.Weight * (answer[e.Head] - answer[e.Tail])));
+            solved++;
+        }
+        Assert.Equal(60, solved);
+    }
+
+    [Fact]
+    public void Network_simplex_reaches_the_same_least_cost_from_any_start()
+    {
+        // Larger problems, from 5 to 60 nodes: started cold, from ranks at random (most of them not feasible) and from
+        // its own answer, the solver meets every constraint and reaches the same cost each time.
+        var random = new Seeded(17);
+        int exchanged = 0;
+        for (int trial = 0; trial < 150; trial++)
+        {
+            int n = 5 + random.Next(56);
+            var hidden = Enumerable.Range(0, n).Select(_ => (long)random.Next(4 * n)).ToArray();
+            var edges = new List<(int Tail, int Head, long Weight, long Length)>();
+            int count = n + random.Next(3 * n);
+            for (int e = 0; e < count; e++)
+            {
+                int tail = random.Next(n), head = random.Next(n);
+                if (tail != head) edges.Add((tail, head, random.Next(6), hidden[head] - hidden[tail] - random.Next(4)));
+            }
+            var solver = new NetworkSimplex(n);
+            foreach (var e in edges) solver.Add(e.Tail, e.Head, e.Weight, e.Length);
+            long Cost(long[] r) => edges.Sum(e => e.Weight * (r[e.Head] - r[e.Tail]));
+            var cold = solver.Solve();
+            exchanged += solver.Exchanges;
+            var start = Enumerable.Range(0, n).Select(_ => (long)random.Next(200) - 100).ToArray();
+            var warm = solver.Solve(start: start);
+            var again = solver.Solve(start: cold);
+            foreach (var answer in new[] { cold, warm, again })
+                foreach (var e in edges) Assert.True(answer[e.Head] - answer[e.Tail] >= e.Length, $"trial {trial}: {e} not met");
+            Assert.Equal(Cost(cold), Cost(warm));
+            Assert.Equal(Cost(cold), Cost(again));
+        }
+        // The problems were not all solved by the first tree.
+        Assert.True(exchanged > 1000, $"only {exchanged} exchanges");
+    }
+
+    [Fact]
     public void The_accumulator_tree_counts_the_same_crossings_as_every_pair()
     {
         var random = new Seeded(11);
@@ -154,6 +236,78 @@ public sealed class LayoutMethodTests
             Assert.Equal(row.Order(), placed.Order());
             Assert.Equal(least, CrossingsOf(placed));
         }
+    }
+
+    [Fact]
+    public void Parts_packed_together_keep_the_layout_each_has_alone()
+    {
+        var random = new Seeded(5);
+        int packedTwice = 0;
+        for (int trial = 0; trial < 60; trial++)
+        {
+            // A few parts, each a chain with extra lines down and an odd line back up.
+            int partCount = 2 + random.Next(5);
+            var sizes = new List<(double W, double H)>();
+            var links = new List<(int Upper, int Lower)>();
+            var parts = new List<List<int>>();
+            for (int p = 0; p < partCount; p++)
+            {
+                int count = 1 + random.Next(6), first = sizes.Count;
+                var part = Enumerable.Range(first, count).ToList();
+                foreach (int _ in part) sizes.Add((40 + random.Next(80), 30 + random.Next(30)));
+                for (int k = 1; k < count; k++) links.Add((first + random.Next(k), first + k));
+                if (count > 2 && random.Next(3) == 0) links.Add((first + count - 1, first));
+                parts.Add(part);
+            }
+            // The parts written in a mixed order, as a diagram's text may give them.
+            var order = Enumerable.Range(0, sizes.Count).OrderBy(_ => random.Next(1000)).ToList();
+            var at = new int[sizes.Count];
+            for (int k = 0; k < order.Count; k++) at[order[k]] = k;
+            var mixedSizes = order.Select(b => sizes[b]).ToList();
+            var mixedLinks = links.Select(l => (at[l.Upper], at[l.Lower])).ToList();
+            bool across = random.Next(2) == 0;
+            var packed = DiagramLayout.Layered(mixedSizes, mixedLinks, across, 80, 40, null, null, null, 16.0 / 9);
+            foreach (var unordered in parts)
+            {
+                // Alone, its boxes in the order they are written.
+                var part = unordered.OrderBy(b => at[b]).ToList();
+                var alone = DiagramLayout.Layered(part.Select(b => sizes[b]).ToList(),
+                    links.Where(l => part.Contains(l.Upper)).Select(l => (part.IndexOf(l.Upper), part.IndexOf(l.Lower))).ToList(), across, 80, 40, null, null);
+                // The same places along the layers, moved as one, and the same layers. (The layers of a shelf are as
+                // thick as the thickest box in any of its parts, so the gaps between them may grow.)
+                double Along((double X, double Y) c) => across ? c.Y : c.X;
+                double first = Along(packed.Centres[at[part[0]]]);
+                for (int k = 1; k < part.Count; k++)
+                {
+                    Assert.True(Math.Abs(Along(packed.Centres[at[part[k]]]) - first - (Along(alone.Centres[k]) - Along(alone.Centres[0]))) < 1e-6,
+                        $"trial {trial}: part moved apart");
+                    Assert.Equal(alone.LayerOf[k] - alone.LayerOf[0], packed.LayerOf[at[part[k]]] - packed.LayerOf[at[part[0]]]);
+                }
+            }
+            // Every box inside the drawing, and none on another.
+            for (int i = 0; i < sizes.Count; i++)
+            {
+                var (x, y) = packed.Centres[i];
+                var (w, h) = mixedSizes[i];
+                Assert.True(x - w / 2 > -1e-6 && y - h / 2 > -1e-6 && x + w / 2 < packed.Width + 1e-6 && y + h / 2 < packed.Height + 1e-6);
+                for (int j = i + 1; j < sizes.Count; j++)
+                {
+                    var (x2, y2) = packed.Centres[j];
+                    var (w2, h2) = mixedSizes[j];
+                    Assert.False(Math.Abs(x - x2) < (w + w2) / 2 - 1e-6 && Math.Abs(y - y2) < (h + h2) / 2 - 1e-6, $"trial {trial}: boxes {i} and {j} overlap");
+                }
+            }
+            // Each box's layer in the band the router is told it is in.
+            for (int i = 0; i < sizes.Count; i++)
+            {
+                var band = packed.Bands[packed.LayerOf[i]];
+                double middle = across ? packed.Centres[i].X : packed.Centres[i].Y;
+                Assert.InRange(middle, band.From - 1e-6, band.To + 1e-6);
+            }
+            if (packed.Bands.Count > parts.Max(p => p.Select(b => packed.LayerOf[at[b]]).Distinct().Count())) packedTwice++;
+        }
+        // Many trials used more than one shelf.
+        Assert.True(packedTwice > 10, $"only {packedTwice} trials packed parts in more than one shelf");
     }
 
     private static IEnumerable<List<int>> Permutations(List<int> items)

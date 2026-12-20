@@ -32,13 +32,17 @@ internal static class UmlPixels
         }
         foreach (var line in d.Record.Lines)
         {
-            // Along the longest straight piece, clear of words on it and of its ends.
+            // Along the longest straight piece, clear of words on it and of the mark at either end (a few pixels in
+            // where there is none, clear of the box's edge). A word on a short line leaves little of it to see, so the
+            // piece is looked at from end to end, not just in its middle.
             var (a, b) = line.Points.Zip(line.Points.Skip(1)).MaxBy(s => UmlRules.Distance(s.First, s.Second));
             double length = UmlRules.Distance(a, b);
             if (length < 60) continue;
+            var marks = d.Record.Markers.Where(m => m.Edge == line.Edge).ToList();
+            double Room((double X, double Y) end) => marks.Where(m => UmlRules.Distance(m.Tip, end) < 3).Select(m => m.Length + 4).DefaultIfEmpty(8).Max();
             int breaks = 0, inked = 0, samples = 0;
             bool? before = null;
-            for (double t = 0.15; t <= 0.85; t += 1 / length)
+            for (double t = Room(a) / length; t <= 1 - Room(b) / length; t += 1 / length)
             {
                 double x = a.X + (b.X - a.X) * t, y = a.Y + (b.Y - a.Y) * t;
                 if (d.Record.Labels.Any(l => x >= l.X - 2 && x <= l.X + l.W + 2 && y >= l.Y - 2 && y <= l.Y + l.H + 2)) { before = null; continue; }
