@@ -168,6 +168,38 @@ public sealed class HandMotionTests : IDisposable
     }
 
     [Fact]
+    public void A_screen_cut_to_a_square_moves_across_to_show_each_click_with_room_round_it()
+    {
+        // Three clicks across a 1600 × 900 screen, 930 pixels apart: wider than a square cut of 900 can show at once.
+        var s = Screen(
+            new Overlay { Type = OverlayType.Pointer, Start = 0.5, X = 800, Y = 600, ToX = 180, ToY = 112, Click = PointerClick.Left },
+            new Overlay { Type = OverlayType.Pointer, Start = 2.5, ToX = 810, ToY = 416, Click = PointerClick.Left },
+            new Overlay { Type = OverlayType.Pointer, Start = 4.5, ToX = 1110, ToY = 800, Click = PointerClick.Left });
+        var t = new CompositionTimeline(new VideoComposition { Scenes = { s } }, null, _ => (1600, 900));
+        double margin = 900 * 0.05;
+        foreach (var click in t.Hands[0]!.Clicks)
+        {
+            // When the button goes down, what is clicked is in view, not on the edge (Save, at 1110, was cut in half).
+            var view = t.Camera(0, click.At, 1600, 900, null, 1.0);
+            Assert.Equal(900, view.Width, 3);
+            Assert.InRange(click.X, view.X + margin, view.X + view.Width - margin);
+            Assert.InRange(click.Y, view.Y + margin, view.Y + view.Height - margin);
+        }
+        // The camera glides across: no jump between two frames a thirtieth of a second apart.
+        for (double at = 0; at < 7; at += 1 / 30.0)
+            Assert.True(Math.Abs(t.Camera(0, at + 1 / 30.0, 1600, 900, null, 1.0).X - t.Camera(0, at, 1600, 900, null, 1.0).X) < 40, $"a jump at {at:0.00} s");
+
+        // Clicks that fit in one cut, with room round them: it stays still, centred on them.
+        var near = Screen(
+            new Overlay { Type = OverlayType.Pointer, Start = 0.5, ToX = 500, ToY = 300, Click = PointerClick.Left },
+            new Overlay { Type = OverlayType.Pointer, Start = 2.5, ToX = 1000, ToY = 500, Click = PointerClick.Left });
+        var still = new CompositionTimeline(new VideoComposition { Scenes = { near } }, null, _ => (1600, 900));
+        var early = still.Camera(0, 0.1, 1600, 900, null, 1.0);
+        Assert.Equal(early, still.Camera(0, 5, 1600, 900, null, 1.0));
+        Assert.Equal(300, early.X, 3); // the middle of 500 and 1000, less half of 900
+    }
+
+    [Fact]
     public void A_click_comes_after_the_pointer_has_arrived_and_settled_with_a_press_and_a_sound()
     {
         var c = new VideoComposition { Scenes = { Screen(new Overlay { Type = OverlayType.Pointer, Start = 0.5, X = 100, Y = 100, ToX = 1100, ToY = 600, Click = PointerClick.Left }) } };

@@ -724,7 +724,7 @@
         "hand": { "type": "boolean", "default": true, "description": "The pointer as a person's hand moves it: it stays on the screen, carries on from scene to scene, glides on gentle curves, clicks and draws. false: each pointer overlay appears, slides straight and disappears at its end." },
         "codeMenus": { "type": "boolean", "default": true, "description": "The plain code window's menu bar and status bar; off leaves room for larger code." },
         "safeAreas": { "type": "boolean", "default": false, "description": "For a check render: guides drawn over the video (the outer 5% of the frame, and on vertical videos the parts video sites cover with their own buttons and text), and a list of the text that crosses them saved beside the video (name.safe-areas.txt). Turn it off for the finished video." },
-        "reframe": { "type": "boolean", "description": "Screens cut to the frame's shape around what is clicked or pointed at, so they fill a square or upright frame. On for every shape but wide unless set." }
+        "reframe": { "type": "boolean", "description": "Screens cut to the frame's shape around what is clicked or pointed at, so they fill a square or upright frame; when a scene's clicks are too far apart for one cut, the camera moves across to each in time. On for every shape but wide unless set." }
       }
     },
     "look": {

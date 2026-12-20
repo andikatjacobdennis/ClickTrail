@@ -369,7 +369,8 @@ public static class VideoAuthoring
             - Shapes: a square (1080 × 1080), portrait (1080 × 1350) or vertical (1080 × 1920) canvas gets larger text
               and captions; on a vertical one, text, captions and the presenter stay clear of the bands and buttons
               video sites put over it. canvas.reframe (on for every shape but wide): screens are cut to the frame
-              around the click, a zoom or what is pointed at, so they fill it. render_video's preset ("long", "short",
+              around the click, a zoom or what is pointed at, so they fill it; when a scene's clicks are too far apart
+              for one cut, the camera moves across to each in time. render_video's preset ("long", "short",
               "square", "portrait", "master") or shape makes the same video for another place; chapter, first_scene
               and last_scene, or from and to (seconds), cut a vertical short from part of it with word-by-word
               captions and a closing card pointing to the full lesson.

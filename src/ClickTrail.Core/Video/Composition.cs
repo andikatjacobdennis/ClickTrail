@@ -2352,7 +2352,7 @@ public sealed class CompositionTimeline
     {
         var full = new ViewRect(0, 0, Math.Max(1, width), Math.Max(1, height));
         var s = Composition.Scenes[scene];
-        var view = aspect is { } a ? Cropped(full, a, Focus(scene, full, click)) : full;
+        var view = aspect is { } a ? Cut(scene, local, full, a, click) : full;
         foreach (var z in s.Zooms)
         {
             if (Region(z, full, click, aspect) is not { } target) continue;
@@ -2380,7 +2380,95 @@ public sealed class CompositionTimeline
     {
         double w = full.Width, h = full.Height;
         if (w / h > aspect) w = h * aspect; else h = w / aspect;
-        return new ViewRect(Math.Clamp(focus.X - w / 2, 0, full.Width - w), Math.Clamp(focus.Y - h / 2, 0, full.Height - h), w, h);
+        return Placed(full, w, h, focus.X, focus.Y);
+    }
+
+    /// <summary>A part of the image w × h, centred on (x, y) as far as the image allows.</summary>
+    private static ViewRect Placed(ViewRect full, double w, double h, double x, double y) =>
+        new(Math.Clamp(x - w / 2, 0, full.Width - w), Math.Clamp(y - h / 2, 0, full.Height - h), w, h);
+
+    /// <summary>How far inside the edge of a cut screen a point of interest is kept: this share of the cut's width or height.</summary>
+    public const double CutMargin = 0.1;
+
+    /// <summary>
+    /// How fast the camera moves a cut screen on to the next point of interest, on average: this share of the cut a
+    /// second (eased, so about three times that at its fastest), taking 0.6 to 1.5 s. It sets off a little before the
+    /// hand (<see cref="CutLead"/>), as a camera operator would, so the point is in view by the time the hand gets there.
+    /// </summary>
+    public const double CutSpeed = 0.4;
+
+    /// <summary>How long before the hand sets off the camera starts to move.</summary>
+    public const double CutLead = 0.25;
+
+    /// <summary>
+    /// The part of a screen cut to a narrower frame (<paramref name="aspect"/>) at <paramref name="local"/>. With one point
+    /// of interest (see <see cref="Interests"/>), the cut is centred on it. When they all fit with room round them
+    /// (<see cref="CutMargin"/>), the cut is centred on them all and stays still. When they do not, the cut starts round
+    /// the first and, as the hand sets off for each next one, moves across just far enough to keep it inside.
+    /// </summary>
+    private ViewRect Cut(int scene, double local, ViewRect full, double aspect, PixelPoint? click)
+    {
+        var first = Cropped(full, aspect, Focus(scene, full, click));
+        var points = Interests(scene, click);
+        if (points.Count <= 1) return first;
+        double w = first.Width, h = first.Height, mx = w * CutMargin, my = h * CutMargin;
+        double left = points.Min(p => p.X), right = points.Max(p => p.X), top = points.Min(p => p.Y), bottom = points.Max(p => p.Y);
+        if (right - left <= w - 2 * mx && bottom - top <= h - 2 * my)
+            return Placed(full, w, h, (left + right) / 2, (top + bottom) / 2);
+
+        // Too far apart for one still cut: each next point moves it only as far as it must.
+        static double Keep(double at, double p, double size, double margin, double total) =>
+            Math.Clamp(p < at + margin ? p - margin : p > at + size - margin ? p - size + margin : at, 0, Math.Max(0, total - size));
+        var view = Placed(full, w, h, points[0].X, points[0].Y);
+        var goal = view;
+        foreach (var (when, x, y) in points.Skip(1))
+        {
+            var next = new ViewRect(Keep(goal.X, x, w, mx, full.Width), Keep(goal.Y, y, h, my, full.Height), w, h);
+            double seconds = Math.Clamp(Math.Max(Math.Abs(next.X - goal.X) / w, Math.Abs(next.Y - goal.Y) / h) / CutSpeed, 0.6, 1.5);
+            double at = when - CutLead;
+            goal = next;
+            double amount = local <= at ? 0 : local >= at + seconds ? 1 : VideoPlan.Ease((local - at) / seconds);
+            if (amount > 0) view = ViewRect.Lerp(view, goal, amount);
+        }
+        return view;
+    }
+
+    /// <summary>
+    /// What a scene shows, in screenshot pixels, each with when it starts to matter, in time order: the click; each
+    /// zoom's region; each box, highlight, spotlight, typing, arrow tip and ripple; and where the hand goes (each
+    /// pointer's target and each stroke's corners, from when the hand sets off), or without a hand each pointer's target.
+    /// </summary>
+    internal List<(double At, double X, double Y)> Interests(int scene, PixelPoint? click)
+    {
+        var s = Composition.Scenes[scene];
+        var found = new List<(double At, double X, double Y)>();
+        if (click is { } c) found.Add((0, c.X, c.Y));
+        foreach (var z in s.Zooms)
+            if (z.Target == ZoomTarget.Region && z.Width is > 0 && z.Height is > 0)
+                found.Add((z.Start, (z.X ?? 0) + z.Width.Value / 2, (z.Y ?? 0) + z.Height.Value / 2));
+        var hand = Hands.Count > scene ? Hands[scene] : null;
+        bool handMoves = hand is { Visible: true };
+        foreach (var o in s.Overlays)
+        {
+            switch (o.Type)
+            {
+                case OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Typing when o.X is { } x && o.Y is { } y:
+                    found.Add((o.Start, x + (o.Width ?? 0) / 2, y + (o.Height ?? 0) / 2));
+                    break;
+                case OverlayType.Arrow when o.ToX is { } tx && o.ToY is { } ty:
+                    found.Add((o.Start, tx, ty));
+                    break;
+                case OverlayType.Ripple when o.X is { } x && o.Y is { } y:
+                    found.Add((o.Start, x, y));
+                    break;
+                case OverlayType.Pointer when !handMoves && (o.ToX ?? o.X) is { } px && (o.ToY ?? o.Y) is { } py:
+                    found.Add((o.Start, px, py));
+                    break;
+            }
+        }
+        // The hand's goals: its pointers' targets when it moves them, and its strokes' corners in any case.
+        if (hand is not null) found.AddRange(hand.Goals);
+        return found.OrderBy(p => p.At).ToList();
     }
 
     /// <summary>

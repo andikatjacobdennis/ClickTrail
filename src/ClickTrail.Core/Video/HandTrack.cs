@@ -30,6 +30,7 @@ public sealed class HandTrack
     private readonly List<HandClick> _clicks = new();
     private readonly List<PlacedStroke> _strokes = new();
     private readonly List<ScreenChange> _changes = new();
+    private readonly List<(double At, double X, double Y)> _goals = new();
     private readonly (double X, double Y) _first;
     private readonly CursorShape _firstCursor;
 
@@ -55,6 +56,7 @@ public sealed class HandTrack
                 // In a hand's video "end" is when the pointer arrives; it then rests there.
                 var reach = new Reach(from.Item1, from.Item2, tx, ty, width, o.End is { } end ? Math.Max(0.15, end - start) : null);
                 _moves.Add((start, start + reach.Seconds, reach, null, cursor));
+                _goals.Add((start, tx, ty));
                 at = (tx, ty);
                 free = start + reach.Seconds;
                 if (o.Click is { } click)
@@ -93,6 +95,10 @@ public sealed class HandTrack
                     _presses.Add(penDown);
                 }
                 var placed = new PlacedStroke(o, stroke, penDown);
+                // The whole stroke matters: its corners, from when the hand sets off for it.
+                double goal = hand ? Math.Min(penDown, Math.Max(free, o.Start - 1)) : penDown;
+                foreach (var p in points.Count > 0 ? new[] { (points.Min(q => q.X), points.Min(q => q.Y)), (points.Max(q => q.X), points.Max(q => q.Y)) } : [])
+                    _goals.Add((goal, p.Item1, p.Item2));
                 _strokes.Add(placed);
                 _moves.Add((penDown, placed.End, null, placed, cursor));
                 at = (stroke.Last.X, stroke.Last.Y);
@@ -123,6 +129,11 @@ public sealed class HandTrack
     /// <summary>Every moment the button goes down (each click of a double-click, and each stroke): a click sound.</summary>
     public IReadOnlyList<double> Presses => _presses;
     public IReadOnlyList<PlacedStroke> Strokes => _strokes;
+    /// <summary>
+    /// Where the hand is going, and when it sets off: each pointer's target, and the corners of each stroke. A screen
+    /// cut to a narrower frame keeps them in view (see <see cref="CompositionTimeline.Camera(int, double, int, int, PixelPoint?, double?)"/>).
+    /// </summary>
+    public IReadOnlyList<(double At, double X, double Y)> Goals => _goals;
     /// <summary>The clicks that change the screen, in time order.</summary>
     public IReadOnlyList<ScreenChange> Changes => _changes;
 
