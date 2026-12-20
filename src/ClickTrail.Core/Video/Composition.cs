@@ -1829,8 +1829,15 @@ public sealed class CompositionTimeline
                 ? SpeechTiming.Words(s.Narration!, narrated, voiced?.GetValueOrDefault(i)).Select(w => w with { Start = Act(w.Start + voice), End = Act(w.End + voice) }).ToList()
                 : new List<TimedWord>();
             // An overlay given a moment starts then; shortcuts are pressed in full before the scene ends.
+            bool handMoved = false;
             foreach (var o in s.Overlays)
-                if (o.At is not null && LessonSchedule.Time(o.At, heard) is { } when) o.Start = Math.Max(0, when);
+                if (o.At is not null && LessonSchedule.Time(o.At, heard) is { } when && Math.Max(0, when) is var start && start != o.Start)
+                {
+                    o.Start = start;
+                    handMoved |= o.Type is OverlayType.Pointer or OverlayType.Draw;
+                }
+            // The hand was planned before the words were timed: plan it again so it moves on the words it was given.
+            if (handMoved) Hands = HandTrack.Build(composition, screenSize);
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Keys))
                 length = Math.Max(length, Seen(KeyStrokes.Done(o.Text, o.Start)) + 0.8);
             var frame = VideoResolution.Find(composition.Canvas.Resolution);
@@ -1872,7 +1879,7 @@ public sealed class CompositionTimeline
 
     public VideoComposition Composition { get; }
     /// <summary>The pointer and the drawings of each screen scene (null for scenes without them).</summary>
-    public IReadOnlyList<HandTrack?> Hands { get; }
+    public IReadOnlyList<HandTrack?> Hands { get; private set; }
     /// <summary>
     /// When the mouse is heard (seconds into the scene): each ripple, and each press of the hand (clicks and the
     /// start of each drawing).

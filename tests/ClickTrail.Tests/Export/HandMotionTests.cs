@@ -145,6 +145,29 @@ public sealed class HandMotionTests : IDisposable
     }
 
     [Fact]
+    public void A_pointer_given_a_word_clicks_as_the_word_is_said_not_straight_after_the_click_before()
+    {
+        const string said = "Open your Profile. Click the Email box and type the new address. Then click Save.";
+        var s = Screen(
+            new Overlay { Type = OverlayType.Pointer, X = 800, Y = 600, ToX = 180, ToY = 112, Click = PointerClick.Left, At = new Moment { Word = "Profile" } },
+            new Overlay { Type = OverlayType.Pointer, ToX = 810, ToY = 416, Click = PointerClick.Left, At = new Moment { Word = "Email" } },
+            new Overlay { Type = OverlayType.Pointer, ToX = 1110, ToY = 800, Click = PointerClick.Left, At = new Moment { Word = "Save" } });
+        s.Narration = said;
+        var c = new VideoComposition { Scenes = { s } };
+        var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 6 }, _ => (1600, 900));
+
+        var words = SpeechTiming.Words(said, 6).Select(w => w with { Start = w.Start + s.NarrationStart }).ToList();
+        var presses = t.Hands[0]!.Presses;
+        Assert.Equal(3, presses.Count);
+        foreach (var (word, press) in new[] { "Profile", "Email", "Save" }.Zip(presses))
+        {
+            double when = LessonSchedule.WordTime(words, word)!.Value;
+            // The hand sets off on the word and clicks once it has arrived and settled: within about a second of it.
+            Assert.InRange(press, when, when + 1.5);
+        }
+    }
+
+    [Fact]
     public void A_click_comes_after_the_pointer_has_arrived_and_settled_with_a_press_and_a_sound()
     {
         var c = new VideoComposition { Scenes = { Screen(new Overlay { Type = OverlayType.Pointer, Start = 0.5, X = 100, Y = 100, ToX = 1100, ToY = 600, Click = PointerClick.Left }) } };
