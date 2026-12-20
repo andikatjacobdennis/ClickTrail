@@ -11,4 +11,10 @@ Files to open, read and try. Each one was made with ClickTrail. The commands use
 | [showcase](showcase) | The five-minute tour of everything a video can show, in 33 scenes. The README's gallery comes from it. | `ClickTrail video check showcase.video.json` |
 | [Sample Recording](Sample%20Recording) | A guide saved as Markdown with its screenshots folder, from an early recording. The two ZIP files beside it are the same guide as a web archive and as Markdown. | Open `Sample Recording.md` |
 
+## Watch the change-email video
+
+Made from `change-email.ctrail` and `change-email.video.json` (16 seconds, with sound):
+
+https://github.com/user-attachments/assets/7bd3a9cd-a6c8-48a6-b337-99d0ad1adcd5
+
 Check any video file before you make it: `ClickTrail video check <file> --out checks.html` writes a page of the checks.

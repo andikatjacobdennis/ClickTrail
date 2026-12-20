@@ -182,7 +182,11 @@ Opening: nothing to change.
 ClickTrail video render change-email.video.json --out change-email.mp4 --overwrite
 ```
 
-A short video like this takes a few seconds. The finished video is 16 seconds long:
+A short video like this takes a few seconds. Here is the finished video (16 seconds, with sound):
+
+https://github.com/user-attachments/assets/7bd3a9cd-a6c8-48a6-b337-99d0ad1adcd5
+
+The same video is in the samples as a file to download:
 [docs/sample/change-email/change-email.mp4](sample/change-email/change-email.mp4).
 
 > **More you can change** in the same file: the words of each step, how long each scene lasts, boxes, arrows, a
