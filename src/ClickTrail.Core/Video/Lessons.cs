@@ -327,6 +327,8 @@ public sealed class LessonSchedule
     public DiagramTimes? Diagram { get; private init; }
     /// <summary>A game scene: every sprite's place and move at each moment, the pickups taken, the score and the sounds.</summary>
     public GamePlan? Game { get; private init; }
+    /// <summary>A stage scene's characters worked out.</summary>
+    public StagePlan? Stage { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -349,7 +351,7 @@ public sealed class LessonSchedule
     /// <param name="words">The narration's words, with when each is said (seconds into the scene).</param>
     /// <param name="voice">When the voice starts (seconds into the scene).</param>
     /// <param name="previous">The scene before, which a diagram can follow on from.</param>
-    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice, Scene? previous = null)
+    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice, Scene? previous = null, double aspect = 16.0 / 9)
     {
         var sentences = SentenceStarts(words);
         switch (s.Kind)
@@ -367,6 +369,12 @@ public sealed class LessonSchedule
                 var times = Diagrams.Times(s, words, previous);
                 return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), times.End)
                     { Diagram = times };
+            }
+            case SceneKind.Stage when s.Stage is { } stage:
+            {
+                var plan = Characters.Plan(stage, words, aspect);
+                return new LessonSchedule(plan.StepTimes.Select(x => x.Start).ToList(), Array.Empty<TerminalRow>(),
+                    Array.Empty<FocusSpan>(), null, Array.Empty<double>(), plan.Last) { Stage = plan };
             }
             case SceneKind.Game when s.Game is { } game:
             {

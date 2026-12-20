@@ -193,6 +193,7 @@ public sealed class PresenterDirector
                 SceneKind.Code => (scene.Reveal ? PresenterAction.Write : PresenterAction.PointRight, scene.Reveal ? Emotion.Focused : Emotion.Attentive),
                 SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot => (PresenterAction.PointRight, Emotion.Focused),
                 SceneKind.Game => (PresenterAction.PointRight, Emotion.Playful),
+                SceneKind.Stage => (PresenterAction.Idle, Emotion.Happy),
                 SceneKind.Step or SceneKind.Image => (PresenterAction.PointRight, Emotion.Attentive),
                 _ => (PresenterAction.Talk, Emotion.Happy),
             },

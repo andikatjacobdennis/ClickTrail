@@ -1090,7 +1090,7 @@ These are the rest.
 647. ⬜ In the timeline editor (with 166): a graph of each value and of its speed, all the keys of a scene in one view,
      keys recorded as things are moved, and snapping to frames, markers and keys
 
-## Batch 22 — Characters and sprites ⬜
+## Batch 22 — Characters and sprites 🔨
 
 Moving characters for stories and games-style lessons. Today the presenter is a 3D pen with arms and legs that has
 30 actions and 40 faces, walks to a place, blinks, squashes and stretches, and opens its mouth with the loudness of
@@ -1115,23 +1115,23 @@ characters, levels or music.
 
 ### 2D characters
 
-655. ⬜ Cut-out characters from layered artwork: parts from a layered file or separate pictures, joined at their pivots
+655. ✅ Cut-out characters from layered artwork: parts from a layered file or separate pictures, joined at their pivots
      and moved together
-656. ⬜ Bones inside a 2D character: a hand or foot that reaches a point while the arm or leg bends, and bends for
+656. ✅ Bones inside a 2D character: a hand or foot that reaches a point while the arm or leg bends, and bends for
      tails, sleeves and soft parts
-657. ⬜ Drawings swapped at a moment: hand shapes, the front, three-quarter, side and back views as the character turns,
+657. ✅ Drawings swapped at a moment: hand shapes, the front, three-quarter, side and back views as the character turns,
      and an arm that goes from behind the body to in front
-658. ⬜ Mouth shapes from the speech sounds of the voice (closed lips for m, b and p), for the presenter and drawn
+658. ✅ Mouth shapes from the speech sounds of the voice (closed lips for m, b and p), for the presenter and drawn
      characters, with any shape changed by hand
-659. ⬜ Eyes aimed at a point or a thing on the screen; blinks, winks and each eyebrow set by a cue; faces mixed and
+659. ✅ Eyes aimed at a point or a thing on the screen; blinks, winks and each eyebrow set by a cue; faces mixed and
      blended from one to the next
-660. ⬜ Gestures that land on the stressed words and pauses of the voice
-661. ⬜ Walk and run cycles, in place or travelling, with the feet staying on the ground as the body passes over them
-662. ⬜ Acting: a dip before a jump, parts that settle after the body stops, stretched frames on a fast move, poses
+660. ✅ Gestures that land on the stressed words and pauses of the voice
+661. ✅ Walk and run cycles, in place or travelling, with the feet staying on the ground as the body passes over them
+662. ✅ Acting: a dip before a jump, parts that settle after the body stops, stretched frames on a fast move, poses
      mirrored, saved and used again
-663. ⬜ Props held in a hand and passed on; two characters on screen together, talking to each other, shaking hands
-664. ⬜ A change of clothes or colours in a scene, keeping the poses and timing
-665. ⬜ Moves layered and blended: the arms wave while the legs walk, a walk eases into a stop, and listening, talking
+663. ✅ Props held in a hand and passed on; two characters on screen together, talking to each other, shaking hands
+664. ✅ A change of clothes or colours in a scene, keeping the poses and timing
+665. ✅ Moves layered and blended: the arms wave while the legs walk, a walk eases into a stop, and listening, talking
      and reacting chosen from the voice
 666. ⬜ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
      or three frames

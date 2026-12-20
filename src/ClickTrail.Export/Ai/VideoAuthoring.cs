@@ -279,6 +279,17 @@ public static class VideoAuthoring
                 to a "cell": [column, row] the shortest way round water, trees and rocks; do: "build" makes a
                 building rise; together: true starts a step with the one before. Never copy a game's characters,
                 levels or music: use the samples or the author's own art.
+              - stage scenes: stage { backdrop ("sample:room", "sample:park", "sample:plain" or a picture),
+                characters { name: { rig ("sample:kid" or "sample:grown"), x (0 to 1), size, view ("front",
+                "three-quarter", "side", "back"), colours { shirt: "#3E6FB0" }, holding } }, props { name: { sample
+                ("book", "cup", "ball", "letter", "key", "apple"), at [x, y] } }, steps [{ at, together, who, do }] }.
+                do: "walk" (x), "run", "turn" (view, facing), "jump", "look" (target or point), "feel" (feel or mix),
+                "say" (target: the one spoken to; until: the word the line ends on), "wave", "point", "reach",
+                "hold" (prop: picks it up, bending for one on the floor), "give" (prop, target), "shake" (target:
+                hands), "clap", "think", "thumbs", "shrug", "nod", "pose", "colours", "wait". The first character
+                says the narration when no step says. Mouths take the shape of each sound, listeners look at the
+                speaker and react to "!" and "?", and small hand moves land on stressed words. A step waits until
+                the same character's legs, arms, head or face are free. Walk next to someone before give or shake.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },

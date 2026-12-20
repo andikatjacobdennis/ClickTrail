@@ -365,6 +365,15 @@ and any AI assistant can write them for it.
   turning to face each of eight directions, trees stand in front of the units behind them, and a building rises out
   of the ground in a puff of dust at its "build" step. Steps run in the order written; `"together": true` starts one
   with the step before it, so two sprites move at once.
+* **Characters** (`"kind": "stage"`): drawn characters on a backdrop (a room, a park, or your picture), made of
+  parts joined at their pivots: ClickTrail's own kid and grown-up, drawn from the front, three-quarter, side and
+  back, or your own art from pictures or a layered picture file. They walk and run with each foot staying where it
+  lands, turn through their views a drawing at a time, jump with a dip first and a squash as they land, reach and
+  point (the elbow bends on its own), pick things up (bending down for one on the floor), pass them on and shake
+  hands. They talk with mouth shapes worked out from the sounds of the words (the lips close for m, b and p), look
+  at whoever is speaking, react to questions and surprises, blink, wink, raise a brow, and mix feelings; small hand
+  movements land on the stressed words; a body leans on as it stops and a tie swings after it. Saved poses can be
+  mirrored and used again, and clothes can change colour mid-scene. The 3D presenter's mouth takes the same shapes.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

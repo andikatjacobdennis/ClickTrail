@@ -136,8 +136,12 @@ internal sealed class Mascot3D
         _viewport.Children.Add(new ModelVisual3D { Content = scene });
     }
 
-    /// <summary>Renders one frame. <paramref name="speaking"/> is the voice's loudness now (0 to 1); <paramref name="hop"/> adds a scene-change hop (0 to 1).</summary>
-    public BitmapSource Render(int size, double time, double speaking, double hop, PresenterPose pose)
+    /// <summary>
+    /// Renders one frame. <paramref name="speaking"/> is the voice's loudness now (0 to 1); <paramref name="hop"/> adds a
+    /// scene-change hop (0 to 1); <paramref name="mouth"/>, when known, is the shape of the sound being said (rest, mbp,
+    /// a, e, o, u, fv, l), which the mouth takes instead of opening with the loudness.
+    /// </summary>
+    public BitmapSource Render(int size, double time, double speaking, double hop, PresenterPose pose, string? mouth = null)
     {
         var f = pose.Face;
         double e = 0.5 + f.Energy;                      // how big movements are
@@ -261,7 +265,13 @@ internal sealed class Mascot3D
         _move.OffsetY = lift;
 
         // Face: emotion, blinking, winking, talking.
-        double open = Math.Max(f.MouthO, speaking * (0.45 + 0.55 * beat));
+        // Each sound has its shape: wide for "a" and "e", round for "o" and "u", the lips shut for m, b and p.
+        (double Wide, double Open)? shape = mouth switch
+        {
+            "a" => (1.0, 0.95), "e" => (1.15, 0.45), "o" => (0.7, 0.8), "u" => (0.5, 0.45), "fv" => (0.95, 0.22), "l" => (0.85, 0.6),
+            "mbp" or "rest" => (0.0, 0.0), _ => null,
+        };
+        double open = shape is { } said ? Math.Max(f.MouthO, said.Open) : Math.Max(f.MouthO, speaking * (0.45 + 0.55 * beat));
         double blink = (time + 0.7) % 3.4 < 0.12 ? 0.1 : 1;
         _leftEye.ScaleY = Math.Max(0.08, f.EyeOpen * blink);
         _rightEye.ScaleY = f.Wink ? 0.08 : Math.Max(0.08, f.EyeOpen * blink);
@@ -272,7 +282,7 @@ internal sealed class Mascot3D
         _browsUp.OffsetY = 0.02 + f.BrowY * 0.07 + speaking * 0.04 * Math.Max(0, Math.Sin(time * 2.6)) * e;
         _leftBrow.Angle = 6 - f.BrowTilt * 22;
         _rightBrow.Angle = -6 + f.BrowTilt * 22;
-        _mouthOpen.ScaleX = open < 0.05 ? 0.001 : 0.75 + 0.35 * open;
+        _mouthOpen.ScaleX = open < 0.05 ? 0.001 : shape is { Open: > 0 } wide && f.MouthO < wide.Open ? wide.Wide : 0.75 + 0.35 * open;
         _mouthOpen.ScaleY = Math.Max(0.001, open);
         double curve = Math.Abs(f.Smile) < 0.15 ? 0.15 * Math.Sign(f.Smile == 0 ? 1 : f.Smile) : f.Smile;
         _smile.ScaleY = open < 0.25 ? curve : 0.001;

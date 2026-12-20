@@ -406,8 +406,105 @@
         "sounds": { "type": "boolean", "default": true, "description": "The sounds of steps, jumps, landings, pickups, hits and buildings rising, made by ClickTrail." }
       }
     },
-    "plot": {
+    "stage": {
       "type": "object",
+      "description": "A stage scene: drawn characters on a backdrop, made of parts joined at their pivots, directed in time with the words. They walk with their feet kept on the ground, turn through their views, reach and point, hold and pass things, talk with mouth shapes from the sounds of the words, look at each other, blink and feel.",
+      "required": ["characters"],
+      "properties": {
+        "backdrop": { "type": "string", "default": "sample:room", "description": "\"sample:room\", \"sample:park\", \"sample:plain\", or a picture that fills the frame." },
+        "floor": { "type": "number", "minimum": 0.3, "maximum": 1, "default": 0.9, "description": "Where the characters' feet stand, as a share of the frame's height from the top." },
+        "characters": {
+          "type": "object",
+          "description": "The characters, by name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "rig": { "type": "string", "description": "\"sample:kid\" (the default) or \"sample:grown\": ClickTrail's own characters, drawn in four views." },
+              "art": { "type": "string", "description": "The author's layered picture file (.ora): each layer a part, named as the part." },
+              "parts": {
+                "type": "array",
+                "description": "The author's parts, pictures joined at their pivots. They need hips, torso, head, and for L and R upperArm, forearm, hand, thigh, shin and foot (\"upperArmL\").",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "pivot"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "image": { "type": "string", "description": "Its picture; when left out, the layer of the same name in \"art\"." },
+                    "pivot": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The point it turns about, where it joins its parent: [x, y] in the art's pixels." },
+                    "parent": { "type": "string", "description": "The part it hangs from (the hand from the forearm …); found from its name when left out." },
+                    "offset": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where its picture's top left is in the art: [0, 0], or the layer's place, when left out." },
+                    "z": { "type": "number", "description": "Drawing order: higher is in front (the layer order when left out)." },
+                    "swaps": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other drawings of it by name: \"fist\", \"point\", or a view (\"side\")." },
+                    "soft": { "type": "boolean", "description": "It swings after the body moves and settles: hair, a tail, a sleeve." }
+                  }
+                }
+              },
+              "ground": { "type": "number", "description": "The author's art: y of the soles of the feet, in the art's pixels." },
+              "top": { "type": "number", "description": "The author's art: y of the top of the head." },
+              "mouths": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The author's mouth pictures by shape (rest, mbp, a, e, o, u, fv, l), drawn on the head at \"mouth\"." },
+              "mouth": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where the middle of the mouth is in the art: [x, y]." },
+              "x": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5, "description": "Where it stands, as a share of the frame's width." },
+              "size": { "type": "number", "minimum": 0.1, "maximum": 1, "default": 0.56, "description": "How tall it is, as a share of the frame's height." },
+              "view": { "enum": ["front", "three-quarter", "side", "back"], "default": "front" },
+              "left": { "type": "boolean", "description": "It faces left (seen from the side or three-quarter)." },
+              "colours": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Its colours by slot: skin, hair, shirt, trousers, shoes ({ \"shirt\": \"#3E6FB0\" })." },
+              "poses": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": { "type": "number" } }, "description": "Poses of its own by name: each part's turn in degrees ({ \"cheer\": { \"upperArmR\": -150, \"forearmR\": -20 } })." },
+              "feel": { "type": "string", "description": "How it feels at the start: an emotion (\"happy\", \"curious\" …)." },
+              "holding": { "type": "string", "description": "A prop it holds from the start, in its right hand." }
+            }
+          }
+        },
+        "props": {
+          "type": "object",
+          "description": "Things that are held, picked up and passed, by name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "sample": { "enum": ["book", "cup", "ball", "letter", "key", "apple"], "description": "One of ClickTrail's own things." },
+              "image": { "type": "string", "description": "Or a picture." },
+              "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.5, "default": 0.07, "description": "How tall it is, as a share of the frame's height." },
+              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where it lies when no one holds it: [x, y], shares of the frame's width and height." }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "description": "What the characters do, in order. A step starts at its \"at\" (not before the same character's arms, legs, head or face are free); without one, when the step before it is over (or with it, given \"together\").",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": { "$ref": "#/$defs/moment" },
+              "together": { "type": "boolean", "description": "Start with the step before: two things at once (arms that wave as the legs walk)." },
+              "until": { "$ref": "#/$defs/moment", "description": "Say: the word the line ends on; when left out, the line runs until the next one starts." },
+              "who": { "type": "string", "description": "Which character: the first when left out." },
+              "do": { "enum": ["walk", "run", "turn", "jump", "look", "feel", "blink", "wink", "brows", "nod", "shake-head", "say", "mouth", "reach", "point", "wave", "shrug", "open", "beat", "think", "thumbs", "clap", "pose", "hold", "give", "shake", "colours", "swap", "wait"], "description": "Hold: pick up a prop (bending down for one on the floor); give: pass a prop to \"target\"; shake: shake hands with \"target\"; say: speak the narration from \"at\" (the first character says all of it when no step says)." },
+              "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Walk or run to here, a share of the frame's width; without it, on the spot for \"seconds\"." },
+              "view": { "enum": ["front", "three-quarter", "side", "back"], "description": "Turn: the view to turn to." },
+              "facing": { "enum": ["left", "right"], "description": "Turn facing left or right." },
+              "target": { "type": "string", "description": "Look, point, reach, say, give or shake: another character, or a prop." },
+              "point": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Look, point or reach: a place, [x, y] as shares of the frame." },
+              "feel": { "type": "string", "description": "Feel: an emotion, blended in from the face before." },
+              "mix": { "type": "object", "additionalProperties": { "type": "number" }, "description": "Feel: several emotions mixed ({ \"happy\": 0.6, \"surprised\": 0.4 })." },
+              "hand": { "enum": ["left", "right"], "description": "Which hand (or, for wink, which eye) of the drawing." },
+              "brows": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 1 }, "minItems": 2, "maxItems": 2, "description": "Brows: how far each goes up (1) or down (-1), [left, right]." },
+              "pose": { "type": "string", "description": "Pose: one of the character's own poses, or \"rest\", \"hips\", \"cross\", \"think\"." },
+              "mirror": { "type": "boolean", "description": "Pose: left for right." },
+              "prop": { "type": "string", "description": "Hold or give: the prop." },
+              "colours": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Colours: new colours by slot, faded in over half a second." },
+              "seconds": { "type": "number", "exclusiveMinimum": 0, "description": "How long it lasts or is held." },
+              "mouth": { "enum": ["rest", "mbp", "a", "e", "o", "u", "fv", "l"], "description": "Mouth: a mouth shape set by hand." },
+              "part": { "type": "string", "description": "Swap: the part." },
+              "drawing": { "type": "string", "description": "Swap: the drawing it changes to." },
+              "layer": { "enum": ["front", "behind"], "description": "Swap: draw the part in front of the body or behind it." },
+              "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "default": 0.3, "description": "Jump: how high, as a share of the character's height." }
+            }
+          }
+        },
+        "gestures": { "type": "boolean", "default": true, "description": "Small hand movements land on the stressed words of whoever is speaking, when its hands are free." },
+        "sounds": { "type": "boolean", "default": true, "description": "Footsteps, jumps, landings, claps and things picked up are heard, made by ClickTrail." }
+      }
+    },
+    "plot": {      "type": "object",
       "properties": {
         "type": { "enum": ["axes", "line"], "default": "axes", "description": "axes: x and y with a faint grid, for curves, points and arrows; line: a number line, for points, jumps and intervals." },
         "x": { "type": ["array", "number"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The range along x, [from, to]: -5 to 5 when left out." },
@@ -588,7 +685,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game", "stage"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -697,6 +794,7 @@
             }
           }
         },
+        "stage": { "$ref": "#/$defs/stage", "description": "Stage scenes: drawn characters made of parts joined at their pivots (ClickTrail's own, or the author's art in parts), who walk, turn, jump, point, hold and pass things, shake hands, and talk with mouth shapes from the sounds of the words, in time with them." },
         "game": { "$ref": "#/$defs/game", "description": "Game scenes: a level of tiles that scrolls side-on with background layers, or a map seen from above at an angle; and sprites cut from sprite sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a score, with hearts and sounds." },
         "plot": { "$ref": "#/$defs/plot", "description": "Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to right, points, tangents, areas, segments; on a number line, points, jumps and intervals." },
         "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },

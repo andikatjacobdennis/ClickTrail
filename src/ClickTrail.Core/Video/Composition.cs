@@ -323,6 +323,9 @@ public sealed class VideoComposition
                 case SceneKind.Structure when s.Structure is null:
                     yield return $"{at}: a structure scene needs \"structure\": its type, items and steps ({{ \"type\": \"array\", \"items\": [5, 2, 9], \"steps\": [{{ \"compare\": [0, 1] }}] }}).";
                     break;
+                case SceneKind.Stage when s.Stage is null:
+                    yield return $"{at}: a stage scene needs \"stage\": its characters and steps ({{ \"characters\": {{ \"ana\": {{ \"rig\": \"sample:kid\", \"x\": 0.3 }} }}, \"steps\": [{{ \"do\": \"wave\" }}] }}).";
+                    break;
                 case SceneKind.Game when s.Game is null:
                     yield return $"{at}: a game scene needs \"game\": its map and sprites ({{ \"map\": [\"   \", \"###\"], \"sprites\": {{ \"hero\": {{ \"sheet\": \"sample:runner\", \"at\": [0, 0] }} }} }}).";
                     break;
@@ -614,6 +617,16 @@ public sealed class VideoComposition
             if (s.Structure is not null && s.Kind != SceneKind.Structure) yield return $"{at}: \"structure\" belongs to structure scenes (\"kind\": \"structure\").";
             if (s.Plot is not null && s.Kind != SceneKind.Plot) yield return $"{at}: \"plot\" belongs to plot scenes (\"kind\": \"plot\").";
             if (s.Game is not null && s.Kind != SceneKind.Game) yield return $"{at}: \"game\" belongs to game scenes (\"kind\": \"game\").";
+            if (s.Stage is not null && s.Kind != SceneKind.Stage) yield return $"{at}: \"stage\" belongs to stage scenes (\"kind\": \"stage\").";
+            if (s.Kind == SceneKind.Stage && s.Stage is { } stage)
+            {
+                foreach (var problem in Characters.Problems(stage)) yield return $"{at}: {problem}";
+                foreach (var (step, k) in stage.Steps.Select((x, k) => (x, k)))
+                {
+                    if (MomentProblem(step.At, $"{at}: stage step {k + 1}'s \"at\"") is { } stageMoment) yield return stageMoment;
+                    if (MomentProblem(step.Until, $"{at}: stage step {k + 1}'s \"until\"") is { } untilMoment) yield return untilMoment;
+                }
+            }
             if (s.Kind == SceneKind.Game && s.Game is { } game)
             {
                 foreach (var problem in Games.Problems(game, at)) yield return problem;
@@ -825,6 +838,22 @@ public sealed class VideoComposition
                 game.Tiles = Art(game.Tiles);
                 foreach (var sprite in game.Sprites.Values) sprite.Sheet = Art(sprite.Sheet);
                 foreach (var layer in game.Layers ?? new()) layer.Image = Art(layer.Image);
+            }
+            if (s.Stage is { } stage)
+            {
+                string? Art(string? p) => p is null || p.StartsWith("sample:", StringComparison.OrdinalIgnoreCase) ? p : Full(p);
+                stage.Backdrop = Art(stage.Backdrop);
+                foreach (var c in stage.Characters.Values)
+                {
+                    c.Art = Full(c.Art);
+                    foreach (var part in c.Parts ?? new())
+                    {
+                        part.Image = Full(part.Image);
+                        if (part.Swaps is { } swaps) foreach (var key in swaps.Keys.ToList()) swaps[key] = Full(swaps[key])!;
+                    }
+                    if (c.Mouths is { } mouths) foreach (var key in mouths.Keys.ToList()) mouths[key] = Full(mouths[key])!;
+                }
+                foreach (var prop in stage.Props?.Values ?? Enumerable.Empty<StageProp>()) prop.Image = Full(prop.Image);
             }
         }
     }
@@ -1180,7 +1209,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game, Stage }
 /// <summary>
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
@@ -1321,6 +1350,11 @@ public sealed class Scene
     /// score, with a health bar and sounds to match.
     /// </summary>
     public Game? Game { get; set; }
+    /// <summary>
+    /// Stage scenes: drawn characters on a backdrop that walk, turn, jump, look, feel, gesture, speak the narration with
+    /// mouth shapes that follow its words, hold and pass things and shake hands, in time with the words.
+    /// </summary>
+    public Stage? Stage { get; set; }
     /// <summary>
     /// Diagram scenes: which way boxes laid out for you run, whether the pen draws the diagram as a tutor would, and the
     /// diagram written as short lines ("Order -> Payment: pays").
@@ -1770,7 +1804,8 @@ public sealed class CompositionTimeline
                 if (o.At is not null && LessonSchedule.Time(o.At, heard) is { } when) o.Start = Math.Max(0, when);
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Keys))
                 length = Math.Max(length, Seen(KeyStrokes.Done(o.Text, o.Start)) + 0.8);
-            var lesson = LessonSchedule.For(s, heard, Act(voice), i > 0 ? composition.Scenes[i - 1] : null);
+            var frame = VideoResolution.Find(composition.Canvas.Resolution);
+            var lesson = LessonSchedule.For(s, heard, Act(voice), i > 0 ? composition.Scenes[i - 1] : null, frame.Width / (double)frame.Height);
             lessons[i] = lesson;
             if (lesson is not null) length = Math.Max(length, Seen(lesson.End) + 1.2);
             // Overlays and zooms that end later keep the scene going too.

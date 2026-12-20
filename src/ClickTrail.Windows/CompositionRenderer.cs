@@ -319,7 +319,7 @@ public sealed partial class CompositionRenderer : IDisposable
             double presence = PresenterPresence(scene, local);
             if (presence > 0)
             {
-                DrawPresenter(dc, s, time, local, pose, presence);
+                DrawPresenter(dc, s, time, local, pose, presence, scene);
                 if (pose is { } effects) DrawEffects(dc, effects, time);
             }
             DrawBrand(dc);
@@ -564,6 +564,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Game:
                 DrawGame(dc, index, s, local);
                 break;
+            case SceneKind.Stage:
+                DrawStage(dc, index, s, local);
+                break;
             case SceneKind.Diagram:
                 DrawDiagram(dc, index, s, local);
                 break;
@@ -719,14 +722,14 @@ public sealed partial class CompositionRenderer : IDisposable
         return Math.Min(enter, leave);
     }
 
-    private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose, double presence)
+    private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose, double presence, int index)
     {
         if (C.Presenter is not { } p) return;
         int frame = (int)(time * C.Canvas.Fps);
         double speaking = _speech is { Length: > 0 } s ? s[Math.Clamp(frame, 0, s.Length - 1)] : 0;
         if (string.Equals(p.Style, "mascot", StringComparison.OrdinalIgnoreCase))
         {
-            DrawMascot(dc, p, time, local, speaking, pose ?? default, presence);
+            DrawMascot(dc, p, time, local, speaking, pose ?? default, presence, MouthShapeAt(index, local));
             return;
         }
         if (Image(p.Image, fix: p.Fix) is not { } picture) return;
@@ -788,6 +791,28 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     private Mascot3D? _mascot;
+    private readonly Dictionary<int, List<(double At, string Shape)>> _presenterMouths = new();
+
+    /// <summary>
+    /// The presenter's mouth shape at a moment of a scene, from the sounds of the words being said (closed lips for m,
+    /// b and p); null when the scene's words have no times, and the mouth opens with the loudness of the voice instead.
+    /// </summary>
+    private string? MouthShapeAt(int index, double local)
+    {
+        if (!_presenterMouths.TryGetValue(index, out var shapes))
+        {
+            var words = _timeline.NarrationWords(index);
+            _presenterMouths[index] = shapes = words.Count == 0 ? new() : Characters.MouthShapes(words);
+        }
+        if (shapes.Count == 0) return null;
+        string shape = "rest";
+        foreach (var (at, s) in shapes)
+        {
+            if (at > local) break;
+            shape = s;
+        }
+        return shape;
+    }
     private PresenterDirector? _director;
     private bool IsMascot => string.Equals(C.Presenter?.Style, "mascot", StringComparison.OrdinalIgnoreCase);
 
@@ -795,7 +820,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// The built-in 3D presenter: rendered in 3D each frame. The director decides where it stands (it walks between
     /// spots), what it does and how it feels; the model adds talking, blinking and breathing.
     /// </summary>
-    private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence)
+    private void DrawMascot(DrawingContext dc, PresenterLayer p, double time, double local, double speaking, PresenterPose pose, double presence, string? mouth)
     {
         double h = PresenterHeight(p);
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
@@ -807,12 +832,12 @@ public sealed partial class CompositionRenderer : IDisposable
             // The presenter's picture follows from these alone (the 3D presenter keeps nothing from frame to frame).
             var f = pose.Face;
             frame = PictureFingerprint.StandIn(FormattableString.Invariant(
-                $"presenter 3d|{ColourOf(p.Shirt, Accent)}|{Accent}|{p.Label}|{pixels}|{time:R}|{speaking:R}|{hop:R}|") +
+                $"presenter 3d|{ColourOf(p.Shirt, Accent)}|{Accent}|{p.Label}|{pixels}|{time:R}|{speaking:R}|{hop:R}|{mouth}|") +
                 FormattableString.Invariant($"{pose.X:R}|{pose.Walking}|{pose.WalkPhase:R}|{pose.Facing}|{pose.Action}|{pose.ActionTime:R}|{pose.Emotion}|") +
                 FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}"));
             _standIn = true;
         }
-        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose);
+        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth);
         double w = h;
         double margin = 18 * U;
         var corner = PresenterCorner(p);
@@ -1150,7 +1175,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>The screenshot a scene shows, if it shows one.</summary>
     private BitmapSource? ScreenImage(Scene s) => s.Kind switch
     {
-        SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Game => null,
+        SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Game or SceneKind.Stage => null,
         SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null,
         _ => Image(s.Image, fix: FixOf(s)),
     };

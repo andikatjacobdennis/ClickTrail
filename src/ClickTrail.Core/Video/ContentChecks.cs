@@ -456,6 +456,16 @@ public static partial class ContentChecks
     }
 
     /// <summary>
+    /// Stage scenes that will not go as written: a character asked to reach, pick up, pass or shake hands with
+    /// something too far away, a prop given by someone who does not hold it, a step held up because the character is
+    /// still busy.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> StageNotes(CompositionTimeline t) =>
+        Enumerable.Range(0, t.Composition.Scenes.Count)
+            .SelectMany(i => (t.Lesson(i)?.Stage?.Notes ?? Array.Empty<string>()).Select(n => new ContentNote(i, "stage", $"Scene {i + 1}: {char.ToUpperInvariant(n[0])}{n[1..]}")))
+            .ToList();
+
+    /// <summary>
     /// Game scenes that will not go as written: a walk stopped by a wall, a jump that lands short, a sprite that falls
     /// off the map, a step that starts well after its word because the sprite is still busy.
     /// </summary>
