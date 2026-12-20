@@ -670,9 +670,9 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 ### UML and software diagrams
 
-387. ⬜ Diagrams laid out for you: boxes placed in layers and arrows routed around boxes, with no x and y needed
+387. ✅ Diagrams laid out for you: boxes placed in layers and arrows routed around boxes, with no x and y needed
      (an x and y given still win)
-388. ⬜ Diagrams drawn as a tutor draws them: each box's outline traced by the pen, its words written, then each arrow
+388. ✅ Diagrams drawn as a tutor draws them: each box's outline traced by the pen, its words written, then each arrow
      drawn from end to end, in time with the words
 389. ⬜ Sequence diagrams: participants with lifelines, messages in order, replies dashed, activation bars, notes, and
      loop, alt and optional frames
@@ -690,7 +690,7 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 397. ⬜ Data on the move: dots travel along the arrows in order, a request and its reply, to show how a call flows
 398. ⬜ Zoom into a box: a box opens into its own diagram (the system, then its parts, then one part's insides)
 399. ⬜ A diagram that changes: boxes and arrows added, moved or taken away between two versions, animated
-400. ⬜ Diagrams from short text: lines such as `Order -> Payment: pays` become boxes and arrows
+400. ✅ Diagrams from short text: lines such as `Order -> Payment: pays` become boxes and arrows
 
 ### Graphs and algorithms
 

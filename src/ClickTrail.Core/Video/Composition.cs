@@ -307,8 +307,8 @@ public sealed class VideoComposition
                 case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title):
                     yield return $"{at}: a card scene needs \"title\".";
                     break;
-                case SceneKind.Diagram when s.Nodes.Count == 0:
-                    yield return $"{at}: a diagram scene needs \"nodes\".";
+                case SceneKind.Diagram when s.Nodes.Count == 0 && s.Diagram?.Text is not { Count: > 0 }:
+                    yield return $"{at}: a diagram scene needs \"nodes\", or its lines in \"diagram\": {{ \"text\": [\"Order -> Payment: pays\"] }}.";
                     break;
                 case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
                     yield return $"{at}: a {s.Kind.ToString().ToLowerInvariant()} scene needs \"steps\".";
@@ -331,9 +331,18 @@ public sealed class VideoComposition
             {
                 if (string.IsNullOrWhiteSpace(n.Id) || !ids.Add(n.Id)) yield return $"{at}: every diagram node needs its own \"id\".";
                 if (n.X is < 0 or > 1 || n.Y is < 0 or > 1) yield return $"{at}: node \"{n.Id}\" needs x and y between 0 and 1 (shares of the frame).";
+                if (MomentProblem(n.At, $"{at}: node \"{n.Id}\"'s \"at\"") is { } nodeMoment) yield return nodeMoment;
             }
-            foreach (var e in s.Edges)
+            if (s.Diagram is not null && s.Kind != SceneKind.Diagram) yield return $"{at}: \"diagram\" belongs to diagram scenes (\"kind\": \"diagram\").";
+            var (allNodes, allEdges, textProblems) = Diagrams.Expand(s);
+            foreach (var problem in textProblems) yield return $"{at}: {problem}";
+            foreach (var n in allNodes) ids.Add(n.Id);
+            if (allNodes.Count > Diagrams.MostBoxes) yield return $"{at}: a diagram shows up to {Diagrams.MostBoxes} boxes, so that each can be read; it has {allNodes.Count}. Split it over two scenes.";
+            foreach (var e in allEdges)
+            {
                 if (!ids.Contains(e.From) || !ids.Contains(e.To)) yield return $"{at}: the arrow from \"{e.From}\" to \"{e.To}\" names a node that does not exist.";
+                if (MomentProblem(e.At, $"{at}: the arrow from \"{e.From}\" to \"{e.To}\"'s \"at\"") is { } edgeMoment) yield return edgeMoment;
+            }
             foreach (var z in s.Zooms)
             {
                 if (z.End is { } e && e <= Math.Max(0, z.Start)) yield return $"{at}: a zoom must end after it starts.";
@@ -1120,14 +1129,16 @@ public sealed class CardPoint
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
 public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot }
-public enum NodeKind { Class, Interface, Abstract, Object, Note }
+/// <summary>Box: a plain box with rounded corners, for flows and ideas that are not classes.</summary>
+public enum NodeKind { Class, Interface, Abstract, Object, Note, Box }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
 /// (generalization: solid line, hollow triangle), implements (realization: dashed line, hollow triangle), creates
 /// (dependency labelled «create»), depends (dependency: dashed line, open arrow), contains (composition: filled
-/// diamond at the owner), aggregates (aggregation: hollow diamond at the owner), calls (dashed open arrow).
+/// diamond at the owner), aggregates (aggregation: hollow diamond at the owner), calls (dashed open arrow), line (a
+/// plain line with no arrowhead).
 /// </summary>
-public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates }
+public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates, Line }
 /// <summary>
 /// How a scene comes in: fade (mixed), cut, slide, zoom, wipe (an accent band), or focus (the old scene goes out of
 /// focus and the new one comes into it, like a camera pulling focus).
@@ -1245,6 +1256,11 @@ public sealed class Scene
     /// size, segments and arrows; on a number line, points, jumps and intervals.
     /// </summary>
     public Plot? Plot { get; set; }
+    /// <summary>
+    /// Diagram scenes: which way boxes laid out for you run, whether the pen draws the diagram as a tutor would, and the
+    /// diagram written as short lines ("Order -> Payment: pays").
+    /// </summary>
+    public DiagramOptions? Diagram { get; set; }
     /// <summary>
     /// Maths scenes: parts named in the formulae (\class{name}{…}) shown, lit or circled as the words reach them. A
     /// named part keeps one colour (and its own underline) on every line, and moves to its place on the next line.
@@ -1529,10 +1545,13 @@ public sealed class DiagramNode
     public List<string>? Attributes { get; set; }
     /// <summary>UML operation compartment ("+ CreateHerbivore(): Herbivore"); one ending in "{abstract}" is drawn in italics.</summary>
     public List<string>? Operations { get; set; }
-    public double X { get; set; } = 0.5;
-    public double Y { get; set; } = 0.5;
+    /// <summary>Where the box's centre is, as shares of the frame; with neither x nor y, it is laid out for you (one alone means the middle for the other).</summary>
+    public double? X { get; set; }
+    public double? Y { get; set; }
     /// <summary>Seconds into the scene when the box appears.</summary>
     public double Appear { get; set; }
+    /// <summary>When the box is drawn: seconds, or the word that marks it ({ "word": "payment" }); wins over "appear".</summary>
+    public Moment? At { get; set; }
     public string? Color { get; set; }
     /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
     public string? Image { get; set; }
@@ -1563,6 +1582,8 @@ public sealed class DiagramEdge
     public string? FromMultiplicity { get; set; }
     public string? ToMultiplicity { get; set; }
     public double Appear { get; set; }
+    /// <summary>When the arrow is drawn: seconds, or the word that marks it; wins over "appear".</summary>
+    public Moment? At { get; set; }
 }
 
 /// <summary>"#RGB", "#RRGGBB" or "#AARRGGBB" colours.</summary>

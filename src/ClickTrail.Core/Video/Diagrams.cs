@@ -1,0 +1,742 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace ClickTrail.Core.Video;
+
+/// <summary>Which way a laid-out diagram's layers run: down the frame (parents above, flows from top to bottom) or across it.</summary>
+public enum DiagramDirection { Down, Right }
+
+/// <summary>How a diagram scene is laid out and drawn, and diagrams written as short lines of text.</summary>
+public sealed class DiagramOptions
+{
+    /// <summary>Which way the layers run when the boxes are laid out for you.</summary>
+    public DiagramDirection Direction { get; set; } = DiagramDirection.Down;
+    /// <summary>
+    /// Drawn as a tutor draws: each box's outline traced by the pen, its words written in, then each arrow drawn from
+    /// end to end. Null: on for diagrams laid out for you or written as text, off for diagrams placed with x and y.
+    /// </summary>
+    public bool? Pen { get; set; }
+    /// <summary>The diagram as short lines: "Order -> Payment: pays", "Dog --|> Animal", "Order: + total: decimal", "interface Shape".</summary>
+    [JsonConverter(typeof(LinesConverter))]
+    public List<string>? Text { get; set; }
+}
+
+/// <summary>Lines written as one text (split at line breaks) or as a list.</summary>
+public sealed class LinesConverter : JsonConverter<List<string>>
+{
+    public override List<string>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return null;
+        if (reader.TokenType == JsonTokenType.String) return reader.GetString()!.Replace("\r\n", "\n").Split('\n').ToList();
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("\"text\" is a line of text, or a list of lines.");
+        var lines = new List<string>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            lines.Add(reader.TokenType == JsonTokenType.String ? reader.GetString()! : throw new JsonException("Each line of \"text\" is text."));
+        return lines;
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var l in value) writer.WriteStringValue(l);
+        writer.WriteEndArray();
+    }
+}
+
+/// <summary>When each box and arrow of a diagram scene starts to be drawn, and whether the pen draws them.</summary>
+public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<double> Edges, bool Pen, double End);
+
+/// <summary>Diagram scenes: their boxes and arrows (given and written as text), and when each is drawn.</summary>
+public static partial class Diagrams
+{
+    /// <summary>How long the pen takes over a box (its outline, then its words) and an arrow.</summary>
+    public const double BoxSeconds = 0.9, ArrowSeconds = 0.6;
+    public const int MostBoxes = 30;
+
+    /// <summary>A box with neither x nor y: it is laid out for you.</summary>
+    public static bool Free(DiagramNode n) => n.X is null && n.Y is null;
+
+    /// <summary>The boxes and arrows of a diagram scene: those given, then those its text adds (a box given with the same id wins).</summary>
+    public static (List<DiagramNode> Nodes, List<DiagramEdge> Edges, List<string> Problems) Expand(Scene s)
+    {
+        var nodes = new List<DiagramNode>(s.Nodes);
+        var edges = new List<DiagramEdge>(s.Edges);
+        if (s.Diagram?.Text is not { Count: > 0 } text) return (nodes, edges, new List<string>());
+        var (more, links, problems) = Parse(text);
+        var known = new HashSet<string>(nodes.Select(n => n.Id), StringComparer.Ordinal);
+        nodes.AddRange(more.Where(n => !known.Contains(n.Id)));
+        edges.AddRange(links);
+        return (nodes, edges, problems);
+    }
+
+    /// <summary>Whether any box is laid out for you.</summary>
+    public static bool LaidOut(IReadOnlyList<DiagramNode> nodes) => nodes.Any(Free);
+
+    /// <summary>Whether the pen draws the diagram.</summary>
+    public static bool Pen(Scene s, IReadOnlyList<DiagramNode> nodes) => s.Diagram?.Pen ?? (s.Diagram?.Text is { Count: > 0 } || LaidOut(nodes));
+
+    /// <summary>
+    /// When each box and arrow starts. With the pen and no times given, a box is drawn when its name is said, or else
+    /// after the one before; an arrow once both its boxes are drawn (or when its label is said, if later).
+    /// </summary>
+    public static DiagramTimes Times(Scene s, IReadOnlyList<TimedWord> words)
+    {
+        var (nodes, edges, _) = Expand(s);
+        bool pen = Pen(s, nodes);
+        var nodeAt = new double[nodes.Count];
+        var edgeAt = new double[edges.Count];
+        double? Given(Moment? at, double appear) => LessonSchedule.Time(at, words) ?? (!pen || appear > 0 ? appear : null);
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < nodes.Count; i++) index.TryAdd(nodes[i].Id, i);
+        var done = new bool[edges.Count];
+        double cursor = 0.3;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            double start = Given(n.At, n.Appear) ?? Said(words, n.Title) ?? cursor;
+            nodeAt[i] = Math.Max(0, start);
+            if (pen) cursor = Math.Max(cursor, nodeAt[i] + BoxSeconds);
+            // The arrows whose boxes are both drawn now.
+            for (int k = 0; k < edges.Count; k++)
+            {
+                var e = edges[k];
+                if (done[k] || !index.TryGetValue(e.From, out int a) || !index.TryGetValue(e.To, out int b) || a > i || b > i) continue;
+                done[k] = true;
+                if (Given(e.At, e.Appear) is { } given) { edgeAt[k] = Math.Max(0, given); continue; }
+                double ready = Math.Max(nodeAt[a], nodeAt[b]) + BoxSeconds;
+                if (e.Label is { Length: > 0 } label && LessonSchedule.WordTime(words, label) is { } said) ready = Math.Max(ready, said);
+                edgeAt[k] = Math.Max(ready, cursor);
+                cursor = edgeAt[k] + ArrowSeconds;
+            }
+        }
+        for (int k = 0; k < edges.Count; k++) if (!done[k]) edgeAt[k] = Math.Max(0, Given(edges[k].At, edges[k].Appear) ?? cursor);
+        double end = nodeAt.Select(t => t + (pen ? BoxSeconds : 0)).Concat(edgeAt.Select(t => t + (pen ? ArrowSeconds : 0))).DefaultIfEmpty(0).Max();
+        return new DiagramTimes(nodeAt, edgeAt, pen, end);
+    }
+
+    /// <summary>When a box's name is first said (as written, or with an s: "orders" for Order).</summary>
+    private static double? Said(IReadOnlyList<TimedWord> words, string title) =>
+        title.Length == 0 ? null : LessonSchedule.WordTime(words, title) ?? LessonSchedule.WordTime(words, title + "s");
+
+    // ------------------------------------------------------------------ diagrams from text
+
+    private const string Name = @"(?:""[^""]+""|[\p{L}_][\p{L}\p{N}_.]*)";
+
+    [GeneratedRegex(@"^(?<a>" + Name + @")", RegexOptions.CultureInvariant)]
+    private static partial Regex FirstName();
+
+    /// <summary>One link of a line: an arrow and the box it leads to, with multiplicities in quotes at either end.</summary>
+    [GeneratedRegex(@"\G\s*(?:""(?<am>[^""]*)""\s*)?(?<arrow><\|--|--\|>|<\|\.\.|\.\.\|>|\*--|--\*|(?<=\s)o--|--o(?=\s)|<\.\.|\.\.>|<--|-->|<-|->|--)\s*(?:""(?<bm>[^""]*)""\s*)?(?<b>" + Name + @")", RegexOptions.CultureInvariant)]
+    private static partial Regex LinkStep();
+
+    [GeneratedRegex(@"\G\s*(?::\s*(?<label>.*))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex LinkEnd();
+
+    /// <summary>A line of links, "A -> B -> C: label": its first box, each link, and the label of the last link.</summary>
+    private static (string First, List<Match> Steps, string Label)? Links(string line)
+    {
+        var first = FirstName().Match(line);
+        if (!first.Success) return null;
+        int at = first.Length;
+        var steps = new List<Match>();
+        for (var m = LinkStep().Match(line, at); m.Success && m.Index == at; m = LinkStep().Match(line, at))
+        {
+            steps.Add(m);
+            at += m.Length;
+        }
+        if (steps.Count == 0 || LinkEnd().Match(line, at) is not { Success: true } end || end.Index != at) return null;
+        return (first.Groups["a"].Value, steps, end.Groups["label"].Value.Trim());
+    }
+
+    [GeneratedRegex(@"^(?<a>" + Name + @")\s*:\s*(?<text>.+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex Member();
+
+    [GeneratedRegex(@"^(?<kind>[a-z]+)\s+(?<a>" + Name + @")(?:\s+as\s+(?<title>.+))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Declare();
+
+    [GeneratedRegex(@"^" + Name + @"$", RegexOptions.CultureInvariant)]
+    private static partial Regex Lone();
+
+    private static readonly Dictionary<string, NodeKind> Kinds = new(StringComparer.Ordinal)
+    {
+        ["class"] = NodeKind.Class, ["interface"] = NodeKind.Interface, ["abstract"] = NodeKind.Abstract,
+        ["object"] = NodeKind.Object, ["note"] = NodeKind.Note, ["box"] = NodeKind.Box,
+    };
+
+    private static string Unquote(string name) => name.Length > 1 && name[0] == '"' ? name[1..^1].Trim() : name;
+
+    /// <summary>
+    /// Reads a diagram written as lines: "A -> B: label" (an arrow), "A --|> B" (A inherits B), "A ..|> B" (A implements
+    /// B), "A *-- B" (A is made of B), "A o-- B" (A has B), "A ..> B" (A depends on B), "A -- B" (a plain line), each
+    /// turned round when written the other way ("B <|-- A"); "A "1" -> "*" B" for multiplicities; "A: + total: decimal"
+    /// (a member); "interface A", "box A as "Long name"" (a box of a kind); and "A" alone (a box). Blank lines and
+    /// lines starting with // are skipped.
+    /// </summary>
+    public static (List<DiagramNode> Nodes, List<DiagramEdge> Edges, List<string> Problems) Parse(IReadOnlyList<string> lines)
+    {
+        var nodes = new List<DiagramNode>();
+        var byId = new Dictionary<string, DiagramNode>(StringComparer.Ordinal);
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        var edges = new List<DiagramEdge>();
+        var problems = new List<string>();
+        bool uml = false;
+        DiagramNode Box(string name)
+        {
+            var id = Unquote(name);
+            if (!byId.TryGetValue(id, out var n))
+            {
+                n = new DiagramNode { Id = id, Title = id, X = null, Y = null };
+                byId[id] = n;
+                nodes.Add(n);
+            }
+            return n;
+        }
+        for (int li = 0; li < lines.Count; li++)
+        {
+            var line = lines[li].Trim();
+            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (Member().Match(line) is { Success: true } m && Links(line) is null)
+            {
+                var n = Box(m.Groups["a"].Value);
+                var text = m.Groups["text"].Value.Trim();
+                // Operations have brackets; the rest are attributes.
+                if (text.Contains('(')) (n.Operations ??= new()).Add(text);
+                else (n.Attributes ??= new()).Add(text);
+                uml = true;
+                continue;
+            }
+            if (Links(line) is { } chain)
+            {
+                var a = Box(chain.First);
+                for (int si = 0; si < chain.Steps.Count; si++)
+                {
+                var l = chain.Steps[si];
+                var (style, back) = l.Groups["arrow"].Value switch
+                {
+                    "->" or "-->" => (EdgeStyle.Uses, false),
+                    "<-" or "<--" => (EdgeStyle.Uses, true),
+                    "..>" => (EdgeStyle.Depends, false),
+                    "<.." => (EdgeStyle.Depends, true),
+                    "--|>" => (EdgeStyle.Inherits, false),
+                    "<|--" => (EdgeStyle.Inherits, true),
+                    "..|>" => (EdgeStyle.Implements, false),
+                    "<|.." => (EdgeStyle.Implements, true),
+                    "*--" => (EdgeStyle.Contains, false),
+                    "--*" => (EdgeStyle.Contains, true),
+                    "o--" => (EdgeStyle.Aggregates, false),
+                    "--o" => (EdgeStyle.Aggregates, true),
+                    _ => (EdgeStyle.Line, false),
+                };
+                if (style is EdgeStyle.Inherits or EdgeStyle.Implements or EdgeStyle.Contains or EdgeStyle.Aggregates) uml = true;
+                var b = Box(l.Groups["b"].Value);
+                string? am = l.Groups["am"].Success ? l.Groups["am"].Value : null, bm = l.Groups["bm"].Success ? l.Groups["bm"].Value : null;
+                var label = si == chain.Steps.Count - 1 ? chain.Label : "";
+                edges.Add(new DiagramEdge
+                {
+                    From = back ? b.Id : a.Id, To = back ? a.Id : b.Id, Style = style, Label = label.Length > 0 ? label : null,
+                    FromMultiplicity = back ? bm : am, ToMultiplicity = back ? am : bm,
+                });
+                a = b;
+                }
+                continue;
+            }
+            if (Declare().Match(line) is { Success: true } d)
+            {
+                if (!Kinds.TryGetValue(d.Groups["kind"].Value, out var kind))
+                {
+                    problems.Add($"line {li + 1} of \"text\": \"{d.Groups["kind"].Value}\" is not a kind of box it knows. Use {string.Join(", ", Kinds.Keys)}.");
+                    continue;
+                }
+                var n = Box(d.Groups["a"].Value);
+                n.Kind = kind;
+                if (d.Groups["title"].Success) n.Title = Unquote(d.Groups["title"].Value.Trim());
+                declared.Add(n.Id);
+                if (kind is not NodeKind.Box and not NodeKind.Note) uml = true;
+                continue;
+            }
+            if (Lone().IsMatch(line))
+            {
+                Box(line);
+                continue;
+            }
+            problems.Add($"line {li + 1} of \"text\": \"{line}\" could not be read. Write \"A -> B: label\", \"A: a member\", \"interface A\" or \"A\".");
+        }
+        // Boxes with members or class relationships are classes; plain flows are plain boxes.
+        foreach (var n in nodes.Where(n => !declared.Contains(n.Id))) n.Kind = uml ? NodeKind.Class : NodeKind.Box;
+        return (nodes, edges, problems);
+    }
+}
+
+/// <summary>A box of a diagram: its left, top, width and height.</summary>
+public readonly record struct DiagramBox(double X, double Y, double W, double H)
+{
+    public double Right => X + W;
+    public double Bottom => Y + H;
+    public double CX => X + W / 2;
+    public double CY => Y + H / 2;
+}
+
+/// <summary>
+/// Lays boxes out in layers, as people draw diagrams: each box below the ones that lead to it (a parent above its
+/// children, a step above the next), the order in each layer chosen so that the fewest lines cross, and each box pulled
+/// under the boxes it links to so that the lines run straight.
+/// </summary>
+public static class DiagramLayout
+{
+    /// <summary>The centre of each box, in a drawing whose top left is (0, 0), and the drawing's size.</summary>
+    /// <param name="links">Pairs (upper, lower): the first is drawn in an earlier layer than the second.</param>
+    /// <param name="across">Layers run from left to right instead of from top to bottom.</param>
+    public static (List<(double X, double Y)> Centres, double Width, double Height) Layers(IReadOnlyList<(double W, double H)> sizes,
+        IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap)
+    {
+        int n = sizes.Count;
+        if (n == 0) return (new(), 0, 0);
+        var span = new List<double>(sizes.Select(s => across ? s.H : s.W));
+        var thick = new List<double>(sizes.Select(s => across ? s.W : s.H));
+        var pairs = links.Where(l => l.Upper != l.Lower && l.Upper >= 0 && l.Lower >= 0 && l.Upper < n && l.Lower < n).Distinct().ToList();
+
+        // Cycles are broken by turning round the links that lead back to a box being walked from.
+        var outs = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
+        foreach (var (u, v) in pairs) outs[u].Add(v);
+        var state = new int[n];
+        var back = new HashSet<(int, int)>();
+        void Walk(int u)
+        {
+            state[u] = 1;
+            foreach (int v in outs[u])
+            {
+                if (state[v] == 1) back.Add((u, v));
+                else if (state[v] == 0) Walk(v);
+            }
+            state[u] = 2;
+        }
+        for (int i = 0; i < n; i++) if (state[i] == 0) Walk(i);
+        var dag = pairs.Select(p => back.Contains(p) ? (p.Lower, p.Upper) : (p.Upper, p.Lower)).Distinct().ToList();
+
+        // Layers: each box one below the lowest box that leads to it.
+        var preds = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
+        var succs = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
+        foreach (var (u, v) in dag) { succs[u].Add(v); preds[v].Add(u); }
+        var rank = new int[n];
+        var order = new List<int>();
+        var waiting = Enumerable.Range(0, n).Select(i => preds[i].Count).ToArray();
+        var ready = new Queue<int>(Enumerable.Range(0, n).Where(i => waiting[i] == 0));
+        while (ready.Count > 0)
+        {
+            int u = ready.Dequeue();
+            order.Add(u);
+            foreach (int v in succs[u])
+            {
+                rank[v] = Math.Max(rank[v], rank[u] + 1);
+                if (--waiting[v] == 0) ready.Enqueue(v);
+            }
+        }
+        // A box that only leads to others sits just above the highest of them, not at the top.
+        for (int k = order.Count - 1; k >= 0; k--)
+        {
+            int u = order[k];
+            if (preds[u].Count == 0 && succs[u].Count > 0) rank[u] = succs[u].Min(v => rank[v]) - 1;
+        }
+
+        // Long links pass through a point in each layer they cross, so that the order keeps room for them.
+        var layerOf = new List<int>(rank);
+        var up = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
+        var down = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
+        int Add(int layer)
+        {
+            layerOf.Add(layer);
+            span.Add(0);
+            thick.Add(0);
+            up.Add(new());
+            down.Add(new());
+            return layerOf.Count - 1;
+        }
+        foreach (var (u, v) in dag)
+        {
+            int last = u;
+            for (int r = rank[u] + 1; r < rank[v]; r++)
+            {
+                int d = Add(r);
+                down[last].Add(d);
+                up[d].Add(last);
+                last = d;
+            }
+            down[last].Add(v);
+            up[v].Add(last);
+        }
+        int total = layerOf.Count, layerCount = layerOf.Max() + 1;
+        var layers = Enumerable.Range(0, layerCount).Select(_ => new List<int>()).ToList();
+        // First order: as they are met walking down from the top boxes in the order given, so that chains stay together.
+        var met = new bool[total];
+        void Meet(int u)
+        {
+            if (met[u]) return;
+            met[u] = true;
+            layers[layerOf[u]].Add(u);
+            foreach (int v in down[u]) Meet(v);
+        }
+        for (int i = 0; i < n; i++) if (up[i].Count == 0) Meet(i);
+        for (int i = 0; i < total; i++) Meet(i);
+
+        // Fewer crossings: each box moved to the average place of its links in the layer before, down and up in turn.
+        int Crossings(List<List<int>> ls)
+        {
+            int count = 0;
+            for (int l = 0; l + 1 < ls.Count; l++)
+            {
+                var at = new Dictionary<int, int>();
+                for (int k = 0; k < ls[l + 1].Count; k++) at[ls[l + 1][k]] = k;
+                var es = new List<(int A, int B)>();
+                for (int k = 0; k < ls[l].Count; k++) foreach (int v in down[ls[l][k]]) if (at.TryGetValue(v, out int b)) es.Add((k, b));
+                for (int x = 0; x < es.Count; x++)
+                    for (int y = x + 1; y < es.Count; y++)
+                        if ((es[x].A - es[y].A) * (es[x].B - es[y].B) < 0) count++;
+            }
+            return count;
+        }
+        var best = layers.Select(l => l.ToList()).ToList();
+        int fewest = Crossings(layers);
+        for (int sweep = 0; sweep < 16 && fewest > 0; sweep++)
+        {
+            bool goingDown = sweep % 2 == 0;
+            for (int step = 1; step < layerCount; step++)
+            {
+                int l = goingDown ? step : layerCount - 1 - step;
+                var near = layers[goingDown ? l - 1 : l + 1];
+                var place = new Dictionary<int, int>();
+                for (int k = 0; k < near.Count; k++) place[near[k]] = k;
+                var current = layers[l];
+                var keyed = current.Select((v, k) =>
+                {
+                    var linked = (goingDown ? up[v] : down[v]).Where(place.ContainsKey).ToList();
+                    return (v, key: linked.Count == 0 ? k : linked.Average(x => (double)place[x]), k);
+                }).OrderBy(x => x.key).ThenBy(x => x.k).Select(x => x.v).ToList();
+                layers[l] = keyed;
+            }
+            int c = Crossings(layers);
+            if (c < fewest)
+            {
+                fewest = c;
+                best = layers.Select(x => x.ToList()).ToList();
+            }
+        }
+        layers = best;
+
+        // Places along each layer: packed in order, then each box pulled towards its links, keeping the order and gaps.
+        var pos = new double[total];
+        double Separation(int a, int b) => (span[a] + span[b]) / 2 + (a < n && b < n ? gap : a < n || b < n ? gap * 0.5 : gap * 0.35);
+        foreach (var l in layers)
+        {
+            double x = 0;
+            for (int k = 0; k < l.Count; k++)
+            {
+                if (k > 0) x += Separation(l[k - 1], l[k]);
+                pos[l[k]] = x;
+            }
+            double mid = x / 2;
+            foreach (int v in l) pos[v] -= mid;
+        }
+        // The last round goes down, so that a box with one link above sits straight under it.
+        for (int round = 0; round < 9; round++)
+        {
+            bool goingDown = round % 2 == 0, both = round == 8;
+            for (int step = 0; step < layerCount; step++)
+            {
+                int l = goingDown ? step : layerCount - 1 - step;
+                var row = layers[l];
+                var wanted = new double[row.Count];
+                var weight = new double[row.Count];
+                for (int k = 0; k < row.Count; k++)
+                {
+                    int v = row[k];
+                    var linked = both ? up[v].Concat(down[v]).ToList() : goingDown ? up[v] : down[v];
+                    wanted[k] = linked.Count == 0 ? pos[v] : linked.Average(x => pos[x]);
+                    weight[k] = v < n ? 1 : 2;
+                }
+                var offsets = new double[row.Count];
+                for (int k = 1; k < row.Count; k++) offsets[k] = offsets[k - 1] + Separation(row[k - 1], row[k]);
+                var fit = Increasing(wanted.Select((w, k) => w - offsets[k]).ToArray(), weight);
+                for (int k = 0; k < row.Count; k++) pos[row[k]] = fit[k] + offsets[k];
+            }
+        }
+
+        // Layer by layer: each as thick as its thickest box.
+        var layerThick = layers.Select(l => l.Select(v => thick[v]).DefaultIfEmpty(0).Max()).ToList();
+        var layerTop = new double[layerCount];
+        for (int l = 1; l < layerCount; l++) layerTop[l] = layerTop[l - 1] + layerThick[l - 1] + layerGap;
+        double minAlong = Enumerable.Range(0, total).Min(v => pos[v] - span[v] / 2);
+        double maxAlong = Enumerable.Range(0, total).Max(v => pos[v] + span[v] / 2);
+        double depth = layerTop[^1] + layerThick[^1];
+        var centres = new List<(double X, double Y)>();
+        for (int i = 0; i < n; i++)
+        {
+            double along = pos[i] - minAlong, layer = layerTop[layerOf[i]] + layerThick[layerOf[i]] / 2;
+            centres.Add(across ? (layer, along) : (along, layer));
+        }
+        return across ? (centres, depth, maxAlong - minAlong) : (centres, maxAlong - minAlong, depth);
+    }
+
+    /// <summary>The non-decreasing values nearest to <paramref name="values"/> (least squares, weighted): pooled neighbours.</summary>
+    internal static double[] Increasing(double[] values, double[] weights)
+    {
+        var blocks = new List<(double Mean, double Weight, int Count)>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            var b = (Mean: values[i], Weight: weights[i], Count: 1);
+            while (blocks.Count > 0 && blocks[^1].Mean > b.Mean)
+            {
+                var p = blocks[^1];
+                blocks.RemoveAt(blocks.Count - 1);
+                double w = p.Weight + b.Weight;
+                b = ((p.Mean * p.Weight + b.Mean * b.Weight) / w, w, p.Count + b.Count);
+            }
+            blocks.Add(b);
+        }
+        var result = new double[values.Length];
+        int at = 0;
+        foreach (var b in blocks) for (int k = 0; k < b.Count; k++) result[at++] = b.Mean;
+        return result;
+    }
+}
+
+/// <summary>
+/// Right-angled lines between diagram boxes that go round the other boxes: the shortest way through the channels between
+/// them, with as few bends as it can, leaving and arriving square to a side, and not running along a line drawn before.
+/// </summary>
+public sealed class DiagramRouter
+{
+    private readonly IReadOnlyList<DiagramBox> _boxes;
+    private readonly double _margin, _bend;
+    private readonly double[] _xs, _ys;
+    private readonly bool[] _blockedH, _blockedV;
+    // What earlier lines took, and by which group: lines of one group (the children of one parent, say) may share.
+    private readonly Dictionary<long, List<int>> _usedEdges = new();
+    private readonly Dictionary<(int Box, int Side, int Slot), List<int>> _usedPorts = new();
+    private readonly int[] _crossH, _crossV;
+    private int _groups = -10;
+    private static readonly double[] Slots = { 0.5, 0.3, 0.7 };
+
+    public DiagramRouter(IReadOnlyList<DiagramBox> boxes, double margin, double bend)
+    {
+        _boxes = boxes;
+        _margin = margin;
+        _bend = bend;
+        var xs = new SortedSet<double>();
+        var ys = new SortedSet<double>();
+        static double R(double v) => Math.Round(v, 2);
+        foreach (var b in boxes)
+        {
+            xs.Add(R(b.X - margin)); xs.Add(R(b.Right + margin));
+            ys.Add(R(b.Y - margin)); ys.Add(R(b.Bottom + margin));
+            foreach (double f in Slots) { xs.Add(R(b.X + b.W * f)); ys.Add(R(b.Y + b.H * f)); }
+        }
+        if (boxes.Count > 0)
+        {
+            xs.Add(R(boxes.Min(b => b.X) - margin * 3)); xs.Add(R(boxes.Max(b => b.Right) + margin * 3));
+            ys.Add(R(boxes.Min(b => b.Y) - margin * 3)); ys.Add(R(boxes.Max(b => b.Bottom) + margin * 3));
+        }
+        // Lines down the middle of each channel, so that a line between two boxes keeps clear of both.
+        static double[] WithMiddles(SortedSet<double> set)
+        {
+            var list = set.ToList();
+            var all = new SortedSet<double>(list);
+            for (int i = 1; i < list.Count; i++) if (list[i] - list[i - 1] > 4) all.Add(R((list[i] + list[i - 1]) / 2));
+            return all.ToArray();
+        }
+        _xs = WithMiddles(xs);
+        _ys = WithMiddles(ys);
+        int nx = _xs.Length, ny = _ys.Length;
+        _blockedH = new bool[nx * ny];
+        _blockedV = new bool[nx * ny];
+        _crossH = new int[nx * ny];
+        _crossV = new int[nx * ny];
+        Array.Fill(_crossH, -1);
+        Array.Fill(_crossV, -1);
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+            {
+                if (i + 1 < nx) _blockedH[j * nx + i] = boxes.Any(b => Inside(b, _ys[j], _xs[i], _xs[i + 1], horizontal: true));
+                if (j + 1 < ny) _blockedV[j * nx + i] = boxes.Any(b => Inside(b, _xs[i], _ys[j], _ys[j + 1], horizontal: false));
+            }
+    }
+
+    private bool Inside(DiagramBox b, double at, double from, double to, bool horizontal)
+    {
+        const double E = 0.01;
+        double lo = (horizontal ? b.Y : b.X) - _margin, hi = (horizontal ? b.Bottom : b.Right) + _margin;
+        double start = (horizontal ? b.X : b.Y) - _margin, end = (horizontal ? b.Right : b.Bottom) + _margin;
+        return at > lo + E && at < hi - E && from < end - E && to > start + E;
+    }
+
+    /// <summary>Sides: 0 top, 1 right, 2 bottom, 3 left. Where a port is on the box, and where it meets the channel outside.</summary>
+    private ((double X, double Y) On, (double X, double Y) Out, int Dir) Port(int box, int side, int slot)
+    {
+        var b = _boxes[box];
+        double f = Slots[slot];
+        return side switch
+        {
+            0 => ((b.X + b.W * f, b.Y), (b.X + b.W * f, b.Y - _margin), 3),
+            1 => ((b.Right, b.Y + b.H * f), (b.Right + _margin, b.Y + b.H * f), 0),
+            2 => ((b.X + b.W * f, b.Bottom), (b.X + b.W * f, b.Bottom + _margin), 2),
+            _ => ((b.X, b.Y + b.H * f), (b.X - _margin, b.Y + b.H * f), 1),
+        };
+    }
+
+    // Directions: 0 +x, 1 -x, 2 +y, 3 -y.
+    private static readonly (int Dx, int Dy)[] Steps = { (1, 0), (-1, 0), (0, 1), (0, -1) };
+
+    /// <summary>A route from one box to another: its points, from a side of the first to a side of the second.</summary>
+    /// <param name="fromSide">The side the line should leave by (0 top, 1 right, 2 bottom, 3 left), or -1 for any: another costs as much as a bend or so.</param>
+    /// <param name="toSide">The side it should arrive by.</param>
+    /// <param name="group">Lines of the same group (0 or more) may share ports and channels: a parent's children joining one trunk. -1: a group of its own.</param>
+    public List<(double X, double Y)> Route(int from, int to, int fromSide = -1, int toSide = -1, int group = -1)
+    {
+        if (group < 0) group = _groups--;
+        int nx = _xs.Length, ny = _ys.Length;
+        int Find(double[] a, double v) { int k = Array.BinarySearch(a, Math.Round(v, 2)); return k >= 0 ? k : -1; }
+        var g = new double[nx * ny * 4];
+        Array.Fill(g, double.PositiveInfinity);
+        var parent = new int[nx * ny * 4];
+        Array.Fill(parent, -1);
+        var queue = new PriorityQueue<int, double>();
+        var goals = new List<(int Node, int Inward, double Cost, (double X, double Y) On, (int Side, int Slot) Port)>();
+        var starts = new Dictionary<int, ((double X, double Y) On, (int Side, int Slot) Port)>();
+        for (int side = 0; side < 4; side++)
+            for (int slot = 0; slot < Slots.Length; slot++)
+            {
+                double extra = (slot == 0 ? 0 : _bend * 0.15) + (toSide >= 0 && side != toSide ? _bend * 1.2 : 0);
+                var (on, outside, dir) = Port(to, side, slot);
+                int ti = Find(_xs, outside.X), tj = Find(_ys, outside.Y);
+                if (ti >= 0 && tj >= 0)
+                {
+                    int inward = dir ^ 1;
+                    goals.Add((tj * nx + ti, inward, extra + _margin + (Taken(_usedPorts, (to, side, slot), group) ? _bend * 2 : 0), on, (side, slot)));
+                }
+            }
+        double H(int node)
+        {
+            double x = _xs[node % nx], y = _ys[node / nx], h = double.PositiveInfinity;
+            foreach (var goal in goals) h = Math.Min(h, Math.Abs(x - _xs[goal.Node % nx]) + Math.Abs(y - _ys[goal.Node / nx]));
+            return h;
+        }
+        if (goals.Count == 0) return Straight(from, to);
+        for (int side = 0; side < 4; side++)
+            for (int slot = 0; slot < Slots.Length; slot++)
+            {
+                var (on, outside, dir) = Port(from, side, slot);
+                int si = Find(_xs, outside.X), sj = Find(_ys, outside.Y);
+                if (si < 0 || sj < 0) continue;
+                int node = sj * nx + si, state = node * 4 + dir;
+                double cost = _margin + (slot == 0 ? 0 : _bend * 0.15) + (Taken(_usedPorts, (from, side, slot), group) ? _bend * 2 : 0)
+                    + (fromSide >= 0 && side != fromSide ? _bend * 1.2 : 0);
+                if (cost < g[state])
+                {
+                    g[state] = cost;
+                    starts[state] = (on, (side, slot));
+                    queue.Enqueue(state, cost + H(node));
+                }
+            }
+        double bestCost = double.PositiveInfinity;
+        int bestState = -1, bestGoal = -1;
+        while (queue.TryDequeue(out int state, out double f))
+        {
+            if (f >= bestCost) break;
+            double cost = g[state];
+            if (f > cost + H(state / 4) + 1e-6) continue;
+            int node = state / 4, dir = state % 4, i = node % nx, j = node / nx;
+            for (int k = 0; k < goals.Count; k++)
+            {
+                if (goals[k].Node != node) continue;
+                double total = cost + goals[k].Cost + (dir == goals[k].Inward ? 0 : _bend);
+                if (total < bestCost) { bestCost = total; bestState = state; bestGoal = k; }
+            }
+            for (int d = 0; d < 4; d++)
+            {
+                if (d == (dir ^ 1)) continue;
+                int ni = i + Steps[d].Dx, nj = j + Steps[d].Dy;
+                if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
+                bool horizontal = d < 2;
+                int segment = horizontal ? j * nx + Math.Min(i, ni) : Math.Min(j, nj) * nx + i;
+                if (horizontal ? _blockedH[segment] : _blockedV[segment]) continue;
+                double length = horizontal ? Math.Abs(_xs[ni] - _xs[i]) : Math.Abs(_ys[nj] - _ys[j]);
+                int next = nj * nx + ni;
+                double step = length + (d == dir ? 0 : _bend);
+                if (_usedEdges.TryGetValue(Key(segment, horizontal), out var users) && users.Any(u => u != group)) step += length * 2 * users.Count(u => u != group) + _bend * 0.3;
+                int crossing = horizontal ? _crossV[next] : _crossH[next];
+                if (crossing != -1 && crossing != group) step += _bend * 0.3;
+                int ns = next * 4 + d;
+                if (cost + step < g[ns])
+                {
+                    g[ns] = cost + step;
+                    parent[ns] = state;
+                    queue.Enqueue(ns, g[ns] + H(next));
+                }
+            }
+        }
+        if (bestState < 0) return Straight(from, to);
+        // Back from the end, then the points where the line turns.
+        var states = new List<int>();
+        for (int s = bestState; s >= 0; s = parent[s]) states.Add(s);
+        states.Reverse();
+        var start = starts[states[0]];
+        var points = new List<(double X, double Y)> { start.On };
+        foreach (int s in states) points.Add((_xs[s / 4 % nx], _ys[s / 4 / nx]));
+        points.Add(goals[bestGoal].On);
+        // Remember the way taken, so that later lines keep off it.
+        Use(_usedPorts, (from, start.Port.Side, start.Port.Slot), group);
+        Use(_usedPorts, (to, goals[bestGoal].Port.Side, goals[bestGoal].Port.Slot), group);
+        for (int k = 1; k < states.Count; k++)
+        {
+            int a = states[k - 1] / 4, b = states[k] / 4;
+            bool horizontal = a / nx == b / nx;
+            int segment = horizontal ? a / nx * nx + Math.Min(a % nx, b % nx) : Math.Min(a / nx, b / nx) * nx + a % nx;
+            var key = Key(segment, horizontal);
+            Use(_usedEdges, key, group);
+            var marks = horizontal ? _crossH : _crossV;
+            marks[a] = marks[a] == -1 || marks[a] == group ? group : int.MinValue;
+            marks[b] = marks[b] == -1 || marks[b] == group ? group : int.MinValue;
+        }
+        return Simplify(points);
+    }
+
+    private static long Key(int segment, bool horizontal) => segment * 2L + (horizontal ? 1 : 0);
+
+    private static bool Taken<TKey>(Dictionary<TKey, List<int>> used, TKey key, int group) where TKey : notnull =>
+        used.TryGetValue(key, out var users) && users.Any(u => u != group);
+
+    private static void Use<TKey>(Dictionary<TKey, List<int>> used, TKey key, int group) where TKey : notnull
+    {
+        if (!used.TryGetValue(key, out var users)) used[key] = users = new List<int>();
+        if (!users.Contains(group)) users.Add(group);
+    }
+
+    /// <summary>When there is no way round: straight from the side of one box facing the other.</summary>
+    private List<(double X, double Y)> Straight(int from, int to)
+    {
+        var a = _boxes[from];
+        var b = _boxes[to];
+        return new() { (a.CX, a.CY), (b.CX, b.CY) };
+    }
+
+    /// <summary>Only the points where the line turns.</summary>
+    internal static List<(double X, double Y)> Simplify(List<(double X, double Y)> points)
+    {
+        var kept = new List<(double X, double Y)>();
+        foreach (var p in points)
+        {
+            if (kept.Count > 0 && Math.Abs(kept[^1].X - p.X) < 0.01 && Math.Abs(kept[^1].Y - p.Y) < 0.01) continue;
+            if (kept.Count >= 2)
+            {
+                var a = kept[^2];
+                var b = kept[^1];
+                bool straight = (Math.Abs(a.X - b.X) < 0.01 && Math.Abs(b.X - p.X) < 0.01) || (Math.Abs(a.Y - b.Y) < 0.01 && Math.Abs(b.Y - p.Y) < 0.01);
+                if (straight) kept[^1] = p;
+                else kept.Add(p);
+            }
+            else kept.Add(p);
+        }
+        return kept;
+    }
+}

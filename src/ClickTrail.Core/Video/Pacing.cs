@@ -190,7 +190,7 @@ public static class Pacing
             foreach (var f in s.Freezes) list.Add((Seen(f.At), true));
             foreach (var p in s.Points) if (p.Start is { } at) list.Add((Seen(at), false));
             for (int k = 0; k < s.Points.Count; k++) list.Add((start + t.PointStart(i, k), false));
-            foreach (var n in s.Nodes) list.Add((Seen(n.Appear), false));
+            foreach (var at in t.Lesson(i)?.Diagram?.Nodes ?? Array.Empty<double>()) list.Add((Seen(at), false));
             // A question: its choices coming in, the ring ticking each second, and the answer.
             if (s.Choices is { } choices) for (int k = 0; k < choices.Count; k++) list.Add((start + 0.5 + 0.22 * k, false));
             foreach (var mark in t.Countdowns(i))

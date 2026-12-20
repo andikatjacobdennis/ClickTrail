@@ -591,7 +591,11 @@ public static partial class ContentChecks
                 spans.Add((Seen(hand.Appear), Seen(hand.Busy), "the pointer"));
             if (s.Reveal && s.TypingSeconds is { } typed) spans.Add((Seen(0.3), Seen(0.3 + typed), "the code being typed"));
             for (int k = 0; k < s.Points.Count; k++) spans.Add((start + t.PointStart(i, k), start + t.PointStart(i, k) + 0.5, "a point"));
-            foreach (var n in s.Nodes) spans.Add((Seen(n.Appear), Seen(n.Appear) + 0.5, "a box of the diagram"));
+            if (t.Lesson(i)?.Diagram is { } drawn)
+            {
+                foreach (var at in drawn.Nodes) spans.Add((Seen(at), Seen(at) + (drawn.Pen ? Diagrams.BoxSeconds : 0.5), "a box of the diagram"));
+                if (drawn.Pen) foreach (var at in drawn.Edges) spans.Add((Seen(at), Seen(at) + Diagrams.ArrowSeconds, "an arrow of the diagram"));
+            }
             if (s.PunchIn is { } punch) spans.Add((Seen(punch.At), Seen(punch.At) + 0.5, "a punch-in"));
             if (t.Lesson(i) is { } lesson)
             {

@@ -130,7 +130,13 @@ public static class VideoAuthoring
                 [{ lines ("4-6"), at, end, zoom (true) }]: the lines are marked and the camera moves in until they fill
                 about half the frame, then straight on to the next; focus N comes with sentence N + 1 (the first
                 sentence shows the whole code) unless "at" says when.
-              - diagram: nodes [{ id, title, kind, lines, x, y, appear, color }], edges [{ from, to, style, label, appear }].
+              - diagram: nodes [{ id, title, kind, lines, x, y, appear, at, color }], edges [{ from, to, style, label, appear, at }],
+                or simply diagram { text: ["Customer -> Order: places", "Order -> Payment: pays", "Dog --|> Animal",
+                "Order: + total: decimal", "interface Pet"] }. Boxes with no x and y are laid out for you in layers
+                (direction "down", or "right" for a pipeline) with the arrows routed round the boxes, and the pen draws
+                them as a tutor would: each box when its title is said, each arrow once both its boxes are there. Say
+                the boxes' names in the narration in the order to draw them. Kind "box" is a plain box; style "line"
+                has no arrowhead. Keep a diagram to about 8 boxes; at most 30.
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

@@ -581,6 +581,18 @@
         "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
         "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
         "structure": { "$ref": "#/$defs/structure", "description": "Structure scenes: an array, stack, queue, linked list, hash table, heap, search tree, table, call tree, set diagram, map or graph whose steps come with the sentences; or one that sorts or solves by itself, step by step." },
+        "diagram": {
+          "type": "object",
+          "description": "Diagram scenes: how boxes without x and y are laid out, whether the pen draws the diagram, and the diagram written as short lines.",
+          "properties": {
+            "direction": { "enum": ["down", "right"], "default": "down", "description": "Which way the layers run when the boxes are laid out for you: down (parents above children, each step above the next) or right (across the frame, as a pipeline)." },
+            "pen": { "type": "boolean", "description": "Drawn as a tutor draws: each box's outline traced by the pen, its words written in, then each arrow drawn from end to end. On by default for diagrams laid out for you or written as text; off for diagrams placed with x and y." },
+            "text": {
+              "type": ["array", "string"], "items": { "type": "string" },
+              "description": "The diagram as lines: \"Order -> Payment: pays\" (an arrow with its label), \"Code -> Build -> Test\" (a chain), \"Dog --|> Animal\" (inherits), \"Dog ..|> Pet\" (implements), \"Shop *-- Item\" (is made of), \"Shop o-- Photo\" (has), \"Photo ..> Album\" (depends on), \"A -- B\" (a plain line), each turned round when written the other way (\"Animal <|-- Dog\"); \"Shop \\\"1\\\" -> \\\"*\\\" Order\" (multiplicities); \"Order: + total: decimal\" (a member: with brackets an operation); \"interface Pet\", \"box Pay as \\\"Payment service\\\"\" (a kind: class, interface, abstract, object, note, box); \"Lonely\" (a box alone). Lines starting with // are skipped. Boxes given in \"nodes\" with the same id win."
+            }
+          }
+        },
         "plot": { "$ref": "#/$defs/plot", "description": "Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to right, points, tangents, areas, segments; on a number line, points, jumps and intervals." },
         "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
@@ -757,15 +769,16 @@
             "properties": {
               "id": { "type": "string" },
               "title": { "type": "string" },
-              "kind": { "enum": ["class", "interface", "abstract", "object", "note"] },
+              "kind": { "enum": ["class", "interface", "abstract", "object", "note", "box"], "description": "box: a plain box with rounded corners, for flows and ideas that are not classes." },
               "lines": { "type": "array", "items": { "type": "string" } },
               "attributes": { "type": "array", "items": { "type": "string" }, "description": "UML attributes compartment (\"- name: string\")." },
               "operations": { "type": "array", "items": { "type": "string" }, "description": "UML operations compartment (\"+ Create(): IButton {abstract}\" is shown in italics)." },
               "image": { "type": "string" },
               "highlights": { "type": "array", "description": "Moments that draw the eye, timed to the words: the whole box glows, or (with text) the members containing it are marked.", "items": { "type": "object", "required": ["start"], "properties": { "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "text": { "type": "string" } } } },
-              "x": { "type": "number", "minimum": 0, "maximum": 1 },
+              "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Where the centre is, as a share of the frame. With neither x nor y the box is laid out for you." },
               "y": { "type": "number", "minimum": 0, "maximum": 1 },
               "appear": { "type": "number", "minimum": 0 },
+              "at": { "$ref": "#/$defs/moment", "description": "When the box is drawn: seconds, or the word that marks it; wins over \"appear\". With the pen and no time, a box is drawn when its title is said." },
               "color": { "$ref": "#/$defs/colour" }
             }
           }
@@ -778,11 +791,12 @@
             "properties": {
               "from": { "type": "string" },
               "to": { "type": "string" },
-              "style": { "enum": ["uses", "inherits", "implements", "creates", "contains", "calls", "depends", "aggregates"] },
+              "style": { "enum": ["uses", "inherits", "implements", "creates", "contains", "calls", "depends", "aggregates", "line"], "description": "line: a plain line with no arrowhead." },
               "label": { "type": "string" },
               "fromMultiplicity": { "type": "string" },
               "toMultiplicity": { "type": "string" },
-              "appear": { "type": "number", "minimum": 0 }
+              "appear": { "type": "number", "minimum": 0 },
+              "at": { "$ref": "#/$defs/moment", "description": "When the arrow is drawn; wins over \"appear\". With the pen and no time, once both its boxes are drawn (or when its label is said)." }
             }
           }
         }
