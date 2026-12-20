@@ -17,12 +17,18 @@ public sealed partial class CompositionRenderer
 
     private double SourceRoom(Scene s) => s.Source is { Length: > 0 } && KeepsSourceRoom(s) ? 44 * U : 0;
 
-    /// <summary>The room for a scene's content: the whole content area, less the band its source line needs.</summary>
+    /// <summary>
+    /// The room for a scene's content: the whole content area, less the band its source line needs and, on drawn
+    /// content, what its caption bar covers (the bar sits low on the frame, where a chart's axis or a plot's labels are).
+    /// </summary>
     private Rect ContentAreaFor(Scene s)
     {
         var area = ContentArea();
-        double room = SourceRoom(s);
-        if (room > 0) area.Height = Math.Max(area.Height * 0.6, area.Height - room);
+        if (!KeepsSourceRoom(s)) return area;
+        double bottom = area.Bottom;
+        if (s.Caption is { Length: > 0 } caption) bottom = Math.Min(bottom, CaptionTop(caption) - 12 * U);
+        bottom -= SourceRoom(s);
+        if (bottom < area.Bottom) area.Height = Math.Max(area.Height * 0.55, bottom - area.Y);
         return area;
     }
 
@@ -46,6 +52,8 @@ public sealed partial class CompositionRenderer
         Brush ink = onPicture ? Brushes.White : Frozen(new SolidColorBrush(Mix(textColour, back, 0.3)));
         var t = Text(SourceWords(source), 22 * U, ink, Regular, whole.Width * 0.9, 1);
         double y = KeepsSourceRoom(s) ? ContentAreaFor(s).Bottom + (SourceRoom(s) - t.Height) / 2 : whole.Bottom - t.Height - 14 * U;
+        // Over a picture with a caption bar, the source sits just above the bar.
+        if (!KeepsSourceRoom(s) && s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card) y = Math.Min(y, CaptionTop(caption) - t.Height - 20 * U);
         var at = new Point(whole.X + 12 * U, y);
         dc.PushOpacity(a);
         if (onPicture)

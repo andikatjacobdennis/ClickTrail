@@ -1606,6 +1606,14 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawText(t, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
     }
 
+    /// <summary>Where a scene's caption bar starts (its top edge) in the caption style chosen: content is kept above it.</summary>
+    private double CaptionTop(string caption) => C.Canvas.CaptionStyle switch
+    {
+        CaptionStyle.Pill => SafeBottom - Text(caption, 32 * U, Brushes.White, SemiBold, CaptionWidest, 2).Height - 28 * U - (C.Canvas.Captions ? CaptionRoom : 50 * U),
+        CaptionStyle.Minimal => SafeBottom - Text(caption, 36 * U, Brushes.White, Bold, CaptionWidest, 2).Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U),
+        _ => SafeBottom - Text(caption, 34 * U, Brushes.White, SemiBold, Shape == VideoShape.Wide ? _width * 0.8 : CaptionWidest - 32 * U, 2).Height - 22 * U * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),
+    };
+
     private void DrawCaption(DrawingContext dc, string caption)
     {
         if (C.Canvas.CaptionStyle == CaptionStyle.Pill)

@@ -76,6 +76,20 @@ public sealed class SketchAndSourceTests
     }
 
     [Fact]
+    public void A_caption_bar_stays_clear_of_a_chart_and_its_source()
+    {
+        var c = VideoComposition.FromJson(Json);
+        c.Scenes[0].Caption = "Drawn by hand, with its source";
+        var (words, _) = Drawn(c, 3);
+        var caption = Assert.Single(words, w => w.Text == "Drawn by hand, with its source");
+        var source = Assert.Single(words, w => w.Text == "Source: Watching one cat for a week");
+        // The chart (its names under the columns) and then the source line, both above the bar.
+        foreach (var w in words.Where(w => w.Text is "Sleep" or "Eat" or "Play" or "0"))
+            Assert.True(w.Box.Bottom <= source.Box.Top + 0.5, $"\"{w.Text}\" ends at {w.Box.Bottom:0}, the source starts at {source.Box.Top:0}");
+        Assert.True(source.Box.Bottom <= caption.Box.Top, $"the source ends at {source.Box.Bottom:0}, the caption starts at {caption.Box.Top:0}");
+    }
+
+    [Fact]
     public void A_sketched_chart_keeps_its_words_draws_by_hand_and_stays_still()
     {
         var sketched = VideoComposition.FromJson(Json);

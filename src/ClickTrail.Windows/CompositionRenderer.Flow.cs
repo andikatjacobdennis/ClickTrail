@@ -17,6 +17,8 @@ public sealed partial class CompositionRenderer
     private const double FlowTurn = 28 * Math.PI / 180, FlowTilt = 40 * Math.PI / 180;
     private const double FlowBelt = 1.4, FlowMachine = 1.0, FlowHeight = 0.8, FlowCube = 0.24, FlowSpacing = 0.3, FlowBeltTop = 0.1;
     private static readonly Color FlowRed = Color.FromRgb(0xD6, 0x45, 0x45);
+    /// <summary>The bottleneck pill's fill: deeper than <see cref="FlowRed"/>, so white words on it read on any background (5.4 : 1).</summary>
+    private static readonly Color FlowRedDeep = Color.FromRgb(0xBC, 0x3C, 0x3C);
 
     private readonly record struct FloorView(double Cx, double Cy, double S)
     {
@@ -276,7 +278,7 @@ public sealed partial class CompositionRenderer
         double pw = (words.Width + 26 * U) * grow, ph = (words.Height + 10 * U) * grow;
         var pill = new Rect(foot.X - pw / 2, box.Y - ph - 8 * U, pw, ph);
         dc.PushOpacity(bottleneck.Amount);
-        dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(FlowRed)), null, pill, ph / 2, ph / 2);
+        dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(FlowRedDeep)), null, pill, ph / 2, ph / 2);
         dc.PushTransform(new ScaleTransform(grow, grow, pill.X + pill.Width / 2, pill.Y + pill.Height / 2));
         dc.DrawText(words, new Point(pill.X + (pill.Width - words.Width) / 2, pill.Y + (pill.Height - words.Height) / 2));
         dc.Pop();

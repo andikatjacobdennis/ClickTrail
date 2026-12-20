@@ -68,6 +68,9 @@ public sealed class VideoReviewTool
                 spoken[i] = n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length / 2.3 + 0.8 * System.Text.RegularExpressions.Regex.Matches(n, @"\[pause\]").Count;
         var timeline = new ClickTrail.Core.Video.CompositionTimeline(c, spoken);
         File.WriteAllText(Path.Combine(dir, "preview-duration.txt"), timeline.Duration.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+        // Where each scene starts and how long it lasts, to see which scenes to shorten.
+        File.WriteAllLines(Path.Combine(dir, "preview-lengths.txt"), Enumerable.Range(0, c.Scenes.Count).Select(i => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{i + 1,3} {TimeSpan.FromSeconds(timeline.Starts[i]):m\\:ss} {timeline.Lengths[i],6:0.0} s  {c.Scenes[i].Kind,-9} {c.Scenes[i].Label ?? c.Scenes[i].Title}")));
         using var r = new ClickTrail.Windows.CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, ClickTrail.Core.Model.PixelPoint?>(),
             speech: new float[timeline.FrameCount + 1]);
         var (w, h) = c.Size;
