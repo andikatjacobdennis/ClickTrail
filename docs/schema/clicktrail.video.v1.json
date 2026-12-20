@@ -256,14 +256,18 @@
     "structure": {
       "type": "object",
       "properties": {
-        "type": { "enum": ["array", "stack", "queue", "list"], "default": "array", "description": "array: cells with their indexes; stack: a column, pushed and popped at the top; queue: a row, in at the back and out at the front; list: nodes with arrows to the next." },
+        "type": { "enum": ["array", "stack", "queue", "list", "hash", "heap", "tree"], "default": "array", "description": "array: cells with their indexes; stack: a column, pushed and popped at the top; queue: a row, in at the back and out at the front; list: nodes with arrows to the next; hash: a hash table, each key's hash worked out and the key put in its bucket; heap: its tree and its array shown together, kept in step; tree: a binary search tree, each walk down shown, turns (rotations) animated." },
         "items": { "type": "array", "maxItems": 16, "items": { "type": ["number", "string"] }, "description": "What it holds at the start (an array's cells, a stack from the bottom, a queue from the front, a list from its head). A value is up to 12 characters; a call stack's frames can be items too (\"main()\", \"fib(3)\")." },
         "name": { "type": "string", "description": "The variable's name, written beside it." },
         "indexes": { "type": "boolean", "default": true, "description": "An array: each cell's index under it." },
         "bars": { "type": "boolean", "default": false, "description": "An array of numbers: each value drawn as a bar over its cell too; pointers then go under the cells." },
         "sort": { "enum": ["bubble", "selection", "insertion", "quick"], "description": "An array that sorts itself: every comparison (both cells lit) and swap shown, each item marked once it is in its place, with counts of comparisons and swaps. Takes no steps." },
         "sortAt": { "$ref": "#/$defs/moment", "description": "When the sort starts; else with the second sentence." },
-        "speed": { "type": "number", "minimum": 0.2, "maximum": 3, "description": "Seconds for each comparison of a sort (0.6 when left out); a swap takes a little longer." },
+        "speed": { "type": "number", "minimum": 0.2, "maximum": 3, "description": "Seconds for each comparison: of a sort (0.6 when left out; a swap takes a little longer), or of a hash table, heap or tree (1.2 when left out, so that its working can be read; its other moves in step)." },
+        "buckets": { "type": "integer", "minimum": 2, "maximum": 13, "default": 7, "description": "A hash table: how many buckets. A whole-number key goes in key mod buckets; other keys add up their letter codes first." },
+        "probe": { "enum": ["chain", "linear"], "default": "chain", "description": "A hash table: keys that collide join a chain in their bucket, or take the next free place (a key taken out leaves its place marked, so that searches look on past it)." },
+        "order": { "enum": ["min", "max"], "default": "min", "description": "A heap: the smallest value at the top, or the largest." },
+        "balance": { "type": "boolean", "default": false, "description": "A tree: kept balanced (an AVL tree); each node's lean is shown, and every turn that balances it." },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/structureStep" }, "description": "Step N comes with sentence N + 1 (the first sentence shows the structure as it starts), or at its own \"at\"." }
       }
     },
@@ -277,13 +281,19 @@
         "done": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Cells in their final place, shaded from then on." },
         "mark": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Cells lit for this step (the one found, the one looked at)." },
         "set": { "$ref": "#/$defs/structureValue", "description": "An array cell given a new value: the old one rises out as the new one comes in." },
-        "push": { "type": ["number", "string"], "description": "A stack: the value pushed on top, dropping in." },
-        "pop": { "type": "boolean", "description": "A stack: the top item lifted out." },
+        "push": { "type": ["number", "string"], "description": "A stack: the value pushed on top, dropping in. A heap: the value put in at the end, then swapped up past each parent it belongs above." },
+        "pop": { "type": "boolean", "description": "A stack: the top item lifted out. A heap: the top leaves, the last item takes its place and sifts down." },
         "enqueue": { "type": ["number", "string"], "description": "A queue: the value coming in at the back." },
         "dequeue": { "type": "boolean", "description": "A queue: the front item going out." },
         "insert": { "$ref": "#/$defs/structureValue", "description": "An array or list: a value put in at an index, the rest moving along. In a list one arrow at a time: the new node points on, then the node before points to it." },
         "delete": { "type": "integer", "minimum": 0, "description": "An array or list: the item at this index taken out. In a list the arrow before it first skips it." },
         "reverse": { "type": "boolean", "description": "A list turned round in place, one arrow at a time (prev and curr walking along), then its nodes settle in their new order." },
+        "add": { "type": ["number", "string"], "description": "A tree: the value walks down from the root, each comparison shown, to its place. A hash table: the key's hash worked out, then the key put in its bucket (or the next free place)." },
+        "find": { "type": ["number", "string"], "description": "A tree or hash table: the value looked for, each comparison shown, and lit where it is found." },
+        "remove": { "type": ["number", "string"], "description": "A tree or hash table: the value taken out. In a tree, a node with two children takes the smallest value on its right, and that node goes instead." },
+        "build": { "type": "boolean", "description": "A heap: its items put in heap order, each parent sifting down from the last one back to the top." },
+        "rotateLeft": { "type": ["number", "string"], "description": "A tree: turned left at the node with this value; its right child moves up." },
+        "rotateRight": { "type": ["number", "string"], "description": "A tree: turned right at the node with this value; its left child moves up." },
         "note": { "type": "string", "description": "Words under the structure while this step shows." }
       }
     },

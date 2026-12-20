@@ -304,7 +304,10 @@ and any AI assistant can write them for it.
   sentence: cells compared and lit, swaps that arc across, named arrows (low, high, i, j) that slide, items pushed,
   popped, put in and taken out, and a list reversed one arrow at a time. An array can sort itself (bubble,
   selection, insertion or quick sort), every comparison and swap shown with their counts and each item shaded once
-  it is in its place; its values can be drawn as bars too.
+  it is in its place; its values can be drawn as bars too. A **hash table** works out each key's hash and puts the
+  key in its bucket, collisions chained or probed; a **heap** shows its tree and its array together, kept in step as
+  items sift up and down; a **search tree** shows each walk down from the root, nodes gliding to their places as it
+  grows, shrinks and turns, and can keep itself balanced. Each move has its working written above it.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

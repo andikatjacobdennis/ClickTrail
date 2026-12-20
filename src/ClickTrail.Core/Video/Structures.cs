@@ -7,7 +7,13 @@ using System.Text.Json.Serialization;
 namespace ClickTrail.Core.Video;
 
 /// <summary>The data structures a structure scene shows.</summary>
-public enum StructureKind { Array, Stack, Queue, List }
+public enum StructureKind { Array, Stack, Queue, List, Hash, Heap, Tree }
+
+/// <summary>How a hash table settles a collision: a chain of keys in the bucket, or the next free place.</summary>
+public enum ProbeKind { Chain, Linear }
+
+/// <summary>Which value a heap keeps at its top.</summary>
+public enum HeapOrder { Min, Max }
 
 /// <summary>The sorts an array can run by itself, step by step.</summary>
 public enum SortKind { Bubble, Selection, Insertion, Quick }
@@ -89,6 +95,23 @@ public sealed class StructureStep
     public int? Delete { get; set; }
     /// <summary>A linked list turned round in place, one arrow at a time.</summary>
     public bool Reverse { get; set; }
+    /// <summary>A search tree or hash table: a value added (a tree walks down to its place; a table hashes it to its bucket).</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? Add { get; set; }
+    /// <summary>A search tree or hash table: a value looked for, each comparison shown.</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? Find { get; set; }
+    /// <summary>A search tree or hash table: a value taken out.</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? Remove { get; set; }
+    /// <summary>A heap: its items put in heap order, sifting down from the last parent to the top.</summary>
+    public bool Build { get; set; }
+    /// <summary>A search tree: turned left at the node with this value (its right child moves up).</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? RotateLeft { get; set; }
+    /// <summary>A search tree: turned right at the node with this value (its left child moves up).</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? RotateRight { get; set; }
     /// <summary>Words under the structure while this step shows.</summary>
     public string? Note { get; set; }
 }
@@ -112,11 +135,19 @@ public sealed class Structure
     public Moment? SortAt { get; set; }
     /// <summary>Seconds for each comparison of a sort (a swap takes a little longer).</summary>
     public double? Speed { get; set; }
+    /// <summary>A hash table: how many buckets (7 when left out).</summary>
+    public int? Buckets { get; set; }
+    /// <summary>A hash table: chains in each bucket, or linear probing (the next free place).</summary>
+    public ProbeKind Probe { get; set; }
+    /// <summary>A heap: the smallest value at the top (min) or the largest (max).</summary>
+    public HeapOrder Order { get; set; }
+    /// <summary>A search tree: kept balanced (an AVL tree), each turn that balances it shown.</summary>
+    public bool Balance { get; set; }
     public List<StructureStep> Steps { get; set; } = new();
 }
 
 /// <summary>What a step does, as drawn.</summary>
-public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link }
+public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link, Hash, Rotate }
 
 /// <summary>An item and the identity it keeps as it moves, so that it can be followed from one place to another.</summary>
 public sealed record StructureItem(int Id, string Value);
@@ -137,6 +168,21 @@ public sealed record StructureState(
     int Swaps,
     string? Note)
 {
+    private static readonly IReadOnlyDictionary<int, (int Left, int Right)> NoLinks = new Dictionary<int, (int, int)>();
+    private static readonly IReadOnlyDictionary<int, int> NoBuckets = new Dictionary<int, int>();
+    private static readonly IReadOnlySet<int> NoneGone = new HashSet<int>();
+
+    /// <summary>A search tree's children (item id to left and right; -1 is none); the root is <see cref="Head"/>.</summary>
+    public IReadOnlyDictionary<int, (int Left, int Right)> Links { get; init; } = NoLinks;
+    /// <summary>A hash table: each key's bucket (item id to bucket).</summary>
+    public IReadOnlyDictionary<int, int> Buckets { get; init; } = NoBuckets;
+    /// <summary>A hash table with probing: keys taken out, whose places are marked so that searches go on past them.</summary>
+    public IReadOnlySet<int> Gone { get; init; } = NoneGone;
+    /// <summary>The working shown above the structure: a hash worked out, or why a walk goes left or right.</summary>
+    public string? Detail { get; init; }
+    /// <summary>A hash table: the bucket being looked at (-1 for none).</summary>
+    public int Slot { get; init; } = -1;
+
     public int PlaceOf(int id)
     {
         for (int i = 0; i < Items.Count; i++) if (Items[i].Id == id) return i;
@@ -174,14 +220,15 @@ public sealed record StructurePlan(Structure Structure, StructureState First, IR
 }
 
 /// <summary>Checking structure scenes and working out their moves.</summary>
-public static class Structures
+public static partial class Structures
 {
     /// <summary>The most items a structure shows: past that, cells get too small to read on a phone.</summary>
     public const int MostItems = 16;
     /// <summary>The longest value a cell holds.</summary>
     public const int LongestValue = 12;
 
-    public const double CompareSeconds = 0.6, SwapSeconds = 0.8, ChangeSeconds = 0.9, FlipSeconds = 0.7, SettleSeconds = 0.9, ShowSeconds = 0.5;
+    public const double CompareSeconds = 0.6, SwapSeconds = 0.8, ChangeSeconds = 0.9, FlipSeconds = 0.7, SettleSeconds = 0.9, ShowSeconds = 0.5,
+        HashSeconds = 1.4, RotateSeconds = 1.0;
 
     /// <summary>What is wrong with a structure, for <paramref name="at"/> ("Scene 3").</summary>
     public static IEnumerable<string> Problems(Structure s, string at)
@@ -199,6 +246,8 @@ public static class Structures
         }
         if (s.Speed is { } speed && !(speed >= 0.2 && speed <= 3)) problems.Add($"{at}: \"speed\" is 0.2 to 3 seconds for each comparison.");
         if (s.Bars && s.Items.Any(v => !Number(v, out _))) problems.Add($"{at}: \"bars\" needs every item to be a number.");
+        if (s.Bars && s.Type != StructureKind.Array) problems.Add($"{at}: \"bars\" is for arrays.");
+        ShapeProblems(s, at, problems);
         if (problems.Count == 0) Expand(s, problems, at);
         return problems;
     }
@@ -228,7 +277,7 @@ public static class Structures
             at = Math.Max(at, previous);
             foreach (var (action, before, after, ids) in steps[k].Moves)
             {
-                double seconds = Seconds(action);
+                double seconds = s.Type is StructureKind.Hash or StructureKind.Heap or StructureKind.Tree ? Worked(action, s.Speed) : Seconds(action);
                 moves.Add(new StructureMove(action, before, after, ids, at, seconds));
                 at += seconds;
             }
@@ -243,6 +292,8 @@ public static class Structures
         StructureAction.Swap => SwapSeconds,
         StructureAction.Flip or StructureAction.Link => FlipSeconds,
         StructureAction.Settle => SettleSeconds,
+        StructureAction.Hash => HashSeconds,
+        StructureAction.Rotate => RotateSeconds,
         StructureAction.Show or StructureAction.Set => ShowSeconds,
         _ => ChangeSeconds,
     };
@@ -265,8 +316,17 @@ public static class Structures
         public int Head = -1, Comparisons, Swaps, NextId;
         public string? Note;
 
+        public Dictionary<int, (int Left, int Right)> Links = new();
+        public Dictionary<int, int> Bucket = new();
+        public HashSet<int> Gone = new();
+        public string? Detail;
+        public int Slot = -1;
+
         public StructureState Snap() => new(Items.ToList(), new Dictionary<string, int>(Pointers), new HashSet<int>(Done), new HashSet<int>(Lit),
-            new Dictionary<int, int>(Next), Head, Comparisons, Swaps, Note);
+            new Dictionary<int, int>(Next), Head, Comparisons, Swaps, Note)
+        {
+            Links = new Dictionary<int, (int, int)>(Links), Buckets = new Dictionary<int, int>(Bucket), Gone = new HashSet<int>(Gone), Detail = Detail, Slot = Slot,
+        };
 
         /// <summary>A list's nodes from its head, following the arrows.</summary>
         public List<int> Chain()
@@ -290,6 +350,7 @@ public static class Structures
             for (int i = 0; i < w.Items.Count; i++) w.Next[w.Items[i].Id] = i + 1 < w.Items.Count ? w.Items[i + 1].Id : -1;
             w.Head = w.Items.Count > 0 ? w.Items[0].Id : -1;
         }
+        Start(s, w);
         var first = w.Snap();
         var steps = new List<Expanded>();
         var source = s.Sort is { } sort && s.Type == StructureKind.Array && s.Items.Count >= 2 ? Sorted(s.Items, sort) : s.Steps;
@@ -312,6 +373,19 @@ public static class Structures
         var before = w.Snap();
         w.Lit.Clear();
         w.Note = step.Note;
+        w.Detail = null;
+        w.Slot = -1;
+
+        // Hash tables, heaps and search trees have changes of their own.
+        bool shaped = step.Add is not null || step.Find is not null || step.Remove is not null || step.Build || step.RotateLeft is not null || step.RotateRight is not null;
+        if (s.Type is StructureKind.Hash or StructureKind.Tree || (s.Type == StructureKind.Heap && (shaped || step.Push is not null || step.Pop)))
+        {
+            ShapeStep(s, w, step, before, moves, Problem);
+            return;
+        }
+        if (step.Add is not null || step.Find is not null || step.Remove is not null) Problem("\"add\", \"find\" and \"remove\" are for search trees and hash tables.");
+        if (step.Build) Problem("\"build\" is for heaps.");
+        if (step.RotateLeft is not null || step.RotateRight is not null) Problem("\"rotateLeft\" and \"rotateRight\" are for search trees.");
 
         // What it changes: one change at most.
         int changes = new[] { step.Swap is not null, step.Set is not null, step.Push is not null, step.Pop, step.Enqueue is not null, step.Dequeue,

@@ -1221,8 +1221,9 @@ public sealed class Scene
     /// </summary>
     public Chart? Chart { get; set; }
     /// <summary>
-    /// Structure scenes: an array, stack, queue or linked list whose steps come with the sentences: cells compared and
-    /// swapped, items pushed, popped, put in and taken out, named arrows that slide; or an array that sorts itself.
+    /// Structure scenes: an array, stack, queue, linked list, hash table, heap or search tree whose steps come with the
+    /// sentences: cells compared and swapped, items pushed, popped, put in and taken out, named arrows that slide, keys
+    /// hashed to their buckets, a heap kept in order, a tree walked and turned; or an array that sorts itself.
     /// </summary>
     public Structure? Structure { get; set; }
     /// <summary>

@@ -71,6 +71,11 @@ public sealed partial class CompositionRenderer
         var lay = LayOutStructure(st, plan, area);
         var back = ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
         var ink = new StructureInk(Luminance(back) > 0.5, back, Accent, CardText);
+        if (st.Type is StructureKind.Tree or StructureKind.Heap or StructureKind.Hash)
+        {
+            DrawShapedStructure(dc, st, plan, area, move, before, after, p, e, ink);
+            return;
+        }
 
         // Where each item is now: between its place before and its place after, a swapped pair arcing past each other,
         // an item coming in from outside, one going out to outside.

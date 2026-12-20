@@ -474,7 +474,7 @@ public static partial class ContentChecks
                     notes.Add(new(i, "structure", string.Create(CultureInfo.InvariantCulture,
                         $"{at}: the {sort.ToString().ToLowerInvariant()} sort of {st.Items.Count} items takes {seconds:0} s ({plan.Moves.Count(m => m.Action == StructureAction.Compare)} comparisons). Sort 6 to 8 items, or give \"speed\" a smaller number of seconds.")));
             }
-            if (st.Items.Count > 12 && st.Type != StructureKind.Stack)
+            if (st.Items.Count > 12 && st.Type is StructureKind.Array or StructureKind.Queue or StructureKind.List)
                 notes.Add(new(i, "structure", $"{at}: {st.Items.Count} items in a row make small cells, hard to read on a phone. Show 12 or fewer."));
         }
         return notes;

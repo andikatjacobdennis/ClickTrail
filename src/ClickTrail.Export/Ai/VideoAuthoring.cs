@@ -240,6 +240,9 @@ public static class VideoAuthoring
                 Step N comes with sentence N + 1; one change a step. Or sort: "bubble" | "selection" | "insertion" |
                 "quick" (speed: seconds a comparison) to show every comparison and swap with their counts; 6 to 8
                 items keep it short. A list changes one arrow at a time; a call stack is a stack of "f(3)" items.
+                type "hash" (buckets: 7, probe: "chain" | "linear"), "heap" (order: "min" | "max"; steps push, pop: true,
+                build: true) and "tree" (a binary search tree; balance: true keeps it an AVL tree; steps rotateLeft,
+                rotateRight) take steps add, find and remove: each hash, comparison and swap is shown with its working.
               - Smoke on any scene: an overlay { "type": "smoke", "start", "size": 0 to 1, and x, y, width, height to
                 keep it to a part of the frame, toX, toY for the way it drifts }; it rises by default.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn
