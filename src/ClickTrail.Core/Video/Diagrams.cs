@@ -309,6 +309,7 @@ public static partial class Diagrams
         var edges = new List<DiagramEdge>();
         var problems = new List<string>();
         bool uml = false;
+        var packaged = new HashSet<string>(StringComparer.Ordinal);
         var zonePaths = new Dictionary<string, string>(StringComparer.Ordinal);
         DiagramNode Box(string name)
         {
@@ -325,7 +326,15 @@ public static partial class Diagrams
         {
             var line = lines[li].Trim();
             if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
-            if (ReadZone(line, li, Box, zonePaths, problems) || ReadInterface(line, Box, declared, edges)) continue;
+            if (ReadZone(line, li, Box, zonePaths, problems))
+            {
+                // What a package holds is UML: the boxes it names are classes (boxes in other zones stay boxes).
+                if (line.StartsWith("package ", StringComparison.Ordinal) && line.IndexOf(':') is > 0 and var colon)
+                    foreach (var item in line[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        packaged.Add(Unquote(item));
+                continue;
+            }
+            if (ReadInterface(line, Box, declared, edges)) continue;
             if (Member().Match(line) is { Success: true } m && Links(line) is null)
             {
                 var n = Box(m.Groups["a"].Value);
@@ -396,7 +405,7 @@ public static partial class Diagrams
             problems.Add($"line {li + 1} of \"text\": \"{line}\" could not be read. Write \"A -> B: label\", \"A: a member\", \"interface A\", \"zone Cloud: A, B\", \"A provides I\" or \"A\".");
         }
         // Boxes with members or class relationships are classes; plain flows are plain boxes.
-        foreach (var n in nodes.Where(n => !declared.Contains(n.Id))) n.Kind = uml ? NodeKind.Class : NodeKind.Box;
+        foreach (var n in nodes.Where(n => !declared.Contains(n.Id))) n.Kind = uml || packaged.Contains(n.Id) ? NodeKind.Class : NodeKind.Box;
         return (nodes, edges, problems);
     }
 }
@@ -744,6 +753,24 @@ public static partial class DiagramLayout
             square.Add(v);
             square.Add(other);
         }
+        // A box with a single link to the layer above sits straight under the box (or line) it comes from; then one with
+        // a single link to the layer below straight over it; where there is room, and never to suit a fork or a join
+        // bar, whose lines spread along it.
+        bool BarLike(int x) => x < n && (across ? sizes[x].H > 6 * sizes[x].W : sizes[x].W > 6 * sizes[x].H);
+        foreach (bool fromAbove in new[] { true, false })
+            foreach (var row in fromAbove ? rows : Enumerable.Reverse(rows))
+                foreach (int v in row)
+                {
+                    if (v >= n || laneOf[v] != thisLane || square.Contains(v)) continue;
+                    var near = (fromAbove ? up[v] : down[v]).Distinct().ToList();
+                    if (near.Count != 1 || laneOf[near[0]] != thisLane || BarLike(near[0])) continue;
+                    double p = pos[near[0]];
+                    if (Math.Abs(pos[v] - p) > 1e-6 && Room(v, p))
+                    {
+                        pos[v] = p;
+                        square.Add(v);
+                    }
+                }
         }
 
         // The lanes side by side, each as wide as its boxes need (or its name asks), its boxes in its middle.

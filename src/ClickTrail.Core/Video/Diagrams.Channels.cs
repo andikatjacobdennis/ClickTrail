@@ -35,13 +35,18 @@ public sealed class ChannelRouter
     private readonly IReadOnlyList<int> _layer;
     private readonly IReadOnlyList<PortStyle> _style;
     private readonly bool _across;
-    private readonly double _spacing, _endRoom;
+    private readonly double _spacing, _endRoom, _portGap;
 
     /// <param name="spacing">The least room between two lines side by side.</param>
     /// <param name="endRoom">The least length of the straight end of a line at a box (room for its arrowhead).</param>
+    /// <param name="portGap">
+    /// The least room between two places on one side of a box, so that arrowheads side by side stand clear of each
+    /// other (at least <paramref name="spacing"/>).
+    /// </param>
     public ChannelRouter(IReadOnlyList<DiagramBox> boxes, IReadOnlyList<int> layerOf, IReadOnlyList<PortStyle> styles, bool across,
-        double spacing, double endRoom)
+        double spacing, double endRoom, double portGap = 0)
     {
+        _portGap = Math.Max(spacing, portGap);
         _boxes = boxes;
         _layer = layerOf;
         _style = styles;
@@ -161,7 +166,8 @@ public sealed class ChannelRouter
 
         // The places on each side: spread in the order of the other ends, so that lines do not cross at the box.
         var corners = new List<(int Box, int Side, List<End> Ends)>();
-        var spread = new List<(double Lo, double Hi, List<(Port Port, List<End> Ends, double Even)> Places)>();
+        // Each side's spread: the stretch the places share, and the wider stretch a straight line may use (nearer the corners).
+        var spread = new List<(double Lo, double Hi, double OuterLo, double OuterHi, List<(Port Port, List<End> Ends, double Even)> Places)>();
         foreach (var ((box, side), ends) in sides.OrderBy(x => x.Key.Box).ThenBy(x => x.Key.Side))
         {
             var style = _style.Count > box ? _style[box] : PortStyle.Spread;
@@ -184,14 +190,15 @@ public sealed class ChannelRouter
                 .OrderBy(g => g.Average(e => e.Toward)).ThenBy(g => g.Min(e => e.Wire.Line)).ToList();
             double from = lo + margin, length = Math.Max(0, hi - lo - 2 * margin);
             var kept = new List<(Port Port, List<End> Ends, double Even)>();
-            spread.Add((from, from + length, kept));
+            double keep = Math.Min(_spacing * 0.4, (hi - lo) * 0.1);
+            spread.Add((from, from + length, lo + keep, hi - keep, kept));
             for (int k = 0; k < places.Count; k++)
             {
                 double slotLo = from + length * k / places.Count, slotHi = from + length * (k + 1) / places.Count;
                 var port = new Port
                 {
-                    Lo = slotLo + (k > 0 ? _spacing / 2 : 0),
-                    Hi = slotHi - (k < places.Count - 1 ? _spacing / 2 : 0),
+                    Lo = slotLo + (k > 0 ? _portGap / 2 : 0),
+                    Hi = slotHi - (k < places.Count - 1 ? _portGap / 2 : 0),
                     X = (slotLo + slotHi) / 2,
                     Free = places[k].Count == 1,
                     Shared = places[k].Count > 1,
@@ -200,6 +207,44 @@ public sealed class ChannelRouter
                 foreach (var e in places[k]) e.Port = port;
                 kept.Add((port, places[k], port.X));
             }
+        }
+
+        // A long line that steps from side to side as it passes the layers runs at one place through all of them, where it
+        // can: between the same boxes and the same other lines as before in each layer, so that no crossing is added.
+        foreach (var w in wires.Where(w => w.Passes.Count > 0).OrderByDescending(w => w.Passes.Count).ThenBy(w => w.Line))
+        {
+            int first = _layer[w.Upper] + 1;
+            double common0 = double.NegativeInfinity, common1 = double.PositiveInfinity;
+            for (int j = 0; j < w.Passes.Count; j++)
+            {
+                int layer = first + j;
+                double x = w.Passes[j], l = double.NegativeInfinity, h = double.PositiveInfinity;
+                for (int b = 0; b < n; b++)
+                {
+                    if (_layer[b] != layer) continue;
+                    if (AHi(b) <= x) l = Math.Max(l, AHi(b) + _spacing);
+                    else if (ALo(b) >= x) h = Math.Min(h, ALo(b) - _spacing);
+                    else l = h = x;
+                }
+                foreach (var o in wires)
+                {
+                    if (o == w || o.Passes.Count == 0 || layer <= _layer[o.Upper] || layer >= _layer[o.Lower]) continue;
+                    double ox = o.Passes[layer - _layer[o.Upper] - 1];
+                    if (ox < x || ox == x && o.Line < w.Line) l = Math.Max(l, ox + _spacing);
+                    else h = Math.Min(h, ox - _spacing);
+                }
+                common0 = Math.Max(common0, Math.Min(l, x));
+                common1 = Math.Min(common1, Math.Max(h, x));
+            }
+            if (common0 > common1 + 1e-6) continue;
+            // Within that stretch: where both boxes can take the line straight, if they overlap along the layers; else
+            // nearest to where the line passed.
+            var sorted = w.Passes.OrderBy(x => x).ToList();
+            double target = sorted[sorted.Count / 2];
+            double both0 = Math.Max(ALo(w.Upper), ALo(w.Lower)), both1 = Math.Min(AHi(w.Upper), AHi(w.Lower));
+            if (both0 <= both1) target = Math.Clamp(target, both0 + _spacing / 2, Math.Max(both0 + _spacing / 2, both1 - _spacing / 2));
+            double at = Math.Clamp(target, common0, common1);
+            w.Passes = w.Passes.Select(_ => at).ToList();
         }
 
         // A decision's ways out (or in) by its corners: the one under it from its point, the others from the corners
@@ -212,36 +257,62 @@ public sealed class ChannelRouter
             var sorted = ends.OrderBy(Next).ThenBy(e => e.Wire.Line).ToList();
             double lo = ALo(box), hi = AHi(box);
             var vertex = new int[sorted.Count];
-            // Out of a corner only with room for a straight run as long as an arrowhead before the line turns.
+            // Out of a corner only with room for a straight run as long as an arrowhead before the line turns: the other
+            // end beyond that run, or able to take the line there (its box reaching past it).
             bool Under(double x) => x >= lo + _spacing && x <= hi - _spacing;
-            if (sorted.Count == 2)
+            double? Reach(End e, int dir)
+            {
+                double want = dir > 0 ? hi + _endRoom : lo - _endRoom, x = Next(e);
+                if (dir > 0 ? x > want : x < want) return x;
+                // A long line: out of the corner as far as an arrowhead, then round to where it passes the next layer.
+                if (e.Wire.Passes.Count > 0) return want;
+                var other = (e.Side > 0 ? e.Wire.Bottom : e.Wire.Top).Port;
+                if (!other.Free || other.Shared || (dir > 0 ? other.Hi < want : other.Lo > want)) return null;
+                return want;
+            }
+            var reach = new double?[sorted.Count];
+            // The line flowing on through the decision (in at the top, out at the bottom) keeps its point; a line back
+            // up the drawing takes the corner on its side.
+            var flowing = sorted.Where(e => !e.Wire.Reversed).ToList();
+            if (sorted.Count == 2 && flowing.Count == 1)
+            {
+                int main = sorted.IndexOf(flowing[0]), back = 1 - main;
+                reach[back] = Reach(sorted[back], back > main ? 1 : -1);
+            }
+            else if (sorted.Count == 2)
             {
                 double a = Next(sorted[0]), b = Next(sorted[1]);
-                if (Under(a)) vertex[1] = b > hi + _endRoom ? 1 : 0;
-                else if (Under(b)) vertex[0] = a < lo - _endRoom ? -1 : 0;
+                if (Under(a)) reach[1] = Reach(sorted[1], 1);
+                else if (Under(b)) reach[0] = Reach(sorted[0], -1);
                 else
                 {
-                    vertex[0] = a < lo - _endRoom ? -1 : 0;
-                    vertex[1] = b > hi + _endRoom ? 1 : 0;
+                    reach[0] = Reach(sorted[0], -1);
+                    reach[1] = Reach(sorted[1], 1);
                 }
             }
             else
             {
-                vertex[0] = Next(sorted[0]) < lo - _endRoom ? -1 : 0;
-                vertex[2] = Next(sorted[2]) > hi + _endRoom ? 1 : 0;
+                reach[0] = Reach(sorted[0], -1);
+                reach[2] = Reach(sorted[2], 1);
             }
+            for (int k = 0; k < sorted.Count; k++) vertex[k] = reach[k] is null ? 0 : k == 0 ? -1 : 1;
             var middle = new Port { Lo = AMid(box), Hi = AMid(box), X = AMid(box) };
             int atMiddle = 0;
             for (int k = 0; k < sorted.Count; k++)
             {
                 var e = sorted[k];
-                double x = Next(e);
+                double x = reach[k] ?? Next(e);
                 if (vertex[k] != 0 && !InTheWay(box, vertex[k] < 0 ? x : hi, vertex[k] < 0 ? lo : x, e.Wire))
                 {
                     e.Vertex = vertex[k];
                     e.Port = new Port { Lo = x, Hi = x, X = x };
                     var other = e.Side > 0 ? e.Wire.Bottom : e.Wire.Top;
-                    if (e.Wire.Passes.Count == 0) other.Port.Free = false;
+                    if (e.Wire.Passes.Count == 0)
+                    {
+                        // The other end takes the line where the run from the corner ends.
+                        other.Port.X = x;
+                        other.Port.Free = false;
+                    }
                     continue;
                 }
                 e.Vertex = 0;
@@ -268,17 +339,18 @@ public sealed class ChannelRouter
         // the others keep their even spread. The order and the room between them are kept (least squares, the straight
         // ones weighted most), and the sides are visited in turn a few times so that the two ends of a line meet.
         for (int round = 0; round < 3; round++)
-            foreach (var (lo, hi, places) in spread)
+            foreach (var (lo, hi, outerLo, outerHi, places) in spread)
             {
                 int count = places.Count;
-                double room = count > 1 ? Math.Min(_spacing, (hi - lo) / (count - 1)) : 0;
+                double room = count > 1 ? Math.Min(_portGap, (hi - lo) / (count - 1)) : 0;
                 var wanted = new double[count];
                 var weight = new double[count];
                 for (int k = 0; k < count; k++)
                 {
                     var (port, ends, even) = places[k];
                     double other = ends.Count == 1 ? Next(ends[0]) : double.NaN;
-                    bool level = !double.IsNaN(other) && other >= lo - 1e-6 && other <= hi + 1e-6;
+                    // Straight across when the other end is on the side, even near a corner: better than a small jog.
+                    bool level = !double.IsNaN(other) && other >= outerLo - 1e-6 && other <= outerHi + 1e-6;
                     wanted[k] = (level ? other : even) - k * room;
                     weight[k] = level ? 10 : 1;
                 }
@@ -286,7 +358,7 @@ public sealed class ChannelRouter
                 for (int k = 0; k < count; k++)
                 {
                     var port = places[k].Port;
-                    port.X = Math.Clamp(fit[k] + k * room, lo + k * room, Math.Max(lo + k * room, hi - (count - 1 - k) * room));
+                    port.X = Math.Clamp(fit[k] + k * room, outerLo + k * room, Math.Max(outerLo + k * room, outerHi - (count - 1 - k) * room));
                     port.Lo = Math.Min(port.Lo, port.X);
                     port.Hi = Math.Max(port.Hi, port.X);
                 }
@@ -558,7 +630,7 @@ public sealed class ChannelRouter
         {
             var list = stubs[(box, side)];
             int at = list.IndexOf(w);
-            double room = Math.Min(_spacing, (DHi(box) - DLo(box)) / (list.Count + 1));
+            double room = Math.Min(_portGap, (DHi(box) - DLo(box)) / (list.Count + 1));
             return DMid(box) + (at - (list.Count - 1) / 2.0) * room;
         }
         foreach (var (w, side, outer) in chosen)

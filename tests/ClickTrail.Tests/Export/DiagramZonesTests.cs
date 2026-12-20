@@ -23,7 +23,9 @@ public sealed class DiagramZonesTests
         Assert.Equal("Internet", Zone("Phone"));
         Assert.Equal("Model", Zone("Order"));
         Assert.Equal(4, edges.Count);
-        Assert.All(nodes, n => Assert.Equal(NodeKind.Box, n.Kind));
+        // Boxes in zones stay plain boxes; what a package holds is a class, as in UML.
+        Assert.All(nodes.Where(n => n.Id != "Order"), n => Assert.Equal(NodeKind.Box, n.Kind));
+        Assert.Equal(NodeKind.Class, nodes.Single(n => n.Id == "Order").Kind);
         Assert.Equal("Cloud/Private", Diagrams.ZonePath(" Cloud / /Private "));
         Assert.Equal("", Diagrams.ZonePath(null));
 

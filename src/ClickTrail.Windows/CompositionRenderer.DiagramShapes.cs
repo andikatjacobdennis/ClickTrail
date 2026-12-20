@@ -170,7 +170,8 @@ public sealed partial class CompositionRenderer
         var links = edges.Where(e => at.ContainsKey(e.From) && at.ContainsKey(e.To) && inCases.ContainsKey(at[e.From]) && inCases.ContainsKey(at[e.To]) && e.From != e.To)
             .Select(e => e.Label == "«extend»" ? (inCases[at[e.To]], inCases[at[e.From]]) : (inCases[at[e.From]], inCases[at[e.To]])).ToList();
         // Columns far enough apart for «include» or «extend» to sit on the line between them, clear of its arrowhead.
-        var (inner, innerW, innerH) = DiagramLayout.Layers(cases.Select(i => sizes[i]).ToList(), links, true, 170 * U, 34 * U);
+        // Use cases one above the other far enough apart for a line from an actor to pass between them with room.
+        var (inner, innerW, innerH) = DiagramLayout.Layers(cases.Select(i => sizes[i]).ToList(), links, true, 230 * U, 60 * U);
         double pad = 44 * U;
         var system = new Rect(0, 0, Math.Max(innerW + 2 * pad, 200 * U), innerH + 2 * pad + titleHeight);
         var centres = new (double X, double Y)[nodes.Count];

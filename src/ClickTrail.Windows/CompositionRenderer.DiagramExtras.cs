@@ -160,10 +160,6 @@ public sealed partial class CompositionRenderer
         dc.DrawGeometry(null, new Pen(brush, 2.4 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
     }
 
-    /// <summary>A port: a small square where a component's line to an interface leaves it.</summary>
-    private static void Port(DrawingContext dc, Point at, Color colour, double U) =>
-        dc.DrawRectangle(new SolidColorBrush(NodeBack), new Pen(new SolidColorBrush(colour), 2 * U), new Rect(at.X - 6 * U, at.Y - 6 * U, 12 * U, 12 * U));
-
     /// <summary>A table's size: its name in a band, then a row for each column (key, name, type).</summary>
     private (double W, double H) TableSize(DiagramNode n, double U)
     {

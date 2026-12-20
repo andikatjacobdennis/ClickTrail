@@ -33,14 +33,14 @@ public sealed partial class CompositionRenderer
         // Rows: a message or a note a whole row, a frame's top or else most of one, a frame's end half of one.
         double Weight(SequenceRow row) => row.Kind switch
         {
-            SequenceRowKind.Close => 0.45,
+            SequenceRowKind.Close => 0.6,
             SequenceRowKind.Open or SequenceRowKind.Else => 0.8,
             SequenceRowKind.Note => 1.15,
             _ when row.From == row.To => 1.4,   // a message to itself goes out and comes back below
             _ => 1,
         };
         double units = plan.Rows.Sum(Weight);
-        double rowH = Math.Clamp((area.Height - header - 50 * U) / Math.Max(1, units), 60 * U, 90 * U);
+        double rowH = Math.Clamp((area.Height - header - 50 * U) / Math.Max(1, units), 76 * U, 96 * U);
         double needed = header + 50 * U + units * rowH;
         double scale = Math.Min(1, area.Height / needed);
         dc.PushTransform(new ScaleTransform(scale, scale, area.X + area.Width / 2, area.Y));
@@ -49,7 +49,9 @@ public sealed partial class CompositionRenderer
         double lifeTop = area.Y + header;
         var tops = new double[rowCount + 1];
         for (int r = 0; r < rowCount; r++) tops[r + 1] = tops[r] + Weight(plan.Rows[r]) * rowH;
-        double Y(int r) => lifeTop + 30 * U + (tops[r] + tops[r + 1]) / 2;
+        // A message a little below the middle of its row, so that its words above it stand clear of the row before
+        // (a frame's edge, say) and the arrow clear of the row after.
+        double Y(int r) => lifeTop + 30 * U + tops[r] + (tops[r + 1] - tops[r]) * (SequencePlan.Event(plan.Rows[r]) && plan.Rows[r].Kind != SequenceRowKind.Note ? 0.6 : 0.5);
         double lifeBottom = lifeTop + 30 * U + tops[rowCount] + 10 * U;
         double RowAt(int r) => times is { } t && r < t.Rows.Count ? t.Rows[r] : 0;
         double PersonAt(int p) => times is { } t && p < t.Nodes.Count ? t.Nodes[p] : 0;
@@ -144,7 +146,8 @@ public sealed partial class CompositionRenderer
             {
                 double w = Math.Min(col - 24 * U, Math.Max(name.Width + 40 * U, 140 * U)), h = 64 * U;
                 var box = new Rect(x - w / 2, lifeTop - h, w, h);
-                var shape = new RectangleGeometry(box, 12 * U, 12 * U);
+                // A lifeline's head is a plain rectangle in UML (rounded corners are for states and actions).
+                var shape = new RectangleGeometry(box);
                 dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(255 * VideoPlan.Ease(g)), NodeBack.R, NodeBack.G, NodeBack.B)), null, shape);
                 Trace(dc, shape, accent, 2.5 * U, g);
                 Reveal(dc, name, new Point(x - name.Width / 2, box.Y + (h - name.Height) / 2), Math.Clamp((g - 0.5) / 0.5, 0, 1));
