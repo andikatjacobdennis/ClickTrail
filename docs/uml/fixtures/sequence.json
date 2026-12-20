@@ -1,0 +1,36 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML sequence diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Paying for an order",
+      "seconds": 12,
+      "diagram": {
+        "type": "sequence",
+        "text": [
+          "actor User",
+          "User -> Shop: order(items)",
+          "Shop -> Bank: charge(total)",
+          "alt paid",
+          "Bank --> Shop: approved",
+          "else declined",
+          "Bank --> Shop: declined",
+          "end",
+          "Shop ->> Mail: send receipt",
+          "loop each item",
+          "Shop -> Shop: reserve(item)",
+          "end",
+          "note over Shop, Bank: Card details never stay in the shop",
+          "Shop --> User: receipt"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML package diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Packages that import and access",
+      "seconds": 12,
+      "diagram": {
+        "text": [
+          "package Billing",
+          "package Shipping",
+          "package Model",
+          "Billing ..> Model: «import»",
+          "Shipping ..> Model: «import»",
+          "Billing ..> Shipping: «access»"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "Packages and the classes they hold",
+      "seconds": 12,
+      "diagram": {
+        "text": [
+          "package Billing: Invoice, Payment",
+          "package Model: Order, Customer, Product",
+          "package Shipping: Parcel",
+          "Invoice ..> Order",
+          "Payment ..> Customer",
+          "Parcel ..> Order",
+          "Order -> Customer",
+          "Order -> Product"
+        ]
+      }
+    }
+  ]
+}

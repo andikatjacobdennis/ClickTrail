@@ -207,7 +207,7 @@ public sealed partial class CompositionRenderer
             {
                 case NodeKind.Start: w = h = 34 * U; break;
                 case NodeKind.End: w = h = 40 * U; break;
-                case NodeKind.Bar: (w, h) = s.Diagram?.Direction == DiagramDirection.Right ? (12 * U, 170 * U) : (170 * U, 12 * U); break;
+                case NodeKind.Bar: (w, h) = s.Diagram?.Across == true ? (12 * U, 170 * U) : (170 * U, 12 * U); break;
                 // A merge (a diamond with no words) is small.
                 case NodeKind.Decision when n.Title.Length == 0: w = h = 56 * U; break;
                 case NodeKind.Decision: w = Math.Max(150 * U, title.Width * 1.6 + 50 * U); h = Math.Max(100 * U, title.Height * 1.7 + 44 * U); break;
@@ -228,7 +228,7 @@ public sealed partial class CompositionRenderer
             drawn.Add((n, box, title, compartments, colour));
         }
         // A fork or a join is laid out as long as the branches it meets side by side, so that no box is put where it reaches.
-        bool barsAcross = s.Diagram?.Direction == DiagramDirection.Right;
+        bool barsAcross = s.Diagram?.Across == true;
         for (int i = 0; i < nodes.Count; i++)
         {
             if (nodes[i].Kind != NodeKind.Bar || !Diagrams.Free(nodes[i])) continue;
@@ -307,7 +307,7 @@ public sealed partial class CompositionRenderer
         }
         for (int i = 0; i < drawn.Count; i++) boxes.TryAdd(drawn[i].Node.Id, drawn[i].Box);
         if (placing is not null) dc.PushTransform(new ScaleTransform(placing.Scale, placing.Scale, placing.Centre.X, placing.Centre.Y));
-        if (placing is not null) DrawFrames(dc, placing, s.Diagram?.Direction == DiagramDirection.Right, pen, local, U);
+        if (placing is not null) DrawFrames(dc, placing, s.Diagram?.Across == true, pen, local, U);
         // Zones and packages round boxes: worked out with the layout, or round boxes placed by hand.
         var zones = placing?.Zones is { Count: > 0 } laidZones ? laidZones
             : nodes.Any(n => Diagrams.ZonePath(n.Zone).Length > 0)
@@ -401,14 +401,15 @@ public sealed partial class CompositionRenderer
             double head = 22 * U;
             // A note is attached by a dashed line with no arrowhead, as UML draws it.
             bool toNote = kindOf.TryGetValue(e.From, out var nf) && nf == NodeKind.Note || kindOf.TryGetValue(e.To, out var nt) && nt == NodeKind.Note;
-            bool dashed = toNote || e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
+            var notation = UmlNotation.For(e.Style, toNote);
+            bool dashed = notation.Dashed;
             // Between tables: no arrowheads, crow's feet at the ends instead.
             bool er = s.Diagram?.Type == DiagramType.Er;
-            bool triangle = General(e) && !er && !toNote;
-            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates && !er && !toNote;
+            bool triangle = notation.Mark == MarkerKind.HollowTriangle && !er;
+            bool diamond = notation.Mark is MarkerKind.FilledDiamond or MarkerKind.HollowDiamond && !er;
             // A required interface: a plain line ending in a socket round the ball.
-            bool socket = e.Style == EdgeStyle.Requires && !toNote;
-            bool plain = e.Style == EdgeStyle.Line || er || socket || toNote;
+            bool socket = notation.Mark == MarkerKind.Socket;
+            bool plain = notation.Mark is null || er || socket;
             bool walked = ei == litEdge;
             var brush = new SolidColorBrush(walked ? Accent : line);
             var pen2 = new Pen(brush, (walked ? 3.4 : 2.2) * U)
@@ -459,8 +460,8 @@ public sealed partial class CompositionRenderer
                     c.LineTo(a + dStart * head * 1.6, true, true);
                     c.LineTo(a + dStart * head * 0.8 - side0 * head * 0.42, true, true);
                 }
-                dc.DrawGeometry(e.Style == EdgeStyle.Contains ? brush : new SolidColorBrush(NodeBack), solid, g);
-                record.Markers.Add(new RecordedMarker(ei, e.Style == EdgeStyle.Contains ? MarkerKind.FilledDiamond : MarkerKind.HollowDiamond, e.From, false,
+                dc.DrawGeometry(notation.Mark == MarkerKind.FilledDiamond ? brush : new SolidColorBrush(NodeBack), solid, g);
+                record.Markers.Add(new RecordedMarker(ei, notation.Mark!.Value, e.From, false,
                     (a.X, a.Y), (-dStart.X, -dStart.Y), head * 1.6, head * 0.84));
             }
             if (grow < 1) continue;
@@ -553,10 +554,10 @@ public sealed partial class CompositionRenderer
                 if (m.To == ni && since >= 0 && since < 0.6) boxLit = Math.Max(boxLit, 1 - since / 0.6);
             }
             var marked = n.Highlights.Where(h => h.Text is { Length: > 0 } && Lit(h) > 0).ToList();
-            record.Shapes.Add(new RecordedShape(n.Id, n.Kind, OutlineOf(n.Kind), n.Title, box.X, box.Y, box.Width, box.Height)
+            var shapeNotation = UmlNotation.For(n.Kind);
+            record.Shapes.Add(new RecordedShape(n.Id, n.Kind, shapeNotation.Outline, n.Title, box.X, box.Y, box.Width, box.Height)
             {
-                Underlined = n.Kind == NodeKind.Object, Italic = n.Kind == NodeKind.Abstract,
-                Keyword = n.Kind == NodeKind.Interface ? "«interface»" : null, Compartments = compartments.Count,
+                Underlined = shapeNotation.Underlined, Italic = shapeNotation.Italic, Keyword = shapeNotation.Keyword, Compartments = compartments.Count,
             });
             double k = (pen ? 1 : 0.85 + 0.15 * appear) * (1 + 0.05 * boxLit);
             dc.PushTransform(new ScaleTransform(k, k, box.X + box.Width / 2, box.Y + box.Height / 2));
@@ -579,7 +580,7 @@ public sealed partial class CompositionRenderer
             {
                 double reach = Ball * U / 2 + 14 * U;
                 var c = new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
-                var at = s.Diagram?.Direction == DiagramDirection.Right
+                var at = s.Diagram?.Across == true
                     ? new Point(c.X + Ball * U / 2 - title.Width, c.Y - reach - title.Height)
                     : new Point(c.X + reach + 6 * U, c.Y - title.Height / 2);
                 Reveal(dc, title, at, pen ? words : 1);
@@ -745,23 +746,7 @@ public sealed partial class CompositionRenderer
     /// <summary>What the last diagram drawn showed, part by part, on the frame.</summary>
     internal DiagramRecord? LastDiagram { get; private set; }
 
-    /// <summary>The outline each kind of box is drawn with.</summary>
-    private static ShapeOutline OutlineOf(NodeKind kind) => kind switch
-    {
-        NodeKind.Box or NodeKind.State => ShapeOutline.Rounded,
-        NodeKind.Note => ShapeOutline.Note,
-        NodeKind.Package => ShapeOutline.Folder,
-        NodeKind.Decision => ShapeOutline.Diamond,
-        NodeKind.Start => ShapeOutline.Dot,
-        NodeKind.End => ShapeOutline.BullsEye,
-        NodeKind.Bar => ShapeOutline.Bar,
-        NodeKind.UseCase => ShapeOutline.Ellipse,
-        NodeKind.Actor => ShapeOutline.Figure,
-        NodeKind.Provided => ShapeOutline.Ball,
-        NodeKind.Table => ShapeOutline.Table,
-        NodeKind.Component => ShapeOutline.Component,
-        _ => ShapeOutline.Rectangle,
-    };
+
 
     /// <summary>
     /// The words shown on a line: its label, «create» on a line that creates, and a guard in square brackets on a way out of
@@ -800,7 +785,7 @@ public sealed partial class CompositionRenderer
         for (int i = 0; i < nodes.Count; i++) at.TryAdd(nodes[i].Id, i);
         var links = edges.Where(e => e.From != e.To && at.ContainsKey(e.From) && at.ContainsKey(e.To))
             .Select(e => e.Style is EdgeStyle.Inherits or EdgeStyle.Implements or EdgeStyle.Requires ? (at[e.To], at[e.From]) : (at[e.From], at[e.To])).ToList();
-        bool across = s.Diagram?.Direction == DiagramDirection.Right;
+        bool across = s.Diagram?.Across == true;
         // More room between the layers when the arrows have words on them.
         bool worded = edges.Any(e => e.Label is { Length: > 0 } || e.Style == EdgeStyle.Creates);
         // Flows have many short steps: closer layers, so that a long one still fits the frame.
@@ -1080,7 +1065,12 @@ public sealed partial class CompositionRenderer
             if (label is not { Length: > 0 } || !routes.TryGetValue(k, out var path) || path.Count < 2) continue;
             var t = Text(label, LabelSize(s) * U, CardText, SemiBold, _width * 0.25, 1);
             double w = t.Width + 16 * U, h = t.Height + 6 * U;
+            // A guard of an activity edge goes near the tail of its line, by the decision it leaves (UML 2.5.1, 15.2.4).
+            bool guard = flowType && nodes[at[edges[k].From]].Kind == NodeKind.Decision && label.StartsWith('[');
+            var startAt = new double[path.Count];
+            for (int i = 1; i < path.Count; i++) startAt[i] = startAt[i - 1] + (path[i] - path[i - 1]).Length;
             // On the line first; then beside it (to the side of an upright run, above or below a level one).
+            var fractions = guard ? new[] { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 } : new[] { 0.5, 0.35, 0.65, 0.2, 0.8 };
             var spots = Enumerable.Range(0, path.Count - 1)
                 .SelectMany(i =>
                 {
@@ -1088,13 +1078,15 @@ public sealed partial class CompositionRenderer
                     bool upright = Math.Abs(run.X) < Math.Abs(run.Y);
                     var aside = upright ? new Vector(w / 2 + 8 * U, 0) : new Vector(0, h / 2 + 6 * U);
                     // Nearer the ends too, so that labels on lines side by side can sit one above the other.
-                    return new[] { 0.5, 0.35, 0.65, 0.2, 0.8 }.SelectMany(f => new[] { (0, f), (1, f), (2, f) }).Select(o =>
+                    return fractions.SelectMany(f => new[] { (0, f), (1, f), (2, f) }).Select(o =>
                     {
                         var on = path[i] + run * o.f;
-                        return (i, on, p: o.Item1 == 0 ? on : o.Item1 == 1 ? on + aside : on - aside, len: run.Length, beside: o.Item1);
+                        return (i, on, p: o.Item1 == 0 ? on : o.Item1 == 1 ? on + aside : on - aside, len: run.Length, beside: o.Item1,
+                            along: startAt[i] + run.Length * o.f);
                     });
                 })
-                .OrderBy(x => Shared(k, x.on) ? 1 : 0).ThenBy(x => Covers(k, Tag(x.p)) ? 1 : 0).ThenBy(x => x.beside > 0 ? 1 : 0)
+                .OrderBy(x => Shared(k, x.on) ? 1 : 0).ThenBy(x => Covers(k, Tag(x.p)) ? 1 : 0)
+                .ThenBy(x => guard ? x.along : 0).ThenBy(x => x.beside > 0 ? 1 : 0)
                 .ThenByDescending(x => x.len).ToList();
             Rect Tag(Point p) => new(p.X - w / 2, p.Y - h / 2, w, h);
             var spot = spots.FirstOrDefault(x => !solid.Any(b => b.IntersectsWith(Tag(x.p))) && !placed.Any(b => b.IntersectsWith(Tag(x.p))));
@@ -1168,6 +1160,21 @@ public sealed partial class CompositionRenderer
             var span = new Rect(line[0], line[1]);
             span.Inflate(1, 1);
             return boxes.Values.Any(b => b != from && b != to && b.IntersectsWith(span)) ? null : line;
+        }
+        // Up and left: the whole drawing seen in a mirror across the middle of the layers, the words still upright.
+        if (s.Diagram?.Mirrored == true && !usecase && lanes.Count == 0 && zones.Count == 0)
+        {
+            var all = boxes.Values.Where(b => !b.IsEmpty).ToList();
+            if (all.Count > 0)
+            {
+                double mid = across ? (all.Min(b => b.X) + all.Max(b => b.Right)) / 2 : (all.Min(b => b.Y) + all.Max(b => b.Bottom)) / 2;
+                Point Flip(Point p) => across ? new Point(2 * mid - p.X, p.Y) : new Point(p.X, 2 * mid - p.Y);
+                Rect FlipBox(Rect b) => across ? new Rect(2 * mid - b.Right, b.Y, b.Width, b.Height) : new Rect(b.X, 2 * mid - b.Bottom, b.Width, b.Height);
+                foreach (var id in boxes.Keys.ToList()) boxes[id] = FlipBox(boxes[id]);
+                foreach (var k in routes.Keys.ToList()) routes[k] = routes[k].Select(Flip).ToList();
+                foreach (var k in labels.Keys.ToList()) labels[k] = Flip(labels[k]);
+                foreach (var k in ends.Keys.ToList()) ends[k] = Flip(ends[k]);
+            }
         }
         return _diagramPlacing[index] = new DiagramPlacing(boxes, routes, labels, scale, centre)
         {

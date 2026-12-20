@@ -1,0 +1,29 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML component diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Components with provided and required interfaces",
+      "seconds": 12,
+      "diagram": {
+        "text": [
+          "component Orders",
+          "component Billing",
+          "component Shipping",
+          "Orders provides IOrders",
+          "Billing requires IOrders",
+          "Shipping requires IOrders",
+          "Billing provides IPayments",
+          "Orders requires IPayments"
+        ]
+      }
+    }
+  ]
+}

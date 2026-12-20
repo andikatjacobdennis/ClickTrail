@@ -1,0 +1,34 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML deployment diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Devices, servers and what runs on them",
+      "seconds": 12,
+      "diagram": {
+        "direction": "right",
+        "text": [
+          "zone Phone: App",
+          "zone Cloud: Web, Api",
+          "zone Private in Cloud: Db, Cache",
+          "phone App",
+          "server Web",
+          "service Api",
+          "database Db",
+          "cache Cache",
+          "App -> Web: HTTPS",
+          "Web -> Api",
+          "Api -> Db",
+          "Api -> Cache"
+        ]
+      }
+    }
+  ]
+}

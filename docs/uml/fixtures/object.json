@@ -1,0 +1,32 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML object diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Objects and links",
+      "seconds": 12,
+      "diagram": {
+        "text": [
+          "object order1 as \"order1 : Order\"",
+          "order1: total = 250",
+          "object alice as \"alice : Customer\"",
+          "alice: name = \"Alice\"",
+          "object line1 as \"line1 : Line\"",
+          "line1: quantity = 2",
+          "object line2 as \"line2 : Line\"",
+          "line2: quantity = 1",
+          "alice -- order1",
+          "order1 -- line1",
+          "order1 -- line2"
+        ]
+      }
+    }
+  ]
+}

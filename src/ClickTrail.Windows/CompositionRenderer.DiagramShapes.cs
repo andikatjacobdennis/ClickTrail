@@ -246,14 +246,15 @@ public sealed partial class CompositionRenderer
         }
         if (placing.System is { } system)
         {
-            var shape = new RectangleGeometry(system, 18 * U, 18 * U);
+            // The subject: a plain rectangle with its name in the top-left corner (UML 2.5.1, 18.1.4).
+            var shape = new RectangleGeometry(system);
             dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(show * (light ? 0x0C : 0x10)), light ? (byte)0 : (byte)0xFF, light ? (byte)0 : (byte)0xFF, light ? (byte)0 : (byte)0xFF)), null, shape);
             if (pen) Trace(dc, shape, edge, 2.5 * U, Math.Clamp(local / 0.8, 0, 1));
             else dc.DrawGeometry(null, new Pen(edge, 2.5 * U), shape);
             if (placing.SystemTitle is { Length: > 0 } name)
             {
                 var t = Text(name, 28 * U, CardText, Bold, system.Width - 40 * U, 1);
-                Reveal(dc, t, new Point(system.X + (system.Width - t.Width) / 2, system.Y + 16 * U), pen ? Math.Clamp((local - 0.4) / 0.5, 0, 1) : 1);
+                Reveal(dc, t, new Point(system.X + 20 * U, system.Y + 16 * U), pen ? Math.Clamp((local - 0.4) / 0.5, 0, 1) : 1);
             }
         }
     }

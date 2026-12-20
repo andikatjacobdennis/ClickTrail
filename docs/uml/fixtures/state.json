@@ -1,0 +1,31 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML state machine diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "A music player",
+      "seconds": 12,
+      "diagram": {
+        "type": "state",
+        "text": [
+          "[*] -> Idle",
+          "Idle -> Playing: play",
+          "Playing -> Paused: pause",
+          "Paused -> Playing: play",
+          "Playing -> Idle: stop",
+          "Idle -> [*]: eject",
+          "Playing: do / show the time",
+          "Idle: entry / reset",
+          "Paused -> Idle: stop [after 5 min]"
+        ]
+      }
+    }
+  ]
+}

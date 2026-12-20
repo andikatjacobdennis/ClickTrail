@@ -1,0 +1,87 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML class diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Classes, interfaces and their relationships",
+      "seconds": 12,
+      "diagram": {
+        "text": [
+          "abstract Animal",
+          "Animal: - name: string",
+          "Animal: + Speak(): string",
+          "interface Pet",
+          "Pet: + Play(): void",
+          "Dog --|> Animal",
+          "Cat --|> Animal",
+          "Dog ..|> Pet",
+          "Dog *-- Tail",
+          "Owner \"1\" -> \"0..*\" Dog: owns",
+          "Shelter o-- Dog",
+          "Dog ..> Food: eats",
+          "note Tip as \"Every dog has one tail\"",
+          "Tip -- Tail"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "An order made of order lines, laid out down",
+      "seconds": 12,
+      "diagram": {
+        "direction": "down",
+        "text": [
+          "Order: - total: decimal",
+          "OrderLine: - quantity: int",
+          "Order \"1\" *-- \"1..*\" OrderLine"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "An order made of order lines, laid out up",
+      "seconds": 12,
+      "diagram": {
+        "direction": "up",
+        "text": [
+          "Order: - total: decimal",
+          "OrderLine: - quantity: int",
+          "Order \"1\" *-- \"1..*\" OrderLine"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "An order made of order lines, laid out right",
+      "seconds": 12,
+      "diagram": {
+        "direction": "right",
+        "text": [
+          "Order: - total: decimal",
+          "OrderLine: - quantity: int",
+          "Order \"1\" *-- \"1..*\" OrderLine"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "An order made of order lines, laid out left",
+      "seconds": 12,
+      "diagram": {
+        "direction": "left",
+        "text": [
+          "Order: - total: decimal",
+          "OrderLine: - quantity: int",
+          "Order \"1\" *-- \"1..*\" OrderLine"
+        ]
+      }
+    }
+  ]
+}

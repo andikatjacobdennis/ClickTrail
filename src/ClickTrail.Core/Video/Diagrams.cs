@@ -5,8 +5,11 @@ using System.Text.RegularExpressions;
 
 namespace ClickTrail.Core.Video;
 
-/// <summary>Which way a laid-out diagram's layers run: down the frame (parents above, flows from top to bottom) or across it.</summary>
-public enum DiagramDirection { Down, Right }
+/// <summary>
+/// Which way a laid-out diagram's layers run: down the frame (parents above, flows from top to bottom), across it
+/// (left to right), up it (parents below) or across it from right to left.
+/// </summary>
+public enum DiagramDirection { Down, Right, Up, Left }
 
 /// <summary>How a diagram scene is laid out and drawn, and diagrams written as short lines of text.</summary>
 public sealed class DiagramOptions
@@ -18,8 +21,19 @@ public sealed class DiagramOptions
     public DiagramType Type { get; set; } = DiagramType.Boxes;
     /// <summary>Use cases: the name of the system drawn round them ("system Shop" in the text does the same).</summary>
     public string? System { get; set; }
-    /// <summary>Which way the layers run when the boxes are laid out for you.</summary>
+    /// <summary>
+    /// Which way the layers run when the boxes are laid out for you. Up and left are down and right seen in a mirror
+    /// (the words still read the right way); diagrams in swim lanes, zones or packages, and use cases, run down or right.
+    /// </summary>
     public DiagramDirection Direction { get; set; } = DiagramDirection.Down;
+
+    /// <summary>Whether the layers run across the frame (right or left) rather than down or up it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Across => Direction is DiagramDirection.Right or DiagramDirection.Left;
+
+    /// <summary>Whether the layout is the mirror of down (for up) or of right (for left).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Mirrored => Direction is DiagramDirection.Up or DiagramDirection.Left;
     /// <summary>
     /// Drawn as a tutor draws: each box's outline traced by the pen, its words written in, then each arrow drawn from
     /// end to end. Null: on for diagrams laid out for you or written as text, off for diagrams placed with x and y.

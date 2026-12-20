@@ -1,0 +1,54 @@
+{
+  "schema": "clicktrail.video.v1",
+  "title": "UML activity diagrams",
+  "canvas": {
+    "resolution": "Full HD",
+    "fps": 15,
+    "captions": false,
+    "progressBar": false
+  },
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "An order from the shop, in two partitions",
+      "seconds": 12,
+      "diagram": {
+        "type": "flow",
+        "text": [
+          "lane Customer",
+          "start -> Place order",
+          "lane Shop",
+          "Place order -> Check stock",
+          "Check stock -> In stock?",
+          "In stock? -> fork F: yes",
+          "In stock? -> Say sorry: no",
+          "fork F -> Pack",
+          "fork F -> Take payment",
+          "Take payment -> Card ok?",
+          "Card ok? -> Take payment: no",
+          "Card ok? -> join J: yes",
+          "Pack -> join J",
+          "join J -> Send",
+          "Send -> end",
+          "Say sorry -> end"
+        ]
+      }
+    },
+    {
+      "kind": "diagram",
+      "title": "A loop with a decision and a merge",
+      "seconds": 12,
+      "diagram": {
+        "type": "flow",
+        "text": [
+          "start -> Read line",
+          "Read line -> More?",
+          "More? -> Count words: yes",
+          "Count words -> Read line",
+          "More? -> Show total: no",
+          "Show total -> end"
+        ]
+      }
+    }
+  ]
+}
