@@ -290,6 +290,12 @@ public static class VideoAuthoring
                 says the narration when no step says. Mouths take the shape of each sound, listeners look at the
                 speaker and react to "!" and "?", and small hand moves land on stressed words. A step waits until
                 the same character's legs, arms, head or face are free. Walk next to someone before give or shake.
+              - layers scenes: layers { items [{ name, note, colour, look ("plain", "glass", "screen", "board"),
+                thickness (0.01 to 0.3), at, blocks [[x, y, width, depth, height]] }], the top layer first; shape
+                ([1, 2] a phone, [2, 1.3] a layer of a program), apart, together, side ("right" or "left") }. It
+                starts together in the middle, lifts apart while it glides aside, and points out each layer with a
+                numbered mark and a line to its name. Give each layer an "at" word to point it out as it is said.
+                9 layers at most.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },

@@ -1180,3 +1180,8 @@ ClickTrail reads characters rigged there (668).
      otherwise each takes its own, and the window glides from one place to the next
 686. ✅ Memory scenes: each band of heap places is as tall as its own objects, so one long array no longer makes
      the whole drawing small
+687. ✅ Layers scenes: a thing taken apart into flat layers seen from above at an angle (glass, screen, circuit board
+     or plain slabs, blocks standing on them), which lifts apart while the camera glides aside and points out each
+     layer with a numbered mark and a line to its name, in time with the words
+688. ✅ The covered-text check tests points on the letters against the real shape over them, so turned text and
+     slanted shapes that only share a box are no longer reported

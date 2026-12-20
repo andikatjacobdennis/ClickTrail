@@ -376,6 +376,12 @@ and any AI assistant can write them for it.
   at whoever is speaking, react to questions and surprises, blink, wink, raise a brow, and mix feelings; small hand
   movements land on the stressed words; a body leans on as it stops and a tie swings after it. Saved poses can be
   mirrored and used again, and clothes can change colour mid-scene. The 3D presenter's mouth takes the same shapes.
+* **Layers** (`"kind": "layers"`): a thing taken apart into flat layers, seen from above at an angle: a phone under
+  its glass, the layers of a program, a network's layers. It starts together in the middle, lifts apart while it
+  glides aside, and points out each layer in turn (as its word is said, if you give one) with a numbered mark and a
+  line to its name and a note. Layers are solid slabs with rounded corners, their sides shaded by which way they
+  face, in four looks: plain (its name written on it), glass with a shine, a dark glossy screen, or a circuit board
+  with its lines; blocks can stand on a layer, such as chips on a board or the parts of a layer of a program.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

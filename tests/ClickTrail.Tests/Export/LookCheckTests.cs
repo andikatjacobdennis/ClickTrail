@@ -168,6 +168,35 @@ public sealed class LookCheckTests
         Assert.Contains(texts, t => t.Text == "Tiny words" && t.Em is > 10 and < 12);
     }
 
+    [Fact]
+    public void Turned_words_are_covered_only_where_a_shape_lies_over_their_letters()
+    {
+        // Words turned on a slant, with a slanted band beside them: their boxes overlap a lot, the band and the letters
+        // do not. Then the same band over the letters.
+        List<(string Kind, string Text, string Words)> Found(double bandY) => Sta(() =>
+        {
+            const int w = 1280, h = 720;
+            var group = new System.Windows.Media.DrawingGroup();
+            using (var dc = group.Open())
+            {
+                dc.DrawRectangle(Brush("#F8FAFC"), null, new System.Windows.Rect(0, 0, w, h));
+                dc.PushTransform(new System.Windows.Media.RotateTransform(-35, 400, 400));
+                Words(dc, "Turned words here", "#0F172A", 40, 380, x: 300);
+                dc.DrawRectangle(Brush("#E0605E"), null, new System.Windows.Rect(300, bandY, 340, 34));
+                dc.Pop();
+            }
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var v = visual.RenderOpen()) v.DrawDrawing(group);
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var pixels = new byte[w * h * 4];
+            bitmap.CopyPixels(pixels, w * 4, 0);
+            return LookCheck.Read(group, pixels, w, h).Found;
+        });
+        Assert.DoesNotContain(Found(bandY: 450), f => f.Kind == "covered");
+        Assert.Contains(Found(bandY: 388), f => f.Kind == "covered" && f.Text == "Turned words here");
+    }
+
     private static System.Windows.Media.SolidColorBrush Brush(string hex) =>
         new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
 

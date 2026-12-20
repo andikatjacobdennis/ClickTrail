@@ -24,7 +24,27 @@ internal static class LookCheck
     public const double LeastContrast = 4.5;
 
     /// <summary>Something drawn in a frame: a line of text, or a filled shape or picture, with how much it hides.</summary>
-    private sealed record Item(Rect Box, string? Text, double Em, Color[] Inks, double Cover, bool Fill);
+    private sealed record Item(Rect Box, string? Text, double Em, Color[] Inks, double Cover, bool Fill)
+    {
+        /// <summary>Text: points spread over its letters, in the frame (turned text's box is much larger than its letters).</summary>
+        public Point[]? Samples { get; init; }
+        /// <summary>A filled shape: its outline and what places it in the frame, to tell whether it covers a point.</summary>
+        public Geometry? Shape { get; init; }
+        public Matrix ShapeToFrame { get; init; } = Matrix.Identity;
+    }
+
+    /// <summary>
+    /// How much of a piece of text a shape really covers, from points spread over its letters: a slanted shape or turned
+    /// text can share a box without one hiding the other. Null when it cannot be told, and the boxes are trusted.
+    /// </summary>
+    private static double? ReallyCovered(Item text, Item shape)
+    {
+        if (text.Samples is not { Length: > 0 } points || shape.Shape is not { } outline || !shape.ShapeToFrame.HasInverse) return null;
+        var back = shape.ShapeToFrame;
+        back.Invert();
+        int inside = points.Count(p => shape.Box.Contains(p) && outline.FillContains(back.Transform(p)));
+        return (double)inside / points.Length;
+    }
 
     public static List<Problem> Find(CompositionTimeline timeline, CompositionRenderer renderer, CancellationToken ct = default)
     {
@@ -122,6 +142,7 @@ internal static class LookCheck
                 if (!s.Fill || s.Cover < 0.6 || s.Box.Width * s.Box.Height > frameArea * 0.4) continue;
                 var both = Rect.Intersect(t.Box, s.Box);
                 if (both.IsEmpty || both.Width * both.Height < area * 0.25) continue;
+                if (ReallyCovered(t, s) is { } really && really < 0.25) continue;
                 if (s.Text is { } same && same == text && Near(s.Box, t.Box)) continue;   // drawn twice in one place (an outline)
                 found.Add(("covered", text, $"\"{Short(text)}\" is covered by {What(items, j)} drawn over it."));
                 covered = true;
@@ -167,7 +188,11 @@ internal static class LookCheck
                 && it.Box.Left - last.Box.Right is var gap && gap > -it.Em * 0.3 && gap < it.Em * 0.75 && Math.Abs(last.Cover - it.Cover) < 0.1)
             {
                 var box = Rect.Union(last.Box, it.Box);
-                joined[^1] = last with { Box = box, Text = before + (gap > it.Em * 0.3 ? " " : "") + words, Inks = last.Inks.Union(it.Inks).ToArray() };
+                joined[^1] = last with
+                {
+                    Box = box, Text = before + (gap > it.Em * 0.3 ? " " : "") + words, Inks = last.Inks.Union(it.Inks).ToArray(),
+                    Samples = last.Samples is { } a && it.Samples is { } b ? a.Concat(b).ToArray() : null,
+                };
                 continue;
             }
             joined.Add(it);
@@ -238,8 +263,18 @@ internal static class LookCheck
                 var ink = (text.ForegroundBrush as SolidColorBrush)?.Color;
                 double scale = Math.Sqrt(Math.Abs(toFrame.M11 * toFrame.M22 - toFrame.M12 * toFrame.M21));
                 // The colour's own alpha is part of the ink; the cover is how much the group and brush let through.
+                // Points over the letters: a grid over the run's own box, placed in the frame, inside what is seen of it.
+                var own = text.Bounds;
+                var seenBox = box;
+                var samples = new List<Point>();
+                for (int sx = 0; sx < 8; sx++)
+                    for (int sy = 0; sy < 3; sy++)
+                    {
+                        var p = toFrame.Transform(new Point(own.X + own.Width * (sx + 0.5) / 8, own.Y + own.Height * (sy + 0.5) / 3));
+                        if (seenBox.Contains(p)) samples.Add(p);
+                    }
                 found.Add(new Item(box, words, run.FontRenderingEmSize * scale, ink is { } solid ? new[] { solid } : Array.Empty<Color>(),
-                    opacity * (text.ForegroundBrush?.Opacity ?? 1), true));
+                    opacity * (text.ForegroundBrush?.Opacity ?? 1), true) { Samples = samples.ToArray() });
                 break;
             }
             case GeometryDrawing shape when shape.Brush is { } brush && shape.Geometry is { } geometry:
@@ -255,7 +290,7 @@ internal static class LookCheck
                     GradientBrush gradient => gradient.GradientStops.Count == 0 ? 0 : gradient.GradientStops.Min(s => s.Color.A) / 255.0,
                     _ => 1,
                 };
-                found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity * alpha * brush.Opacity, true));
+                found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity * alpha * brush.Opacity, true) { Shape = geometry, ShapeToFrame = toFrame });
                 break;
             }
             case ImageDrawing picture:

@@ -807,6 +807,7 @@ public static partial class ContentChecks
             foreach (var p in s.Points) Read(i, p.Text);
             foreach (var o in s.Overlays) Read(i, o.Text);
             foreach (var step in s.Steps) Read(i, step.Note);
+            foreach (var layer in s.Layers?.Items ?? new()) { Read(i, layer.Name); Read(i, layer.Note); }
         }
         foreach (var term in c.Terms ?? new()) { Read(null, term.Term); Read(null, term.Meaning); }
 

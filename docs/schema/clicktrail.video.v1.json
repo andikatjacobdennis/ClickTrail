@@ -406,6 +406,41 @@
         "sounds": { "type": "boolean", "default": true, "description": "The sounds of steps, jumps, landings, pickups, hits and buildings rising, made by ClickTrail." }
       }
     },
+    "layers": {
+      "type": "object",
+      "description": "A layers scene: a stack of flat layers (a phone under its glass, the layers of a program, a network's layers) that starts together in the middle, lifts apart as it glides aside, and points out each layer in turn.",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array", "minItems": 1, "maxItems": 9,
+          "description": "The layers, the top one first.",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "note": { "type": "string", "description": "A few words under its name: what it does." },
+              "colour": { "$ref": "#/$defs/colour", "description": "Its colour; without it, one of ClickTrail's own in turn." },
+              "look": { "enum": ["plain", "glass", "screen", "board"], "default": "plain", "description": "glass: clear with a shine; screen: dark and glossy; board: a circuit board with lines on it." },
+              "thickness": { "type": "number", "minimum": 0.01, "maximum": 0.3, "default": 0.05, "description": "How thick it is, as a share of the stack's width." },
+              "at": { "$ref": "#/$defs/moment", "description": "When it is pointed out. Without it, each in turn after the stack lifts apart." },
+              "blocks": {
+                "type": "array",
+                "description": "Blocks standing on it, each [x, y, width, depth] as shares of the layer from its back left corner, and a height as a fifth number if wanted (chips on a board, the parts of a layer of a program).",
+                "items": { "type": "array", "minItems": 4, "maxItems": 5, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+              },
+              "written": { "type": "boolean", "description": "Its name written on its top, lying flat. On by default for a plain layer with no blocks." }
+            }
+          }
+        },
+        "shape": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 }, "description": "Every layer's shape seen from above, [width, depth]: [1, 2] for a phone, [2, 1.3] for a layer of a program." },
+        "apart": { "$ref": "#/$defs/moment", "description": "When it lifts apart. Without it, soon after the scene starts." },
+        "together": { "$ref": "#/$defs/moment", "description": "When it comes back together. Without it, it stays apart to the end." },
+        "side": { "enum": ["left", "right"], "default": "right", "description": "Where the names go." }
+      }
+    },
     "stage": {
       "type": "object",
       "description": "A stage scene: drawn characters on a backdrop, made of parts joined at their pivots, directed in time with the words. They walk with their feet kept on the ground, turn through their views, reach and point, hold and pass things, talk with mouth shapes from the sounds of the words, look at each other, blink and feel.",
@@ -686,7 +721,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game", "stage"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game", "stage", "layers"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -795,6 +830,7 @@
             }
           }
         },
+        "layers": { "$ref": "#/$defs/layers", "description": "Layers scenes: a thing seen from above at an angle as a stack of flat layers that lifts apart, points out each layer with a numbered mark and a line to its name, and comes back together if asked." },
         "stage": { "$ref": "#/$defs/stage", "description": "Stage scenes: drawn characters made of parts joined at their pivots (ClickTrail's own, or the author's art in parts), who walk, turn, jump, point, hold and pass things, shake hands, and talk with mouth shapes from the sounds of the words, in time with them." },
         "game": { "$ref": "#/$defs/game", "description": "Game scenes: a level of tiles that scrolls side-on with background layers, or a map seen from above at an angle; and sprites cut from sprite sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a score, with hearts and sounds." },
         "plot": { "$ref": "#/$defs/plot", "description": "Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to right, points, tangents, areas, segments; on a number line, points, jumps and intervals." },
