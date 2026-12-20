@@ -91,6 +91,77 @@ public sealed class CharacterTests
         Assert.Equal(0.5, rig.WorldTurn(rig["handL"], angles), 9);
     }
 
+    [Fact]
+    public void The_caricatures_have_big_egg_heads_and_wave_where_the_hand_is_seen()
+    {
+        Assert.False(CharacterSamples.Sample("kid", "front")!.Toon);
+        foreach (var name in new[] { "pal", "boss" })
+        {
+            var rig = CharacterSamples.Sample(name, "front")!;
+            Assert.True(rig.Toon);
+            var outline = rig.Parts[rig["head"]].Shapes[0].Points;
+            var xs = outline.Where((_, k) => k % 2 == 0).ToList();
+            var ys = outline.Where((_, k) => k % 2 == 1).ToList();
+            double tall = ys.Max() - ys.Min(), wide = xs.Max() - xs.Min();
+            Assert.InRange(tall / rig.Height, 0.35, 0.45);
+            Assert.True(wide > tall, "a little wider than tall");
+
+            // From the front the waving hand is out beside the head; turned, it is held out in front, drawn over the head.
+            foreach (var view in new[] { "front", "three-quarter" })
+            {
+                var stage = new Stage
+                {
+                    Characters = { ["sam"] = new StageCharacter { Rig = "sample:" + name, X = 0.5, View = view } },
+                    Steps = { new StageStep { Do = "wave", Seconds = 2 } },
+                };
+                var plan = Characters.Plan(stage, Array.Empty<TimedWord>(), Aspect);
+                var wave = plan.Actors[0].Arms.Single(a => a.Kind == "wave");
+                for (double t = wave.T0 + 0.5; t < wave.T1 - 0.3; t += 0.05)
+                {
+                    var pose = plan.Pose(0, t);
+                    var placed = pose.Rig.Place(pose.Angles, pose.Move);
+                    var (hand, at) = new[] { "handL", "handR" }.Select(h =>
+                    {
+                        int i = pose.Rig[h];
+                        var c = pose.Rig.Parts[i].Shapes[0].Points;
+                        return (i, placed[i].Apply(c[0], c[1]));
+                    }).MinBy(h => h.Item2.Y);
+                    int head = pose.Rig["head"];
+                    var local = placed[head].Inverse().Apply(at.X, at.Y);
+                    bool hidden = Inside(pose.Rig.Parts[head].Shapes[0].Points, local.X, local.Y) && pose.Layers.GetValueOrDefault(hand) <= 0;
+                    Assert.False(hidden, $"{name} seen {view}: the waving hand is hidden behind the head at {t:0.00} s");
+                }
+            }
+        }
+
+        // "facing": "left" on a character, said as a turn step says it, faces it left.
+        var faced = new Stage { Characters = { ["max"] = new StageCharacter { Rig = "sample:boss", View = "three-quarter", Facing = "left" } } };
+        Assert.Equal(-1, Characters.Plan(faced, Array.Empty<TimedWord>(), Aspect).Pose(0, 0).Facing);
+    }
+
+    [Fact]
+    public void A_speaker_nods_a_little_with_the_words()
+    {
+        var said = Said("Hello there. I have something to tell you about the plan for today.");
+        var plan = Characters.Plan(Kid(), said, Aspect);
+        int head = plan.Pose(0, 0).Rig["head"];
+        double Range(double from) =>
+            Enumerable.Range(0, 30).Select(i => plan.Pose(0, from + i / 30.0).Angles[head]).Max()
+            - Enumerable.Range(0, 30).Select(i => plan.Pose(0, from + i / 30.0).Angles[head]).Min();
+        Assert.True(Range(said[3].Start) > 2 * Range(said[^1].End + 2), "the head moves more while it speaks");
+    }
+
+    private static bool Inside(double[] polygon, double x, double y)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Length / 2 - 1; i < polygon.Length / 2; j = i++)
+        {
+            double xi = polygon[2 * i], yi = polygon[2 * i + 1], xj = polygon[2 * j], yj = polygon[2 * j + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+
     private static (double X, double Y) FootOnScreen(StagePlan plan, double t, string foot)
     {
         var pose = plan.Pose(0, t);
@@ -387,7 +458,8 @@ public sealed class CharacterTests
         }
         Assert.Empty(Problems(_ => { }));
         Assert.Contains(Problems(s => s.Characters.Clear()), p => p.Contains("at least one character"));
-        Assert.Contains(Problems(s => s.Characters["ana"].Rig = "sample:robot"), p => p.Contains("\"rig\" is \"sample:kid\""));
+        Assert.Contains(Problems(s => s.Characters["ana"].Facing = "up"), p => p.Contains("\"facing\" is \"left\" or \"right\""));
+        Assert.Contains(Problems(s => s.Characters["ana"].Rig = "sample:robot"), p => p.Contains("\"rig\" is one of \"sample:kid\", \"sample:grown\", \"sample:pal\""));
         Assert.Contains(Problems(s => s.Steps[0].Do = "fly"), p => p.Contains("\"do\" is one of"));
         Assert.Contains(Problems(s => s.Steps[0].X = null), p => p.Contains("say where to walk"));
         Assert.Contains(Problems(s => s.Steps[0].Who = "zed"), p => p.Contains("no character \"zed\""));

@@ -18,6 +18,7 @@ public sealed partial class CompositionRenderer
     private readonly Dictionary<string, BitmapSource?> _layerImages = new();
     private static readonly Color RigInk = Color.FromRgb(0x2A, 0x22, 0x30);
     private static readonly Pen RigOutline = FrozenPen(new Pen(new SolidColorBrush(RigInk), 1.4) { LineJoin = PenLineJoin.Round });
+    private static readonly Pen ToonOutline = FrozenPen(new Pen(new SolidColorBrush(RigInk), 0.75) { LineJoin = PenLineJoin.Round });
 
     private static Pen FrozenPen(Pen pen)
     {
@@ -151,7 +152,9 @@ public sealed partial class CompositionRenderer
             if (rig.Sample)
             {
                 var shapes = pose.Drawings.TryGetValue(i, out var drawing) && part.ShapeSwaps.TryGetValue(drawing, out var swapped) ? swapped : part.Shapes;
-                foreach (var shape in shapes) DrawRigShape(dc, shape, pose);
+                foreach (var shape in shapes)
+                    if (rig.Toon) DrawToonShape(dc, shape, pose, m);
+                    else DrawRigShape(dc, shape, pose);
                 if (part.Name == "head") DrawFace(dc, pose);
             }
             else
@@ -176,7 +179,51 @@ public sealed partial class CompositionRenderer
         }
     }
 
-    private void DrawRigShape(DrawingContext dc, RigShape shape, StagePose pose)
+    private void DrawRigShape(DrawingContext dc, RigShape shape, StagePose pose) =>
+        dc.DrawGeometry(RigFill(shape.Fill, pose), shape.Outline ? RigOutline : null, RigGeometry(shape));
+
+    /// <summary>
+    /// A caricature's shape, inked and lit: an ink copy set a little toward the lower right under it, so its line is
+    /// thick on the side away from the light and thin toward it; the fill, with a darker edge on the far side; and a
+    /// thin line round it. The light comes from above left on the screen however the part is turned.
+    /// </summary>
+    private void DrawToonShape(DrawingContext dc, RigShape shape, StagePose pose, Matrix m)
+    {
+        var geometry = RigGeometry(shape);
+        var fill = RigFill(shape.Fill, pose);
+        if (!shape.Outline)
+        {
+            dc.DrawGeometry(fill, null, geometry);
+            return;
+        }
+        var turn = new Matrix(m.M11, m.M12, m.M21, m.M22, 0, 0);
+        if (!turn.HasInverse)
+        {
+            dc.DrawGeometry(fill, ToonOutline, geometry);
+            return;
+        }
+        turn.Invert();
+        var away = turn.Transform(new Vector(0.6, 0.8));
+        away.Normalize();
+        dc.PushTransform(new TranslateTransform(away.X * 0.6, away.Y * 0.6));
+        dc.DrawGeometry(RigDark, ToonOutline, geometry);
+        dc.Pop();
+
+        var bounds = geometry.Bounds;
+        double edge = Math.Min(2.2, 0.16 * Math.Min(bounds.Width, bounds.Height));
+        var colour = ((SolidColorBrush)fill).Color;
+        var shade = new SolidColorBrush(Color.FromRgb((byte)(colour.R * 0.8), (byte)(colour.G * 0.8), (byte)(colour.B * 0.82)));
+        shade.Freeze();
+        dc.PushClip(geometry);
+        dc.DrawRectangle(shade, null, bounds);
+        dc.PushTransform(new TranslateTransform(-away.X * edge, -away.Y * edge));
+        dc.DrawGeometry(fill, null, geometry);
+        dc.Pop();
+        dc.Pop();
+        dc.DrawGeometry(null, ToonOutline, geometry);
+    }
+
+    private Geometry RigGeometry(RigShape shape)
     {
         if (!_rigShapes.TryGetValue(shape, out var geometry))
         {
@@ -193,7 +240,7 @@ public sealed partial class CompositionRenderer
             if (_rigShapes.Count > 2000) _rigShapes.Clear();
             _rigShapes[shape] = geometry;
         }
-        dc.DrawGeometry(RigFill(shape.Fill, pose), shape.Outline ? RigOutline : null, geometry);
+        return geometry;
     }
 
     private static Geometry Polygon(double[] p)
@@ -242,6 +289,21 @@ public sealed partial class CompositionRenderer
                 }
                 dc.DrawGeometry(null, new Pen(RigDark, 1.1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, lid);
             }
+            else if (rig.Toon)
+            {
+                // A caricature's eye: a small dark eye with a flat lid over its top half, so it looks calm and dry; the
+                // lid lifts as the face opens wide (surprise) and falls as the eye closes to blink.
+                double prx = 1.65 * wide * Math.Clamp(face.Pupil, 0.7, 1.25), pry = 2.3;
+                double cut = Math.Clamp(0.42 - (open - 1) * 1.6, 0, 0.85), lidY = at.Y - pry + 2 * pry * cut;
+                dc.PushClip(new RectangleGeometry(new Rect(at.X - 2 * prx, lidY, 4 * prx, 3 * pry)));
+                dc.DrawEllipse(RigDark, null, at, prx, pry);
+                dc.Pop();
+                if (cut > 0.04)
+                    dc.DrawLine(new Pen(RigDark, 0.9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+                        new Point(at.X - prx * 1.5, lidY), new Point(at.X + prx * 1.5, lidY));
+                else
+                    dc.DrawEllipse(Brushes.White, null, new Point(at.X + prx * 0.35, at.Y - pry * 0.4), prx * 0.3, prx * 0.3);
+            }
             else
             {
                 dc.DrawEllipse(RigDark, null, at, rx, ry);
@@ -251,8 +313,9 @@ public sealed partial class CompositionRenderer
             double lift = 4.3 + face.BrowY * 1.5 + (left ? pose.BrowL : pose.BrowR) * 1.6;
             double inner = (rig.Eyes.Count == 1 || x < (rig.Eyes.Count > 1 ? (rig.Eyes[0].X + rig.Eyes[1].X) / 2 : x)) ? 1 : -1;
             double tilt = face.BrowTilt * 1.2;
-            var browPen = new Pen(RigDark, 1.15) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            dc.DrawLine(browPen, new Point(x - inner * 2.2 * wide, y - lift + tilt * 0.3), new Point(x + inner * 2.2 * wide, y - lift - tilt));
+            var browPen = new Pen(RigDark, rig.Toon ? 1.7 : 1.15) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            double half = (rig.Toon ? 1.9 : 2.2) * wide;
+            dc.DrawLine(browPen, new Point(x - inner * half, y - lift + tilt * 0.3), new Point(x + inner * half, y - lift - tilt));
             if (face.Blush > 0.05)
                 dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(face.Blush * 110), 0xF0, 0x80, 0x80)), null, new Point(x - inner * 1.2, y + 4.2), 2.6 * wide, 1.4);
         }

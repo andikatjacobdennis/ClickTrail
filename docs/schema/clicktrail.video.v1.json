@@ -419,7 +419,7 @@
           "additionalProperties": {
             "type": "object",
             "properties": {
-              "rig": { "type": "string", "description": "\"sample:kid\" (the default) or \"sample:grown\": ClickTrail's own characters, drawn in four views." },
+              "rig": { "type": "string", "description": "\"sample:kid\" (the default), \"sample:grown\", or the caricatures \"sample:pal\" and \"sample:boss\": ClickTrail's own characters, drawn in four views." },
               "art": { "type": "string", "description": "The author's layered picture file (.ora): each layer a part, named as the part." },
               "parts": {
                 "type": "array",
@@ -447,7 +447,8 @@
               "size": { "type": "number", "minimum": 0.1, "maximum": 1, "default": 0.56, "description": "How tall it is, as a share of the frame's height." },
               "view": { "enum": ["front", "three-quarter", "side", "back"], "default": "front" },
               "left": { "type": "boolean", "description": "It faces left (seen from the side or three-quarter)." },
-              "colours": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Its colours by slot: skin, hair, shirt, trousers, shoes ({ \"shirt\": \"#3E6FB0\" })." },
+              "facing": { "enum": ["left", "right"], "description": "Which way it faces at the start, as a turn step says it (\"left\" is the same as \"left\": true)." },
+              "colours": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Its colours by slot: skin, hair, shirt, trousers, shoes, hat ({ \"shirt\": \"#3E6FB0\" })." },
               "poses": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": { "type": "number" } }, "description": "Poses of its own by name: each part's turn in degrees ({ \"cheer\": { \"upperArmR\": -150, \"forearmR\": -20 } })." },
               "feel": { "type": "string", "description": "How it feels at the start: an emotion (\"happy\", \"curious\" …)." },
               "holding": { "type": "string", "description": "A prop it holds from the start, in its right hand." }

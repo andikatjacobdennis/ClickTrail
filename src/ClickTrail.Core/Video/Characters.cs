@@ -25,7 +25,7 @@ public sealed class Stage
 /// <summary>A drawn character: one of ClickTrail's own, or the author's art in parts.</summary>
 public sealed class StageCharacter
 {
-    /// <summary>"sample:kid" (the default) or "sample:grown".</summary>
+    /// <summary>"sample:kid" (the default), "sample:grown", or the caricatures "sample:pal" and "sample:boss".</summary>
     public string? Rig { get; set; }
     /// <summary>The author's layered picture (.ora): each layer a part, named as the part.</summary>
     public string? Art { get; set; }
@@ -45,7 +45,10 @@ public sealed class StageCharacter
     public string? View { get; set; }
     /// <summary>It faces left (seen from the side or three-quarter).</summary>
     public bool Left { get; set; }
-    /// <summary>Its colours by slot: skin, hair, shirt, trousers, shoes.</summary>
+    /// <summary>"left" or "right" at the start, said as a turn step says it ("left": true says the same).</summary>
+    public string? Facing { get; set; }
+    internal bool FacesLeft => Left || string.Equals(Facing, "left", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Its colours by slot: skin, hair, shirt, trousers, shoes, hat.</summary>
     public Dictionary<string, string>? Colours { get; set; }
     /// <summary>Poses of its own by name: each part's turn in degrees ({ "upperArmR": -120, "forearmR": -40 }).</summary>
     public Dictionary<string, Dictionary<string, double>>? Poses { get; set; }
@@ -164,7 +167,7 @@ public static partial class Characters
         {
             if (CharacterSamples.NameOf(c.Rig) is not { } name || CharacterSamples.Sample(name, view) is not { } sample)
             {
-                problem = $"\"rig\" is \"sample:kid\" or \"sample:grown\", or give the character's own \"parts\".";
+                problem = $"\"rig\" is one of {string.Join(", ", CharacterSamples.Names.Select(n => "\"sample:" + n + "\""))}, or give the character's own \"parts\".";
                 return null;
             }
             return sample;
@@ -312,6 +315,7 @@ public static partial class Characters
             string who = $"character \"{name}\"";
             if (RigOf(c, c.View ?? "front", out var problem) is not { } rig) { yield return $"{who}: {problem}"; continue; }
             if (c.View is { } v && !CharacterSamples.Views.Contains(v, StringComparer.OrdinalIgnoreCase)) yield return $"{who}: \"view\" is one of {string.Join(", ", CharacterSamples.Views)}.";
+            if (c.Facing is { } f && f.ToLowerInvariant() is not ("left" or "right")) yield return $"{who}: \"facing\" is \"left\" or \"right\".";
             if (c.X is < 0 or > 1) yield return $"{who}: \"x\" is a share of the frame's width, 0 to 1.";
             if (c.Size is < 0.05 or > 1.2) yield return $"{who}: \"size\" is a share of the frame's height, 0.05 to 1.2.";
             if (c.Feel is not null && EmotionNamed(c.Feel) is null) yield return $"{who}: \"feel\" \"{c.Feel}\" is not an emotion ClickTrail knows (happy, curious, surprised …).";
@@ -320,7 +324,7 @@ public static partial class Characters
                 foreach (var (slot, colour) in colours)
                 {
                     if (!rig.Sample) { yield return $"{who}: \"colours\" are for the sample characters; change the colours of your own art in its pictures."; break; }
-                    if (!CharacterSamples.Slots.Contains(slot, StringComparer.OrdinalIgnoreCase)) yield return $"{who}: there is no colour slot \"{slot}\" (skin, hair, shirt, trousers, shoes).";
+                    if (!CharacterSamples.Slots.Contains(slot, StringComparer.OrdinalIgnoreCase)) yield return $"{who}: there is no colour slot \"{slot}\" ({string.Join(", ", CharacterSamples.Slots)}).";
                     if (Hex(colour) is null) yield return $"{who}: \"{colour}\" is not a colour like \"#E0533D\".";
                 }
             if (c.Poses is { } poses)
@@ -376,7 +380,7 @@ public static partial class Characters
             if (step.Colours is { } colours)
                 foreach (var (slot, colour) in colours)
                     if (!CharacterSamples.Slots.Contains(slot, StringComparer.OrdinalIgnoreCase) || Hex(colour) is null)
-                        yield return $"{which}: \"{slot}\": \"{colour}\" is not a slot (skin, hair, shirt, trousers, shoes) and a colour like \"#2E7D32\".";
+                        yield return $"{which}: \"{slot}\": \"{colour}\" is not a slot ({string.Join(", ", CharacterSamples.Slots)}) and a colour like \"#2E7D32\".";
             if (act == "swap")
             {
                 if (step.Part is null || rig[step.Part] < 0) yield return $"{which}: \"part\" is a part of the character.";

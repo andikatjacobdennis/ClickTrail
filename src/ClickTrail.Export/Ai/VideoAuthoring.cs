@@ -280,7 +280,7 @@ public static class VideoAuthoring
                 building rise; together: true starts a step with the one before. Never copy a game's characters,
                 levels or music: use the samples or the author's own art.
               - stage scenes: stage { backdrop ("sample:room", "sample:park", "sample:plain" or a picture),
-                characters { name: { rig ("sample:kid" or "sample:grown"), x (0 to 1), size, view ("front",
+                characters { name: { rig ("sample:kid", "sample:grown", or the caricatures "sample:pal" and "sample:boss"), x (0 to 1), size, view ("front",
                 "three-quarter", "side", "back"), colours { shirt: "#3E6FB0" }, holding } }, props { name: { sample
                 ("book", "cup", "ball", "letter", "key", "apple"), at [x, y] } }, steps [{ at, together, who, do }] }.
                 do: "walk" (x), "run", "turn" (view, facing), "jump", "look" (target or point), "feel" (feel or mix),

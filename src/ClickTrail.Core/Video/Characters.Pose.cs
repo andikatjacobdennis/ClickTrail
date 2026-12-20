@@ -12,6 +12,26 @@ public sealed partial class StagePlan
 
     private static double Smooth(double u) => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
 
+    /// <summary>Half the width of a sample's head, hair or hat included (0 for the author's own art, whose head is a picture).</summary>
+    internal static double HeadHalfWidth(Rig rig)
+    {
+        int head = rig["head"];
+        if (!rig.Sample || head < 0) return 0;
+        double most = 0;
+        foreach (var shape in rig.Parts[head].Shapes)
+        {
+            var p = shape.Points;
+            if (shape.Kind == RigShapeKind.Ellipse) most = Math.Max(most, p[2]);
+            else if (shape.Kind == RigShapeKind.Polygon && p.Length >= 2)
+            {
+                double lo = double.MaxValue, hi = double.MinValue;
+                for (int k = 0; k + 1 < p.Length; k += 2) { lo = Math.Min(lo, p[k]); hi = Math.Max(hi, p[k]); }
+                most = Math.Max(most, (hi - lo) / 2);
+            }
+        }
+        return most;
+    }
+
     internal Legs LegsAt(Actor a, double t)
     {
         double x = a.X0, ended = double.NegativeInfinity;
@@ -153,6 +173,10 @@ public sealed partial class StagePlan
         double breathe = 0.012 * Math.Sin(2 * Math.PI * 0.22 * t + phase);
         if (torso >= 0) angles[torso] = (sideways ? lean : lean * 0.25) + breathe;
         double headTurn = 0.015 * Math.Sin(2 * Math.PI * 0.17 * t + phase + 1) - (sideways ? lean * 0.5 : 0);
+        // Speaking, the head nods a little with the words, as people do: it comes in and goes out with the line.
+        double speaking = 0;
+        foreach (var s in a.Speaking) speaking = Math.Max(speaking, Math.Clamp((t - s.T0) / 0.3, 0, 1) * Math.Clamp((s.T1 - t) / 0.3, 0, 1));
+        headTurn += 0.03 * speaking * Math.Sin(2 * Math.PI * 1.4 * t + phase);
 
         // A held pose of the character's own (or a gesture's other parts), blended in.
         var arms = ArmsAt(a, t);
@@ -363,7 +387,23 @@ public sealed partial class StagePlan
         switch (m.Kind)
         {
             case "wave":
-                return new ArmPose(2.55, 0.35 + 0.45 * Math.Sin(2 * Math.PI * 3.2 * since) * Smooth(since / 0.3), null, "open");
+            {
+                // The hand waves beside the head: with a head wide for the arm (a caricature), the arm is raised less
+                // high and more out to the side, so the hand is not hidden behind the head.
+                double arm = rig.Length("upperArmL", "forearmL") + rig.Length("forearmL", "handL");
+                double wide = HeadHalfWidth(rig) / Math.Max(1e-6, arm);
+                if (wide > 0.7 && Pose0(index, t).Rig is { View: "side" or "three-quarter" } turned)
+                {
+                    // Turned, such a head fills all the arm can reach above the shoulder: the hand is held out in front
+                    // at the chin, waving up and down, drawn in front of the head.
+                    var shoulder = turned.Parts[turned[left ? "upperArmL" : "upperArmR"]].Pivot;
+                    double wag = 0.03 * H * Math.Sin(2 * Math.PI * 3.2 * since) * Smooth(since / 0.3);
+                    return new ArmPose(0, 0, (shoulder.X + arm * 1.2, shoulder.Y - 0.09 * H + wag), "open", Front: true);
+                }
+                double extra = Math.Max(0, wide - 0.7), up = 2.55 - extra * 1.6;
+                double bend = 0.35 - extra * 0.7, swing = 0.45 - extra * 0.35;
+                return new ArmPose(up, bend + swing * Math.Sin(2 * Math.PI * 3.2 * since) * Smooth(since / 0.3), null, "open");
+            }
             case "point" when ToArt(m.Point) is { } goal:
             {
                 var shoulder = rig.Parts[rig[left ? "upperArmL" : "upperArmR"]].Pivot;

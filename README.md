@@ -366,8 +366,10 @@ and any AI assistant can write them for it.
   of the ground in a puff of dust at its "build" step. Steps run in the order written; `"together": true` starts one
   with the step before it, so two sprites move at once.
 * **Characters** (`"kind": "stage"`): drawn characters on a backdrop (a room, a park, or your picture), made of
-  parts joined at their pivots: ClickTrail's own kid and grown-up, drawn from the front, three-quarter, side and
-  back, or your own art from pictures or a layered picture file. They walk and run with each foot staying where it
+  parts joined at their pivots: ClickTrail's own kid and grown-up, and two caricatures (`sample:pal` and
+  `sample:boss`: a big egg-shaped head, a bean-shaped body, thin dark arms and legs, calm heavy-lidded eyes, ink lines
+  thicker on the shadow side and light from one side), drawn from the front, three-quarter, side and back, or your
+  own art from pictures or a layered picture file. They walk and run with each foot staying where it
   lands, turn through their views a drawing at a time, jump with a dip first and a squash as they land, reach and
   point (the elbow bends on its own), pick things up (bending down for one on the floor), pass them on and shake
   hands. They talk with mouth shapes worked out from the sounds of the words (the lips close for m, b and p), look

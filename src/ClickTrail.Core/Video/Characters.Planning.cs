@@ -65,7 +65,7 @@ public static partial class Characters
             foreach (var v in CharacterSamples.Views)
                 if (RigOf(c, v, out _) is { } r) rigs[v] = r;
             if (rigs.Count == 0) continue;
-            var actor = new StagePlan.Actor { Name = name, Spec = c, Rigs = rigs, X0 = c.X, Theta0 = ThetaOf(c.View ?? "front", c.Left ? -1 : 1) };
+            var actor = new StagePlan.Actor { Name = name, Spec = c, Rigs = rigs, X0 = c.X, Theta0 = ThetaOf(c.View ?? "front", c.FacesLeft ? -1 : 1) };
             actor.Feels.Add((-1, Face.For(EmotionNamed(c.Feel) ?? Emotion.Neutral)));
             foreach (var (slot, colour) in c.Colours ?? new Dictionary<string, string>())
                 if (Hex(colour) is { } rgb) actor.Colours.Add((-1, slot.ToLowerInvariant(), rgb));
@@ -294,6 +294,13 @@ public static partial class Characters
                     var meet = ((x[who] + x[other]) / 2, stage.Floor - (a.Spec.Size + b.Spec.Size) / 2 * 0.46);
                     if (!Within(who, meet, 0.03) || !Within(other, meet, 0.03))
                         notes.Add($"stage step {k + 1}: {a.Name} and {b.Name} are too far apart to {(act == "give" ? "pass something" : "shake hands")} ({Math.Abs(x[who] - x[other]):0.00} of the frame); walk them closer first.");
+                    else
+                    {
+                        // Big heads (the caricatures) need room: standing nearer than their heads are wide, the heads overlap.
+                        double heads = (StagePlan.HeadHalfWidth(a.Front) / a.Front.Height * a.Spec.Size + StagePlan.HeadHalfWidth(b.Front) / b.Front.Height * b.Spec.Size) / aspect;
+                        if (Math.Abs(x[who] - x[other]) < heads * 0.95)
+                            notes.Add($"stage step {k + 1}: {a.Name} and {b.Name} stand so close that their heads overlap ({Math.Abs(x[who] - x[other]):0.00} of the frame); {heads:0.00} or more apart looks right.");
+                    }
                     // The giver passes with the hand that holds the thing; each uses the hand nearer the other.
                     string mine = x[other] < x[who] ? "L" : "R", theirs = x[who] < x[other] ? "L" : "R";
                     if (ViewOf(theta[who]).View is "side" or "three-quarter") mine = "L";

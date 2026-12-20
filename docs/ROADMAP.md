@@ -1133,6 +1133,9 @@ characters, levels or music.
 664. ✅ A change of clothes or colours in a scene, keeping the poses and timing
 665. ✅ Moves layered and blended: the arms wave while the legs walk, a walk eases into a stop, and listening, talking
      and reacting chosen from the voice
+   - ✅ Two caricatures of ClickTrail's own ("pal" and "boss"): a big egg-shaped head, a bean-shaped body, thin dark
+     arms and legs, calm heavy-lidded eyes, ink lines thicker on the shadow side, and light from above left; a head that
+     nods a little while it speaks; a wave that keeps the hand clear of a big head; a note when two big heads overlap
 666. ⬜ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
      or three frames
 667. ⬜ A character moved by the author's face in front of a webcam, worked out on the computer, nothing sent away

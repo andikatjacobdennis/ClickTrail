@@ -76,6 +76,11 @@ public sealed class Rig
     /// <summary>A sample's eyes: where each is and how wide (a far eye seen from the side is narrower).</summary>
     public IReadOnlyList<(double X, double Y, double Wide)> Eyes { get; init; } = Array.Empty<(double, double, double)>();
     public bool Sample { get; init; }
+    /// <summary>
+    /// Drawn as a caricature: ink lines thicker on the side away from the light, each shape lit from above left with
+    /// a darker edge, and heavy-lidded eyes that look calm and dry until the face says otherwise.
+    /// </summary>
+    public bool Toon { get; init; }
 
     private Dictionary<string, int>? _index;
     public int this[string name] => (_index ??= Parts.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase))
