@@ -142,6 +142,64 @@ public static partial class DiagramLayout
         }
         var centres = new (double X, double Y)[n];
         var boxes = new List<ZoneBox>();
+        Lay("");
+        // A zone is laid out on its own, blind to the lines that come into it from outside. So, with everything in place,
+        // two neighbours in a layer of a zone swap places wherever that alone makes fewer lines cross.
+        int Crossed()
+        {
+            boxes.Clear();
+            Put("", 0, 0);
+            var segments = links.Where(l => l.Upper >= 0 && l.Lower >= 0 && l.Upper < n && l.Lower < n && l.Upper != l.Lower).ToList();
+            int count = 0;
+            for (int i = 0; i < segments.Count; i++)
+                for (int j = i + 1; j < segments.Count; j++)
+                {
+                    var (a, b) = segments[i];
+                    var (c, d) = segments[j];
+                    if (a == c || a == d || b == c || b == d) continue;
+                    if (Cross(centres[a], centres[b], centres[c], centres[d])) count++;
+                }
+            return count;
+        }
+        double Span(string zone, int k) => k < own[zone].Count
+            ? (across ? sizes[own[zone][k]].H : sizes[own[zone][k]].W)
+            : (across ? Outer(children[zone][k - own[zone].Count]).H : Outer(children[zone][k - own[zone].Count]).W);
+        int fewest = Crossed();
+        for (int round = 0; round < 4 && fewest > 0; round++)
+        {
+            bool better = false;
+            foreach (var zone in laid.Keys.ToList())
+            {
+                var at = laid[zone].At;
+                foreach (var layer in Enumerable.Range(0, at.Count).GroupBy(k => Math.Round(across ? at[k].X : at[k].Y, 1)).Select(g => g.ToList()))
+                {
+                    var row = layer.OrderBy(k => across ? at[k].Y : at[k].X).ToList();
+                    for (int r = 0; r + 1 < row.Count; r++)
+                    {
+                        int p = row[r], q = row[r + 1];
+                        var (was, wasNext) = (at[p], at[q]);
+                        double Along((double X, double Y) c) => across ? c.Y : c.X;
+                        (double X, double Y) With((double X, double Y) c, double along) => across ? (c.X, along) : (along, c.Y);
+                        double start = Along(was) - Span(zone, p) / 2, between = Along(wasNext) - Span(zone, q) / 2 - (Along(was) + Span(zone, p) / 2);
+                        at[q] = With(wasNext, start + Span(zone, q) / 2);
+                        at[p] = With(was, start + Span(zone, q) + between + Span(zone, p) / 2);
+                        int c = Crossed();
+                        if (c < fewest)
+                        {
+                            fewest = c;
+                            better = true;
+                            (row[r], row[r + 1]) = (q, p);
+                        }
+                        else (at[p], at[q]) = (was, wasNext);
+                    }
+                }
+            }
+            if (!better) break;
+        }
+        boxes.Clear();
+        Put("", 0, 0);
+        return (centres.ToList(), laid[""].W, laid[""].H, boxes.OrderBy(b => b.Depth).ToList());
+
         void Put(string zone, double x0, double y0)
         {
             var (at, _, _) = laid[zone];
@@ -156,9 +214,14 @@ public static partial class DiagramLayout
                 Put(c, left + (cw - laid[c].W) / 2, top + tab + pad);
             }
         }
-        Lay("");
-        Put("", 0, 0);
-        return (centres.ToList(), laid[""].W, laid[""].H, boxes.OrderBy(b => b.Depth).ToList());
+    }
+
+    /// <summary>Whether two straight lines cross (not just touch at an end).</summary>
+    private static bool Cross((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
+    {
+        static double Turn((double X, double Y) p, (double X, double Y) q, (double X, double Y) r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X);
+        double d1 = Turn(c, d, a), d2 = Turn(c, d, b), d3 = Turn(a, b, c), d4 = Turn(a, b, d);
+        return (d1 > 1e-9 && d2 < -1e-9 || d1 < -1e-9 && d2 > 1e-9) && (d3 > 1e-9 && d4 < -1e-9 || d3 < -1e-9 && d4 > 1e-9);
     }
 
     /// <summary>

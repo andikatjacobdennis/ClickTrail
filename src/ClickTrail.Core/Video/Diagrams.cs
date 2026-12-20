@@ -436,8 +436,64 @@ public static partial class DiagramLayout
         IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
         IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans)
     {
+        var laid = Layered(sizes, links, across, layerGap, gap, lanes, laneSpans);
+        return (laid.Centres, laid.Width, laid.Height, laid.Lanes);
+    }
+
+    /// <summary>
+    /// The same, with what a router needs to draw the lines layer by layer: each box's layer, where each layer runs,
+    /// the places a long line passes through the layers between its ends, and the lines that lead back up a long way
+    /// (they go round the outside instead, so that they do not push the boxes of the main line apart).
+    /// </summary>
+    public static LayeredLayout Layered(
+        IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans)
+    {
+        // A line back up goes round the outside only when both its boxes are at the same edge of their layers; the
+        // others pass through the layers like any long line.
+        var kept = new HashSet<(int, int)>();
+        for (int attempt = 0; ; attempt++)
+        {
+            var laid = LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, kept);
+            var inside = laid.Loops.Where(l => OutsideSide(laid, sizes, across, l) == 0).ToList();
+            if (inside.Count == 0 || attempt >= 3) return inside.Count == 0 ? laid : LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, null);
+            foreach (var l in inside) kept.Add(l);
+        }
+    }
+
+    /// <summary>
+    /// Which edge of the layers a line back up can go round: -1 the start of each layer, 1 the end, 0 neither (one of its
+    /// boxes has another box or a long line beyond it in its layer). The shorter way round when both will do.
+    /// </summary>
+    internal static int OutsideSide(LayeredLayout laid, IReadOnlyList<(double W, double H)> sizes, bool across, (int Upper, int Lower) loop)
+    {
+        double Lo(int b) => (across ? laid.Centres[b].Y : laid.Centres[b].X) - (across ? sizes[b].H : sizes[b].W) / 2;
+        double Hi(int b) => (across ? laid.Centres[b].Y : laid.Centres[b].X) + (across ? sizes[b].H : sizes[b].W) / 2;
+        var along = new List<(int Layer, double Lo, double Hi)>();
+        for (int b = 0; b < laid.Centres.Count; b++) along.Add((laid.LayerOf[b], Lo(b), Hi(b)));
+        foreach (var (key, places) in laid.Passes)
+            for (int j = 0; j < places.Count; j++) along.Add((laid.LayerOf[key.Upper] + 1 + j, places[j], places[j]));
+        int a = loop.Upper, b2 = loop.Lower;
+        int top = Math.Min(laid.LayerOf[a], laid.LayerOf[b2]), bottom = Math.Max(laid.LayerOf[a], laid.LayerOf[b2]);
+        bool FirstIn(int box) => along.Where(x => x.Layer == laid.LayerOf[box]).All(x => x.Lo >= Lo(box) - 1e-6);
+        bool LastIn(int box) => along.Where(x => x.Layer == laid.LayerOf[box]).All(x => x.Hi <= Hi(box) + 1e-6);
+        var span = along.Where(x => x.Layer >= top && x.Layer <= bottom).ToList();
+        double low = span.Min(x => x.Lo), high = span.Max(x => x.Hi);
+        bool canLow = FirstIn(a) && FirstIn(b2), canHigh = LastIn(a) && LastIn(b2);
+        if (!canLow && !canHigh) return 0;
+        if (!canLow) return 1;
+        if (!canHigh) return -1;
+        double viaLow = Lo(a) - low + Lo(b2) - low, viaHigh = high - Hi(a) + high - Hi(b2);
+        return viaHigh < viaLow - 1e-6 ? 1 : -1;
+    }
+
+    private static LayeredLayout LayeredOnce(
+        IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, HashSet<(int, int)>? kept)
+    {
         int n = sizes.Count;
-        if (n == 0) return (new(), 0, 0, new());
+        if (n == 0) return new LayeredLayout(new(), 0, 0, new(), Array.Empty<int>(), Array.Empty<(double, double)>(),
+            new Dictionary<(int, int), List<double>>(), Array.Empty<(int, int)>());
         var laneOf = Enumerable.Range(0, n).Select(i => lanes is not null && i < lanes.Count ? Math.Max(0, lanes[i]) : 0).ToList();
         int laneCount = lanes is null ? 1 : Math.Max(laneOf.Max() + 1, laneSpans?.Count ?? 0);
         var span = new List<double>(sizes.Select(s => across ? s.H : s.W));
@@ -461,6 +517,14 @@ public static partial class DiagramLayout
         }
         for (int i = 0; i < n; i++) if (state[i] == 0) Walk(i);
         var dag = pairs.Select(p => back.Contains(p) ? (p.Lower, p.Upper) : (p.Upper, p.Lower)).Distinct().ToList();
+        // Two lines between the same boxes pull them together twice as hard.
+        var weightOf = new Dictionary<(int, int), int>();
+        foreach (var l in links)
+        {
+            if (l.Upper == l.Lower || l.Upper < 0 || l.Lower < 0 || l.Upper >= n || l.Lower >= n) continue;
+            var key = back.Contains(l) ? (l.Lower, l.Upper) : (l.Upper, l.Lower);
+            weightOf[key] = weightOf.GetValueOrDefault(key) + 1;
+        }
 
         // Layers: each box one below the lowest box that leads to it.
         var preds = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
@@ -501,18 +565,28 @@ public static partial class DiagramLayout
             down.Add(new());
             return layerOf.Count - 1;
         }
+        var chains = new Dictionary<(int Upper, int Lower), List<int>>();
+        var loops = new List<(int Upper, int Lower)>();
         foreach (var (u, v) in dag)
         {
-            int last = u;
+            // A line turned round to break a loop, leading back up more than one layer, goes round the outside: it
+            // takes no places in the layers between, so the boxes of the main line stay in a straight line.
+            if (kept is not null && lanes is null && back.Contains((v, u)) && !pairs.Contains((u, v)) && rank[v] - rank[u] >= 2 && !kept.Contains((v, u)))
+            {
+                loops.Add((v, u));
+                continue;
+            }
+            int last = u, weight = Math.Max(1, weightOf.GetValueOrDefault((u, v)));
+            var chain = new List<int>();
             for (int r = rank[u] + 1; r < rank[v]; r++)
             {
                 int d = Add(r, laneOf[u]);
-                down[last].Add(d);
-                up[d].Add(last);
+                for (int w = 0; w < weight; w++) { down[last].Add(d); up[d].Add(last); }
                 last = d;
+                chain.Add(d);
             }
-            down[last].Add(v);
-            up[v].Add(last);
+            for (int w = 0; w < weight; w++) { down[last].Add(v); up[v].Add(last); }
+            chains[(u, v)] = chain;
         }
         int total = layerOf.Count, layerCount = layerOf.Max() + 1;
         var layers = Enumerable.Range(0, layerCount).Select(_ => new List<int>()).ToList();
@@ -573,6 +647,21 @@ public static partial class DiagramLayout
             }
         }
         layers = best;
+        // Then two neighbours in a layer swapped wherever that alone takes a crossing away.
+        for (int round = 0; round < 12 && fewest > 0; round++)
+        {
+            bool better = false;
+            foreach (var l in layers)
+                for (int k = 0; k + 1 < l.Count; k++)
+                {
+                    if (laneOf[l[k]] != laneOf[l[k + 1]]) continue;
+                    (l[k], l[k + 1]) = (l[k + 1], l[k]);
+                    int c = Crossings(layers);
+                    if (c < fewest) { fewest = c; better = true; }
+                    else (l[k], l[k + 1]) = (l[k + 1], l[k]);
+                }
+            if (!better) break;
+        }
 
         // Places along each layer: packed in order, then each box pulled towards its links, keeping the order and gaps.
         var pos = new double[total];
@@ -616,6 +705,45 @@ public static partial class DiagramLayout
                 for (int k = 0; k < row.Count; k++) pos[row[k]] = fit[k] + offsets[k];
             }
         }
+
+        // Then straight where there is room, as people draw: a long line runs straight down through the layers it
+        // crosses, and a box with one link stronger than its others sits square to the box at its other end.
+        var rowOf = new Dictionary<int, (List<int> Row, int At)>();
+        foreach (var row in rows) for (int k = 0; k < row.Count; k++) rowOf[row[k]] = (row, k);
+        bool Room(int v, double p)
+        {
+            var (row, k) = rowOf[v];
+            return (k == 0 || pos[row[k - 1]] + Separation(row[k - 1], v) <= p + 1e-6)
+                && (k == row.Count - 1 || pos[row[k + 1]] - Separation(v, row[k + 1]) >= p - 1e-6);
+        }
+        foreach (var chain in chains.Values.Where(c => c.Count > 0 && c.All(d => laneOf[d] == thisLane)).OrderByDescending(c => c.Count))
+        {
+            int upper = up[chain[0]][0], lower = down[chain[^1]][0];
+            var tries = new List<double>();
+            if (laneOf[upper] == thisLane) tries.Add(pos[upper]);
+            if (laneOf[lower] == thisLane) tries.Add(pos[lower]);
+            tries.Add(chain.Average(d => pos[d]));
+            foreach (double p in tries)
+                if (chain.All(d => Room(d, p))) { foreach (int d in chain) pos[d] = p; break; }
+        }
+        var square = new HashSet<int>();
+        var strongest = new Dictionary<int, int>();
+        for (int v = 0; v < n; v++)
+        {
+            if (laneOf[v] != thisLane) continue;
+            var counts = up[v].Concat(down[v]).Where(x => laneOf[x] == thisLane).GroupBy(x => x).Select(g => (Other: g.Key, Count: g.Count()))
+                .OrderByDescending(x => x.Count).ToList();
+            if (counts.Count > 0 && (counts.Count == 1 || counts[0].Count > counts[1].Count)) strongest[v] = counts[0].Other;
+        }
+        foreach (var (v, other) in strongest.OrderByDescending(x => up[x.Key].Concat(down[x.Key]).Count(o => o == x.Value)).ThenBy(x => x.Key))
+        {
+            if (Math.Abs(pos[v] - pos[other]) < 1e-6) { square.Add(v); square.Add(other); continue; }
+            // Only the box whose strongest link this is moves: a box linked to many stays where they balance it.
+            if (!square.Contains(v) && Room(v, pos[other])) pos[v] = pos[other];
+            else continue;
+            square.Add(v);
+            square.Add(other);
+        }
         }
 
         // The lanes side by side, each as wide as its boxes need (or its name asks), its boxes in its middle.
@@ -649,7 +777,12 @@ public static partial class DiagramLayout
             double along = pos[i] - minAlong, layer = layerTop[layerOf[i]] + layerThick[layerOf[i]] / 2;
             centres.Add(across ? (layer, along) : (along, layer));
         }
-        return across ? (centres, depth, maxAlong - minAlong, laneBounds) : (centres, maxAlong - minAlong, depth, laneBounds);
+        var bands = Enumerable.Range(0, layerCount).Select(l => (layerTop[l], layerTop[l] + layerThick[l])).ToList();
+        var passes = chains.ToDictionary(c => c.Key, c => c.Value.Select(d => pos[d] - minAlong).ToList());
+        var layerOfBox = layerOf.Take(n).ToList();
+        return across
+            ? new LayeredLayout(centres, depth, maxAlong - minAlong, laneBounds, layerOfBox, bands, passes, loops)
+            : new LayeredLayout(centres, maxAlong - minAlong, depth, laneBounds, layerOfBox, bands, passes, loops);
     }
 
     /// <summary>The non-decreasing values nearest to <paramref name="values"/> (least squares, weighted): pooled neighbours.</summary>
@@ -682,7 +815,7 @@ public static partial class DiagramLayout
 public sealed class DiagramRouter
 {
     private readonly IReadOnlyList<DiagramBox> _boxes;
-    private readonly double _margin, _bend;
+    private readonly double _margin, _bend, _reach;
     private readonly double[] _xs, _ys;
     private readonly bool[] _blockedH, _blockedV;
     // What earlier lines took, and by which group: lines of one group (the children of one parent, say) may share.
@@ -697,11 +830,16 @@ public sealed class DiagramRouter
     private static readonly double[] Slots = { 0, -1, 1 };
     private double SlotAt(double start, double length, int slot) => start + length / 2 + Slots[slot] * Math.Min(_bend * 0.6, length * 0.3);
 
-    public DiagramRouter(IReadOnlyList<DiagramBox> boxes, double margin, double bend)
+    /// <param name="reach">
+    /// How far a line runs straight out of a box (or into it) before it may turn: at least the margin, and room for an
+    /// arrowhead when that is more, so that no arrow bends right at its head.
+    /// </param>
+    public DiagramRouter(IReadOnlyList<DiagramBox> boxes, double margin, double bend, double reach = 0)
     {
         _boxes = boxes;
         _margin = margin;
         _bend = bend;
+        _reach = Math.Max(margin, reach);
         var xs = new SortedSet<double>();
         var ys = new SortedSet<double>();
         static double R(double v) => Math.Round(v, 2);
@@ -709,6 +847,8 @@ public sealed class DiagramRouter
         {
             xs.Add(R(b.X - margin)); xs.Add(R(b.Right + margin));
             ys.Add(R(b.Y - margin)); ys.Add(R(b.Bottom + margin));
+            xs.Add(R(b.X - _reach)); xs.Add(R(b.Right + _reach));
+            ys.Add(R(b.Y - _reach)); ys.Add(R(b.Bottom + _reach));
             for (int slot = 0; slot < Slots.Length; slot++) { xs.Add(R(SlotAt(b.X, b.W, slot))); ys.Add(R(SlotAt(b.Y, b.H, slot))); }
         }
         if (boxes.Count > 0)
@@ -756,10 +896,10 @@ public sealed class DiagramRouter
         double x = Math.Round(SlotAt(b.X, b.W, slot), 2), y = Math.Round(SlotAt(b.Y, b.H, slot), 2);
         return side switch
         {
-            0 => ((x, b.Y), (x, b.Y - _margin), 3),
-            1 => ((b.Right, y), (b.Right + _margin, y), 0),
-            2 => ((x, b.Bottom), (x, b.Bottom + _margin), 2),
-            _ => ((b.X, y), (b.X - _margin, y), 1),
+            0 => ((x, b.Y), (x, b.Y - _reach), 3),
+            1 => ((b.Right, y), (b.Right + _reach, y), 0),
+            2 => ((x, b.Bottom), (x, b.Bottom + _reach), 2),
+            _ => ((b.X, y), (b.X - _reach, y), 1),
         };
     }
 
@@ -791,7 +931,7 @@ public sealed class DiagramRouter
                 if (ti >= 0 && tj >= 0)
                 {
                     int inward = dir ^ 1;
-                    goals.Add((tj * nx + ti, inward, extra + _margin + (Taken(_usedPorts, (to, side, slot), group) ? _bend * 2 : 0), on, (side, slot)));
+                    goals.Add((tj * nx + ti, inward, extra + _reach + (Taken(_usedPorts, (to, side, slot), group) ? _bend * 2 : 0), on, (side, slot)));
                 }
             }
         double H(int node)
@@ -808,7 +948,7 @@ public sealed class DiagramRouter
                 int si = Find(_xs, outside.X), sj = Find(_ys, outside.Y);
                 if (si < 0 || sj < 0) continue;
                 int node = sj * nx + si, state = node * 4 + dir;
-                double cost = _margin + (slot == 0 ? 0 : _bend * 0.15) + (Taken(_usedPorts, (from, side, slot), group) ? _bend * 2 : 0)
+                double cost = _reach + (slot == 0 ? 0 : _bend * 0.15) + (Taken(_usedPorts, (from, side, slot), group) ? _bend * 2 : 0)
                     + (fromSide >= 0 && side != fromSide ? _bend * 1.2 : 0);
                 if (cost < g[state])
                 {

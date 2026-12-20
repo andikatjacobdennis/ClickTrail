@@ -157,8 +157,8 @@ public sealed class DiagramKindsTests
         Assert.True(Where("Customer").Bottom < Where("Place order").Top && Where("Shop").Bottom < Where("Check stock").Top);
         Assert.True(Where("Place order").Right < Where("Check stock").Left, "each step in its lane");
         Assert.True(Where("Check stock").Bottom < Where("Paid?").Top && Where("Paid?").Bottom < Where("Ship").Top);
-        Where("yes");
-        Where("no");
+        Where("[yes]");                                                                 // guards, in brackets
+        Where("[no]");
     }
 
     [Fact]

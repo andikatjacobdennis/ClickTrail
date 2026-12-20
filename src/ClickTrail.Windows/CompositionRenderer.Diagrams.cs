@@ -339,14 +339,16 @@ public sealed partial class CompositionRenderer
             if (path.Count < 2) continue;
 
             double head = 22 * U;
-            bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
+            // A note is attached by a dashed line with no arrowhead, as UML draws it.
+            bool toNote = kindOf.TryGetValue(e.From, out var nf) && nf == NodeKind.Note || kindOf.TryGetValue(e.To, out var nt) && nt == NodeKind.Note;
+            bool dashed = toNote || e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
             // Between tables: no arrowheads, crow's feet at the ends instead.
             bool er = s.Diagram?.Type == DiagramType.Er;
-            bool triangle = General(e) && !er;
-            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates && !er;
+            bool triangle = General(e) && !er && !toNote;
+            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates && !er && !toNote;
             // A required interface: a plain line ending in a socket round the ball.
-            bool socket = e.Style == EdgeStyle.Requires;
-            bool plain = e.Style == EdgeStyle.Line || er || socket;
+            bool socket = e.Style == EdgeStyle.Requires && !toNote;
+            bool plain = e.Style == EdgeStyle.Line || er || socket || toNote;
             bool walked = ei == litEdge;
             var brush = new SolidColorBrush(walked ? Accent : line);
             var pen2 = new Pen(brush, (walked ? 3.4 : 2.2) * U)
@@ -423,7 +425,7 @@ public sealed partial class CompositionRenderer
             }
             dc.DrawGeometry(triangle ? new SolidColorBrush(NodeBack) : null, solid, arrow);
 
-            var label = e.Label ?? (e.Style == EdgeStyle.Creates ? "«create»" : null);
+            var label = ShownLabel(e, kindOf.GetValueOrDefault(e.From));
             if (label is { Length: > 0 })
             {
                 // On the middle of the longest straight run, clear of the corners (a laid-out diagram has its places chosen).
@@ -666,6 +668,17 @@ public sealed partial class CompositionRenderer
         if (placing is not null) dc.Pop();
     }
 
+    /// <summary>
+    /// The words shown on a line: its label, «create» on a line that creates, and a guard in square brackets on a way out of
+    /// a decision, as UML writes it ("[no]").
+    /// </summary>
+    private static string? ShownLabel(DiagramEdge e, NodeKind from)
+    {
+        var label = e.Label ?? (e.Style == EdgeStyle.Creates ? "«create»" : null);
+        if (from == NodeKind.Decision && label is { Length: > 0 } guard && !guard.TrimStart().StartsWith('[')) return "[" + guard.Trim() + "]";
+        return label;
+    }
+
     /// <summary>How big the words on the arrows are: larger in state machines, flows and use cases, whose labels are short.</summary>
     private static double LabelSize(Scene s) => s.Diagram?.Type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase ? 26 : 20;
 
@@ -690,6 +703,7 @@ public sealed partial class CompositionRenderer
         List<(double X, double Y)> centres;
         double width, height, laneHeader = 0;
         var lanes = new List<(string Name, Rect Band)>();
+        LayeredLayout? laid = null;
         Rect? system = null;
         string? systemTitle = usecase ? Diagrams.SystemOf(s) : null;
         var laneNames = nodes.Select(n => n.Lane).OfType<string>().Where(l => l.Length > 0).Distinct(StringComparer.Ordinal).ToList();
@@ -715,7 +729,9 @@ public sealed partial class CompositionRenderer
             var names = laneNames.Select(l => Text(l, 26 * U, CardText, Bold, _width * 0.25, 2)).ToList();
             laneHeader = across ? names.Max(t => t.Width) + 40 * U : names.Max(t => t.Height) + 28 * U;
             var spans = names.Select(t => across ? t.Height + 40 * U : t.Width + 50 * U).ToList();
-            (centres, width, height, var bounds) = DiagramLayout.Layers(sizes, links, across, layerGap, 70 * U, lane, spans);
+            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, lane, spans);
+            (centres, width, height) = (laid.Centres, laid.Width, laid.Height);
+            var bounds = laid.Lanes;
             // Room for the names before the first layer, and a margin after the last.
             double lead = laneHeader + 34 * U;
             centres = centres.Select(c => across ? (c.X + lead, c.Y) : (c.X, c.Y + lead)).ToList();
@@ -728,7 +744,11 @@ public sealed partial class CompositionRenderer
         else if (zoned)
             (centres, width, height, zones) = DiagramLayout.Nested(sizes, links, nodes.Select(n => n.Zone).ToList(), across, layerGap, 70 * U,
                 ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U));
-        else (centres, width, height) = DiagramLayout.Layers(sizes, links, across, layerGap, 70 * U);
+        else
+        {
+            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, null, null);
+            (centres, width, height) = (laid.Centres, laid.Width, laid.Height);
+        }
         // Room for labels round the edge; a small diagram grows a little, a big one shrinks to fit.
         var room = new Rect(area.X + 30 * U, area.Y + 20 * U, Math.Max(10, area.Width - 60 * U), Math.Max(10, area.Height - 40 * U));
         double scale = Math.Min(1.5, Math.Min(room.Width / Math.Max(1, width + 40 * U), room.Height / Math.Max(1, height + 40 * U)));
@@ -767,7 +787,8 @@ public sealed partial class CompositionRenderer
         }
         var list = nodes.Select(n => boxes[n.Id]).Select(r => new DiagramBox(r.X, r.Y, r.Width, r.Height)).ToList();
         // Crow's feet need a straight end to each line, so lines between tables leave their sides further out.
-        var router = new DiagramRouter(list, (s.Diagram?.Type == DiagramType.Er ? 38 : 16) * U, 50 * U);
+        bool tables = s.Diagram?.Type == DiagramType.Er;
+        var router = new DiagramRouter(list, (tables ? 38 : 16) * U, 50 * U, 30 * U);
         var routes = new Dictionary<int, List<Point>>();
         var groups = new Dictionary<string, int>(StringComparer.Ordinal);
         // The short arrows first: they have the fewest ways to go.
@@ -778,6 +799,50 @@ public sealed partial class CompositionRenderer
                 var b = list[at[edges[k].To]];
                 return Math.Abs(a.CX - b.CX) + Math.Abs(a.CY - b.CY);
             }).ToList();
+        // Laid out in layers with every box free: each line meets its boxes in a place of its own, in the order of the
+        // other ends, and steps across between the layers on a track of its own (lines into one parent share a trunk).
+        var channelled = new Dictionary<int, List<Point>>();
+        if (!usecase)
+        {
+            var styles = nodes.Select(n => n.Kind switch
+            {
+                NodeKind.Start or NodeKind.End or NodeKind.Provided => PortStyle.Centre,
+                NodeKind.Bar => PortStyle.Bar,
+                NodeKind.Decision => PortStyle.Corners,
+                _ => PortStyle.Spread,
+            }).ToList();
+            var sharing = new Dictionary<string, int>(StringComparer.Ordinal);
+            var lines = order.Select(k =>
+            {
+                var e = edges[k];
+                int group = -1;
+                if (e.Style is EdgeStyle.Inherits or EdgeStyle.Implements or EdgeStyle.Requires && !sharing.TryGetValue(e.Style + " " + e.To, out group))
+                    sharing[e.Style + " " + e.To] = group = sharing.Count;
+                return new ChannelLine(at[e.From], at[e.To], group);
+            }).ToList();
+            var all = list;
+            IReadOnlyList<int> layerOf;
+            Dictionary<(int Upper, int Lower), List<double>> passes;
+            bool readFromBoxes = false;
+            if (laid is not null && nodes.All(Diagrams.Free) && laid.LayerOf.Count == nodes.Count)
+            {
+                double shift = across ? origin.Y : origin.X;
+                layerOf = laid.LayerOf;
+                passes = laid.Passes.ToDictionary(p => p.Key, p => p.Value.Select(v => v + shift).ToList());
+            }
+            else
+            {
+                // In zones, or with boxes placed by hand: the layers read from where the boxes are, with the zones'
+                // titles in the way too, so that no line runs over one.
+                all = list.Concat(zones.Select(z => new DiagramBox(z.X, z.Y, Math.Min(z.W, ZoneTitleWidth(z.Path, U)), ZoneTab * U))).ToList();
+                (var derived, passes) = ChannelRouter.Derive(all, lines, across, 18 * U);
+                layerOf = derived;
+                styles.AddRange(zones.Select(_ => PortStyle.Spread));
+                readFromBoxes = true;
+            }
+            var channels = new ChannelRouter(all, layerOf, styles, across, 18 * U, (tables ? 38 : 30) * U);
+            foreach (var (li, path) in channels.Route(lines, passes, readFromBoxes)) channelled[order[li]] = path.Select(p => new Point(p.X, p.Y)).ToList();
+        }
         foreach (int k in order)
         {
             var fromNode = nodes[at[edges[k].From]];
@@ -790,6 +855,17 @@ public sealed partial class CompositionRenderer
                 var ca = new Point(fromBox.X + fromBox.Width / 2, fromBox.Y + fromBox.Height / 2);
                 var cb = new Point(toBox.X + toBox.Width / 2, toBox.Y + toBox.Height / 2);
                 routes[k] = new List<Point> { LeaveShape(fromBox, fromNode.Kind, cb), LeaveShape(toBox, toNode.Kind, ca) };
+                continue;
+            }
+            if (channelled.TryGetValue(k, out var laidRoute))
+            {
+                // Lines meet a diamond or an oval at its edge, not at the box round it.
+                if (laidRoute.Count >= 2)
+                {
+                    laidRoute[0] = MeetShape(laidRoute[0], laidRoute[1], fromBox, fromNode.Kind);
+                    laidRoute[^1] = MeetShape(laidRoute[^1], laidRoute[^2], toBox, toNode.Kind);
+                }
+                routes[k] = laidRoute;
                 continue;
             }
             // Along the layers: out of the side facing the next layer and into the side facing back, as people draw them.
@@ -831,9 +907,11 @@ public sealed partial class CompositionRenderer
         // Clear of the zones' titles too.
         solid.AddRange(zones.Select(z => new Rect(z.X, z.Y, Math.Min(z.W, ZoneTitleWidth(z.Path, U)), ZoneTab * U)));
         bool Shared(int k, Point p) => routes.Any(o => o.Key != k && o.Value.Zip(o.Value.Skip(1)).Any(seg => OnSegment(p, seg.First, seg.Second)));
+        // Whether a label there would lie over another line.
+        bool Covers(int k, Rect tag) => routes.Any(o => o.Key != k && o.Value.Zip(o.Value.Skip(1)).Any(seg => new Rect(seg.First, seg.Second).IntersectsWith(tag)));
         foreach (int k in order)
         {
-            var label = edges[k].Label ?? (edges[k].Style == EdgeStyle.Creates ? "«create»" : null);
+            var label = ShownLabel(edges[k], nodes[at[edges[k].From]].Kind);
             if (label is not { Length: > 0 } || !routes.TryGetValue(k, out var path) || path.Count < 2) continue;
             var t = Text(label, LabelSize(s) * U, CardText, SemiBold, _width * 0.25, 1);
             double w = t.Width + 16 * U, h = t.Height + 6 * U;
@@ -851,7 +929,8 @@ public sealed partial class CompositionRenderer
                         return (i, on, p: o.Item1 == 0 ? on : o.Item1 == 1 ? on + aside : on - aside, len: run.Length, beside: o.Item1);
                     });
                 })
-                .OrderBy(x => Shared(k, x.on) ? 1 : 0).ThenBy(x => x.beside > 0 ? 1 : 0).ThenByDescending(x => x.len).ToList();
+                .OrderBy(x => Shared(k, x.on) ? 1 : 0).ThenBy(x => Covers(k, Tag(x.p)) ? 1 : 0).ThenBy(x => x.beside > 0 ? 1 : 0)
+                .ThenByDescending(x => x.len).ToList();
             Rect Tag(Point p) => new(p.X - w / 2, p.Y - h / 2, w, h);
             var spot = spots.FirstOrDefault(x => !solid.Any(b => b.IntersectsWith(Tag(x.p))) && !placed.Any(b => b.IntersectsWith(Tag(x.p))));
             // Nowhere free: where it covers the least.
