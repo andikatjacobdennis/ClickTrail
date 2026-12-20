@@ -56,14 +56,17 @@ public sealed class FaultToleranceTests : IDisposable
     }
 
     [Fact]
-    public async Task Atomic_write_waits_out_a_real_sharing_lock()
+    public void Atomic_write_waits_out_a_real_sharing_lock()
     {
         var path = Path.Combine(_dir.Path, "data.json");
         File.WriteAllText(path, "old");
         var holder = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None); // like a virus scanner
-        var release = Task.Delay(120).ContinueWith(_ => holder.Dispose());
+        // Let go after 120 ms, on a thread of its own: a timer on the shared thread pool was once held up past the
+        // write's half second of retries while the whole suite ran.
+        var release = new Thread(() => { Thread.Sleep(120); holder.Dispose(); }) { IsBackground = true };
+        release.Start();
         ResilientIO.WriteAtomic(path, s => s.Write(Encoding.UTF8.GetBytes("new")));
-        await release;
+        release.Join();
         Assert.Equal("new", File.ReadAllText(path));
         Assert.False(File.Exists(path + ".tmp"));
     }
