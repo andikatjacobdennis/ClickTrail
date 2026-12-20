@@ -191,7 +191,7 @@ public sealed class PresenterDirector
             _ => scene.Kind switch
             {
                 SceneKind.Code => (scene.Reveal ? PresenterAction.Write : PresenterAction.PointRight, scene.Reveal ? Emotion.Focused : Emotion.Attentive),
-                SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers => (PresenterAction.PointRight, Emotion.Focused),
+                SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow => (PresenterAction.PointRight, Emotion.Focused),
                 SceneKind.Game => (PresenterAction.PointRight, Emotion.Playful),
                 SceneKind.Stage => (PresenterAction.Idle, Emotion.Happy),
                 SceneKind.Step or SceneKind.Image => (PresenterAction.PointRight, Emotion.Attentive),

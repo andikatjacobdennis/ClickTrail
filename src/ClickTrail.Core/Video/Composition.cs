@@ -323,6 +323,9 @@ public sealed class VideoComposition
                 case SceneKind.Structure when s.Structure is null:
                     yield return $"{at}: a structure scene needs \"structure\": its type, items and steps ({{ \"type\": \"array\", \"items\": [5, 2, 9], \"steps\": [{{ \"compare\": [0, 1] }}] }}).";
                     break;
+                case SceneKind.Flow when s.Flow is null:
+                    yield return $"{at}: a flow scene needs \"flow\": where items come from and the steps they go through ({{ \"stations\": [{{ \"name\": \"Orders\", \"every\": 2 }}, {{ \"name\": \"Packing\", \"seconds\": 3 }}] }}).";
+                    break;
                 case SceneKind.Layers when s.Layers is null:
                     yield return $"{at}: a layers scene needs \"layers\": its layers, the top one first ({{ \"items\": [{{ \"name\": \"Glass\" }}, {{ \"name\": \"Screen\" }}, {{ \"name\": \"Battery\" }}] }}).";
                     break;
@@ -622,6 +625,9 @@ public sealed class VideoComposition
             if (s.Game is not null && s.Kind != SceneKind.Game) yield return $"{at}: \"game\" belongs to game scenes (\"kind\": \"game\").";
             if (s.Stage is not null && s.Kind != SceneKind.Stage) yield return $"{at}: \"stage\" belongs to stage scenes (\"kind\": \"stage\").";
             if (s.Layers is not null && s.Kind != SceneKind.Layers) yield return $"{at}: \"layers\" belongs to layers scenes (\"kind\": \"layers\").";
+            if (s.Flow is not null && s.Kind != SceneKind.Flow) yield return $"{at}: \"flow\" belongs to flow scenes (\"kind\": \"flow\").";
+            if (s.Kind == SceneKind.Flow && s.Flow is { } flow)
+                foreach (var problem in Flows.Problems(flow)) yield return $"{at}: {problem}";
             if (s.Kind == SceneKind.Layers && s.Layers is { } layers)
                 foreach (var problem in Layered.Problems(layers)) yield return $"{at}: {problem}";
             if (s.Kind == SceneKind.Stage && s.Stage is { } stage)
@@ -1215,7 +1221,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game, Stage, Layers }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game, Stage, Layers, Flow }
 /// <summary>
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
@@ -1366,6 +1372,11 @@ public sealed class Scene
     /// layer in turn with a numbered mark and a line to its name, and comes back together if asked.
     /// </summary>
     public LayerStack? Layers { get; set; }
+    /// <summary>
+    /// Flow scenes: a small factory seen from above at an angle, items riding belts from machine to machine and
+    /// queuing in front of the slowest, which is marked as the bottleneck once its queue gives it away.
+    /// </summary>
+    public Flow? Flow { get; set; }
     /// <summary>
     /// Diagram scenes: which way boxes laid out for you run, whether the pen draws the diagram as a tutor would, and the
     /// diagram written as short lines ("Order -> Payment: pays").

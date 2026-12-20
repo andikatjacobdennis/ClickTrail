@@ -290,6 +290,12 @@ public static class VideoAuthoring
                 says the narration when no step says. Mouths take the shape of each sound, listeners look at the
                 speaker and react to "!" and "?", and small hand moves land on stressed words. A step waits until
                 the same character's legs, arms, head or face are free. Walk next to someone before give or shake.
+              - flow scenes: flow { stations [{ name, every (the first: seconds between new items) or seconds
+                (each step: how long an item takes), workers (at once, 1 to 6) }], items, clock ("second",
+                "minute", "hour": what a second of video stands for), unit ("orders"), changes [{ at, station,
+                workers, seconds, every }] }. A small factory: items ride belts, queue in front of the slowest step
+                (marked as the bottleneck once 3 wait) and stack at the end; a card counts them and the rate. Make
+                one step slower than items come in to show a bottleneck, then a change to show it fixed.
               - layers scenes: layers { items [{ name, note, colour, look ("plain", "glass", "screen", "board"),
                 thickness (0.01 to 0.3), at, blocks [[x, y, width, depth, height]] }], the top layer first; shape
                 ([1, 2] a phone, [2, 1.3] a layer of a program), apart, together, side ("right" or "left") }. It

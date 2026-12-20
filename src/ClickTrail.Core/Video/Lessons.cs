@@ -331,6 +331,8 @@ public sealed class LessonSchedule
     public StagePlan? Stage { get; private init; }
     /// <summary>A layers scene: when it lifts apart, points out each layer and comes back together.</summary>
     public LayerTimes? Layers { get; private init; }
+    /// <summary>A flow scene: every item's journey through the stations, and the bottleneck once it shows.</summary>
+    public FlowPlan? Flow { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -371,6 +373,12 @@ public sealed class LessonSchedule
                 var times = Diagrams.Times(s, words, previous);
                 return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), times.End)
                     { Diagram = times };
+            }
+            case SceneKind.Flow when s.Flow is { } flow:
+            {
+                var plan = Flows.Plan(flow, words);
+                return new LessonSchedule(plan.Bottlenecks.Select(b => b.From).ToList(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), plan.End)
+                    { Flow = plan };
             }
             case SceneKind.Layers when s.Layers is { } stack:
             {

@@ -406,6 +406,50 @@
         "sounds": { "type": "boolean", "default": true, "description": "The sounds of steps, jumps, landings, pickups, hits and buildings rising, made by ClickTrail." }
       }
     },
+    "flow": {
+      "type": "object",
+      "description": "A flow scene: where items come from, then each step they go through, in a line. The simulation works out every item's journey; changes at a moment show what another worker or a faster machine does to the queue.",
+      "required": ["stations"],
+      "additionalProperties": false,
+      "properties": {
+        "stations": {
+          "type": "array", "minItems": 2, "maxItems": 7,
+          "description": "The first is where items come from (\"every\"); each one after it is a step they go through (\"seconds\").",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "every": { "type": "number", "minimum": 0.2, "maximum": 60, "description": "The first station only: a new item every this many seconds." },
+              "seconds": { "type": "number", "minimum": 0.1, "maximum": 120, "description": "How many seconds each item takes there." },
+              "workers": { "type": "integer", "minimum": 1, "maximum": 6, "default": 1, "description": "How many items it works on at once." },
+              "colour": { "$ref": "#/$defs/colour" }
+            }
+          }
+        },
+        "items": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many items come in. Without it, enough to keep coming until near the end of the narration (16 without one)." },
+        "clock": { "enum": ["second", "minute", "hour"], "default": "second", "description": "What one second of the video stands for, for the rates shown: a minute makes them \"an hour\", an hour makes them \"a day\"." },
+        "unit": { "type": "string", "description": "What an item is called, for the rates shown (\"orders\": \"12 orders a minute\")." },
+        "colour": { "$ref": "#/$defs/colour", "description": "The items' colour." },
+        "changes": {
+          "type": "array",
+          "description": "Changes at a moment: another worker, a faster machine, or items coming in faster.",
+          "items": {
+            "type": "object",
+            "required": ["at", "station"],
+            "additionalProperties": false,
+            "properties": {
+              "at": { "$ref": "#/$defs/moment" },
+              "station": { "type": "string", "description": "The station it changes, by its name." },
+              "workers": { "type": "integer", "minimum": 1, "maximum": 6 },
+              "seconds": { "type": "number", "minimum": 0.1, "maximum": 120 },
+              "every": { "type": "number", "minimum": 0.2, "maximum": 60, "description": "The first station only." }
+            }
+          }
+        }
+      }
+    },
     "layers": {
       "type": "object",
       "description": "A layers scene: a stack of flat layers (a phone under its glass, the layers of a program, a network's layers) that starts together in the middle, lifts apart as it glides aside, and points out each layer in turn.",
@@ -721,7 +765,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game", "stage", "layers"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot", "game", "stage", "layers", "flow"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -830,6 +874,7 @@
             }
           }
         },
+        "flow": { "$ref": "#/$defs/flow", "description": "Flow scenes: a small factory seen from above at an angle; items ride belts from machine to machine, queue in front of the slowest, which is marked as the bottleneck once its queue gives it away, and are stacked at the end, with a card counting what is done and how fast." },
         "layers": { "$ref": "#/$defs/layers", "description": "Layers scenes: a thing seen from above at an angle as a stack of flat layers that lifts apart, points out each layer with a numbered mark and a line to its name, and comes back together if asked." },
         "stage": { "$ref": "#/$defs/stage", "description": "Stage scenes: drawn characters made of parts joined at their pivots (ClickTrail's own, or the author's art in parts), who walk, turn, jump, point, hold and pass things, shake hands, and talk with mouth shapes from the sounds of the words, in time with them." },
         "game": { "$ref": "#/$defs/game", "description": "Game scenes: a level of tiles that scrolls side-on with background layers, or a map seen from above at an angle; and sprites cut from sprite sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a score, with hearts and sounds." },

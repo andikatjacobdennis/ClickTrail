@@ -376,6 +376,13 @@ and any AI assistant can write them for it.
   at whoever is speaking, react to questions and surprises, blink, wink, raise a brow, and mix feelings; small hand
   movements land on the stressed words; a body leans on as it stops and a tie swings after it. Saved poses can be
   mirrored and used again, and clothes can change colour mid-scene. The 3D presenter's mouth takes the same shapes.
+* **Flows** (`"kind": "flow"`): a small factory seen from above at an angle, for pipelines, queues and
+  throughput. Items come out of the first station every few seconds, ride belts whose rollers turn, wait in a line
+  in front of a busy machine (piling up when the line fills its belt), and are stacked on a pallet at the end. Each
+  machine takes its own time and can have more than one worker, shown as lights that fill as they work; its tag
+  gives how many it gets through. The simulation works out every item's journey: the step that cannot keep up is
+  marked as the bottleneck once its queue gives it away, and a card counts what is done and how fast. A change at a
+  word (another worker, a faster machine) shows the queue drain and the rate rise.
 * **Layers** (`"kind": "layers"`): a thing taken apart into flat layers, seen from above at an angle: a phone under
   its glass, the layers of a program, a network's layers. It starts together in the middle, lifts apart while it
   glides aside, and points out each layer in turn (as its word is said, if you give one) with a numbered mark and a

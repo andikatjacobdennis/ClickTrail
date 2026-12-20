@@ -808,6 +808,8 @@ public static partial class ContentChecks
             foreach (var o in s.Overlays) Read(i, o.Text);
             foreach (var step in s.Steps) Read(i, step.Note);
             foreach (var layer in s.Layers?.Items ?? new()) { Read(i, layer.Name); Read(i, layer.Note); }
+            foreach (var station in s.Flow?.Stations ?? new()) Read(i, station.Name);
+            Read(i, s.Flow?.Unit);
         }
         foreach (var term in c.Terms ?? new()) { Read(null, term.Term); Read(null, term.Meaning); }
 

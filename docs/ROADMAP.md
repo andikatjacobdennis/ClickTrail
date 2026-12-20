@@ -1185,3 +1185,6 @@ ClickTrail reads characters rigged there (668).
      layer with a numbered mark and a line to its name, in time with the words
 688. ✅ The covered-text check tests points on the letters against the real shape over them, so turned text and
      slanted shapes that only share a box are no longer reported
+689. ✅ Flow scenes: a small factory whose simulation finds the bottleneck: items ride belts, queue in front of the
+     slowest step, and stack at the end; workers, times and arrivals can change at a word, and a card shows the
+     count and the rate in the clock the author chooses (a minute, an hour or a day)

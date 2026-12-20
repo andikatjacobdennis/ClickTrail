@@ -205,6 +205,14 @@ public static class Pacing
                 foreach (var at in lesson.Steps) list.Add((Seen(at), false));
                 foreach (var f in lesson.Focus) list.Add((Seen(f.Start), f.Zoom));
                 if (lesson.Diff is { } diff) list.Add((Seen(diff.ChangeAt), false));
+                // A flow's items coming in and being stacked at the end; a stack of layers lifting apart and closing.
+                if (lesson.Flow is { } flow)
+                    foreach (var item in flow.Items) { list.Add((Seen(item.Made), false)); list.Add((Seen(item.Done), false)); }
+                if (lesson.Layers is { } layers)
+                {
+                    list.Add((Seen(layers.Apart), true));
+                    if (layers.Together is { } close) list.Add((Seen(close), true));
+                }
                 // A chart building in, a part each moment, its values called out and its trend line drawn.
                 if (lesson.Chart is { } chart)
                 {
