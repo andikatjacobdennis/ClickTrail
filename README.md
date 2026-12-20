@@ -330,7 +330,12 @@ and any AI assistant can write them for it.
   Series can stand side by side or stacked (with each stack's total), a trend line can be drawn in, and columns, pies
   and scatter plots can be drawn **in depth**, the camera moving slowly round them. The colours are chosen to be told
   apart by people with colour blindness too, and the checks before rendering warn of too many slices, labels that
-  will not fit and colours that look alike.
+  will not fit and colours that look alike. A chart can be **drawn by hand** (`"style": "sketch"`): its shapes are
+  filled with pencil strokes over a light wash, outlined twice with a wobbly line, and its lines wobble a little; the
+  strokes stay still as a bar grows, and words and call-outs stay as they are.
+* **Sources**: any scene can say where its figures or its picture come from (`"source"`): one line of small print
+  at the bottom ("Source: …"), with room kept for it under charts, diagrams and code, and on a dark band over a
+  screenshot or a backdrop.
 * **Data structures**: a **structure scene** shows an array, stack, queue or linked list, each step with its
   sentence: cells compared and lit, swaps that arc across, named arrows (low, high, i, j) that slide, items pushed,
   popped, put in and taken out, and a list reversed one arrow at a time. An array can sort itself (bubble,

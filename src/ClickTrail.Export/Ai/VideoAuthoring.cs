@@ -254,7 +254,9 @@ public static class VideoAuthoring
                 first column holds the labels), stacked, depth (true: columns as boxes on a floor, a tilted pie with
                 thickness, a scatter in a box; the camera moves slowly round it unless turn: false), prefix ("₹"),
                 suffix ("%"), decimals, xTitle, yTitle, zTitle, min, max, bins, trend (a dashed line of best fit),
-                values (every value written), callouts [{ label | point, series, at, text }] }. The parts build in one
+                values (every value written), callouts [{ label | point, series, at, text }], style ("sketch": drawn by
+                hand, pencil strokes and wobbly lines) }. Give a chart a scene "source" naming where its figures come
+                from. The parts build in one
                 after another, then callout N comes with sentence N + 1: the rest step back and the value shows beside
                 it. Pick the type by the job: change over time a line; comparing a few amounts columns, or bars when
                 the labels are long; shares of a whole a pie or donut (at most 6 slices); two measures of each thing a

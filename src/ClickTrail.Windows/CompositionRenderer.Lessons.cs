@@ -1003,7 +1003,7 @@ public sealed partial class CompositionRenderer
     /// <summary>The content area less <paramref name="rooms"/>, where they would cover what the scene holds.</summary>
     private Rect ClearOf(int index, Scene s, List<Rect> rooms)
     {
-        var area = ContentArea();
+        var area = ContentAreaFor(s);
         foreach (var room in rooms.Where(r => !r.IsEmpty))
         {
             var clear = room;
@@ -1019,7 +1019,7 @@ public sealed partial class CompositionRenderer
             ways.RemoveAll(w => w.Width < area.Width * 0.45 || w.Height < area.Height * 0.45);
             if (ways.Count > 0) area = ways.MaxBy(w => Fill(index, s, w));
         }
-        return Centred(index, s, area, ContentArea(), rooms);
+        return Centred(index, s, area, ContentAreaFor(s), rooms);
     }
 
     /// <summary>

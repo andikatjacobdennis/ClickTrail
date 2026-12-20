@@ -555,6 +555,9 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Structure:
                 DrawStructure(dc, index, s, local);
                 break;
+            case SceneKind.Chart when string.Equals(s.Chart?.Style, "sketch", StringComparison.OrdinalIgnoreCase):
+                DrawSketched(dc, into => DrawChart(into, index, s, local));
+                break;
             case SceneKind.Chart:
                 DrawChart(dc, index, s, local);
                 break;
@@ -605,6 +608,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         DrawShortcuts(dc, index, s, local);
         DrawCountdowns(dc, index, s, seen);
+        if (s.Source is { Length: > 0 } source) DrawSource(dc, index, s, source, seen);
         if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
         {
             double a = Math.Clamp(seen / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.3, 0, 1);

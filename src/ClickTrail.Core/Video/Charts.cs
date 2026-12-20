@@ -75,6 +75,8 @@ public sealed class Chart
     /// <summary>How long the chart takes to build in, its parts one after another (seconds; by how many there are when left out).</summary>
     public double? Build { get; set; }
     public List<ChartCallout> Callouts { get; set; } = new();
+    /// <summary>"sketch": drawn by hand, its shapes filled with pencil strokes and every line a little wobbly.</summary>
+    public string? Style { get; set; }
 }
 
 /// <summary>A series as drawn: its name, its values (or points) and its colour.</summary>
@@ -134,6 +136,8 @@ public static class Charts
     /// <summary>What is wrong with a chart's figures (or its table), for <paramref name="at"/> ("Scene 3").</summary>
     public static IEnumerable<string> Problems(Chart chart, string at)
     {
+        if (chart.Style is { } style && !string.Equals(style, "sketch", StringComparison.OrdinalIgnoreCase))
+            yield return $"{at}: the chart's \"style\" is \"sketch\" (drawn by hand), or leave it out.";
         if (chart.Table is { Length: > 0 } table)
         {
             if (chart.Labels.Count > 0 || chart.Series.Count > 0)

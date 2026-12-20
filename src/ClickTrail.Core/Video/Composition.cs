@@ -625,6 +625,8 @@ public sealed class VideoComposition
             if (s.Game is not null && s.Kind != SceneKind.Game) yield return $"{at}: \"game\" belongs to game scenes (\"kind\": \"game\").";
             if (s.Stage is not null && s.Kind != SceneKind.Stage) yield return $"{at}: \"stage\" belongs to stage scenes (\"kind\": \"stage\").";
             if (s.Layers is not null && s.Kind != SceneKind.Layers) yield return $"{at}: \"layers\" belongs to layers scenes (\"kind\": \"layers\").";
+            if (s.Source is { } source && (string.IsNullOrWhiteSpace(source) || source.Length > 160))
+                yield return $"{at}: \"source\" is one short line (160 characters at most): where the figures or the picture come from.";
             if (s.Flow is not null && s.Kind != SceneKind.Flow) yield return $"{at}: \"flow\" belongs to flow scenes (\"kind\": \"flow\").";
             if (s.Kind == SceneKind.Flow && s.Flow is { } flow)
                 foreach (var problem in Flows.Problems(flow)) yield return $"{at}: {problem}";
@@ -1471,6 +1473,11 @@ public sealed class Scene
     public string? Chapter { get; set; }
     /// <summary>A caption bar along the bottom (the step's title, say); null for none.</summary>
     public string? Caption { get; set; }
+    /// <summary>
+    /// Where the figures or the picture come from ("National survey of homes, 2024"): a line of small print at the
+    /// bottom of the scene, shown as "Source: …", with room kept for it under drawn content.
+    /// </summary>
+    public string? Source { get; set; }
     /// <summary>Where this scene's narration captions sit, instead of the canvas's choice.</summary>
     public CaptionPlace? CaptionPlace { get; set; }
     /// <summary>Who speaks this scene's narration: one of the video's "speakers".</summary>

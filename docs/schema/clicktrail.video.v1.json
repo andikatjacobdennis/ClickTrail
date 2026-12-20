@@ -250,6 +250,7 @@
         "trendAt": { "$ref": "#/$defs/moment", "description": "When the trend line is drawn in." },
         "values": { "type": "boolean", "default": false, "description": "Every value written at its bar, point or slice, not only those called out." },
         "build": { "type": "number", "minimum": 0, "maximum": 30, "description": "Seconds the chart takes to build in; by how many parts it has when left out." },
+        "style": { "enum": ["sketch"], "description": "sketch: drawn by hand, its shapes filled with pencil strokes over a light wash and every line a little wobbly; the words stay as they are." },
         "callouts": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/chartCallout" }, "description": "Values called out one after another: the rest step back, a slice is pulled out, and the value (or the words given) shows beside it." }
       }
     },
@@ -950,6 +951,7 @@
         },
         "chapter": { "type": "string", "description": "Starts a chapter with this name; when any scene names one, only those start chapters." },
         "caption": { "type": "string" },
+        "source": { "type": "string", "maxLength": 160, "description": "Where the figures or the picture come from: one line of small print at the bottom of the scene, shown as \"Source: …\", with room kept for it under drawn content." },
         "captionPlace": { "enum": ["bottom", "top", "auto"], "description": "Where this scene's narration captions sit, instead of the canvas's choice." },
         "voiceEarly": { "type": "number", "minimum": 0, "maximum": 5, "description": "A J-cut: this scene's voice starts this many seconds before its picture, over the end of the scene before." },
         "voiceCarry": { "type": "number", "minimum": 0, "maximum": 5, "description": "An L-cut: this scene's voice carries on this many seconds over the next scene's picture." },

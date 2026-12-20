@@ -803,7 +803,7 @@ public static partial class ContentChecks
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var s = c.Scenes[i];
-            Read(i, s.Title); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
+            Read(i, s.Title); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Source); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
             foreach (var p in s.Points) Read(i, p.Text);
             foreach (var o in s.Overlays) Read(i, o.Text);
             foreach (var step in s.Steps) Read(i, step.Note);

@@ -1188,3 +1188,6 @@ ClickTrail reads characters rigged there (668).
 689. ✅ Flow scenes: a small factory whose simulation finds the bottleneck: items ride belts, queue in front of the
      slowest step, and stack at the end; workers, times and arrivals can change at a word, and a card shows the
      count and the rate in the clock the author chooses (a minute, an hour or a day)
+690. ✅ Hand-drawn charts ("style": "sketch"): pencil strokes over a light wash, wobbly double outlines and lines
+     that stay still from frame to frame; grey panels such as call-outs keep their solid fill so their words read
+691. ✅ A source line on any scene: small print at the bottom, with room kept for it under drawn content
