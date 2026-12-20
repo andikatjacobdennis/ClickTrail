@@ -311,7 +311,10 @@ and any AI assistant can write them for it.
   fills cell by cell with arrows from the cells each value comes from, and can solve the longest common subsequence,
   edit distance, Fibonacci or factorial by itself, lighting the answer's path; a **call tree** grows as calls are made,
   with the call stack beside it and each answer passed back up (remembered calls drawn dashed); **set diagrams** light
-  regions such as A ∩ B; a **map** shows keys and values as pairs are put, looked up and taken out.
+  regions such as A ∩ B; a **map** shows keys and values as pairs are put, looked up and taken out. A **graph** has its
+  nodes laid out evenly (or placed), its edges directed or not, with weights; it can walk itself breadth-first or
+  depth-first, find shortest paths or build a spanning tree, each step with its working, the edge being followed lit,
+  distances updated in place, the queue, stack or list beside it, and the way found drawn thick at the end.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

@@ -88,7 +88,7 @@ public sealed class StructureTableTests
         Assert.Contains("\"fill\" is for tables", One(With(new Structure { Items = { "1" } }, new StructureStep { Fill = new TableFill { Value = "1" } })));
         Assert.Contains("\"lcs\" needs \"texts\"", One(new Structure { Type = StructureKind.Table, Solve = SolveKind.Lcs }));
         Assert.Contains("\"n\" is for \"solve\": \"fibonacci\" or \"factorial\"", One(new Structure { Type = StructureKind.Table, Rows = new() { "a" }, Columns = new() { "b" }, N = 3 }));
-        Assert.Contains("\"solve\" is for tables and call trees", One(new Structure { Items = { "1" }, Solve = SolveKind.Fibonacci, N = 3 }));
+        Assert.Contains("\"solve\" is for tables, call trees and graphs", One(new Structure { Items = { "1" }, Solve = SolveKind.Fibonacci, N = 3 }));
     }
 
     // ------------------------------------------------------------------ call trees

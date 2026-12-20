@@ -247,6 +247,10 @@ public static class VideoAuthoring
                 call "f(2)" and return 1), "sets" (sets [{ name, items }]; steps light "A & B", with | & - ^) and "map"
                 (pairs [{ key, value }]; steps put, get, remove). A table or call tree can solve by itself: solve "lcs" or
                 "edit" with texts ["ABCB", "BDCA"], or "fibonacci" or "factorial" with n (a call tree: memo: true).
+                type "graph": items are the nodes (short names), edges ["A-B 4", "B-C 2"] (directed: true for one way;
+                positions { "A": [0, 0.5] } to place them, else laid out for you). It can solve by itself: solve "bfs",
+                "dfs", "dijkstra" or "prim", with from (and to, for bfs and dijkstra); or take steps visit "B", look "A-B",
+                take "A-B", labels { "B": 4 }, path ["A", "B", "C"], with push/pop or enqueue/dequeue for the list beside it.
               - Smoke on any scene: an overlay { "type": "smoke", "start", "size": 0 to 1, and x, y, width, height to
                 keep it to a part of the frame, toX, toY for the way it drifts }; it rises by default.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn

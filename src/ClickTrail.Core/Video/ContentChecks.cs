@@ -466,13 +466,14 @@ public static partial class ContentChecks
         {
             if (c.Scenes[i].Kind != SceneKind.Structure || c.Scenes[i].Structure is not { } st || Structures.Problems(st, "").Any()) continue;
             string at = $"Scene {i + 1}";
-            if (st.Solve is { } solve && st.Type is StructureKind.Table or StructureKind.Calls)
+            if (st.Solve is { } solve && st.Type is StructureKind.Table or StructureKind.Calls or StructureKind.Graph)
             {
                 var plan = Structures.Plan(st, Array.Empty<TimedWord>(), Array.Empty<double>());
                 double seconds = plan.Moves.Count == 0 ? 0 : plan.Last - plan.Moves[0].Start;
+                string shorter = st.Type == StructureKind.Graph ? "Use fewer nodes and edges" : "Use shorter words or a smaller \"n\"";
                 if (seconds > LongestSort)
                     notes.Add(new(i, "structure", string.Create(CultureInfo.InvariantCulture,
-                        $"{at}: solving \"{solve.ToString().ToLowerInvariant()}\" takes {seconds:0} s ({plan.Moves.Count} steps). Use shorter words or a smaller \"n\", or give \"speed\" a smaller number of seconds.")));
+                        $"{at}: solving \"{solve.ToString().ToLowerInvariant()}\" takes {seconds:0} s ({plan.Moves.Count} steps). {shorter}, or give \"speed\" a smaller number of seconds.")));
             }
             if (st.Sort is { } sort)
             {

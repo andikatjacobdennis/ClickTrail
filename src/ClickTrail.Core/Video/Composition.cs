@@ -1223,10 +1223,10 @@ public sealed class Scene
     public Chart? Chart { get; set; }
     /// <summary>
     /// Structure scenes: an array, stack, queue, linked list, hash table, heap, search tree, table, call tree, set
-    /// diagram or map whose steps come with the sentences: cells compared and swapped, items pushed, popped, put in and
+    /// diagram, map or graph whose steps come with the sentences: cells compared and swapped, items pushed, popped, put in and
     /// taken out, named arrows that slide, keys hashed to their buckets, a heap kept in order, a tree walked and turned,
-    /// a table filled cell by cell, calls made and returned, regions lit; or an array that sorts itself, or a table or
-    /// call tree that solves by itself.
+    /// a table filled cell by cell, calls made and returned, regions lit, a graph walked; or an array that sorts itself,
+    /// or a table, call tree or graph that solves by itself.
     /// </summary>
     public Structure? Structure { get; set; }
     /// <summary>

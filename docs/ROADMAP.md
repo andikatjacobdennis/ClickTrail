@@ -694,10 +694,10 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 ### Graphs and algorithms
 
-401. ⬜ Graph scenes: nodes and edges, directed or not, with weights; laid out evenly for you, or placed
-402. ⬜ Algorithm walk-throughs: the visit order lit step by step (breadth-first, depth-first, shortest path, spanning
+401. ✅ Graph scenes: nodes and edges, directed or not, with weights; laid out evenly for you, or placed
+402. ✅ Algorithm walk-throughs: the visit order lit step by step (breadth-first, depth-first, shortest path, spanning
      tree), with the queue or stack shown beside the graph
-403. ⬜ Distances on the nodes that update as they change, and the path found drawn thick at the end
+403. ✅ Distances on the nodes that update as they change, and the path found drawn thick at the end
 404. ✅ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
 405. ✅ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
 406. ⬜ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth

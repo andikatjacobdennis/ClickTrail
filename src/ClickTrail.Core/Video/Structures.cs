@@ -7,10 +7,13 @@ using System.Text.Json.Serialization;
 namespace ClickTrail.Core.Video;
 
 /// <summary>The data structures a structure scene shows.</summary>
-public enum StructureKind { Array, Stack, Queue, List, Hash, Heap, Tree, Table, Calls, Sets, Map }
+public enum StructureKind { Array, Stack, Queue, List, Hash, Heap, Tree, Table, Calls, Sets, Map, Graph }
 
-/// <summary>Problems a table or a call tree can work out by itself, every step shown.</summary>
-public enum SolveKind { Lcs, Edit, Fibonacci, Factorial }
+/// <summary>
+/// Problems a table or a call tree can work out by itself (lcs, edit, fibonacci, factorial), and walks a graph can make
+/// by itself (breadth-first, depth-first, shortest paths, a spanning tree), every step shown.
+/// </summary>
+public enum SolveKind { Lcs, Edit, Fibonacci, Factorial, Bfs, Dfs, Dijkstra, Prim }
 
 /// <summary>How a hash table settles a collision: a chain of keys in the bucket, or the next free place.</summary>
 public enum ProbeKind { Chain, Linear }
@@ -190,6 +193,17 @@ public sealed class StructureStep
     /// <summary>A map: the value of a key looked up.</summary>
     [JsonConverter(typeof(TextConverter))]
     public string? Get { get; set; }
+    /// <summary>A graph: the node visited (it becomes the one under way, and is drawn as visited).</summary>
+    public string? Visit { get; set; }
+    /// <summary>A graph: an edge looked at ("A-B"), lit for this step.</summary>
+    public string? Look { get; set; }
+    /// <summary>A graph: an edge taken into the tree being built ("A-B"), drawn green from now on.</summary>
+    public string? Take { get; set; }
+    /// <summary>A graph: labels on nodes (a distance, a count); an empty label takes one away.</summary>
+    [JsonConverter(typeof(TextMapConverter))]
+    public Dictionary<string, string>? Labels { get; set; }
+    /// <summary>A graph: a way through it, node by node, drawn thick.</summary>
+    public List<string>? Path { get; set; }
     /// <summary>Words under the structure while this step shows.</summary>
     public string? Note { get; set; }
     /// <summary>The working to show with a step worked out by ClickTrail (a table solved, a call tree run).</summary>
@@ -198,6 +212,12 @@ public sealed class StructureStep
     /// <summary>A call answered from memory.</summary>
     [JsonIgnore]
     internal bool FromMemory { get; set; }
+    /// <summary>A graph that solves by itself: an edge taken out of the tree (a shorter way was found).</summary>
+    [JsonIgnore]
+    internal string? Drop { get; set; }
+    /// <summary>A graph that solves by itself: the list beside it, next out first, each entry with its key and words.</summary>
+    [JsonIgnore]
+    internal List<(string Key, string Text)>? Waiting { get; set; }
 }
 
 /// <summary>A structure scene's structure: what kind, what it starts with, and its steps (or a sort that runs itself).</summary>
@@ -248,11 +268,21 @@ public sealed class Structure
     public List<StructureSet>? Sets { get; set; }
     /// <summary>A map: its keys and values at the start.</summary>
     public List<StructurePair>? Pairs { get; set; }
+    /// <summary>A graph: its edges, "A-B" or "A-B 4" with a weight (its nodes are the items).</summary>
+    public List<GraphEdge>? Edges { get; set; }
+    /// <summary>A graph: each edge goes one way only, from its first node to its second.</summary>
+    public bool Directed { get; set; }
+    /// <summary>A graph: where each node goes, as [x, y] shares of the space (0, 0 is the top left); else laid out for you.</summary>
+    public Dictionary<string, List<double>>? Positions { get; set; }
+    /// <summary>A graph that solves by itself: the node it starts from (else the first).</summary>
+    public string? From { get; set; }
+    /// <summary>A graph solving "bfs" or "dijkstra": the node to find the way to, drawn thick at the end.</summary>
+    public string? To { get; set; }
     public List<StructureStep> Steps { get; set; } = new();
 }
 
 /// <summary>What a step does, as drawn.</summary>
-public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link, Hash, Rotate, Fill, Call, Return }
+public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link, Hash, Rotate, Fill, Call, Return, Visit, Look }
 
 /// <summary>An item and the identity it keeps as it moves, so that it can be followed from one place to another.</summary>
 public sealed record StructureItem(int Id, string Value);
@@ -298,6 +328,16 @@ public sealed record StructureState(
     public int Regions { get; init; }
     /// <summary>A map: each pair's key (its value is the item's value).</summary>
     public IReadOnlyDictionary<int, string> Keys { get; init; } = NoResults;
+    /// <summary>A graph: the edges looked at in this step (by their place in the edges).</summary>
+    public IReadOnlySet<int> Tried { get; init; } = NoneGone;
+    /// <summary>A graph: the edges taken into the tree so far.</summary>
+    public IReadOnlySet<int> Taken { get; init; } = NoneGone;
+    /// <summary>A graph: the edges of the way found, drawn thick.</summary>
+    public IReadOnlySet<int> Route { get; init; } = NoneGone;
+    /// <summary>A graph: each node's label (a distance, a count).</summary>
+    public IReadOnlyDictionary<int, string> Labels { get; init; } = NoResults;
+    /// <summary>A graph: the list beside it (a queue from its front, a stack from its bottom, or next out first).</summary>
+    public IReadOnlyList<StructureItem> Waiting { get; init; } = Array.Empty<StructureItem>();
 
     public int PlaceOf(int id)
     {
@@ -365,6 +405,7 @@ public static partial class Structures
         if (s.Bars && s.Type != StructureKind.Array) problems.Add($"{at}: \"bars\" is for arrays.");
         ShapeProblems(s, at, problems);
         TableProblems(s, at, problems);
+        GraphProblems(s, at, problems);
         if (problems.Count == 0) Expand(s, problems, at);
         return problems;
     }
@@ -375,9 +416,9 @@ public static partial class Structures
         var (first, steps) = Expand(s, null, "");
         var moves = new List<StructureMove>();
         double previous = 0;
-        if (s.Sort is not null || (s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls))
+        if (s.Sort is not null || (s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls or StructureKind.Graph))
         {
-            double each = Math.Clamp(s.Speed ?? (s.Sort is not null ? CompareSeconds : SolveSeconds), 0.2, 3);
+            double each = Math.Clamp(s.Speed ?? (s.Sort is not null ? CompareSeconds : s.Type == StructureKind.Graph ? GraphSeconds : SolveSeconds), 0.2, 3);
             double t = LessonSchedule.Time(s.SortAt ?? s.SolveAt, words) ?? (sentences.Count > 1 ? sentences[1] : 1.0);
             foreach (var step in steps)
                 foreach (var (action, before, after, ids) in step.Moves)
@@ -400,7 +441,7 @@ public static partial class Structures
             at = Math.Max(at, previous);
             foreach (var (action, before, after, ids) in steps[k].Moves)
             {
-                double seconds = s.Type is StructureKind.Hash or StructureKind.Heap or StructureKind.Tree ? Worked(action, s.Speed) : Seconds(action);
+                double seconds = s.Type is StructureKind.Hash or StructureKind.Heap or StructureKind.Tree or StructureKind.Graph ? Worked(action, s.Speed) : Seconds(action);
                 moves.Add(new StructureMove(action, before, after, ids, at, seconds));
                 at += seconds;
             }
@@ -449,6 +490,12 @@ public static partial class Structures
         public HashSet<int> Remembered = new();
         public int Regions;
         public Dictionary<int, string> Keys = new();
+        public HashSet<int> Tried = new(), Taken = new(), Route = new();
+        public Dictionary<int, string> Labels = new();
+        public List<StructureItem> Waiting = new();
+        public Dictionary<string, int> WaitingIds = new(StringComparer.Ordinal);
+        /// <summary>A graph's list beside it: 0 not used yet, 1 a stack, 2 a queue.</summary>
+        public int WaitingKind;
 
         public StructureState Snap() => new(Items.ToList(), new Dictionary<string, int>(Pointers), new HashSet<int>(Done), new HashSet<int>(Lit),
             new Dictionary<int, int>(Next), Head, Comparisons, Swaps, Note)
@@ -456,6 +503,8 @@ public static partial class Structures
             Links = new Dictionary<int, (int, int)>(Links), Buckets = new Dictionary<int, int>(Bucket), Gone = new HashSet<int>(Gone), Detail = Detail, Slot = Slot,
             Callers = new Dictionary<int, int>(Callers), Results = new Dictionary<int, string>(Results), Remembered = new HashSet<int>(Remembered),
             Regions = Regions, Keys = new Dictionary<int, string>(Keys),
+            Tried = new HashSet<int>(Tried), Taken = new HashSet<int>(Taken), Route = new HashSet<int>(Route),
+            Labels = new Dictionary<int, string>(Labels), Waiting = Waiting.ToList(),
         };
 
         /// <summary>A list's nodes from its head, following the arrows.</summary>
@@ -484,7 +533,8 @@ public static partial class Structures
         var first = w.Snap();
         var steps = new List<Expanded>();
         var source = s.Sort is { } sort && s.Type == StructureKind.Array && s.Items.Count >= 2 ? Sorted(s.Items, sort)
-            : s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls ? Solved(s) : s.Steps;
+            : s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls ? Solved(s)
+            : s.Solve is not null && s.Type == StructureKind.Graph ? GraphSolved(s) : s.Steps;
         for (int k = 0; k < source.Count; k++)
         {
             var moves = new List<(StructureAction, StructureState, StructureState, IReadOnlyList<int>)>();
@@ -506,6 +556,15 @@ public static partial class Structures
         w.Note = step.Note;
         w.Detail = step.Detail;
         w.Slot = -1;
+
+        // Graphs have changes of their own.
+        if (s.Type == StructureKind.Graph)
+        {
+            GraphStep(s, w, step, before, moves, Problem);
+            return;
+        }
+        if (step.Visit is not null || step.Look is not null || step.Take is not null || step.Labels is not null || step.Path is not null)
+            Problem("\"visit\", \"look\", \"take\", \"labels\" and \"path\" are for graphs.");
 
         // Tables, call trees, sets and maps have changes of their own.
         if (s.Type is StructureKind.Table or StructureKind.Calls or StructureKind.Sets or StructureKind.Map)

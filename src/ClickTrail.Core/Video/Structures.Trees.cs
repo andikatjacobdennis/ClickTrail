@@ -69,6 +69,7 @@ public static partial class Structures
     private static void Start(Structure s, Work w)
     {
         if (s.Type is StructureKind.Table or StructureKind.Sets or StructureKind.Map) StartOther(s, w);
+        else if (s.Type == StructureKind.Graph) StartGraph(s, w);
         else if (s.Type == StructureKind.Tree)
         {
             var items = w.Items.ToList();

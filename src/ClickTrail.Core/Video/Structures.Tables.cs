@@ -53,9 +53,9 @@ public static partial class Structures
                 StructureKind.Sets => "give \"sets\", each with its name and items.",
                 _ => "give \"pairs\", each with its key and value.",
             });
-        if (s.Solve is { } solve)
+        if (s.Solve is { } solve && s.Type != StructureKind.Graph && !IsGraphSolve(solve))
         {
-            if (!table && !calls) problems.Add($"{at}: \"solve\" is for tables and call trees.");
+            if (!table && !calls) problems.Add($"{at}: \"solve\" is for tables, call trees and graphs.");
             else if (s.Steps.Count > 0) problems.Add($"{at}: a {Kind()} that solves by itself takes no \"steps\".");
             else if (solve is SolveKind.Lcs or SolveKind.Edit)
             {

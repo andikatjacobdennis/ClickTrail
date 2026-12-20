@@ -53,6 +53,7 @@ public sealed partial class CompositionRenderer
             case StructureKind.Calls: DrawCallTree(dc, st, plan, room, move, before, after, p, e, ink); break;
             case StructureKind.Sets: DrawSets(dc, st, plan, room, move, before, after, p, e, ink); break;
             case StructureKind.Map: DrawMap(dc, st, plan, room, move, before, after, p, e, ink); break;
+            case StructureKind.Graph: DrawGraph(dc, st, plan, room, move, before, after, p, e, ink); break;
             default: DrawHashTable(dc, st, plan, room, move, before, after, p, e, ink); break;
         }
         if (after.Note is { Length: > 0 } note)
