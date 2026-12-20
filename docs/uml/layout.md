@@ -14,6 +14,7 @@ The code is in `src/ClickTrail.Core/Video`:
 | 4. Places along the layers | `Diagrams.Layering.cs` (`Positions`, `Zones`, `Balance`) | Network simplex on an auxiliary graph, with ports and reweighted bends |
 | 5. Lines | `Diagrams.Channels.cs` | Ports on each side, straight runs, corners of decisions, tracks in channels |
 | Parts | `Diagrams.Parts.cs` (`InParts`) | Divide and conquer: each part laid out alone, the parts packed in shelves |
+| Graphs without layers | `Structures.Stress.cs`, `Structures.Graphs.cs` (`GraphLayout`) | Stress majorization, then nodes moved to take crossings away |
 
 The framework of stages 1 to 4 is the layered method of Sugiyama, Tagawa and Toda (1981).
 
@@ -274,6 +275,80 @@ At 800 boxes about three quarters of the time left is in stage 4, and stages 1 t
 up goes round the outside only when both its boxes are at an edge of their layers, which is known only after a
 layout.)
 
+## Graphs without layers
+
+The graphs of a data-structure scene (searches, shortest paths, spanning trees) have no direction to lay in layers:
+up to 12 nodes joined by up to 24 edges, drawn as circles and straight lines. They are laid out in three steps.
+
+**1. Least stress** (`Stressed`; Gansner, Koren and North, "Graph drawing by stress majorization", 2004). With d_ij
+the number of edges on the shortest path from i to j, a good drawing puts each pair that far apart. The stress of
+Kamada and Kawai (1989) measures how far it misses:
+
+```
+stress(X) = Σ over pairs i < j of  w_ij (‖X_i − X_j‖ − d_ij)²,   w_ij = d_ij⁻²
+```
+
+Majorization lowers it by moving each node in turn to the point that minimises a bound on the stress that touches the
+present layout:
+
+```
+X_i ← Σ_j w_ij (X_j + d_ij (X_i − X_j) / ‖X_i − X_j‖) / Σ_j w_ij
+```
+
+The stress never rises from one round to the next; the rounds stop when it falls by less than a millionth. Nodes in
+different parts are put one more than the longest path apart, so that the parts sit near each other. Each layout is
+turned so that its long direction is across (by its principal axis), as the frame is wider than high.
+
+**2. Several starts.** Stress has many local minima, so it starts from the nodes round a ring in three orders (as
+written, breadth-first and depth-first from the start of the walk), and from classical scaling (Torgerson, 1952):
+
+```
+B = −½ J D² J,   J = I − 11ᵀ/n,   X = [√λ₁ v₁, √λ₂ v₂]
+```
+
+with D² the squared path lengths and λ, v the two largest eigenvalues of B and their eigenvectors, found by power
+iteration with deflation. Where all the path lengths can be drawn in a plane, as on a path, classical scaling draws
+them exactly. The three spring layouts of the earlier method are kept as starts too.
+
+**3. Nodes moved to take crossings away** (`Untangled`; vertex movement, after Radermacher, Reichard, Rutter and
+Wagner, "Geometric heuristics for rectilinear crossing minimization", 2018). In the space the graph is drawn in,
+1.6 across and 1 high, each node whose edges cross others, pass close to a node, or meet another edge at less than 20°
+tries every point of a 33 × 21 grid. It goes to the point of least energy, if that is less than where it is. The
+energy is in the manner of Davidson and Harel ("Drawing graphs nicely using simulated annealing", 1996):
+
+```
+E(v) = 10 × crossings of its edges
+     + 15 × edges passing within 0.1 of a node (its own edges past other nodes, and other edges past it)
+     +  5 × pairs of edges less than 20° apart, at v or at the other ends of its edges
+     + Σ_j (‖q − X_j‖ − L d_vj)² / (L d_vj)²          its own stress, with L the mean edge length
+```
+
+An edge passing over a node misleads more than a crossing. Two edges at a narrow angle can still be followed to their
+ends. A point closer than 0.2 to another node is not taken, so that the nodes keep their full size. The rounds stop
+when no node moves, or after six. To save time, a point's stress is worked out first, and its crossings are counted
+only until the energy passes the best point found so far; this changes no result.
+
+Each start is scored as it is and after its nodes are moved, by the same costs over the whole drawing less the
+distance between the nearest two nodes, and the cheapest wins. Every step is fixed, with no random numbers, so a graph
+is always drawn the same way.
+
+On 35 graphs of the shapes lessons use (random connected graphs, trees, rings with and without chords, grids, wheels,
+K5, K3,3, a graph in three parts and a weighted lesson graph), measured as drawn (`GraphLayoutTests`):
+
+| Measure | Spring layouts from three starts | This layout |
+|---|---|---|
+| Crossings | 39 | 13 |
+| Edges passing close to a node | 9 | 1 |
+| Pairs of edges at less than 20° | 15 | 3 |
+| Nearest two nodes (mean / least) | 0.395 / 0.180 | 0.419 / 0.235 |
+| K5 and K3,3 (each needs one crossing) | 5 and 3 | 1 and 1 |
+| Time for a graph | about 2 ms | up to 156 ms |
+
+The weight for narrow angles was chosen by measuring. At 20° and the cost of a crossing (10) or more, almost no narrow
+angles were left (2 or 0), but 21 or 23 crossings came back, and K5 had 3 or 5. Counted at 15° instead, 30 or 31
+pairs stayed under 20°. The stress and spring starts alone, without moving nodes, gave 35 crossings: moving nodes does
+most of the work. Before nodes were moved, more random starts (up to 32) took away only one crossing more.
+
 ## Constants
 
 | Name | Value | Meaning |
@@ -319,6 +394,9 @@ The methods are also proved on their own, against brute force (`LayoutMethodTest
   feasible) and from its own answer;
 - the accumulator tree counts the same crossings as comparing every pair of lines;
 - the exact one-sided order has no more crossings than any other order of its layer;
+- for graphs without layers, classical scaling draws a path with every distance exactly its path length, and stress
+  majorization never ends with more stress than it began with, and ends where moving any one node a little gives no
+  less (`GraphLayoutTests`);
 - the search for fewer crossings never returns more than it was given, keeps every box in its layer and the lanes in
   order, finds fewer on some graphs, and gives the same order twice for the same graph (`OrderSearchTests`);
 - parts packed together keep the places along the layers and the layers that each has when laid out alone, every box
@@ -326,8 +404,9 @@ The methods are also proved on their own, against brute force (`LayoutMethodTest
 
 The solver's proofs were checked by putting faults in on purpose: moving the smaller side the wrong way, or a first tree
 the wrong way, makes three of them fail. The search's proof fails when the search keeps every try, shakes boxes across
-lanes, or takes its seed from the clock. Each readability rule is shown to catch a fault put in on purpose
-(`UmlCheckProofTests`).
+lanes, or takes its seed from the clock. The graph proofs fail when classical scaling has the wrong sign, when the
+stress step goes the wrong way, or when no node is moved. Each readability rule is shown to catch a fault put in on
+purpose (`UmlCheckProofTests`).
 
 To write the table and save every drawing as a picture:
 

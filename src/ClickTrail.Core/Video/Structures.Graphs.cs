@@ -524,8 +524,11 @@ public static partial class Structures
     // ------------------------------------------------------------------ layout
 
     /// <summary>
-    /// Where each node goes, as shares of the space from 0 to 1: as placed, or laid out evenly, edges kept apart. Several
-    /// starts are tried, and the one with the fewest crossings wins; the start of a walk is put on the left.
+    /// Where each node goes, as shares of the space from 0 to 1: as placed, or laid out evenly, edges kept apart. Spring
+    /// layouts and layouts of least stress (<see cref="Stressed"/>) are made from several starts; each is tried as it is
+    /// and with nodes moved to take crossings away (<see cref="Untangled"/>). The one drawn at the least cost wins: 10
+    /// for a crossing, 15 for an edge passing close to a node, 5 for two edges at a node less than 20° apart, less the
+    /// distance between the nearest two nodes. The start of a walk is put on the left.
     /// </summary>
     public static IReadOnlyList<(double X, double Y)> GraphLayout(Structure s)
     {
@@ -564,14 +567,26 @@ public static partial class Structures
         }
         var orders = new List<List<int>> { Enumerable.Range(0, n).ToList(), Walk(true), Walk(false) };
 
-        (double X, double Y)[]? best = null;
-        double bestScore = double.MaxValue;
+        // Each order starts a spring layout and, around the same ring, a layout of least stress; classical scaling starts
+        // one more. Each is scored as it will be drawn, stretched to fill the space.
+        var hops = Hops(n, links);
+        var candidates = orders.Select(order => Spring(n, links, order)).ToList();
         foreach (var order in orders)
         {
-            var p = Spring(n, links, order);
-            double score = Crossings(p, links) * 10 + NearMisses(p, links) * 4 - Spread(p);
-            if (score < bestScore - 1e-9) { bestScore = score; best = p; }
+            var ring = new (double X, double Y)[n];
+            for (int j = 0; j < order.Count; j++) ring[order[j]] = (Math.Cos(Math.PI + 2 * Math.PI * j / order.Count), Math.Sin(Math.PI + 2 * Math.PI * j / order.Count));
+            candidates.Add(Upright(Stressed(n, hops, ring)));
         }
+        candidates.Add(Upright(Stressed(n, hops, Classical(n, hops))));
+        (double X, double Y)[]? best = null;
+        double bestScore = double.MaxValue;
+        // Each is scored as drawn, and again after nodes are moved to take crossings away.
+        foreach (var drawn in candidates.Select(Fitted))
+            foreach (var p in new[] { drawn, Fitted(Untangled(drawn, links, hops)) })
+            {
+                double score = Crossings(p, links) * 10 + NearMisses(p, links) * 15 + Narrow(p, links) * NarrowCost - Spread(p);
+                if (score < bestScore - 1e-9) { bestScore = score; best = p; }
+            }
         var at = best!;
         // The start on the left, so that a walk reads from left to right.
         double middle = at.Average(q => q.X);
@@ -651,7 +666,7 @@ public static partial class Structures
                 if (length < 1e-12) continue;
                 double t = Math.Clamp(((p[i].X - p[a].X) * ex + (p[i].Y - p[a].Y) * ey) / length, 0, 1);
                 double dx = p[a].X + t * ex - p[i].X, dy = p[a].Y + t * ey - p[i].Y;
-                if (dx * dx + dy * dy < 0.08 * 0.08) count++;
+                if (dx * dx + dy * dy < Close * Close) count++;
             }
         return count;
     }
