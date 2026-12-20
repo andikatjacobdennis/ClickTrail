@@ -467,19 +467,21 @@ public static partial class DiagramLayout
     /// The same, with what a router needs to draw the lines layer by layer: each box's layer, where each layer runs,
     /// the places a long line passes through the layers between its ends, and the lines that lead back up a long way
     /// (they go round the outside instead, so that they do not push the boxes of the main line apart).
+    /// <paramref name="styles"/> says how lines meet each box (as the router will draw them), so that the places chosen
+    /// let as many lines as can be run straight; spread along each side when not given.
     /// </summary>
     public static LayeredLayout Layered(
         IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
-        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans)
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, IReadOnlyList<PortStyle>? styles = null)
     {
         // A line back up goes round the outside only when both its boxes are at the same edge of their layers; the
         // others pass through the layers like any long line.
         var kept = new HashSet<(int, int)>();
         for (int attempt = 0; ; attempt++)
         {
-            var laid = LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, kept);
+            var laid = LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, kept, styles);
             var inside = laid.Loops.Where(l => OutsideSide(laid, sizes, across, l) == 0).ToList();
-            if (inside.Count == 0 || attempt >= 3) return inside.Count == 0 ? laid : LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, null);
+            if (inside.Count == 0 || attempt >= 3) return inside.Count == 0 ? laid : LayeredOnce(sizes, links, across, layerGap, gap, lanes, laneSpans, null, styles);
             foreach (var l in inside) kept.Add(l);
         }
     }
@@ -512,7 +514,7 @@ public static partial class DiagramLayout
 
     private static LayeredLayout LayeredOnce(
         IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
-        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, HashSet<(int, int)>? kept)
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans, HashSet<(int, int)>? kept, IReadOnlyList<PortStyle>? styles)
     {
         int n = sizes.Count;
         if (n == 0) return new LayeredLayout(new(), 0, 0, new(), Array.Empty<int>(), Array.Empty<(double, double)>(),
@@ -549,30 +551,8 @@ public static partial class DiagramLayout
             weightOf[key] = weightOf.GetValueOrDefault(key) + 1;
         }
 
-        // Layers: each box one below the lowest box that leads to it.
-        var preds = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
-        var succs = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
-        foreach (var (u, v) in dag) { succs[u].Add(v); preds[v].Add(u); }
-        var rank = new int[n];
-        var order = new List<int>();
-        var waiting = Enumerable.Range(0, n).Select(i => preds[i].Count).ToArray();
-        var ready = new Queue<int>(Enumerable.Range(0, n).Where(i => waiting[i] == 0));
-        while (ready.Count > 0)
-        {
-            int u = ready.Dequeue();
-            order.Add(u);
-            foreach (int v in succs[u])
-            {
-                rank[v] = Math.Max(rank[v], rank[u] + 1);
-                if (--waiting[v] == 0) ready.Enqueue(v);
-            }
-        }
-        // A box that only leads to others sits just above the highest of them, not at the top.
-        for (int k = order.Count - 1; k >= 0; k--)
-        {
-            int u = order[k];
-            if (preds[u].Count == 0 && succs[u].Count > 0) rank[u] = succs[u].Min(v => rank[v]) - 1;
-        }
+        // Layers: as short as the lines can be in total, each line at least one layer long (Ranks).
+        var rank = Ranks(n, dag, weightOf);
 
         // Long links pass through a point in each layer they cross, so that the order keeps room for them.
         var layerOf = new List<int>(rank);
@@ -590,6 +570,8 @@ public static partial class DiagramLayout
         }
         var chains = new Dictionary<(int Upper, int Lower), List<int>>();
         var loops = new List<(int Upper, int Lower)>();
+        // The pieces of lines drawn back up the layers (every link between the two boxes leads up).
+        var turned = new HashSet<(int, int)>();
         foreach (var (u, v) in dag)
         {
             // A line turned round to break a loop, leading back up more than one layer, goes round the outside: it
@@ -600,15 +582,18 @@ public static partial class DiagramLayout
                 continue;
             }
             int last = u, weight = Math.Max(1, weightOf.GetValueOrDefault((u, v)));
+            bool backUp = back.Contains((v, u)) && !pairs.Contains((u, v));
             var chain = new List<int>();
             for (int r = rank[u] + 1; r < rank[v]; r++)
             {
                 int d = Add(r, laneOf[u]);
                 for (int w = 0; w < weight; w++) { down[last].Add(d); up[d].Add(last); }
+                if (backUp) turned.Add((last, d));
                 last = d;
                 chain.Add(d);
             }
             for (int w = 0; w < weight; w++) { down[last].Add(v); up[v].Add(last); }
+            if (backUp) turned.Add((last, v));
             chains[(u, v)] = chain;
         }
         int total = layerOf.Count, layerCount = layerOf.Max() + 1;
@@ -627,183 +612,13 @@ public static partial class DiagramLayout
         // In lanes: each layer in lane order, keeping the order met within a lane.
         for (int l = 0; l < layerCount; l++) layers[l] = layers[l].OrderBy(v => laneOf[v]).ToList();
 
-        // Fewer crossings: each box moved to the average place of its links in the layer before, down and up in turn.
-        int Crossings(List<List<int>> ls)
-        {
-            int count = 0;
-            for (int l = 0; l + 1 < ls.Count; l++)
-            {
-                var at = new Dictionary<int, int>();
-                for (int k = 0; k < ls[l + 1].Count; k++) at[ls[l + 1][k]] = k;
-                var es = new List<(int A, int B)>();
-                for (int k = 0; k < ls[l].Count; k++) foreach (int v in down[ls[l][k]]) if (at.TryGetValue(v, out int b)) es.Add((k, b));
-                for (int x = 0; x < es.Count; x++)
-                    for (int y = x + 1; y < es.Count; y++)
-                        if ((es[x].A - es[y].A) * (es[x].B - es[y].B) < 0) count++;
-            }
-            return count;
-        }
-        var best = layers.Select(l => l.ToList()).ToList();
-        int fewest = Crossings(layers);
-        for (int sweep = 0; sweep < 16 && fewest > 0; sweep++)
-        {
-            bool goingDown = sweep % 2 == 0;
-            for (int step = 1; step < layerCount; step++)
-            {
-                int l = goingDown ? step : layerCount - 1 - step;
-                var near = layers[goingDown ? l - 1 : l + 1];
-                var place = new Dictionary<int, int>();
-                for (int k = 0; k < near.Count; k++) place[near[k]] = k;
-                var current = layers[l];
-                var keyed = current.Select((v, k) =>
-                {
-                    var linked = (goingDown ? up[v] : down[v]).Where(place.ContainsKey).ToList();
-                    return (v, key: linked.Count == 0 ? k : linked.Average(x => (double)place[x]), k);
-                }).OrderBy(x => laneOf[x.v]).ThenBy(x => x.key).ThenBy(x => x.k).Select(x => x.v).ToList();
-                layers[l] = keyed;
-            }
-            int c = Crossings(layers);
-            if (c < fewest)
-            {
-                fewest = c;
-                best = layers.Select(x => x.ToList()).ToList();
-            }
-        }
-        layers = best;
-        // Then two neighbours in a layer swapped wherever that alone takes a crossing away.
-        for (int round = 0; round < 12 && fewest > 0; round++)
-        {
-            bool better = false;
-            foreach (var l in layers)
-                for (int k = 0; k + 1 < l.Count; k++)
-                {
-                    if (laneOf[l[k]] != laneOf[l[k + 1]]) continue;
-                    (l[k], l[k + 1]) = (l[k + 1], l[k]);
-                    int c = Crossings(layers);
-                    if (c < fewest) { fewest = c; better = true; }
-                    else (l[k], l[k + 1]) = (l[k + 1], l[k]);
-                }
-            if (!better) break;
-        }
+        // Fewer crossings: median sweeps, exact small layers and exchanges, the order with fewest crossings kept (Order).
+        layers = Order(layers, up, down, laneOf);
 
-        // Places along each layer: packed in order, then each box pulled towards its links, keeping the order and gaps.
-        var pos = new double[total];
+        // Places along each layer: as straight as the lines can be, long ones most of all (Positions).
         double Separation(int a, int b) => (span[a] + span[b]) / 2 + (a < n && b < n ? gap : a < n || b < n ? gap * 0.5 : gap * 0.35);
-        // Each lane on its own: its boxes pulled only towards boxes in the same lane.
-        for (int lane = 0; lane < laneCount; lane++)
-        {
-        int thisLane = lane;
-        var rows = layers.Select(l => l.Where(v => laneOf[v] == thisLane).ToList()).ToList();
-        foreach (var l in rows)
-        {
-            double x = 0;
-            for (int k = 0; k < l.Count; k++)
-            {
-                if (k > 0) x += Separation(l[k - 1], l[k]);
-                pos[l[k]] = x;
-            }
-            double mid = x / 2;
-            foreach (int v in l) pos[v] -= mid;
-        }
-        // The last round goes down, so that a box with one link above sits straight under it.
-        for (int round = 0; round < 9; round++)
-        {
-            bool goingDown = round % 2 == 0, both = round == 8;
-            for (int step = 0; step < layerCount; step++)
-            {
-                int l = goingDown ? step : layerCount - 1 - step;
-                var row = rows[l];
-                var wanted = new double[row.Count];
-                var weight = new double[row.Count];
-                for (int k = 0; k < row.Count; k++)
-                {
-                    int v = row[k];
-                    var linked = (both ? up[v].Concat(down[v]) : goingDown ? up[v] : down[v]).Where(x => laneOf[x] == thisLane).ToList();
-                    wanted[k] = linked.Count == 0 ? pos[v] : linked.Average(x => pos[x]);
-                    weight[k] = v < n ? 1 : 2;
-                }
-                var offsets = new double[row.Count];
-                for (int k = 1; k < row.Count; k++) offsets[k] = offsets[k - 1] + Separation(row[k - 1], row[k]);
-                var fit = Increasing(wanted.Select((w, k) => w - offsets[k]).ToArray(), weight);
-                for (int k = 0; k < row.Count; k++) pos[row[k]] = fit[k] + offsets[k];
-            }
-        }
-
-        // Then straight where there is room, as people draw: a long line runs straight down through the layers it
-        // crosses, and a box with one link stronger than its others sits square to the box at its other end.
-        var rowOf = new Dictionary<int, (List<int> Row, int At)>();
-        foreach (var row in rows) for (int k = 0; k < row.Count; k++) rowOf[row[k]] = (row, k);
-        bool Room(int v, double p)
-        {
-            var (row, k) = rowOf[v];
-            return (k == 0 || pos[row[k - 1]] + Separation(row[k - 1], v) <= p + 1e-6)
-                && (k == row.Count - 1 || pos[row[k + 1]] - Separation(v, row[k + 1]) >= p - 1e-6);
-        }
-        foreach (var chain in chains.Values.Where(c => c.Count > 0 && c.All(d => laneOf[d] == thisLane)).OrderByDescending(c => c.Count))
-        {
-            int upper = up[chain[0]][0], lower = down[chain[^1]][0];
-            var tries = new List<double>();
-            if (laneOf[upper] == thisLane) tries.Add(pos[upper]);
-            if (laneOf[lower] == thisLane) tries.Add(pos[lower]);
-            tries.Add(chain.Average(d => pos[d]));
-            foreach (double p in tries)
-                if (chain.All(d => Room(d, p))) { foreach (int d in chain) pos[d] = p; break; }
-        }
-        var square = new HashSet<int>();
-        var strongest = new Dictionary<int, int>();
-        for (int v = 0; v < n; v++)
-        {
-            if (laneOf[v] != thisLane) continue;
-            var counts = up[v].Concat(down[v]).Where(x => laneOf[x] == thisLane).GroupBy(x => x).Select(g => (Other: g.Key, Count: g.Count()))
-                .OrderByDescending(x => x.Count).ToList();
-            if (counts.Count > 0 && (counts.Count == 1 || counts[0].Count > counts[1].Count)) strongest[v] = counts[0].Other;
-        }
-        foreach (var (v, other) in strongest.OrderByDescending(x => up[x.Key].Concat(down[x.Key]).Count(o => o == x.Value)).ThenBy(x => x.Key))
-        {
-            if (Math.Abs(pos[v] - pos[other]) < 1e-6) { square.Add(v); square.Add(other); continue; }
-            // Only the box whose strongest link this is moves: a box linked to many stays where they balance it.
-            if (!square.Contains(v) && Room(v, pos[other])) pos[v] = pos[other];
-            else continue;
-            square.Add(v);
-            square.Add(other);
-        }
-        // A box with a single link to the layer above sits straight under the box (or line) it comes from; then one with
-        // a single link to the layer below straight over it; where there is room, and never to suit a fork or a join
-        // bar, whose lines spread along it.
-        bool BarLike(int x) => x < n && (across ? sizes[x].H > 6 * sizes[x].W : sizes[x].W > 6 * sizes[x].H);
-        foreach (bool fromAbove in new[] { true, false })
-            foreach (var row in fromAbove ? rows : Enumerable.Reverse(rows))
-                foreach (int v in row)
-                {
-                    if (v >= n || laneOf[v] != thisLane || square.Contains(v)) continue;
-                    var near = (fromAbove ? up[v] : down[v]).Distinct().ToList();
-                    if (near.Count != 1 || laneOf[near[0]] != thisLane || BarLike(near[0])) continue;
-                    double p = pos[near[0]];
-                    if (Math.Abs(pos[v] - p) > 1e-6 && Room(v, p))
-                    {
-                        pos[v] = p;
-                        square.Add(v);
-                    }
-                }
-        }
-
-        // The lanes side by side, each as wide as its boxes need (or its name asks), its boxes in its middle.
-        var laneBounds = new List<(double From, double To)>();
-        if (lanes is not null)
-        {
-            double at = 0;
-            for (int lane = 0; lane < laneCount; lane++)
-            {
-                var members = Enumerable.Range(0, total).Where(v => laneOf[v] == lane).ToList();
-                double lo = members.Count > 0 ? members.Min(v => pos[v] - span[v] / 2) : 0;
-                double hi = members.Count > 0 ? members.Max(v => pos[v] + span[v] / 2) : 0;
-                double width = Math.Max(hi - lo + gap, laneSpans is not null && lane < laneSpans.Count ? laneSpans[lane] : 0);
-                double shift = at + (width - (hi - lo)) / 2 - lo;
-                foreach (int v in members) pos[v] += shift;
-                laneBounds.Add((at, at + width));
-                at += width;
-            }
-        }
+        var (pos, laneBounds) = Positions(layers, n, up, down, laneOf, laneCount, Separation, span, gap, lanes is not null, laneSpans,
+            v => styles is not null && v < styles.Count ? styles[v] : PortStyle.Spread, turned);
 
         // Layer by layer: each as thick as its thickest box.
         var layerThick = layers.Select(l => l.Select(v => thick[v]).DefaultIfEmpty(0).Max()).ToList();

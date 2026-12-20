@@ -772,6 +772,15 @@ public sealed partial class CompositionRenderer
     }
 
     /// <summary>How big the words on the arrows are: larger in state machines, flows and use cases, whose labels are short.</summary>
+    /// <summary>How lines meet a box of this kind: at the middle of a dot or a ball, by the corners of a decision, anywhere along a bar, else spread along the side.</summary>
+    private static PortStyle PortStyleOf(NodeKind kind) => kind switch
+    {
+        NodeKind.Start or NodeKind.End or NodeKind.Provided => PortStyle.Centre,
+        NodeKind.Bar => PortStyle.Bar,
+        NodeKind.Decision => PortStyle.Corners,
+        _ => PortStyle.Spread,
+    };
+
     private static double LabelSize(Scene s) => s.Diagram?.Type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase ? 26 : 20;
 
     /// <summary>
@@ -821,7 +830,7 @@ public sealed partial class CompositionRenderer
             var names = laneNames.Select(l => Text(l, 26 * U, CardText, Bold, _width * 0.25, 2)).ToList();
             laneHeader = across ? names.Max(t => t.Width) + 40 * U : names.Max(t => t.Height) + 28 * U;
             var spans = names.Select(t => across ? t.Height + 40 * U : t.Width + 50 * U).ToList();
-            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, lane, spans);
+            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, lane, spans, nodes.Select(n => PortStyleOf(n.Kind)).ToList());
             (centres, width, height) = (laid.Centres, laid.Width, laid.Height);
             var bounds = laid.Lanes;
             // Room for the names before the first layer, and a margin after the last.
@@ -838,7 +847,7 @@ public sealed partial class CompositionRenderer
                 ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U));
         else
         {
-            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, null, null);
+            laid = DiagramLayout.Layered(sizes, links, across, layerGap, 70 * U, null, null, nodes.Select(n => PortStyleOf(n.Kind)).ToList());
             (centres, width, height) = (laid.Centres, laid.Width, laid.Height);
         }
         // Room for labels round the edge; a small diagram grows a little, a big one shrinks to fit.
@@ -903,13 +912,7 @@ public sealed partial class CompositionRenderer
         var channelled = new Dictionary<int, List<Point>>();
         if (!usecase)
         {
-            var styles = nodes.Select(n => n.Kind switch
-            {
-                NodeKind.Start or NodeKind.End or NodeKind.Provided => PortStyle.Centre,
-                NodeKind.Bar => PortStyle.Bar,
-                NodeKind.Decision => PortStyle.Corners,
-                _ => PortStyle.Spread,
-            }).ToList();
+            var styles = nodes.Select(n => PortStyleOf(n.Kind)).ToList();
             var sharing = new Dictionary<string, int>(StringComparer.Ordinal);
             var lines = order.Select(k =>
             {

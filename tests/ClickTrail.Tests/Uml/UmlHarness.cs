@@ -66,7 +66,7 @@ internal static class UmlHarness
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
-        if (failed is not null) throw failed;
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
         return result!;
     }
 }

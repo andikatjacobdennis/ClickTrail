@@ -9,6 +9,7 @@ each rule is tested.
 | [notation.md](notation.md) | The notation reference sheet: every box, line and mark ClickTrail draws, the clause it comes from, and the project's own styling choices. |
 | [matrix.md](matrix.md) | The clause-to-test matrix: each rule, where it is drawn, the fixture that shows it, the fault test that proves the check works, and its status. |
 | [tasks.md](tasks.md) | The 100 benchmark tasks (14 diagram kinds plus cross-family tasks) and where each one stands. |
+| [layout.md](layout.md) | How the layout engine places boxes and runs lines: each stage's formula, the paper it comes from, the constants, and the measured results. |
 | [fixtures/](fixtures) | One video composition per kind of diagram. Each one renders like any other composition. |
 
 ## The standard
@@ -51,8 +52,8 @@ choice and says so in [notation.md](notation.md). It does not claim any of those
    hollow, a dashed line broken again and again, a solid one not.
 4. **The checks are checked.** `UmlCheckProofTests` breaks a correct drawing on purpose (turns a triangle round,
    fills a hollow diamond, swaps two multiplicities, moves a guard to its sibling branch or to the head of its own
-   line, takes away a dash, leaves out an arrowhead, pulls a line off its box) and confirms each fault is caught for
-   the reason it was put in.
+   line, takes away a dash, leaves out an arrowhead, pulls a line off its box, draws a line on top of another, puts a
+   small step in a line) and confirms each fault is caught for the reason it was put in.
 5. **Every fixture, every scene.** `UmlFixtureTests` draws every scene of every fixture through the same composition
    and renderer a video uses, and runs all the rules and pixel checks on it. It also draws an order composed of order
    lines in all four layout directions and checks the diamond stays at the order, pointing into it, with "1" and

@@ -34,6 +34,7 @@ public sealed class ChannelRouter
     private readonly IReadOnlyList<DiagramBox> _boxes;
     private readonly IReadOnlyList<int> _layer;
     private readonly IReadOnlyList<PortStyle> _style;
+    private PortStyle StyleOf(int box) => box < _style.Count ? _style[box] : PortStyle.Spread;
     private readonly bool _across;
     private readonly double _spacing, _endRoom, _portGap;
 
@@ -238,11 +239,13 @@ public sealed class ChannelRouter
             }
             if (common0 > common1 + 1e-6) continue;
             // Within that stretch: where both boxes can take the line straight, if they overlap along the layers; else
-            // nearest to where the line passed.
+            // nearest to where the line passed. Not for a decision, which may take the line by a corner: there it must
+            // pass beyond the corner, where the layout put it.
             var sorted = w.Passes.OrderBy(x => x).ToList();
             double target = sorted[sorted.Count / 2];
             double both0 = Math.Max(ALo(w.Upper), ALo(w.Lower)), both1 = Math.Min(AHi(w.Upper), AHi(w.Lower));
-            if (both0 <= both1) target = Math.Clamp(target, both0 + _spacing / 2, Math.Max(both0 + _spacing / 2, both1 - _spacing / 2));
+            bool decision = StyleOf(w.Upper) == PortStyle.Corners || StyleOf(w.Lower) == PortStyle.Corners;
+            if (both0 <= both1 && !decision) target = Math.Clamp(target, both0 + _spacing / 2, Math.Max(both0 + _spacing / 2, both1 - _spacing / 2));
             double at = Math.Clamp(target, common0, common1);
             w.Passes = w.Passes.Select(_ => at).ToList();
         }
@@ -335,9 +338,33 @@ public sealed class ChannelRouter
                 if (Enumerable.Range(_layer[w.Upper] + 1, w.Passes.Count).All(Room)) w.Passes = w.Passes.Select(_ => x).ToList();
             }
 
-        // Each place on a side slides to sit straight across from the other end of its line, when that is on the side;
-        // the others keep their even spread. The order and the room between them are kept (least squares, the straight
-        // ones weighted most), and the sides are visited in turn a few times so that the two ends of a line meet.
+        // Where each place may slide: the k-th of n places on a side from the side's start plus k times the room kept
+        // between places, to its end less n - 1 - k times it; a place at the middle of a box, or a point a long line passes
+        // through, stays where it is; a place on a bar may go anywhere along it.
+        var slide = new Dictionary<Port, (double Lo, double Hi)>();
+        foreach (var (lo, hi, outerLo, outerHi, places) in spread)
+        {
+            int count = places.Count;
+            double room = count > 1 ? Math.Min(_portGap, (hi - lo) / (count - 1)) : 0;
+            for (int k = 0; k < count; k++)
+                slide[places[k].Port] = (outerLo + k * room, Math.Max(outerLo + k * room, outerHi - (count - 1 - k) * room));
+        }
+        (double Lo, double Hi) SlideOf(End e)
+        {
+            if (e.Wire.Passes.Count > 0)
+            {
+                double x = e.Side > 0 ? e.Wire.Passes[0] : e.Wire.Passes[^1];
+                return (x, x);
+            }
+            var port = (e.Side > 0 ? e.Wire.Bottom : e.Wire.Top).Port;
+            if (slide.TryGetValue(port, out var range)) return port.Shared ? (port.X, port.X) : range;
+            return port.Lo < port.Hi && !port.Shared && StyleOf(e.Side > 0 ? e.Wire.Lower : e.Wire.Upper) == PortStyle.Bar ? (port.Lo, port.Hi) : (port.X, port.X);
+        }
+
+        // Each place on a side slides to sit straight across from the other end of its line, when the two can face each
+        // other: both to the middle of the stretch where their slides overlap. The others keep their even spread. The
+        // order and the room between them are kept (least squares, the straight ones weighted most), and the sides are
+        // visited in turn a few times so that the two ends of a line meet.
         for (int round = 0; round < 3; round++)
             foreach (var (lo, hi, outerLo, outerHi, places) in spread)
             {
@@ -348,11 +375,20 @@ public sealed class ChannelRouter
                 for (int k = 0; k < count; k++)
                 {
                     var (port, ends, even) = places[k];
-                    double other = ends.Count == 1 ? Next(ends[0]) : double.NaN;
-                    // Straight across when the other end is on the side, even near a corner: better than a small jog.
-                    bool level = !double.IsNaN(other) && other >= outerLo - 1e-6 && other <= outerHi + 1e-6;
+                    double other = double.NaN;
+                    if (ends.Count == 1)
+                    {
+                        var (myLo, myHi) = slide[port];
+                        var (theirLo, theirHi) = SlideOf(ends[0]);
+                        double from = Math.Max(myLo, theirLo), to = Math.Min(myHi, theirHi);
+                        // Straight across when the two can face each other, even near a corner: better than a small jog.
+                        if (from <= to + 1e-6) other = (from + to) / 2;
+                    }
+                    bool level = !double.IsNaN(other);
                     wanted[k] = (level ? other : even) - k * room;
-                    weight[k] = level ? 10 : 1;
+                    // A place that can face its other end gets its way over any number that only keep an even spread
+                    // (pooled with one, it would stop a pixel or two short, and the line would show a slip).
+                    weight[k] = level ? 1_000_000 : 1;
                 }
                 var fit = DiagramLayout.Increasing(wanted, weight);
                 for (int k = 0; k < count; k++)
@@ -385,6 +421,38 @@ public sealed class ChannelRouter
             }
             else if (a.Free) Snap(a, b.X);
             else if (b.Free) Snap(b, a.X);
+        }
+
+        // A jog smaller than half the room kept between places reads as a slip of the pen, not a step: one end moves to
+        // meet the other, where that keeps it on its side, clear of the corners, on the same side of every other place
+        // and at least half a spacing from it.
+        var sideOf = new Dictionary<Port, (double Lo, double Hi, List<Port> Ports)>();
+        foreach (var (_, _, outerLo, outerHi, places) in spread)
+        {
+            var ports = places.Select(p => p.Port).ToList();
+            foreach (var p in ports) sideOf[p] = (outerLo, outerHi, ports);
+        }
+        bool Meet(Port p, double x)
+        {
+            if (p.Shared || !sideOf.TryGetValue(p, out var side) || x < side.Lo - 1e-6 || x > side.Hi + 1e-6) return false;
+            foreach (var q in side.Ports)
+                if (q != p && (Math.Sign(q.X - p.X) != Math.Sign(q.X - x) || Math.Abs(q.X - x) < _spacing / 2)) return false;
+            p.X = x;
+            return true;
+        }
+        bool Small(double a, double b) => Math.Abs(a - b) > 1e-6 && Math.Abs(a - b) < _portGap / 2;
+        foreach (var w in wires.OrderBy(w => w.Line))
+        {
+            var (a, b) = (w.Top.Port, w.Bottom.Port);
+            if (w.Passes.Count > 0)
+            {
+                // A long line's ends move to where it passes the layers next to them.
+                if (Small(a.X, w.Passes[0])) Meet(a, w.Passes[0]);
+                if (Small(b.X, w.Passes[^1])) Meet(b, w.Passes[^1]);
+                continue;
+            }
+            if (!Small(a.X, b.X)) continue;
+            if (!Meet(b, a.X)) Meet(a, b.X);
         }
 
         // Between each two layers: the parts of the lines that step across, each on a track of its own.
@@ -527,8 +595,9 @@ public sealed class ChannelRouter
 
     /// <summary>
     /// Tracks for the parts of lines between two layers. Parts that share a place on a box share a track (a trunk). Where
-    /// two parts overlap along the layers, the one whose lines would cross the other's fewer times goes above it; then
-    /// each part takes the first track below every overlapping part above it, and the tracks are spread across the gap.
+    /// two parts overlap along the layers, the one that comes down where the other goes on down goes above it, else the
+    /// one whose lines would cross the other's fewer times; then each part takes the first track below every
+    /// overlapping part above it, and the tracks are spread across the gap.
     /// </summary>
     private void Tracks(List<Piece> pieces, double top, double bottom)
     {
@@ -555,8 +624,12 @@ public sealed class ChannelRouter
         if (k == 0) return;
         bool Inside(double x, int i) => x > parts[i].Lo + 0.01 && x < parts[i].Hi - 0.01;
         bool Overlap(int i, int j) => parts[i].Lo < parts[j].Hi + _spacing / 2 && parts[j].Lo < parts[i].Hi + _spacing / 2;
-        // How many times lines cross if i is above j.
-        int Cost(int i, int j) => parts[j].Ups.Count(x => Inside(x, i)) + parts[i].Lows.Count(x => Inside(x, j));
+        // How many times lines cross if i is above j; and, counted far above any crossing, how many times i would go down
+        // where j comes down from above, so that the two would run on top of each other between their tracks (the
+        // vertical constraints of channel routing: a line down from above at an x takes its track above one that goes
+        // on down at that x).
+        int Cost(int i, int j) => parts[j].Ups.Count(x => Inside(x, i)) + parts[i].Lows.Count(x => Inside(x, j))
+            + 100 * parts[i].Lows.Count(x => parts[j].Ups.Any(y => Math.Abs(x - y) < _spacing / 2));
         var left = new List<int>(Enumerable.Range(0, k));
         var order = new List<int>();
         while (left.Count > 0)

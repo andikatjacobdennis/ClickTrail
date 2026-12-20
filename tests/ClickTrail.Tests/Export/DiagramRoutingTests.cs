@@ -107,10 +107,14 @@ public sealed class DiagramRoutingTests
     public void A_box_with_two_lines_to_one_other_sits_straight_with_it()
     {
         var size = (W: 100.0, H: 50.0);
-        // A start above Idle; Idle to Playing both ways (two lines) and to an end beside Playing.
+        // A start above Idle; Idle to Playing both ways (two lines) and to an end beside Playing: Idle sits where every
+        // one of its lines runs straight, the two to Playing included.
         var laid = DiagramLayout.Layered(Enumerable.Repeat(size, 4).ToList(), new[] { (0, 1), (1, 2), (2, 1), (1, 3) }, false, 80, 40, null, null);
-        Assert.Equal(laid.Centres[1].X, laid.Centres[2].X, 6);
-        Assert.Equal(laid.Centres[0].X, laid.Centres[1].X, 6);
+        var boxes = laid.Centres.Select(c => new DiagramBox(c.X - 50, c.Y - 25, 100, 50)).ToList();
+        var routes = new ChannelRouter(boxes, laid.LayerOf, Spread(4), false, Spacing, EndRoom)
+            .Route(new List<ChannelLine> { new(0, 1), new(1, 2), new(2, 1), new(1, 3) }, laid.Passes);
+        Assert.All(routes.Values, r => Assert.Equal(2, r.Count));
+        Assert.True(Math.Abs(laid.Centres[1].X - laid.Centres[2].X) < Math.Abs(laid.Centres[1].X - laid.Centres[3].X), "nearer Playing (two lines) than the end (one)");
         // A long line runs straight down through the layer it passes.
         var skip = DiagramLayout.Layered(Enumerable.Repeat(size, 5).ToList(), new[] { (0, 1), (0, 2), (1, 3), (2, 3), (0, 3) }, false, 80, 40, null, null);
         Assert.Single(skip.Passes[(0, 3)]);

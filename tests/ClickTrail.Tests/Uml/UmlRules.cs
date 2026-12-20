@@ -17,13 +17,20 @@ namespace ClickTrail.Tests.Uml;
 /// <item>guard-branch: a guard lies nearest its own branch (15.2.4);</item>
 /// <item>guard-tail: in an activity, a guard lies near the tail of its line, in the half by the decision (15.2.4);</item>
 /// <item>label-overlap, label-on-box, label-on-line: words never lie over each other, over a box, or (multiplicities) over a line;</item>
-/// <item>line-through-box: no line passes through a box that is not one of its ends.</item>
+/// <item>line-through-box: no line passes through a box that is not one of its ends;</item>
+/// <item>line-along: no two lines run along each other the opposite ways, or at all unless they share a box at the same
+/// end (a trunk into or out of one box is drawn once for all its lines);</item>
+/// <item>line-step: no line steps aside by less than <see cref="MinStep"/> and goes on the same way, which reads as a slip
+/// of the pen, not a planned bend.</item>
 /// </list>
 /// </summary>
 internal static class UmlRules
 {
     /// <summary>How far (in frame pixels) a point may be from where the rule puts it.</summary>
     public const double Slack = 4;
+
+    /// <summary>The smallest step aside a line may take between two runs the same way, in frame pixels.</summary>
+    public const double MinStep = 8;
 
     public static List<string> Check(DrawnDiagram d) => Check(d.Nodes, d.Edges, d.Record, d.Type == DiagramType.Flow);
 
@@ -111,7 +118,41 @@ internal static class UmlRules
                 if (s.Id == l.From || s.Id == l.To) continue;
                 if (Segments(l).Any(seg => Through(s, seg))) problems.Add($"line-through-box: line {l.Edge} ({l.From} to {l.To}) passes through {s.Id}");
             }
+        var simple = r.Lines.Select(l => UmlQuality.Simplified(l.Points)).ToList();
+        for (int i = 0; i < r.Lines.Count; i++)
+            for (int j = i + 1; j < r.Lines.Count; j++)
+            {
+                var (a, b) = (r.Lines[i], r.Lines[j]);
+                bool trunk = a.From == b.From || a.To == b.To;
+                var along = simple[i].Zip(simple[i].Skip(1))
+                    .SelectMany(s => simple[j].Zip(simple[j].Skip(1)).Select(t => Shared(s, t)))
+                    .Where(x => x.Length > Slack).ToList();
+                if (along.Any(x => !x.SameWay)) problems.Add($"line-along: lines {a.Edge} ({a.From} to {a.To}) and {b.Edge} ({b.From} to {b.To}) run along each other the opposite ways");
+                else if (along.Count > 0 && !trunk) problems.Add($"line-along: lines {a.Edge} ({a.From} to {a.To}) and {b.Edge} ({b.From} to {b.To}) run on top of each other");
+            }
+        for (int i = 0; i < r.Lines.Count; i++)
+        {
+            var p = simple[i];
+            for (int k = 1; k + 2 < p.Count; k++)
+            {
+                (double X, double Y) before = (p[k].X - p[k - 1].X, p[k].Y - p[k - 1].Y), after = (p[k + 2].X - p[k + 1].X, p[k + 2].Y - p[k + 1].Y);
+                double step = Distance(p[k], p[k + 1]), turn = before.X * after.Y - before.Y * after.X;
+                bool onward = before.X * after.X + before.Y * after.Y > 0 && Math.Abs(turn) <= 1e-3 * Distance(default, before) * Distance(default, after);
+                if (onward && step < MinStep) problems.Add($"line-step: line {r.Lines[i].Edge} ({r.Lines[i].From} to {r.Lines[i].To}) steps aside {step:0.0} and goes on");
+            }
+        }
         return problems;
+    }
+
+    /// <summary>How long a stretch two straight pieces share when they lie on one line across or down the frame, and whether they go the same way along it.</summary>
+    private static (double Length, bool SameWay) Shared(((double X, double Y) A, (double X, double Y) B) s, ((double X, double Y) A, (double X, double Y) B) t)
+    {
+        bool down = Math.Abs(s.A.X - s.B.X) < 0.5 && Math.Abs(t.A.X - t.B.X) < 0.5 && Math.Abs(s.A.X - t.A.X) < 1;
+        bool across = Math.Abs(s.A.Y - s.B.Y) < 0.5 && Math.Abs(t.A.Y - t.B.Y) < 0.5 && Math.Abs(s.A.Y - t.A.Y) < 1;
+        if (!down && !across) return (0, true);
+        double s0 = down ? s.A.Y : s.A.X, s1 = down ? s.B.Y : s.B.X, t0 = down ? t.A.Y : t.A.X, t1 = down ? t.B.Y : t.B.X;
+        double length = Math.Min(Math.Max(s0, s1), Math.Max(t0, t1)) - Math.Max(Math.Min(s0, s1), Math.Min(t0, t1));
+        return (length, Math.Sign(s1 - s0) == Math.Sign(t1 - t0));
     }
 
     // ------------------------------------------------------------------ geometry

@@ -81,6 +81,7 @@ fault tests (`UmlCheckProofTests`). "Renderer" below means src/ClickTrail.Window
 |---|---|---|---|---|---|---|
 | 11.5.4 and others | Any relationship | every relationship of the model is drawn, from the outline of its first box to the outline of its second, in the model's order | Renderer, `DiagramRecord` | every fixture scene | line pulled off its box (`line-end`); mark left out (`marker-count`) | checked |
 | (readability) | Any diagram | no words over boxes, other words or lines; no line through a box that is not one of its ends | Renderer (label placement, routing) | every fixture scene | none | checked on all fixtures, no fault test yet |
+| (readability) | Any diagram | no two lines on top of each other (the opposite ways, or with no box in common); no step aside of less than 8 pixels before a line goes on the same way | `ChannelRouter`, `DiagramLayout` (see [layout.md](layout.md)) | every fixture scene and 18 random graphs | a line drawn back along another, and along it (`line-along`); a 3-pixel step (`line-step`) | checked |
 | (layout) | Any direction | meaning stays with the model's ends whichever way the layers run | `DiagramLayout`, Place (mirror) | class 2 to 5 | none (the four-direction test compares the drawings) | checked |
 | (layout) | Same input | the same picture, pixel for pixel | everything | class 1 drawn twice | none | checked |
 | Annex A | Diagram frame and heading | P: a frame with a heading such as `class Shop` | none | none | none | not drawn |

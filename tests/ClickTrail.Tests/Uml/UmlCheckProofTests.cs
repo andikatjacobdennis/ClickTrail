@@ -6,7 +6,7 @@ namespace ClickTrail.Tests.Uml;
 /// <summary>
 /// The checks are themselves checked: a correct drawing passes, and each fault put in on purpose (a triangle turned
 /// round, a hollow diamond filled, multiplicities swapped, a guard moved to its sibling branch, a dash taken away, a line
-/// pulled off its box) is caught, for the reason it was put in.
+/// pulled off its box, a line drawn on top of another, a small step in a line) is caught, for the reason it was put in.
 /// </summary>
 public sealed class UmlCheckProofTests
 {
@@ -114,6 +114,32 @@ public sealed class UmlCheckProofTests
         var (a, b) = noLine.Points.Zip(noLine.Points.Skip(1)).MaxBy(s => UmlRules.Distance(s.First, s.Second));
         var bad = With(d.Record, label: l => l == yes ? l with { X = (a.X + b.X) / 2 - l.W / 2, Y = (a.Y + b.Y) / 2 - l.H / 2 } : l == no ? l with { X = -500, Y = -500 } : l);
         Assert.Contains(UmlRules.Check(d.Nodes, d.Edges, bad, activity: true), p => p.StartsWith("guard-branch") && p.Contains("[yes]"));
+    }
+
+    [Fact]
+    public void Two_lines_drawn_on_top_of_each_other_are_caught()
+    {
+        var d = Flow.Value;
+        var first = d.Record.Lines.Single(l => l.From == "[start]");
+        var other = d.Record.Lines.Single(l => l.From == "Ship");
+        // The other line drawn back along the first, the opposite way; then along it the same way (they share no box).
+        var back = With(d.Record, line: l => l == other ? l with { Points = Enumerable.Reverse(first.Points).ToList() } : l);
+        Assert.Contains(UmlRules.Check(d.Nodes, d.Edges, back), p => p.StartsWith("line-along") && p.Contains("opposite ways"));
+        var along = With(d.Record, line: l => l == other ? l with { Points = first.Points.ToList() } : l);
+        Assert.Contains(UmlRules.Check(d.Nodes, d.Edges, along), p => p.StartsWith("line-along") && p.Contains("on top of each other"));
+    }
+
+    [Fact]
+    public void A_small_step_in_a_line_is_caught()
+    {
+        var d = Flow.Value;
+        var line = d.Record.Lines.Single(l => l.From == "[start]");
+        var (a, b) = (line.Points[0], line.Points[^1]);
+        Assert.True(Math.Abs(a.X - b.X) < 0.5, "the line from the start runs straight down");
+        // Down half way, three pixels aside, and on down.
+        double middle = (a.Y + b.Y) / 2;
+        var stepped = With(d.Record, line: l => l == line ? l with { Points = [a, (a.X, middle), (a.X + 3, middle), (a.X + 3, b.Y)] } : l);
+        Assert.Contains(UmlRules.Check(d.Nodes, d.Edges, stepped), p => p.StartsWith("line-step") && p.Contains("[start]"));
     }
 
     [Fact]
