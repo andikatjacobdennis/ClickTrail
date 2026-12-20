@@ -7,8 +7,8 @@ To install ClickTrail for many people, run the setup or the MSI package silently
 [user guide](USER-GUIDE.md#install).
 
 ```
-ClickTrail-Setup-2.0.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
-msiexec /i ClickTrail-2.0.0-x64.msi /qn
+ClickTrail-Setup-2.0.1-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+msiexec /i ClickTrail-2.0.1-x64.msi /qn
 ```
 
 Administrators can set rules for everyone by writing registry values under

@@ -32,7 +32,7 @@ public sealed class McpServer
     /// <param name="knownProjects">Projects the user worked with recently (the Open menu's list).</param>
     /// <param name="allowUncheckedScreenshots">Hand out screenshots even when their text cannot be read on this computer.</param>
     public McpServer(ITextRecognizer? ocr, Func<IEnumerable<string>> knownProjects, IReadOnlyList<string>? customTerms = null,
-        bool allowUncheckedScreenshots = false, string version = "2.0.0", VideoStudio? studio = null,
+        bool allowUncheckedScreenshots = false, string version = "2.0.1", VideoStudio? studio = null,
         Func<IReadOnlyList<Core.Video.Persona>>? personas = null, string? templateFolder = null,
         IUiControl? ui = null, Func<string[], CancellationToken, Task<int>>? runRecorder = null,
         Core.Settings.OrganizationPolicy? policy = null)

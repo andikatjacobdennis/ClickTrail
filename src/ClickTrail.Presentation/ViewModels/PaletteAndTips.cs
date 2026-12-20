@@ -46,18 +46,16 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public const string Version = "2.0";
+    public const string Version = "2.0.1";
 
     public static IReadOnlyList<string> Items { get; } = new[]
     {
-        "Save as DOCX, PDF, a web page, plain text, JSON or a project you can open and edit later.",
-        "Edit screenshots: arrows, boxes, numbers, text, highlights, crop, close-ups, pixelate and blur.",
-        "Merge, split, reorder by dragging thumbnails, and untick steps to leave them out.",
-        "Privacy check: finds e-mail addresses, numbers, keys and your own words in texts and screenshots.",
-        "Record one program, an area or one screen; countdown, limits, tray icon, floating pill and global shortcuts.",
-        "Copy for AI with prompt packs, JSON with a published schema, and an assistant server (ClickTrail.exe mcp).",
-        "Ctrl+K finds any command; presets set everything up for a kind of work.",
-        "Double-click a .ctrail project to open it; scripts can use /start, /stop and /output.",
+        "Every button and setting explains itself: rest the pointer on it to see what it does and its keyboard shortcut.",
+        "Comment on the pill keeps the pill on screen while you write.",
+        "E-mail no longer stops ClickTrail from responding when no mail program is set up.",
+        "The review toolbar moves onto a second row in a narrow window, so no button is cut off.",
+        "Previous and Next are greyed out on the first and the last step.",
+        "A new About window, a user guide with a contents list and a table of shortcuts, and a clearer quick tour.",
     };
 }
 
