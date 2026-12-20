@@ -586,6 +586,18 @@
           "description": "Diagram scenes: how boxes without x and y are laid out, whether the pen draws the diagram, and the diagram written as short lines.",
           "properties": {
             "system": { "type": "string", "description": "Use cases: the name of the system drawn round them (\"system Shop\" in the text does the same)." },
+            "zones": {
+              "type": "array",
+              "description": "How the zones are drawn, by name: as a dashed boundary (a network, a region, a team) or as a package (a folder with its name on a tab), and in what colour. Zones written \"package X: …\" in text are packages already.",
+              "items": {
+                "type": "object", "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "description": "The zone, as written in a box's \"zone\" (one part of the path)." },
+                  "kind": { "enum": ["zone", "package"], "default": "zone" },
+                  "color": { "$ref": "#/$defs/colour" }
+                }
+              }
+            },
             "moves": {
               "type": ["array", "string"], "items": { "type": "string" },
               "description": "Data on the move, once the diagram is drawn: \"Browser -> Api: GET /orders\", then \"Api -> Browser: 200 OK\". A dot runs along the arrow between the two boxes (against it for a reply), carrying its words, one after another, or when its words are said if that is later; the box it reaches glows."
@@ -775,8 +787,9 @@
             "properties": {
               "id": { "type": "string" },
               "title": { "type": "string" },
-              "kind": { "enum": ["class", "interface", "abstract", "object", "note", "box", "state", "start", "end", "decision", "bar", "useCase", "actor", "table"], "description": "table: a database table, its name in a band and a row for each line (\"id int PK\": name, type, and PK, FK or UK for a key). box: a plain box with rounded corners, for flows and ideas that are not classes. state: a state (well rounded). start: the filled dot where a flow or state machine starts; end: the ring with a dot where it ends. decision: a diamond with its question. bar: a fork or a join. useCase: an oval. actor: a stick figure." },
+              "kind": { "enum": ["class", "interface", "abstract", "object", "note", "box", "state", "start", "end", "decision", "bar", "useCase", "actor", "table", "component", "package", "provided"], "description": "component: a box with the component mark in its corner. package: a folder with a tab. provided: an interface a component provides, a small ball with its name beside it (\"Orders provides IOrders\" in text). table: a database table, its name in a band and a row for each line (\"id int PK\": name, type, and PK, FK or UK for a key). box: a plain box with rounded corners, for flows and ideas that are not classes. state: a state (well rounded). start: the filled dot where a flow or state machine starts; end: the ring with a dot where it ends. decision: a diamond with its question. bar: a fork or a join. useCase: an oval. actor: a stick figure." },
               "lane": { "type": "string", "description": "The swim lane the box is in: boxes of one lane share a column, its name at the top." },
+              "zone": { "type": "string", "description": "The zone or package the box is in, as a path from the outside in: \"Cloud\", or \"Cloud/Private network\" for a zone inside a zone. A dashed group is drawn round each zone's boxes with its name on a tab, and laid out boxes of a zone stay together. In text: \"zone Cloud: Web, Api\", \"zone Private in Cloud: Db\", \"package Billing: Invoice, Payment\"." },
               "icon": { "enum": ["user", "browser", "phone", "server", "service", "function", "database", "queue", "cache", "storage", "cloud", "balancer", "gateway"], "description": "A line picture drawn above the name, for architecture diagrams. In text: \"database Db as \\\"Orders DB\\\"\"." },
               "lines": { "type": "array", "items": { "type": "string" } },
               "attributes": { "type": "array", "items": { "type": "string" }, "description": "UML attributes compartment (\"- name: string\")." },
@@ -799,7 +812,7 @@
             "properties": {
               "from": { "type": "string" },
               "to": { "type": "string" },
-              "style": { "enum": ["uses", "inherits", "implements", "creates", "contains", "calls", "depends", "aggregates", "line"], "description": "line: a plain line with no arrowhead." },
+              "style": { "enum": ["uses", "inherits", "implements", "creates", "contains", "calls", "depends", "aggregates", "line", "requires"], "description": "line: a plain line with no arrowhead. requires: a line ending in a socket round a provided interface's ball (\"Billing requires IOrders\" in text)." },
               "label": { "type": "string" },
               "fromMultiplicity": { "type": "string" },
               "toMultiplicity": { "type": "string" },

@@ -248,6 +248,11 @@ and any AI assistant can write them for it.
     phone, server, service, function, database, queue, cache, storage, cloud, load balancer, gateway), and **data on
     the move**: a request and its reply run along the arrows as dots carrying their words, and each box glows as
     they reach it;
+  * **zones and packages** round boxes (`zone Cloud: Web, Api`, `zone Private in Cloud: Db`,
+    `package Billing: Invoice, Payment`): dashed boundaries with their names on tabs, or folders, nested, each laid
+    out so that its boxes stay together and no other box comes inside;
+  * **component diagrams**: components with their mark and ports, interfaces they provide (a ball on a stalk) and
+    require (a socket that cups the ball), the sockets of one interface joined in one line;
   * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.

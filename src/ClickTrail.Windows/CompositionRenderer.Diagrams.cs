@@ -20,6 +20,8 @@ public sealed partial class CompositionRenderer
         /// <summary>Use cases: the system box round them, and its name.</summary>
         public Rect? System { get; init; }
         public string? SystemTitle { get; init; }
+        /// <summary>Zones and packages round boxes, outer ones first.</summary>
+        public List<ZoneBox> Zones { get; init; } = new();
     }
 
     private readonly Dictionary<int, DiagramPlacing> _diagramPlacing = new();
@@ -72,7 +74,7 @@ public sealed partial class CompositionRenderer
             bool note = n.Kind == NodeKind.Note;
             var titleFace = n.Kind == NodeKind.Abstract ? new Typeface(Ui, FontStyles.Italic, FontWeights.Bold, FontStretches.Normal) : Bold;
             bool inside = n.Kind is NodeKind.Decision or NodeKind.UseCase;
-            var title = Text(n.Title, (n.Kind == NodeKind.Actor ? 26 : 28) * U, note ? dark : n.Kind is NodeKind.Actor or NodeKind.Bar ? CardText : Brushes.White,
+            var title = Text(n.Title, (n.Kind is NodeKind.Actor or NodeKind.Provided ? 24 : 28) * U, note ? dark : n.Kind is NodeKind.Actor or NodeKind.Bar or NodeKind.Provided ? CardText : Brushes.White,
                 titleFace, inside ? _width * 0.15 : _width * 0.3, inside ? 3 : 2);
             if (n.Kind == NodeKind.Object) title.SetTextDecorations(TextDecorations.Underline);
 
@@ -96,10 +98,13 @@ public sealed partial class CompositionRenderer
             double widest = compartments.SelectMany(c => c).Select(l => l.Width).DefaultIfEmpty(0).Max();
             double icon = Image(n.Image, IconSize) is not null ? 46 * U : 0;
             double nameWidth = title.Width + (icon > 0 ? icon + 10 * U : 0);
-            bool plain = n.Kind is NodeKind.Box or NodeKind.State;
+            bool plain = n.Kind is NodeKind.Box or NodeKind.State or NodeKind.Component or NodeKind.Package;
             double w = Math.Max(plain ? 150 * U : 190 * U, Math.Max(nameWidth, widest) + pad * (plain ? 3 : 2));
             double h = pad + stereotype + Math.Max(title.Height, icon) + pad + compartments.Sum(c => Math.Max(c.Sum(l => l.Height + 3 * U), 10 * U) + pad);
             if (plain) h = Math.Max(h, (s.Diagram?.Type == DiagramType.Flow ? 60 : 76) * U);
+            // A component has its mark in the top-right corner; a package has its tab on top.
+            if (n.Kind == NodeKind.Component) w += 40 * U;
+            if (n.Kind == NodeKind.Package) h += FolderTab * U;
             switch (n.Kind)
             {
                 case NodeKind.Start: w = h = 34 * U; break;
@@ -109,6 +114,8 @@ public sealed partial class CompositionRenderer
                 case NodeKind.UseCase: w = Math.Max(190 * U, title.Width * 1.3 + 56 * U); h = Math.Max(88 * U, title.Height + 50 * U); break;
                 case NodeKind.Actor: w = Math.Max(96 * U, title.Width + 12 * U); h = 98 * U + title.Height; break;
                 case NodeKind.Table: (w, h) = TableSize(n, U); break;
+                // The ball, with room kept round it for its name (above and to the right, whichever way the lines come).
+                case NodeKind.Provided: w = Ball * U + 2 * (title.Width + 34 * U); h = Ball * U + 2 * (title.Height + 30 * U); break;
             }
             // A box with a picture: the picture above its name.
             if (n.Icon is { Length: > 0 } && !Shaped(n.Kind) && n.Kind != NodeKind.Table)
@@ -124,10 +131,18 @@ public sealed partial class CompositionRenderer
         for (int i = 0; i < drawn.Count; i++)
         {
             if (placing is not null && placing.Boxes.TryGetValue(drawn[i].Node.Id, out var laid)) drawn[i] = drawn[i] with { Box = laid };
+            if (drawn[i].Node.Kind == NodeKind.Provided) drawn[i] = drawn[i] with { Box = BallOf(drawn[i].Box, U) };
             boxes.TryAdd(drawn[i].Node.Id, drawn[i].Box);
         }
         if (placing is not null) dc.PushTransform(new ScaleTransform(placing.Scale, placing.Scale, placing.Centre.X, placing.Centre.Y));
         if (placing is not null) DrawFrames(dc, placing, s.Diagram?.Direction == DiagramDirection.Right, pen, local, U);
+        // Zones and packages round boxes: worked out with the layout, or round boxes placed by hand.
+        var zones = placing?.Zones is { Count: > 0 } laidZones ? laidZones
+            : nodes.Any(n => Diagrams.ZonePath(n.Zone).Length > 0)
+                ? DiagramLayout.Round(drawn.Select(d => new DiagramBox(d.Box.X, d.Box.Y, d.Box.Width, d.Box.Height)).ToList(), nodes.Select(n => n.Zone).ToList(),
+                    ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U))
+                : new List<ZoneBox>();
+        DrawZones(dc, zones, Diagrams.ZonesOf(s), nodes, NodeAt, pen, local, U);
 
         // A walk through a state machine or a flow: the box whose name was said last is the current one, and the
         // arrow from the one before is lit, a dot running along it.
@@ -183,6 +198,9 @@ public sealed partial class CompositionRenderer
             }
         }
         var paths = new Dictionary<int, List<Point>>();
+        var kindOf = new Dictionary<string, NodeKind>(StringComparer.Ordinal);
+        foreach (var n in nodes) kindOf.TryAdd(n.Id, n.Kind);
+        var ports = new List<(Point At, double From)>();
         for (int ei = 0; ei < edges.Count; ei++)
         {
             var e = edges[ei];
@@ -214,7 +232,9 @@ public sealed partial class CompositionRenderer
             bool er = s.Diagram?.Type == DiagramType.Er;
             bool triangle = General(e) && !er;
             bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates && !er;
-            bool plain = e.Style == EdgeStyle.Line || er;
+            // A required interface: a plain line ending in a socket round the ball.
+            bool socket = e.Style == EdgeStyle.Requires;
+            bool plain = e.Style == EdgeStyle.Line || er || socket;
             bool walked = ei == litEdge;
             var brush = new SolidColorBrush(walked ? Accent : line);
             var pen2 = new Pen(brush, (walked ? 3.4 : 2.2) * U)
@@ -230,6 +250,10 @@ public sealed partial class CompositionRenderer
             var trimmed = new List<Point>(path);
             if (triangle) trimmed[^1] = b - dEnd * head;
             if (diamond) trimmed[0] = a + dStart * head * 1.6;
+            if (socket) trimmed[^1] = b - dEnd * 8 * U;
+            // A component's line to an interface leaves it by a port.
+            if ((e.Style is EdgeStyle.Line or EdgeStyle.Requires) && kindOf.TryGetValue(e.From, out var fk) && fk == NodeKind.Component
+                && kindOf.TryGetValue(e.To, out var tk) && tk == NodeKind.Provided) ports.Add((a, EdgeAt(ei)));
             var shown = Along(trimmed, grow);
             paths[ei] = trimmed;
             // Drawn from the arrowhead back, so dashes on a shared trunk line up exactly.
@@ -267,6 +291,7 @@ public sealed partial class CompositionRenderer
                 dc.DrawGeometry(e.Style == EdgeStyle.Contains ? brush : new SolidColorBrush(NodeBack), solid, g);
             }
             if (grow < 1) continue;
+            if (socket) Socket(dc, new Point(to.X + to.Width / 2, to.Y + to.Height / 2), dEnd, brush, U, 1);
             var side = new Vector(-dEnd.Y, dEnd.X);
             var arrow = new StreamGeometry();
             using (var c = arrow.Open())
@@ -362,6 +387,25 @@ public sealed partial class CompositionRenderer
                     else dc.DrawRoundedRectangle(glow, null, g, i * 4 * U, i * 4 * U);
                 }
             }
+            // An interface that is only required: its name, and the sockets that reach for it.
+            // Its name clear of the lines and the sockets: above it to the left when the lines run across, to its right
+            // when they run down.
+            void InterfaceName()
+            {
+                double reach = Ball * U / 2 + 14 * U;
+                var c = new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
+                var at = s.Diagram?.Direction == DiagramDirection.Right
+                    ? new Point(c.X + Ball * U / 2 - title.Width, c.Y - reach - title.Height)
+                    : new Point(c.X + reach + 6 * U, c.Y - title.Height / 2);
+                Reveal(dc, title, at, pen ? words : 1);
+            }
+            if (n.Kind == NodeKind.Provided && !edges.Any(e => e.To == n.Id && e.Style != EdgeStyle.Requires))
+            {
+                InterfaceName();
+                dc.Pop();
+                dc.Pop();
+                continue;
+            }
             if (n.Kind == NodeKind.Table)
             {
                 DrawTable(dc, n, box, colour, pen, outline, words, U, tint);
@@ -372,6 +416,7 @@ public sealed partial class CompositionRenderer
             if (Shaped(n.Kind))
             {
                 DrawShaped(dc, n, box, title, colour, pen, outline, words, U, tint);
+                if (n.Kind == NodeKind.Provided) InterfaceName();
                 dc.Pop();
                 dc.Pop();
                 continue;
@@ -408,16 +453,17 @@ public sealed partial class CompositionRenderer
                 }
                 dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(0x40 * filled), 0, 0, 0)), null, foldGeometry);
             }
-            else if (!pen && !rounded) dc.DrawRectangle(new SolidColorBrush(NodeBack), border, box);
+            else if (!pen && !rounded && n.Kind != NodeKind.Package) dc.DrawRectangle(new SolidColorBrush(NodeBack), border, box);
             else
             {
-                var shape = new RectangleGeometry(box, corner, corner);
+                var shape = n.Kind == NodeKind.Package ? Folder(box, Math.Max(60 * U, box.Width * 0.4), FolderTab * U) : (Geometry)new RectangleGeometry(box, corner, corner);
                 var back = Mix(NodeBack, colour, 0.28 * tint);
                 dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(255 * filled), back.R, back.G, back.B)), null, shape);
                 if (pen) Trace(dc, shape, border.Brush, border.Thickness, outline);
                 else dc.DrawGeometry(null, border, shape);
             }
 
+            if (n.Kind == NodeKind.Component) ComponentMark(dc, box, colour, U, pen ? outline * 1.5 - 0.5 : 1);
             // The words, written line by line from left to right when the pen draws.
             int lines = (n.Kind == NodeKind.Interface ? 1 : 0) + 1 + compartments.Sum(c => c.Count), written = 0;
             double Share() => pen ? Math.Clamp(words * lines - written++, 0, 1) : 1;
@@ -429,7 +475,8 @@ public sealed partial class CompositionRenderer
                 dc.DrawText(t, at);
                 dc.Pop();
             }
-            double pad = 14 * U, y = box.Y + pad;
+            double folder = n.Kind == NodeKind.Package ? FolderTab * U : 0;
+            double pad = 14 * U, y = box.Y + pad + folder;
             if (n.Kind == NodeKind.Interface)
             {
                 var st = Text("«interface»", 18 * U, new SolidColorBrush(colour), Regular, box.Width, 1);
@@ -437,7 +484,7 @@ public sealed partial class CompositionRenderer
                 y += 22 * U;
             }
             bool left = note;
-            double centred = rounded && compartments.Count == 0 ? (box.Height - title.Height - 2 * pad) / 2 : 0;
+            double centred = (rounded || n.Kind is NodeKind.Component or NodeKind.Package) && compartments.Count == 0 ? (box.Height - title.Height - 2 * pad - folder) / 2 : 0;
             if (n.Icon is { Length: > 0 } picture)
             {
                 // The picture first (as the outline is traced), the name under it.
@@ -463,7 +510,9 @@ public sealed partial class CompositionRenderer
             }
             else
             {
-                Write(title, new Point(left ? box.X + pad : box.X + (box.Width - title.Width) / 2, y + Math.Max(0, centred)), Share());
+                // A component's name is centred in the room left of its mark.
+                double room = n.Kind == NodeKind.Component ? box.Width - 34 * U : box.Width;
+                Write(title, new Point(left ? box.X + pad : box.X + (room - title.Width) / 2, y + Math.Max(0, centred)), Share());
                 y += title.Height + pad;
             }
             var sources = n.Attributes is not null || n.Operations is not null
@@ -499,6 +548,8 @@ public sealed partial class CompositionRenderer
             dc.Pop();
             dc.Pop();
         }
+        foreach (var (portAt, from) in ports)
+            if (local >= from) Port(dc, portAt, Accent, U);
         if (times?.Moves is { Count: > 0 } moves) DrawMoves(dc, moves, paths, local, U);
         if (placing is not null) dc.Pop();
     }
@@ -516,7 +567,7 @@ public sealed partial class CompositionRenderer
         var at = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < nodes.Count; i++) at.TryAdd(nodes[i].Id, i);
         var links = edges.Where(e => e.From != e.To && at.ContainsKey(e.From) && at.ContainsKey(e.To))
-            .Select(e => e.Style is EdgeStyle.Inherits or EdgeStyle.Implements ? (at[e.To], at[e.From]) : (at[e.From], at[e.To])).ToList();
+            .Select(e => e.Style is EdgeStyle.Inherits or EdgeStyle.Implements or EdgeStyle.Requires ? (at[e.To], at[e.From]) : (at[e.From], at[e.To])).ToList();
         bool across = s.Diagram?.Direction == DiagramDirection.Right;
         // More room between the layers when the arrows have words on them.
         bool worded = edges.Any(e => e.Label is { Length: > 0 } || e.Style == EdgeStyle.Creates);
@@ -530,6 +581,8 @@ public sealed partial class CompositionRenderer
         Rect? system = null;
         string? systemTitle = usecase ? Diagrams.SystemOf(s) : null;
         var laneNames = nodes.Select(n => n.Lane).OfType<string>().Where(l => l.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        var zones = new List<ZoneBox>();
+        bool zoned = !usecase && laneNames.Count == 0 && nodes.Any(n => Diagrams.ZonePath(n.Zone).Length > 0);
         if (usecase)
         {
             double titleHeight = systemTitle is { Length: > 0 } ? Text(systemTitle, 28 * U, CardText, Bold, _width, 1).Height + 24 * U : 0;
@@ -560,6 +613,9 @@ public sealed partial class CompositionRenderer
                 ? new Rect(0, bounds[k].From, w0, bounds[k].To - bounds[k].From)
                 : new Rect(bounds[k].From, 0, bounds[k].To - bounds[k].From, h0))).ToList();
         }
+        else if (zoned)
+            (centres, width, height, zones) = DiagramLayout.Nested(sizes, links, nodes.Select(n => n.Zone).ToList(), across, layerGap, 70 * U,
+                ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U));
         else (centres, width, height) = DiagramLayout.Layers(sizes, links, across, layerGap, 70 * U);
         // Room for labels round the edge; a small diagram grows a little, a big one shrinks to fit.
         var room = new Rect(area.X + 30 * U, area.Y + 20 * U, Math.Max(10, area.Width - 60 * U), Math.Max(10, area.Height - 40 * U));
@@ -580,6 +636,10 @@ public sealed partial class CompositionRenderer
         var origin = new Vector(centre.X - width / 2, centre.Y - height / 2);
         lanes = lanes.Select(l => (l.Name, Rect.Offset(l.Band, origin))).ToList();
         if (system is { } inLayout) system = Rect.Offset(inLayout, origin);
+        zones = zones.Select(z => z with { X = z.X + origin.X, Y = z.Y + origin.Y }).ToList();
+        // A provided interface is its ball: the lines meet the ball, and its name sits in the room kept beside it.
+        for (int i = 0; i < nodes.Count; i++)
+            if (nodes[i].Kind == NodeKind.Provided && boxes.TryGetValue(nodes[i].Id, out var reserved)) boxes[nodes[i].Id] = BallOf(reserved, U);
         // A fork or a join reaches across all its branches, so that each line meets it squarely.
         for (int i = 0; i < nodes.Count; i++)
         {
@@ -639,9 +699,11 @@ public sealed partial class CompositionRenderer
             if (fromNode.Kind is NodeKind.Start or NodeKind.End) fromSide = -1;
             if (toNode.Kind is NodeKind.Start or NodeKind.End) toSide = -1;
             // A parent's children join one trunk into it, and one box's arrows leave it by one trunk, as in a tree.
-            var key = branches ? $"branch {k}" : edges[k].Style is EdgeStyle.Inherits or EdgeStyle.Implements ? "in " + edges[k].To : "out " + edges[k].From;
+            // Components that require one interface join one trunk into its socket.
+            var key = branches ? $"branch {k}" : edges[k].Style is EdgeStyle.Inherits or EdgeStyle.Implements or EdgeStyle.Requires ? "in " + edges[k].To : "out " + edges[k].From;
             if (!groups.TryGetValue(key, out int group)) groups[key] = group = groups.Count;
             var route = router.Route(at[edges[k].From], at[edges[k].To], fromSide, toSide, group).Select(p => new Point(p.X, p.Y)).ToList();
+            if (toNode.Kind == NodeKind.Provided) route = IntoBall(route, fromBox, toBox);
             // Lines meet a diamond or an oval at its edge, not at the box round it.
             if (route.Count >= 2)
             {
@@ -654,6 +716,8 @@ public sealed partial class CompositionRenderer
         var labels = new Dictionary<int, Point>();
         var placed = new List<Rect>();
         var solid = boxes.Values.Select(b => { b.Inflate(4 * U, 4 * U); return b; }).ToList();
+        // Clear of the zones' titles too.
+        solid.AddRange(zones.Select(z => new Rect(z.X, z.Y, Math.Min(z.W, ZoneTitleWidth(z.Path, U)), ZoneTab * U)));
         bool Shared(int k, Point p) => routes.Any(o => o.Key != k && o.Value.Zip(o.Value.Skip(1)).Any(seg => OnSegment(p, seg.First, seg.Second)));
         foreach (int k in order)
         {
@@ -688,6 +752,39 @@ public sealed partial class CompositionRenderer
             labels[k] = chosen;
             placed.Add(Tag(chosen));
         }
+        // Lines into a provided interface's ball meet the middle of its side, so that the stalk and the sockets line up:
+        // straight from the box when it is level with the ball and nothing is in the way, or else with the last run moved.
+        List<Point> IntoBall(List<Point> route, Rect from, Rect ball)
+        {
+            if (route.Count < 2) return route;
+            var c = new Point(ball.X + ball.Width / 2, ball.Y + ball.Height / 2);
+            var last = route[^1];
+            var prev = route[^2];
+            bool upright = Math.Abs(last.X - prev.X) < Math.Abs(last.Y - prev.Y);
+            bool leavesUpright = Math.Abs(route[1].X - route[0].X) < Math.Abs(route[1].Y - route[0].Y);
+            if (upright == leavesUpright && (upright ? c.X > from.X + 10 * U && c.X < from.Right - 10 * U : c.Y > from.Y + 10 * U && c.Y < from.Bottom - 10 * U))
+            {
+                var direct = upright
+                    ? new List<Point> { new(c.X, route[0].Y), new(c.X, last.Y) }
+                    : new List<Point> { new(route[0].X, c.Y), new(last.X, c.Y) };
+                var span = new Rect(direct[0], direct[1]);
+                span.Inflate(1, 1);
+                if (!boxes.Values.Any(b => b != from && b != ball && b.IntersectsWith(span))) return direct;
+            }
+            var moved = new List<Point>(route);
+            if (moved.Count == 2)
+            {
+                // A straight line beside the middle: a short step across, half way along.
+                var mid = route[0] + (last - route[0]) / 2;
+                moved = upright
+                    ? new List<Point> { route[0], new(route[0].X, mid.Y), new(c.X, mid.Y), new(c.X, last.Y) }
+                    : new List<Point> { route[0], new(mid.X, route[0].Y), new(mid.X, c.Y), new(last.X, c.Y) };
+                return moved;
+            }
+            moved[^1] = upright ? new Point(c.X, last.Y) : new Point(last.X, c.Y);
+            moved[^2] = upright ? new Point(c.X, prev.Y) : new Point(prev.X, c.Y);
+            return moved;
+        }
         // A straight line between a bar and a box level with part of it, if it passes no other box.
         List<Point>? Straight(Rect from, Rect to, bool fromBar)
         {
@@ -718,7 +815,7 @@ public sealed partial class CompositionRenderer
         }
         return _diagramPlacing[index] = new DiagramPlacing(boxes, routes, labels, scale, centre)
         {
-            Lanes = lanes, LaneHeader = laneHeader, System = system, SystemTitle = systemTitle,
+            Lanes = lanes, LaneHeader = laneHeader, System = system, SystemTitle = systemTitle, Zones = zones,
         };
     }
 

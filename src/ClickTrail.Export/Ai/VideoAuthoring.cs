@@ -151,7 +151,10 @@ public static class VideoAuthoring
                 || one, |o none or one, o{ none or many, |{ one or many). Pictures for architecture: "database Db",
                 "server Web", "queue Jobs", "browser", "user", "phone", "service", "function", "cache", "storage",
                 "cloud", "balancer", "gateway". diagram { moves: ["Browser -> Api: GET /orders", "Api -> Browser:
-                200 OK"] } runs a dot along each arrow in turn once the diagram is drawn.
+                200 OK"] } runs a dot along each arrow in turn once the diagram is drawn. Zones round boxes:
+                "zone Cloud: Web, Api", "zone Private in Cloud: Db" (nested), "package Billing: Invoice, Payment" (a
+                folder); their boxes stay together. Components: "component Orders", "Orders provides IOrders" (a
+                ball), "Billing requires IOrders" (a socket round it).
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

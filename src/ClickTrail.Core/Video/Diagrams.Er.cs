@@ -46,6 +46,7 @@ public static partial class Diagrams
         var byId = new Dictionary<string, DiagramNode>(StringComparer.Ordinal);
         var edges = new List<DiagramEdge>();
         var problems = new List<string>();
+        var zonePaths = new Dictionary<string, string>(StringComparer.Ordinal);
         DiagramNode Table(string name)
         {
             var id = Unquote(name);
@@ -61,6 +62,7 @@ public static partial class Diagrams
         {
             var line = lines[li].Trim();
             if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (ReadZone(line, li, Table, zonePaths, problems)) continue;
             if (Relation().Match(line) is { Success: true } r)
             {
                 var a = Table(r.Groups["a"].Value);

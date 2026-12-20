@@ -34,6 +34,8 @@ public sealed class DiagramOptions
     /// </summary>
     [JsonConverter(typeof(LinesConverter))]
     public List<string>? Moves { get; set; }
+    /// <summary>How the zones are drawn: as a dashed boundary (a network, a region, a team) or as a package (a folder), and in what colour.</summary>
+    public List<DiagramZone>? Zones { get; set; }
 }
 
 /// <summary>Lines written as one text (split at line breaks) or as a list.</summary>
@@ -68,6 +70,18 @@ public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<dou
     /// <summary>A sequence diagram: when each row (message, note, frame line) is drawn. Nodes are then its participants.</summary>
     public IReadOnlyList<double> Rows { get; init; } = Array.Empty<double>();
 }
+
+/// <summary>How a zone of a diagram is drawn: a dashed boundary or a package (a folder with a tab), and its colour.</summary>
+public sealed class DiagramZone
+{
+    /// <summary>The zone's name, as written in the boxes' "zone" (one part of the path).</summary>
+    public string Name { get; set; } = "";
+    public ZoneKind Kind { get; set; } = ZoneKind.Zone;
+    public string? Color { get; set; }
+}
+
+/// <summary>A dashed boundary round boxes, or a package: a folder with its name on a tab.</summary>
+public enum ZoneKind { Zone, Package }
 
 /// <summary>A dot running along an arrow: when it starts, the arrow, whether it runs against the arrow, the box it reaches, and its words.</summary>
 public sealed record DiagramMove(double At, int Edge, bool Backward, int To, string? Label);
@@ -224,6 +238,7 @@ public static partial class Diagrams
     {
         ["class"] = NodeKind.Class, ["interface"] = NodeKind.Interface, ["abstract"] = NodeKind.Abstract,
         ["object"] = NodeKind.Object, ["note"] = NodeKind.Note, ["box"] = NodeKind.Box,
+        ["component"] = NodeKind.Component, ["package"] = NodeKind.Package,
     };
 
     private static string Unquote(string name) => name.Length > 1 && name[0] == '"' ? name[1..^1].Trim() : name;
@@ -245,6 +260,7 @@ public static partial class Diagrams
         var edges = new List<DiagramEdge>();
         var problems = new List<string>();
         bool uml = false;
+        var zonePaths = new Dictionary<string, string>(StringComparer.Ordinal);
         DiagramNode Box(string name)
         {
             var id = Unquote(name);
@@ -260,6 +276,7 @@ public static partial class Diagrams
         {
             var line = lines[li].Trim();
             if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (ReadZone(line, li, Box, zonePaths, problems) || ReadInterface(line, Box, declared, edges)) continue;
             if (Member().Match(line) is { Success: true } m && Links(line) is null)
             {
                 var n = Box(m.Groups["a"].Value);
@@ -319,7 +336,7 @@ public static partial class Diagrams
                 n.Icon = icon ?? n.Icon;
                 if (d.Groups["title"].Success) n.Title = Unquote(d.Groups["title"].Value.Trim());
                 declared.Add(n.Id);
-                if (kind is not NodeKind.Box and not NodeKind.Note) uml = true;
+                if (kind is not (NodeKind.Box or NodeKind.Note or NodeKind.Component or NodeKind.Package)) uml = true;
                 continue;
             }
             if (Lone().IsMatch(line))
@@ -327,7 +344,7 @@ public static partial class Diagrams
                 Box(line);
                 continue;
             }
-            problems.Add($"line {li + 1} of \"text\": \"{line}\" could not be read. Write \"A -> B: label\", \"A: a member\", \"interface A\" or \"A\".");
+            problems.Add($"line {li + 1} of \"text\": \"{line}\" could not be read. Write \"A -> B: label\", \"A: a member\", \"interface A\", \"zone Cloud: A, B\", \"A provides I\" or \"A\".");
         }
         // Boxes with members or class relationships are classes; plain flows are plain boxes.
         foreach (var n in nodes.Where(n => !declared.Contains(n.Id))) n.Kind = uml ? NodeKind.Class : NodeKind.Box;
@@ -349,7 +366,7 @@ public readonly record struct DiagramBox(double X, double Y, double W, double H)
 /// children, a step above the next), the order in each layer chosen so that the fewest lines cross, and each box pulled
 /// under the boxes it links to so that the lines run straight.
 /// </summary>
-public static class DiagramLayout
+public static partial class DiagramLayout
 {
     /// <summary>The centre of each box, in a drawing whose top left is (0, 0), and the drawing's size.</summary>
     /// <param name="links">Pairs (upper, lower): the first is drawn in an earlier layer than the second.</param>

@@ -11,7 +11,7 @@ namespace ClickTrail.Windows;
 public sealed partial class CompositionRenderer
 {
     /// <summary>Kinds drawn as a shape of their own rather than a box with compartments.</summary>
-    private static bool Shaped(NodeKind kind) => kind is NodeKind.Start or NodeKind.End or NodeKind.Bar or NodeKind.Decision or NodeKind.UseCase or NodeKind.Actor;
+    private static bool Shaped(NodeKind kind) => kind is NodeKind.Start or NodeKind.End or NodeKind.Bar or NodeKind.Decision or NodeKind.UseCase or NodeKind.Actor or NodeKind.Provided;
 
     /// <summary>The outline of a shape: a diamond, an oval or a circle, or the box itself.</summary>
     private static Geometry Outline(NodeKind kind, Rect box, double U)
@@ -28,7 +28,7 @@ public sealed partial class CompositionRenderer
                     c.LineTo(new Point(box.X, box.Y + box.Height / 2), true, true);
                 }
                 return g;
-            case NodeKind.UseCase or NodeKind.Start or NodeKind.End:
+            case NodeKind.UseCase or NodeKind.Start or NodeKind.End or NodeKind.Provided:
                 return new EllipseGeometry(box);
             case NodeKind.Bar:
                 return new RectangleGeometry(box, 4 * U, 4 * U);
@@ -43,7 +43,7 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private static Point MeetShape(Point end, Point next, Rect box, NodeKind kind)
     {
-        if (kind is not (NodeKind.Decision or NodeKind.UseCase or NodeKind.Start or NodeKind.End)) return end;
+        if (kind is not (NodeKind.Decision or NodeKind.UseCase or NodeKind.Start or NodeKind.End or NodeKind.Provided)) return end;
         double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2, a = box.Width / 2, b = box.Height / 2;
         double Reach(double share) => kind == NodeKind.Decision ? 1 - Math.Abs(share) : Math.Sqrt(Math.Max(0, 1 - share * share));
         if (Math.Abs(next.X - end.X) < Math.Abs(next.Y - end.Y))
@@ -69,7 +69,7 @@ public sealed partial class CompositionRenderer
         double a = box.Width / 2, b = box.Height / 2;
         double t = kind switch
         {
-            NodeKind.UseCase or NodeKind.Start or NodeKind.End => 1 / Math.Sqrt(d.X * d.X / (a * a) + d.Y * d.Y / (b * b)),
+            NodeKind.UseCase or NodeKind.Start or NodeKind.End or NodeKind.Provided => 1 / Math.Sqrt(d.X * d.X / (a * a) + d.Y * d.Y / (b * b)),
             NodeKind.Decision => 1 / (Math.Abs(d.X) / a + Math.Abs(d.Y) / b),
             _ => Math.Min(d.X == 0 ? double.MaxValue : a / Math.Abs(d.X), d.Y == 0 ? double.MaxValue : b / Math.Abs(d.Y)),
         };
@@ -90,6 +90,15 @@ public sealed partial class CompositionRenderer
             case NodeKind.Start:
                 dc.DrawEllipse(ink, null, centre, box.Width / 2 * grown, box.Height / 2 * grown);
                 return;
+            case NodeKind.Provided:
+            {
+                // The ball, traced. (Its name is written beside it by the diagram, which knows which way the lines run.)
+                var ball = new EllipseGeometry(centre, box.Width / 2, box.Height / 2);
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(255 * grown), NodeBack.R, NodeBack.G, NodeBack.B)), null, ball);
+                if (pen) Trace(dc, ball, new SolidColorBrush(colour), 2.6 * U, outline);
+                else dc.DrawGeometry(null, new Pen(new SolidColorBrush(colour), 2.6 * U), ball);
+                return;
+            }
             case NodeKind.End:
                 if (pen) Trace(dc, new EllipseGeometry(centre, box.Width / 2 - 1.5 * U, box.Height / 2 - 1.5 * U), ink, 3 * U, outline);
                 else dc.DrawEllipse(null, new Pen(ink, 3 * U), centre, box.Width / 2 - 1.5 * U, box.Height / 2 - 1.5 * U);

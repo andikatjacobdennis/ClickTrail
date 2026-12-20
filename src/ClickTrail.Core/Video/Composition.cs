@@ -346,6 +346,10 @@ public sealed class VideoComposition
             foreach (var n in allNodes)
                 if (n.Icon is { } icon && !Diagrams.Icons.Contains(icon))
                     yield return $"{at}: node \"{n.Id}\" has the picture \"{icon}\", which it does not know. Use {string.Join(", ", Diagrams.Icons)}.";
+            if (s.Diagram?.Type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase && allNodes.Any(n => Diagrams.ZonePath(n.Zone).Length > 0))
+                yield return $"{at}: zones and packages belong to box and table diagrams{(s.Diagram.Type == DiagramType.Flow ? "; a flow has swim lanes (\"lane\")" : "")}.";
+            foreach (var z in s.Diagram?.Zones ?? new List<DiagramZone>())
+                if (string.IsNullOrWhiteSpace(z.Name)) yield return $"{at}: a zone in \"zones\" needs a \"name\": the zone it styles, as written in the boxes' \"zone\".";
             if (s.Diagram?.Moves is { Count: > 0 })
                 foreach (var problem in Diagrams.Moves(s, allNodes, allEdges, 0, Array.Empty<TimedWord>()).Problems) yield return $"{at}: {problem}";
             foreach (var e in allEdges)
@@ -1143,17 +1147,19 @@ public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
 /// Decision: a diamond with its question. Bar: a fork or a join (a thick bar). UseCase: an oval. Actor: a stick figure.
-/// Table: a database table, its name in a band and a row for each column, keys marked.
+/// Table: a database table, its name in a band and a row for each column, keys marked. Component: a box with the
+/// component mark in its corner. Package: a folder with a tab. Provided: an interface a component provides, a small
+/// ball with its name beside it.
 /// </summary>
-public enum NodeKind { Class, Interface, Abstract, Object, Note, Box, State, Start, End, Decision, Bar, UseCase, Actor, Table }
+public enum NodeKind { Class, Interface, Abstract, Object, Note, Box, State, Start, End, Decision, Bar, UseCase, Actor, Table, Component, Package, Provided }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
 /// (generalization: solid line, hollow triangle), implements (realization: dashed line, hollow triangle), creates
 /// (dependency labelled «create»), depends (dependency: dashed line, open arrow), contains (composition: filled
 /// diamond at the owner), aggregates (aggregation: hollow diamond at the owner), calls (dashed open arrow), line (a
-/// plain line with no arrowhead).
+/// plain line with no arrowhead), requires (a line ending in a socket that cups a provided interface's ball).
 /// </summary>
-public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates, Line }
+public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, Depends, Aggregates, Line, Requires }
 /// <summary>
 /// How a scene comes in: fade (mixed), cut, slide, zoom, wipe (an accent band), or focus (the old scene goes out of
 /// focus and the new one comes into it, like a camera pulling focus).
@@ -1575,6 +1581,11 @@ public sealed class DiagramNode
     /// database, queue, cache, storage, cloud, balancer or gateway.
     /// </summary>
     public string? Icon { get; set; }
+    /// <summary>
+    /// The zone or package the box is in, as a path from the outside in: "Cloud", or "Cloud/Private network" for a zone
+    /// inside a zone. Each part is shown as the title of a dashed group drawn round its boxes.
+    /// </summary>
+    public string? Zone { get; set; }
     /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
     public string? Image { get; set; }
     /// <summary>

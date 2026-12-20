@@ -102,6 +102,11 @@ public static partial class Diagrams
             line = EndMark().Replace(StartMark().Replace(line, "[start]"), "[end]");
             line = line.Replace("[start]", "\"[start]\"").Replace("[end]", "\"[end]\"");
 
+            if (ZoneLine().IsMatch(line))
+            {
+                problems.Add($"{where}: zones and packages belong to box and table diagrams{(type == DiagramType.Flow ? "; a flow has swim lanes (\"lane Shop: …\")" : "")}.");
+                continue;
+            }
             if (LaneLine().Match(line) is { Success: true } laneLine)
             {
                 if (!flow)

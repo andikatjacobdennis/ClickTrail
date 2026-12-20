@@ -12,6 +12,158 @@ public sealed partial class CompositionRenderer
 {
     private const double IconSide = 64;
 
+    /// <summary>Room round a zone's boxes, the band at its top for its title, and a provided interface's ball.</summary>
+    private const double ZonePad = 26, ZoneTab = 44, Ball = 30, FolderTab = 18;
+
+    /// <summary>How wide a zone must be for its title.</summary>
+    private double ZoneTitleWidth(string path, double U) => Text(path[(path.LastIndexOf('/') + 1)..], 24 * U, CardText, Bold, _width * 0.5, 1).Width + 34 * U;
+
+    /// <summary>The first part of a shape's outline, <paramref name="progress"/> of the way round (for dashed lines the pen draws).</summary>
+    private static (Geometry Line, Point Tip) Partial(Geometry shape, double progress)
+    {
+        var flat = shape.GetFlattenedPathGeometry(0.2, ToleranceType.Absolute);
+        var points = new List<Point>();
+        foreach (var figure in flat.Figures)
+        {
+            points.Add(figure.StartPoint);
+            foreach (var segment in figure.Segments)
+                if (segment is PolyLineSegment poly) points.AddRange(poly.Points);
+                else if (segment is LineSegment one) points.Add(one.Point);
+            if (figure.IsClosed) points.Add(figure.StartPoint);
+            break;
+        }
+        var g = new StreamGeometry();
+        if (points.Count < 2) return (g, points.FirstOrDefault());
+        double total = 0;
+        for (int i = 1; i < points.Count; i++) total += (points[i] - points[i - 1]).Length;
+        double want = total * Math.Clamp(progress, 0, 1), done = 0;
+        var tip = points[0];
+        using (var c = g.Open())
+        {
+            c.BeginFigure(points[0], false, false);
+            for (int i = 1; i < points.Count; i++)
+            {
+                double length = (points[i] - points[i - 1]).Length;
+                if (done + length >= want)
+                {
+                    tip = points[i - 1] + (points[i] - points[i - 1]) * (length > 0 ? (want - done) / length : 0);
+                    c.LineTo(tip, true, false);
+                    break;
+                }
+                c.LineTo(points[i], true, false);
+                tip = points[i];
+                done += length;
+            }
+        }
+        return (g, tip);
+    }
+
+    /// <summary>A folder: its tab at the top left, then its body.</summary>
+    private static Geometry Folder(Rect box, double tabW, double tabH)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new Point(box.X, box.Y + tabH), true, true);
+            c.LineTo(new Point(box.X, box.Y), true, true);
+            c.LineTo(new Point(box.X + tabW, box.Y), true, true);
+            c.LineTo(new Point(box.X + tabW, box.Y + tabH), true, true);
+            c.LineTo(new Point(box.Right, box.Y + tabH), true, true);
+            c.LineTo(box.BottomRight, true, true);
+            c.LineTo(box.BottomLeft, true, true);
+        }
+        return g;
+    }
+
+    /// <summary>
+    /// The zones round boxes, outer ones first: a dashed boundary with its title on a tab in its top-left corner, or a
+    /// package (a folder, its name on the tab). Each comes just before its first box, the pen tracing it.
+    /// </summary>
+    private void DrawZones(DrawingContext dc, IReadOnlyList<ZoneBox> zones, Dictionary<string, DiagramZone> styles, IReadOnlyList<DiagramNode> nodes,
+        Func<int, double> nodeAt, bool pen, double local, double U)
+    {
+        if (zones.Count == 0) return;
+        bool light = Luminance(ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B))) > 0.5;
+        var palette = light
+            ? new[] { Color.FromRgb(0x25, 0x63, 0xEB), Color.FromRgb(0x05, 0x96, 0x69), Color.FromRgb(0xDB, 0x27, 0x77), Color.FromRgb(0x7C, 0x3A, 0xED) }
+            : new[] { Color.FromRgb(0x60, 0xA5, 0xFA), Color.FromRgb(0x34, 0xD3, 0x99), Color.FromRgb(0xF4, 0x72, 0xB6), Color.FromRgb(0xA7, 0x8B, 0xFA) };
+        foreach (var z in zones)
+        {
+            var members = Enumerable.Range(0, nodes.Count).Where(i =>
+            {
+                var p = Diagrams.ZonePath(nodes[i].Zone);
+                return p == z.Path || p.StartsWith(z.Path + "/", StringComparison.Ordinal);
+            }).ToList();
+            double start = members.Count == 0 ? 0 : Math.Max(0, members.Min(nodeAt) - 0.35);
+            double t = Math.Clamp((local - start) / (pen ? 0.7 : 0.4), 0, 1);
+            if (t <= 0) continue;
+            styles.TryGetValue(z.Title, out var style);
+            var colour = ColourOf(style?.Color, palette[(z.Depth - 1) % palette.Length]);
+            var box = new Rect(z.X, z.Y, z.W, z.H);
+            var title = Text(z.Title, 24 * U, light ? new SolidColorBrush(Mix(colour, Colors.Black, 0.45)) : CardText, Bold, _width * 0.5, 1);
+            double tabW = Math.Min(box.Width, title.Width + 28 * U), tabH = ZoneTab * U;
+            bool package = style?.Kind == ZoneKind.Package;
+            var shape = package ? Folder(box, tabW, tabH) : new RectangleGeometry(box, 14 * U, 14 * U);
+            double filled = pen ? VideoPlan.Ease(t) : t;
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)((light ? 0x16 : 0x12) * filled), colour.R, colour.G, colour.B)), null, shape);
+            // The title's tab: in the corner of a zone, or the folder's own tab.
+            var tab = package ? new RectangleGeometry(new Rect(box.X, box.Y, tabW, tabH)) : (Geometry)new RectangleGeometry(new Rect(box.X, box.Y, tabW, tabH), 14 * U, 14 * U);
+            dc.PushClip(shape);
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(0x40 * filled), colour.R, colour.G, colour.B)), null, tab);
+            dc.Pop();
+            var stroke = new Pen(new SolidColorBrush(colour), 2.2 * U)
+            {
+                DashStyle = package ? DashStyles.Solid : new DashStyle(new double[] { 4, 3 }, 0), LineJoin = PenLineJoin.Round,
+            };
+            if (pen && t < 1)
+            {
+                var (part, tip) = Partial(shape, VideoPlan.Ease(t));
+                dc.DrawGeometry(null, stroke, part);
+                dc.DrawEllipse(stroke.Brush, null, tip, 4 * U, 4 * U);
+            }
+            else dc.DrawGeometry(null, stroke, shape);
+            Reveal(dc, title, new Point(box.X + 14 * U, box.Y + (tabH - title.Height) / 2), pen ? Math.Clamp(t * 1.6 - 0.4, 0, 1) : 1);
+        }
+    }
+
+    /// <summary>The component mark: a small box with two tabs on its left side, in a component's top-right corner.</summary>
+    private static void ComponentMark(DrawingContext dc, Rect box, Color colour, double U, double show)
+    {
+        if (show <= 0) return;
+        dc.PushOpacity(Math.Clamp(show, 0, 1));
+        var pen = new Pen(new SolidColorBrush(colour), 1.8 * U);
+        var body = new Rect(box.Right - 32 * U, box.Y + 12 * U, 20 * U, 24 * U);
+        dc.DrawRectangle(null, pen, body);
+        dc.DrawRectangle(new SolidColorBrush(NodeBack), pen, new Rect(body.X - 5 * U, body.Y + 4.5 * U, 10 * U, 5 * U));
+        dc.DrawRectangle(new SolidColorBrush(NodeBack), pen, new Rect(body.X - 5 * U, body.Y + 14.5 * U, 10 * U, 5 * U));
+        dc.Pop();
+    }
+
+    /// <summary>A provided interface's ball in the middle of its box, its name above and to the right.</summary>
+    private static Rect BallOf(Rect box, double U) => new(box.X + box.Width / 2 - Ball * U / 2, box.Y + box.Height / 2 - Ball * U / 2, Ball * U, Ball * U);
+
+    /// <summary>
+    /// A required interface's socket: half a ring round the ball, open towards it, on the side the line comes from.
+    /// <paramref name="towards"/> points from the line into the ball.
+    /// </summary>
+    private static void Socket(DrawingContext dc, Point ball, Vector towards, Brush brush, double U, double grow)
+    {
+        if (grow <= 0) return;
+        double r = Ball * U / 2 + 8 * U, a0 = Math.Atan2(-towards.Y, -towards.X);
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            double from = a0 - Math.PI / 2 * grow, to = a0 + Math.PI / 2 * grow;
+            c.BeginFigure(ball + new Vector(Math.Cos(from), Math.Sin(from)) * r, false, false);
+            c.ArcTo(ball + new Vector(Math.Cos(to), Math.Sin(to)) * r, new Size(r, r), 0, grow > 1, SweepDirection.Clockwise, true, false);
+        }
+        dc.DrawGeometry(null, new Pen(brush, 2.4 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+    }
+
+    /// <summary>A port: a small square where a component's line to an interface leaves it.</summary>
+    private static void Port(DrawingContext dc, Point at, Color colour, double U) =>
+        dc.DrawRectangle(new SolidColorBrush(NodeBack), new Pen(new SolidColorBrush(colour), 2 * U), new Rect(at.X - 6 * U, at.Y - 6 * U, 12 * U, 12 * U));
+
     /// <summary>A table's size: its name in a band, then a row for each column (key, name, type).</summary>
     private (double W, double H) TableSize(DiagramNode n, double U)
     {
