@@ -360,7 +360,11 @@ and any AI assistant can write them for it.
   and fly up as they are taken, a score counts up, hearts blink as they go, and steps, jumps, landings, pickups and
   hits are heard. Pixel art is grown by whole steps and placed on whole pixels, so it stays sharp. ClickTrail comes
   with sample art of its own (a runner, a blob, a gem, a heart, tiles, hills, mountains and clouds); use those or
-  your own art, never another game's.
+  your own art, never another game's. A map can also be seen from above at an angle (`"view": "above"`): cells are
+  diamonds drawn from the back to the front, units walk the shortest way to a cell round water, trees and rocks,
+  turning to face each of eight directions, trees stand in front of the units behind them, and a building rises out
+  of the ground in a puff of dust at its "build" step. Steps run in the order written; `"together": true` starts one
+  with the step before it, so two sprites move at once.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

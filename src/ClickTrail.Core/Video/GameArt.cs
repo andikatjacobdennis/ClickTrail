@@ -37,6 +37,26 @@ public sealed class PixelArt
             }
     }
 
+    /// <summary>Fills the pixels whose middles are inside the polygon (corners in order, in the picture's pixels).</summary>
+    public void Polygon(uint c, params (double X, double Y)[] corners)
+    {
+        int x0 = (int)Math.Floor(corners.Min(p => p.X)), x1 = (int)Math.Ceiling(corners.Max(p => p.X));
+        int y0 = (int)Math.Floor(corners.Min(p => p.Y)), y1 = (int)Math.Ceiling(corners.Max(p => p.Y));
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                double px = x + 0.5, py = y + 0.5;
+                bool inside = false;
+                for (int i = 0, j = corners.Length - 1; i < corners.Length; j = i++)
+                {
+                    var (ax, ay) = corners[i];
+                    var (bx, by) = corners[j];
+                    if ((ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
+                }
+                if (inside) this[x, y] = c;
+            }
+    }
+
     /// <summary>Rings everything drawn in the box (ox, oy, w, h) with a one-pixel line, on the clear pixels next to it.</summary>
     public void Outline(int ox, int oy, int w, int h, uint c)
     {
@@ -75,17 +95,18 @@ public sealed class PixelArt
 /// a jelly blob, a spinning gem and a heart; a tile set (ground, earth, stone, brick, planks, a bush, a flower and a
 /// crate); and background layers (hills, mountains and clouds). Written as "sample:runner" and so on.
 /// </summary>
-public static class GameSamples
+public static partial class GameSamples
 {
     public const int Size = 16;
-    public static readonly string[] Sheets = { "runner", "blob", "gem", "heart" };
+    public static readonly string[] Sheets = { "runner", "blob", "gem", "heart", "walker", "house" };
     public static readonly string[] Layers = { "hills", "mountains", "clouds" };
     /// <summary>Tiles of the sample set that sprites pass through (the bush and the flower).</summary>
     public static readonly int[] Passed = { 6, 7 };
     /// <summary>The number of tiles in the sample set.</summary>
     public const int TileCount = 8;
 
-    public sealed record Sheet(PixelArt Art, int FrameWidth, int FrameHeight, IReadOnlyDictionary<string, SpriteMove> Moves);
+    /// <param name="Foot">Seen from above: how many pixels above the bottom of a frame it stands.</param>
+    public sealed record Sheet(PixelArt Art, int FrameWidth, int FrameHeight, IReadOnlyDictionary<string, SpriteMove> Moves, int Foot = 4);
 
     private static readonly Dictionary<string, object?> Made = new();
     private static readonly object Gate = new();
@@ -117,6 +138,8 @@ public static class GameSamples
         "blob" => Once("blob", Blob),
         "gem" => Once("gem", Gem),
         "heart" => Once("heart", Heart),
+        "walker" => Once("walker", Walker),
+        "house" => Once("house", House),
         _ => null,
     };
 
@@ -137,6 +160,7 @@ public static class GameSamples
     {
         null => null,
         "tiles" => Tiles(),
+        "ground" => Ground(),
         var n => SheetNamed(n)?.Art ?? Layer(n),
     };
 

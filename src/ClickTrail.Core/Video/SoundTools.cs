@@ -693,7 +693,7 @@ public static class LoudnessMeter
 /// <summary>Sound effects made on this computer, by name: nothing to download and nothing to license.</summary>
 public static class SoundEffects
 {
-    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock", "step", "jump", "land", "pickup", "hurt" };
+    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock", "step", "jump", "land", "pickup", "hurt", "build" };
 
     /// <summary>The effect at its normal level (well under the voice), or null for a name not in <see cref="Names"/>.</summary>
     public static float[]? Make(string name, int rate) => name.ToLowerInvariant() switch
@@ -713,6 +713,7 @@ public static class SoundEffects
         "land" => Land(rate),
         "pickup" => Pickup(rate),
         "hurt" => Hurt(rate),
+        "build" => Build(rate),
         _ => null,
     };
 
@@ -798,6 +799,36 @@ public static class SoundEffects
             double saw = Math.Sin(phase) + Math.Sin(2 * phase) / 2 + Math.Sin(3 * phase) / 3 + Math.Sin(4 * phase) / 4;
             double envelope = Math.Min(1, t / 0.004) * (1 - u * 0.7) * Math.Min(1, (n - k) / (rate * 0.015));
             samples[k] = (float)(low.Next(saw) * envelope * 2600);
+        }
+        return samples;
+    }
+
+    /// <summary>
+    /// Something being built: a low rumble of earth for a little over a second, with three soft knocks in it, as a
+    /// building rises out of the ground.
+    /// </summary>
+    public static float[] Build(int rate)
+    {
+        const double length = 1.25;
+        int n = (int)(rate * length);
+        var samples = new float[n];
+        var random = new Random(71);
+        var low = Biquad.LowPass(rate, 220);
+        var knock = Biquad.LowPass(rate, 1400);
+        double[] knocks = { 0.12, 0.45, 0.8 };
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate, u = t / length;
+            double rumble = low.Next(random.NextDouble() * 2 - 1) * Math.Min(1, t / 0.08) * (1 - u) * (1 - u) * 5.5;
+            double taps = 0;
+            foreach (var at in knocks)
+                if (t >= at)
+                {
+                    double s = t - at;
+                    taps += Math.Sin(2 * Math.PI * 170 * s) * Math.Exp(-s * 45) * Math.Min(1, s / 0.0015);
+                }
+            double edge = Math.Min(1, (n - k) / (rate * 0.02));
+            samples[k] = (float)((rumble + knock.Next(taps) * 0.9) * edge * 3000);
         }
         return samples;
     }

@@ -3,6 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace ClickTrail.Core.Video;
 
+/// <summary>How a game's map is seen: side-on (a level that scrolls), or from above at an angle (a land of diamonds).</summary>
+public enum GameView { Side, Above }
+
 /// <summary>A named move cut from a sprite sheet: frames of one row, played at a speed, once or round and round.</summary>
 public sealed class SpriteMove
 {
@@ -64,23 +67,39 @@ public sealed class GameSprite
     public bool? Pickup { get; set; }
     /// <summary>What it adds to the score when taken (10 when not given).</summary>
     public int? Points { get; set; }
-    /// <summary>Tiles a second it walks (3 when not given); it runs at twice that.</summary>
+    /// <summary>Tiles a second it walks (3 when not given; 2.5 seen from above); it runs at twice that.</summary>
     public double? Speed { get; set; }
+    /// <summary>
+    /// Seen from above: how many directions its sheet has, each move a row for each. 8: east, south-east, south,
+    /// south-west, west, north-west, north, north-east; 5: east, south-east, south, north-east, north (the others are
+    /// those turned round); 1: one row, turned round to face west (8 for the sample walker, else 1).
+    /// </summary>
+    public int? Directions { get; set; }
+    /// <summary>Seen from above: how many pixels above the bottom of its frames it stands (a quarter of a tile when not given; a sample has its own).</summary>
+    public int? Foot { get; set; }
 }
 
 /// <summary>One thing a sprite does: walk or run to a column, jump, wait, turn round, play a move, or take a hit.</summary>
 public sealed class GameStep
 {
-    /// <summary>When it starts: seconds, or a word of the narration (not before the sprite's last step is over). Else straight after it.</summary>
+    /// <summary>
+    /// When it starts: seconds, or a word of the narration (not before its sprite's last step is over). Without it, a
+    /// step starts when the step before it in the list is over, whichever sprite that was.
+    /// </summary>
     public Moment? At { get; set; }
+    /// <summary>It starts with the step before it, not after it: two sprites moving at once.</summary>
+    public bool Together { get; set; }
     /// <summary>Which sprite (the first one that is not a pickup when not given).</summary>
     public string? Sprite { get; set; }
-    /// <summary>"walk", "run", "jump", "wait", "turn", "play" or "hit".</summary>
+    /// <summary>"walk", "run", "jump", "wait", "turn", "play", "hit" or "build" (it rises from the ground; until then it is not there).</summary>
     public string? Do { get; set; }
     /// <summary>Walk, run or jump to this column of the map.</summary>
     public double? To { get; set; }
     /// <summary>Or this many columns on: to the right, or to the left when less than 0.</summary>
     public double? By { get; set; }
+    /// <summary>Seen from above: walk or run to this cell, [column, row], along a way round what is in the way.</summary>
+    [JsonConverter(typeof(NumberListConverter))]
+    public List<double>? Cell { get; set; }
     /// <summary>Play: the move to play.</summary>
     public string? Move { get; set; }
     /// <summary>Wait: how long (1 second when not given); play: how long a move that loops is played (once round when not given).</summary>
@@ -105,6 +124,8 @@ public sealed class GameLayer
 /// <summary>A game-style scene: a level built from tiles, background layers, and sprites directed in time with the words.</summary>
 public sealed class Game
 {
+    /// <summary>Side-on (a level that scrolls), or seen from above at an angle.</summary>
+    public GameView View { get; set; } = GameView.Side;
     /// <summary>The tile set: a picture of tiles in a grid, numbered from 1 left to right and row by row; or "sample" (the default).</summary>
     public string? Tiles { get; set; }
     /// <summary>The size of a tile in the picture's pixels (16 when not given).</summary>
@@ -120,6 +141,8 @@ public sealed class Game
     public Dictionary<string, string>? Key { get; set; }
     /// <summary>Tile numbers sprites pass through, like plants (for the sample tiles: 6 and 7, the bush and the flower).</summary>
     public List<int>? Pass { get; set; }
+    /// <summary>Seen from above: tile numbers units cannot cross (for the sample tiles: 3, 6 and 7, water, a tree and a rock).</summary>
+    public List<int>? Block { get; set; }
     /// <summary>Background layers, the furthest first. When not given, the sample tiles come with mountains, clouds and hills.</summary>
     public List<GameLayer>? Layers { get; set; }
     /// <summary>The colour of the sky.</summary>
@@ -178,13 +201,20 @@ public sealed class GameKeyConverter : JsonConverter<Dictionary<string, string>>
 /// <param name="X">The middle of its feet, in tiles from the map's left.</param>
 /// <param name="Y">Its feet, in tiles from the map's top.</param>
 /// <param name="Squeeze">How wide it is drawn (a pickup turning: 1 full, 0 edge on, less than 0 turned round).</param>
-/// <param name="Lift">How far above its place it is drawn, in tiles (a pickup flying up as it is taken).</param>
-public readonly record struct SpritePose(double X, double Y, bool Left, int Column, int Row, bool Visible, double Opacity, double Squeeze, double Lift);
+/// <param name="Lift">How far above its place it is drawn, in tiles (a pickup flying up as it is taken, a hop).</param>
+/// <param name="Rise">How far a building has risen from the ground, 0 to 1 (1 for everything else).</param>
+public readonly record struct SpritePose(double X, double Y, bool Left, int Column, int Row, bool Visible, double Opacity, double Squeeze, double Lift, double Rise = 1);
 
 /// <summary>A sprite in the level: its sheet worked out, and whether it is to be picked up.</summary>
 public sealed record GameBody(string Name, GameSprite Sprite, string Source, int FrameWidth, int FrameHeight,
     IReadOnlyDictionary<string, SpriteMove> Moves, bool Pickup, int Points)
 {
+    /// <summary>Seen from above: how many directions its sheet has (1, 5 or 8).</summary>
+    public int Directions { get; init; } = 1;
+    /// <summary>It rises from the ground at its "build" step, and is not there before.</summary>
+    public bool Building { get; init; }
+    /// <summary>Seen from above: how many pixels above the bottom of its frames it stands.</summary>
+    public int Foot { get; init; }
     public IReadOnlyList<string> MoveNames { get; } = Moves.Keys.ToList();
 }
 
@@ -199,10 +229,19 @@ public sealed class GamePlan
 
     internal struct Tick
     {
-        public float X, Y, MoveStart, Rate, FlashUntil;
+        public float X, Y, MoveStart, Rate, FlashUntil, Lift, Rise;
         public short Move;
+        public sbyte Dir;
         public bool Left;
     }
+
+    /// <summary>The row of a sheet a direction is on (from a move's first row), and whether it is drawn turned round.</summary>
+    public static (int Row, bool Turned) DirectionRow(int dir, int directions) => directions switch
+    {
+        8 => (dir, false),
+        5 => dir switch { 3 => (1, true), 4 => (0, true), 5 => (3, true), 6 => (4, false), 7 => (3, false), _ => (dir, false) },
+        _ => (0, dir is 3 or 4 or 5),
+    };
 
     internal GamePlan(Game game, int tile, int[,] cells, string tiles, IReadOnlyList<GameBody> bodies, IReadOnlyList<GameLayer> layers)
     {
@@ -225,7 +264,7 @@ public sealed class GamePlan
     /// <summary>The sprites in the level, those to be picked up first (they are drawn behind the others).</summary>
     public IReadOnlyList<GameBody> Bodies { get; }
     public IReadOnlyList<GameLayer> Layers { get; }
-    /// <summary>When each sound is heard: "step", "jump", "land", "pickup" or "hurt".</summary>
+    /// <summary>When each sound is heard: "step", "jump", "land", "pickup", "hurt" or "build".</summary>
     public IReadOnlyList<(double At, string Sound)> Sounds { get; internal set; } = Array.Empty<(double, string)>();
     /// <summary>When the score changes, and its new total.</summary>
     public IReadOnlyList<(double At, int Total)> Scores { get; internal set; } = Array.Empty<(double, int)>();
@@ -268,9 +307,16 @@ public sealed class GamePlan
         double u = f - i;
         double x = a.X + (n.X - a.X) * u, y = a.Y + (n.Y - a.Y) * u;
         var (column, row) = a.Move >= 0 ? b.Moves[b.MoveNames[a.Move]].FrameAt(t - a.MoveStart, a.Rate) : (0, 0);
+        bool left = a.Left;
+        if (Game.View == GameView.Above)
+        {
+            var (offset, turned) = DirectionRow(a.Dir, b.Directions);
+            row += offset;
+            left = turned;
+        }
         // A sprite that is hit blinks.
         bool visible = !(t < a.FlashUntil && (int)Math.Floor(t * 12) % 2 == 1);
-        double opacity = 1, lift = 0, squeeze = 1;
+        double opacity = 1, lift = a.Lift + (n.Lift - a.Lift) * u, squeeze = 1;
         if (b.Pickup)
         {
             if (!b.Moves.ContainsKey("spin")) squeeze = Math.Cos(2 * Math.PI * 0.8 * t + x * 0.7);
@@ -282,7 +328,9 @@ public sealed class GamePlan
                 opacity = Math.Clamp(1 - k, 0, 1);
             }
         }
-        return new SpritePose(x, y, a.Left, column, row, visible, opacity, squeeze, lift);
+        double rise = a.Rise + (n.Rise - a.Rise) * u;
+        if (b.Building && rise <= 0) visible = false;
+        return new SpritePose(x, y, left, column, row, visible, opacity, squeeze, lift, rise);
     }
 
     /// <summary>The score shown at <paramref name="t"/>: counting up to each new total.</summary>
@@ -310,11 +358,11 @@ public sealed class GamePlan
 }
 
 /// <summary>Game scenes: the level and its sprites checked, and their moves worked out in steps of a sixtieth of a second.</summary>
-public static class Games
+public static partial class Games
 {
     public const double Gravity = 36;
     public const double WalkSpeed = 3;
-    public static readonly string[] Actions = { "walk", "run", "jump", "wait", "turn", "play", "hit" };
+    public static readonly string[] Actions = { "walk", "run", "jump", "wait", "turn", "play", "hit", "build" };
 
     private static string Act(GameStep s) => (s.Do ?? "walk").Trim().ToLowerInvariant();
 
@@ -325,8 +373,15 @@ public static class Games
 
     public static bool IsPickup(GameSprite s) => s.Pickup ?? GameSamples.NameOf(s.Sheet) == "gem";
 
-    /// <summary>The sprite steps without "sprite" are for: the first that is not a pickup.</summary>
-    public static string? Lead(Game g) => g.Sprites.FirstOrDefault(p => !IsPickup(p.Value)).Key ?? g.Sprites.Keys.FirstOrDefault();
+    /// <summary>The sprite steps without "sprite" are for: the first that is not a pickup, nor built by a "build" step.</summary>
+    public static string? Lead(Game g)
+    {
+        var built = g.Steps.Where(s => Act(s) == "build" && s.Sprite is not null).Select(s => s.Sprite!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return g.Sprites.FirstOrDefault(p => !IsPickup(p.Value) && !built.Contains(p.Key)).Key ?? g.Sprites.FirstOrDefault(p => !IsPickup(p.Value)).Key ?? g.Sprites.Keys.FirstOrDefault();
+    }
+
+    /// <summary>Whether sprite <paramref name="name"/> is built (it rises at its "build" step, and is not there before).</summary>
+    public static bool IsBuilt(Game g, string name) => g.Steps.Any(s => Act(s) == "build" && SpriteNamed(g, s.Sprite ?? Lead(g))?.Name == name);
 
     /// <summary>A sprite's frame size and moves: a sample's, with the author's added or changed.</summary>
     public static (int Width, int Height, Dictionary<string, SpriteMove> Moves) SheetOf(GameSprite s, int tile)
@@ -353,9 +408,14 @@ public static class Games
                 if (g.Key is { } key && key.TryGetValue(letter.ToString(), out var value))
                 {
                     if (int.TryParse(value, out int number)) cells[c, r] = number;
-                    else placed.Add((c, r, value));
+                    else
+                    {
+                        placed.Add((c, r, value));
+                        if (g.View == GameView.Above) cells[c, r] = 1;   // seen from above, a sprite stands on grass
+                    }
                 }
-                else if (letter == '#') cells[c, r] = r > 0 && c < g.Map[r - 1].Length && g.Map[r - 1][c] == '#' ? 2 : 1;
+                // Side-on, ground under ground is earth; seen from above, it is all grass.
+                else if (letter == '#') cells[c, r] = g.View == GameView.Side && r > 0 && c < g.Map[r - 1].Length && g.Map[r - 1][c] == '#' ? 2 : 1;
                 else if (letter is >= '1' and <= '9') cells[c, r] = letter - '0';
             }
         return (cells, placed);
@@ -386,6 +446,7 @@ public static class Games
         foreach (char letter in unknown) yield return $"{at}: the map has \"{letter}\", which is not in \"key\".";
         var (cells, _) = Cells(g);
         int columns = cells.GetLength(0), rows = cells.GetLength(1);
+        bool above = g.View == GameView.Above;
         if (g.Sprites.Count == 0 && g.Steps.Count > 0) yield return $"{at}: the game has steps but no \"sprites\".";
         foreach (var (name, s) in g.Sprites)
         {
@@ -404,8 +465,11 @@ public static class Games
             }
             if (s.At is { } place && (place.Count != 2 || place[0] < 0 || place[0] >= columns || place[1] < 0 || place[1] >= rows))
                 yield return $"{who}: \"at\" is a column and row inside the map, [2, 5].";
-            else if (s.At is { } inside && cells[(int)inside[0], (int)inside[1]] is > 0 and var number && !Passed(g).Contains(number))
+            else if (!above && s.At is { } inside && cells[(int)inside[0], (int)inside[1]] is > 0 and var number && !Passed(g).Contains(number))
                 yield return $"{who}: \"at\" [{inside[0]:0.#}, {inside[1]:0.#}] is a solid tile; give the empty cell it stands in, just above the ground.";
+            else if (above && s.At is { } cell && cells[(int)cell[0], (int)cell[1]] is var ground && (ground <= 0 || Blocked(g).Contains(ground)))
+                yield return $"{who}: \"at\" [{cell[0]:0.#}, {cell[1]:0.#}] is {(ground <= 0 ? "not ground" : "ground that cannot be crossed")}; put it on open ground.";
+            if (s.Directions is not (null or 1 or 5 or 8)) yield return $"{who}: \"directions\" is 1, 5 or 8.";
             if (s.Speed is <= 0 or > 20) yield return $"{who}: \"speed\" is tiles a second, more than 0 and at most 20.";
             if (s.At is null && g.Key?.ContainsValue(name) != true && !IsPickup(s) && g.Steps.Any(x => SpriteNamed(g, x.Sprite ?? Lead(g))?.Name == name))
                 yield return $"{who} has steps but no place: give it \"at\", or put it in the map with \"key\".";
@@ -417,8 +481,20 @@ public static class Games
             if (!Actions.Contains(act)) { yield return $"{which}: \"do\" is one of {string.Join(", ", Actions.Select(x => "\"" + x + "\""))}."; continue; }
             var sprite = SpriteNamed(g, step.Sprite ?? Lead(g));
             if (step.Sprite is not null && sprite is null) yield return $"{which}: there is no sprite \"{step.Sprite}\".";
-            if (act is "walk" or "run" && step.To is null && step.By is null) yield return $"{which}: say where to {act}: \"to\" a column, or \"by\" a number of columns.";
-            if (step.To is { } to && (to < 0 || to >= columns)) yield return $"{which}: \"to\" is a column of the map, 0 to {columns - 1}.";
+            else if (sprite is { } picked && IsPickup(picked.Sprite)) yield return $"{which}: \"{picked.Name}\" is picked up, so it does not move; give the step to another sprite.";
+            if (above)
+            {
+                if (step.To is not null || step.By is not null) yield return $"{which}: seen from above, a step goes to a \"cell\": [column, row], not \"to\" or \"by\".";
+                else if (act is "walk" or "run" && step.Cell is null) yield return $"{which}: say where to {act}: \"cell\": [column, row].";
+                if (step.Cell is { } cell && (cell.Count != 2 || cell[0] < 0 || cell[0] >= columns || cell[1] < 0 || cell[1] >= rows))
+                    yield return $"{which}: \"cell\" is a column and row inside the map, [4, 2].";
+            }
+            else
+            {
+                if (step.Cell is not null) yield return $"{which}: \"cell\" is for maps seen from above (\"view\": \"above\"); side-on, a step goes \"to\" a column.";
+                else if (act is "walk" or "run" && step.To is null && step.By is null) yield return $"{which}: say where to {act}: \"to\" a column, or \"by\" a number of columns.";
+                if (step.To is { } to && (to < 0 || to >= columns)) yield return $"{which}: \"to\" is a column of the map, 0 to {columns - 1}.";
+            }
             if (step.Height is < 0.5 or > 12) yield return $"{which}: \"height\" is how many tiles high to jump, 0.5 to 12.";
             if (step.Seconds is <= 0 or > 600) yield return $"{which}: \"seconds\" must be more than 0.";
             if (act == "play")
@@ -444,6 +520,10 @@ public static class Games
 
     private sealed class Mover
     {
+        public int Dir;
+        public double Lift, Rise = 1;
+        public bool Building;
+        public List<(double X, double Y)>? Way;
         public required int Body;
         public required double X, Y, Half, Height, Speed;
         public bool Left, Ground, Gone, LeftGround;
@@ -464,6 +544,7 @@ public static class Games
     /// </summary>
     public static GamePlan Plan(Game g, IReadOnlyList<TimedWord> words)
     {
+        if (g.View == GameView.Above) return PlanAbove(g, words);
         int tile = g.Tile is >= 4 and <= 128 ? g.Tile : 16;
         var (cells, placed) = Cells(g);
         int columns = cells.GetLength(0), rows = cells.GetLength(1);
@@ -474,27 +555,7 @@ public static class Games
             ? new List<GameLayer> { new() { Image = "sample:mountains", Depth = 0.15 }, new() { Image = "sample:clouds", Depth = 0.25 }, new() { Image = "sample:hills", Depth = 0.4 } }
             : new List<GameLayer>());
 
-        // The sprites: those the key places (pickups first, so they are drawn behind), then those placed with "at".
-        var bodies = new List<GameBody>();
-        var starts = new List<(double X, double Y)>();
-        GameBody Make(string name, GameSprite s)
-        {
-            var (w, h, moves) = SheetOf(s, tile);
-            return new GameBody(name, s, s.Sheet ?? "", w, h, moves, IsPickup(s), s.Points ?? 10);
-        }
-        foreach (var (column, row, sprite) in placed.OrderBy(p => SpriteNamed(g, p.Sprite) is { } s && IsPickup(s.Sprite) ? 0 : 1))
-            if (SpriteNamed(g, sprite) is { } found)
-            {
-                bodies.Add(Make(found.Name, found.Sprite));
-                starts.Add((column + 0.5, row + 1));
-            }
-        foreach (var (name, s) in g.Sprites.OrderBy(p => IsPickup(p.Value) ? 0 : 1))
-            if (s.At is { Count: 2 } at)
-            {
-                int index = IsPickup(s) ? bodies.FindLastIndex(b => b.Pickup) + 1 : bodies.Count;
-                bodies.Insert(index, Make(name, s));
-                starts.Insert(index, (at[0] + 0.5, Math.Floor(at[1]) + 1));
-            }
+        var (bodies, starts) = Bodies(g, tile, placed, (c, r) => (c + 0.5, r + 1));
 
         var plan = new GamePlan(g, tile, cells, tiles, bodies, layers)
         {
@@ -525,17 +586,16 @@ public static class Games
             {
                 Body = b, X = starts[b].X, Y = starts[b].Y, Left = body.Sprite.Left, Speed = body.Sprite.Speed ?? WalkSpeed,
                 Half = Math.Clamp(body.FrameWidth / (double)tile * 0.3, 0.2, 0.45), Height = Math.Max(0.4, body.FrameHeight / (double)tile * 0.9),
+                Building = body.Building, Rise = body.Building ? 0 : 1,
             };
-            m.Ground = Across(m.X, m.Half, (int)Math.Round(m.Y));
+            // A building stands where it is put; everything else falls to the ground.
+            m.Ground = m.Building || Across(m.X, m.Half, (int)Math.Round(m.Y));
             movers.Add(m);
         }
         string? lead = Lead(g);
-        foreach (var (step, k) in g.Steps.Select((x, k) => (x, k)))
-        {
-            var name = SpriteNamed(g, step.Sprite ?? lead)?.Name;
-            if (movers.FirstOrDefault(m => bodies[m.Body].Name == name) is { } mover) mover.Steps.Add((step, k));
-        }
-        var follow = movers.FirstOrDefault(m => bodies[m.Body].Name == (SpriteNamed(g, g.Follow ?? lead)?.Name ?? "")) ?? movers.FirstOrDefault();
+        var assigned = AssignSteps(g, bodies, movers);
+        var follow = movers.FirstOrDefault(m => bodies[m.Body].Name == (SpriteNamed(g, g.Follow ?? lead)?.Name ?? "") && !m.Building)
+                     ?? movers.FirstOrDefault(m => !m.Building) ?? movers.FirstOrDefault();
 
         var sounds = new List<(double, string)>();
         var scores = new List<(double, int)>();
@@ -552,13 +612,6 @@ public static class Games
         int ticks = (int)(600 * GamePlan.Rate);
         double now = 0;
 
-        short MoveIndex(GameBody b, params string[] names)
-        {
-            foreach (var n in names)
-                for (short i = 0; i < b.MoveNames.Count; i++)
-                    if (b.MoveNames[i].Equals(n, StringComparison.OrdinalIgnoreCase)) return i;
-            return (short)(b.MoveNames.Count > 0 ? 0 : -1);
-        }
         void Finish(Mover m, double t)
         {
             stepTimes[m.DoingIndex].Item2 = t;
@@ -575,12 +628,12 @@ public static class Games
             foreach (var m in movers)
             {
                 var body = bodies[m.Body];
-                if (m.Gone) { RecordTick(plan, m, body); continue; }
+                if (m.Gone) { RecordTick(plan, m); continue; }
                 // The next step starts at its moment, or straight away; a jump waits until the sprite is on the ground.
                 if (m.Doing is null && m.Next < m.Steps.Count)
                 {
                     var (step, index) = m.Steps[m.Next];
-                    double start = LessonSchedule.Time(step.At, words) ?? (m.Next == 0 ? 0.5 : 0);
+                    double start = StartOf(step, index, words, stepTimes, assigned) ?? double.PositiveInfinity;
                     if (t + 1e-9 >= start && (Act(step) != "jump" || m.Ground))
                     {
                         m.Doing = step;
@@ -618,6 +671,9 @@ public static class Games
                                 break;
                             case "turn":
                                 m.Left = !m.Left;
+                                break;
+                            case "build":
+                                sounds.Add((t, "build"));
                                 break;
                             case "hit":
                                 m.FlashUntil = t + 1;
@@ -670,6 +726,7 @@ public static class Games
                 }
                 if (act is "walk" or "run" && m.Doing is not null && m.Target is { } done && Math.Abs(done - m.X) < 1e-6) Finish(m, t);
 
+                if (act == "build") m.Rise = VideoPlan.Ease(Math.Min(1, (t - m.Since) / RiseSeconds));
                 // Gravity: falling, landing on the top of a tile, bumping a head on one above.
                 if (!m.Ground)
                 {
@@ -707,7 +764,7 @@ public static class Games
                         m.Next = m.Steps.Count;
                     }
                 }
-                else if (!Across(m.X, m.Half, (int)Math.Round(m.Y)))
+                else if (!m.Building && !Across(m.X, m.Half, (int)Math.Round(m.Y)))
                 {
                     m.Ground = false;   // walked off an edge
                     m.Vy = 0;
@@ -728,6 +785,7 @@ public static class Games
                         case "hit" when m.Ground && age >= 0.35:
                         case "wait" when age >= (now0.Seconds ?? 1):
                         case "turn" when age >= 0.15:
+                        case "build" when age >= RiseSeconds:
                         case "walk" or "run" when m.Target is null:
                             Finish(m, t);
                             break;
@@ -778,11 +836,11 @@ public static class Games
                         }
                     }
                 busy |= m.Doing is not null || m.Next < m.Steps.Count || !m.Ground;
-                RecordTick(plan, m, body);
+                RecordTick(plan, m);
             }
             for (int p = 0; p < bodies.Count; p++)
                 if (bodies[p].Pickup)
-                    plan.Tracks[p].Add(new GamePlan.Tick { X = (float)starts[p].X, Y = (float)starts[p].Y, Move = MoveIndex(bodies[p], "spin", "stand"), MoveStart = 0, Rate = 1 });
+                    plan.Tracks[p].Add(new GamePlan.Tick { X = (float)starts[p].X, Y = (float)starts[p].Y, Move = MoveIndex(bodies[p], "spin", "stand"), MoveStart = 0, Rate = 1, Rise = 1 });
 
             // The view follows softly (a spring that does not overshoot).
             var (tx, ty) = CameraTarget();
@@ -810,9 +868,89 @@ public static class Games
         return plan;
     }
 
-    private static void RecordTick(GamePlan plan, Mover m, GameBody body) =>
+    private static void RecordTick(GamePlan plan, Mover m) =>
         plan.Tracks[m.Body].Add(new GamePlan.Tick
         {
             X = (float)m.X, Y = (float)m.Y, Left = m.Left, Move = m.Move, MoveStart = (float)m.MoveStart, Rate = (float)m.Rate, FlashUntil = (float)m.FlashUntil,
+            Lift = (float)m.Lift, Rise = (float)m.Rise, Dir = (sbyte)m.Dir,
         });
+
+    /// <summary>
+    /// The sprites in the level: those the key places (pickups first, so they are drawn behind), then those placed
+    /// with "at"; and where each starts.
+    /// </summary>
+    private static (List<GameBody> Bodies, List<(double X, double Y)> Starts) Bodies(Game g, int tile, List<(int Column, int Row, string Sprite)> placed,
+        Func<double, double, (double X, double Y)> place)
+    {
+        var bodies = new List<GameBody>();
+        var starts = new List<(double X, double Y)>();
+        GameBody Make(string name, GameSprite s)
+        {
+            var (w, h, moves) = SheetOf(s, tile);
+            return new GameBody(name, s, s.Sheet ?? "", w, h, moves, IsPickup(s), s.Points ?? 10)
+            {
+                Directions = s.Directions ?? (GameSamples.NameOf(s.Sheet) == "walker" ? 8 : 1),
+                Building = IsBuilt(g, name),
+                Foot = s.Foot ?? (GameSamples.NameOf(s.Sheet) is { } sample && GameSamples.SheetNamed(sample) is { } own ? own.Foot : tile / 4),
+            };
+        }
+        foreach (var (column, row, sprite) in placed.OrderBy(p => SpriteNamed(g, p.Sprite) is { } s && IsPickup(s.Sprite) ? 0 : 1))
+            if (SpriteNamed(g, sprite) is { } found)
+            {
+                bodies.Add(Make(found.Name, found.Sprite));
+                starts.Add(place(column, row));
+            }
+        foreach (var (name, s) in g.Sprites.OrderBy(p => IsPickup(p.Value) ? 0 : 1))
+            if (s.At is { Count: 2 } at)
+            {
+                int index = IsPickup(s) ? bodies.FindLastIndex(b => b.Pickup) + 1 : bodies.Count;
+                bodies.Insert(index, Make(name, s));
+                starts.Insert(index, place(at[0], Math.Floor(at[1])));
+            }
+        return (bodies, starts);
+    }
+
+    /// <summary>
+    /// Each step to its sprite (the lead sprite when it names none); a sprite placed more than once takes them on its
+    /// first. Says which steps a sprite does.
+    /// </summary>
+    private static bool[] AssignSteps(Game g, List<GameBody> bodies, List<Mover> movers)
+    {
+        string? lead = Lead(g);
+        var assigned = new bool[g.Steps.Count];
+        foreach (var (step, k) in g.Steps.Select((x, k) => (x, k)))
+        {
+            var name = SpriteNamed(g, step.Sprite ?? lead)?.Name;
+            if (movers.FirstOrDefault(m => bodies[m.Body].Name == name) is { } mover)
+            {
+                mover.Steps.Add((step, k));
+                assigned[k] = true;
+            }
+        }
+        return assigned;
+    }
+
+    /// <summary>
+    /// When a step may start: at its moment; else as the step before it starts ("together") or ends; the first at half
+    /// a second. Null while that is not known yet.
+    /// </summary>
+    private static double? StartOf(GameStep step, int index, IReadOnlyList<TimedWord> words, (double Start, double End)[] times, bool[] assigned)
+    {
+        if (LessonSchedule.Time(step.At, words) is { } at) return at;
+        // The step before it that some sprite does (a step for a sprite that cannot move is passed over).
+        int k = index - 1;
+        while (k >= 0 && !assigned[k]) k--;
+        if (k < 0) return 0.5;
+        double before = step.Together ? times[k].Start : times[k].End;
+        return double.IsNaN(before) ? null : before;
+    }
+
+    /// <summary>The first of the moves named that the sprite has (its first move when it has none of them).</summary>
+    private static short MoveIndex(GameBody b, params string[] names)
+    {
+        foreach (var n in names)
+            for (short i = 0; i < b.MoveNames.Count; i++)
+                if (b.MoveNames[i].Equals(n, StringComparison.OrdinalIgnoreCase)) return i;
+        return (short)(b.MoveNames.Count > 0 ? 0 : -1);
+    }
 }

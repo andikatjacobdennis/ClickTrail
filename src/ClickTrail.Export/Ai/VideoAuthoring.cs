@@ -273,8 +273,12 @@ public static class VideoAuthoring
                 ("sample:runner", "sample:blob", "sample:gem", or the author's own sheet with frame [16, 16] and moves
                 { walk: { row, count, fps, loop } }), at [column, row] } }, steps [{ at, sprite, do: "walk" | "run" |
                 "jump" | "wait" | "turn" | "play" | "hit", to (a column), move, seconds, points }], score: true,
-                health: 3 }. The level scrolls with the sprite; a jump to a column lands on what is there. Never copy a
-                game's characters, levels or music: use the samples or the author's own art.
+                health: 3 }. The level scrolls with the sprite; a jump to a column lands on what is there. view:
+                "above" shows a map from above at an angle: "#" grass, sample tiles 2 path, 3 water, 4 sand, 5 field,
+                6 tree, 7 rock, 8 flowers; sprites "sample:walker" (eight directions) and "sample:house"; steps walk
+                to a "cell": [column, row] the shortest way round water, trees and rocks; do: "build" makes a
+                building rise; together: true starts a step with the one before. Never copy a game's characters,
+                levels or music: use the samples or the author's own art.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },

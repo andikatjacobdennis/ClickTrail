@@ -1106,7 +1106,7 @@ characters, levels or music.
      comes with 611)
 650. ✅ Tile maps: a level built from a tile set on a grid, scrolling side-on with background layers at different
      depths
-651. ⬜ Maps seen from above at an angle: units that walk in eight directions from their sprite sheets, along paths
+651. ✅ Maps seen from above at an angle: units that walk in eight directions from their sprite sheets, along paths
      across the grid, buildings that rise
 652. ✅ Game-style motion: a jump with gravity, a run that speeds up, pickups that spin, a score that counts up, a
      health bar, a hit that flashes

@@ -337,14 +337,16 @@
     },
     "game": {
       "type": "object",
-      "description": "A game-style scene: a level built from tiles that scrolls side-on with background layers, and sprites directed in time with the words.",
+      "description": "A game-style scene: a level built from tiles that scrolls side-on with background layers, or a map seen from above at an angle; and sprites directed in time with the words.",
       "required": ["map"],
       "properties": {
-        "tiles": { "type": "string", "default": "sample", "description": "The tile set: a picture of tiles in a grid, numbered from 1 left to right and row by row; or \"sample\": 1 grass, 2 earth, 3 stone, 4 brick, 5 planks, 6 bush, 7 flower, 8 crate." },
+        "view": { "enum": ["side", "above"], "default": "side", "description": "Side-on (a level that scrolls), or seen from above at an angle: the cells are diamonds, units walk the shortest way across open ground in eight directions, and buildings rise from the ground." },
+        "tiles": { "type": "string", "default": "sample", "description": "The tile set: a picture of tiles in a grid, numbered from 1 left to right and row by row; or \"sample\": side-on 1 grass, 2 earth, 3 stone, 4 brick, 5 planks, 6 bush, 7 flower, 8 crate; seen from above 1 grass, 2 path, 3 water, 4 sand, 5 field, 6 tree, 7 rock, 8 flowers. Seen from above, a tile picture is two tiles wide and two high, the diamond at its bottom." },
         "tile": { "type": "integer", "minimum": 4, "maximum": 128, "default": 16, "description": "The size of a tile in the tile picture's pixels." },
         "map": { "type": ["array", "string"], "items": { "type": "string" }, "description": "The level, a row of letters a line: \"#\" ground (grass on top, earth below), \"1\" to \"9\" tile numbers, a space or \".\" nothing, and the letters of \"key\"." },
         "key": { "type": "object", "additionalProperties": { "type": ["integer", "string"] }, "description": "What other letters of the map are: a tile number, or the name of a sprite placed in that cell: { \"o\": \"gem\", \"B\": 4 }." },
         "pass": { "type": "array", "items": { "type": "integer" }, "description": "Tile numbers sprites pass through, like plants (for the sample tiles: 6 and 7)." },
+        "block": { "type": "array", "items": { "type": "integer" }, "description": "Seen from above: tile numbers units cannot cross (for the sample tiles: 3, 6 and 7, water, a tree and a rock)." },
         "layers": {
           "type": "array",
           "description": "Background layers, the furthest first. When left out, the sample tiles come with mountains, clouds and hills.",
@@ -364,31 +366,35 @@
           "additionalProperties": {
             "type": "object",
             "properties": {
-              "sheet": { "type": "string", "description": "The sprite sheet: a picture of frames in a grid (PNG), or \"sample:runner\", \"sample:blob\", \"sample:gem\" or \"sample:heart\". The samples are ClickTrail's own." },
+              "sheet": { "type": "string", "description": "The sprite sheet: a picture of frames in a grid (PNG), or \"sample:runner\", \"sample:blob\", \"sample:gem\" or \"sample:heart\"; seen from above \"sample:walker\" (eight directions) and \"sample:house\". The samples are ClickTrail's own." },
               "frame": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 2, "maxItems": 2, "description": "The size of one frame in the picture's pixels, [width, height]: 16 by 16 when left out (a sample has its own)." },
               "moves": { "type": "object", "additionalProperties": { "$ref": "#/$defs/spriteMove" }, "description": "Its moves by name: stand, walk, run, jump, fall, climb, celebrate, hurt, spin (a sample's own, with these added or changed)." },
-              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where it starts: [column, row] of the map, standing on the floor of that cell." },
+              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where it starts: [column, row] of the map, standing on the floor of that cell (seen from above: in the middle of that cell, on open ground)." },
+              "directions": { "enum": [1, 5, 8], "description": "Seen from above: how many directions its sheet is drawn in, a row each from the row of each move: 8 (east, then round clockwise), 5 (east to south, north-east and north; the western ones are drawn turned round) or 1 (turned round to go west). 8 for the sample walker, 1 when left out." },
+              "foot": { "type": "integer", "minimum": 0, "description": "Seen from above: how many pixels above the bottom of its frames it stands (a quarter of a tile when left out; a sample has its own)." },
               "left": { "type": "boolean", "description": "It faces left at the start (sprites are drawn facing right)." },
               "pickup": { "type": "boolean", "description": "Taken when a sprite that moves touches it, adding its points to the score; it floats where it is. True for the sample gem." },
               "points": { "type": "integer", "default": 10, "description": "What it adds to the score when taken." },
-              "speed": { "type": "number", "exclusiveMinimum": 0, "maximum": 20, "default": 3, "description": "Tiles a second it walks; it runs at twice that, speeding up as it starts." }
+              "speed": { "type": "number", "exclusiveMinimum": 0, "maximum": 20, "default": 3, "description": "Tiles a second it walks (seen from above: 2.5); it runs at twice that, speeding up as it starts." }
             }
           }
         },
         "steps": {
           "type": "array",
-          "description": "What the sprites do, in order. A step starts at its \"at\" (not before the sprite's last step is over), or straight after the last.",
+          "description": "What the sprites do, in order. A step starts at its \"at\" (not before its sprite's last step is over); without one, when the step before it is over, whichever sprite did it (or with it, given \"together\").",
           "items": {
             "type": "object",
             "properties": {
               "at": { "$ref": "#/$defs/moment" },
-              "sprite": { "type": "string", "description": "Which sprite: the first that is not a pickup when left out." },
-              "do": { "enum": ["walk", "run", "jump", "wait", "turn", "play", "hit"], "default": "walk" },
+              "sprite": { "type": "string", "description": "Which sprite: the first that is not a pickup, nor built, when left out." },
+              "do": { "enum": ["walk", "run", "jump", "wait", "turn", "play", "hit", "build"], "default": "walk", "description": "Build: the sprite (a building) rises out of the ground, in a puff of dust; it is not there before." },
+              "together": { "type": "boolean", "description": "Start with the step before, not after it: two sprites moving at once." },
               "to": { "type": "number", "description": "Walk, run or jump to this column. A jump comes down on what is there." },
+              "cell": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Seen from above: walk or run to this [column, row], the shortest way round what is in the way." },
               "by": { "type": "number", "description": "Or this many columns on (less than 0: to the left)." },
               "move": { "type": "string", "description": "Play: the move to play (\"celebrate\")." },
               "seconds": { "type": "number", "exclusiveMinimum": 0, "description": "Wait: how long (1 when left out); play: how long a move that loops plays." },
-              "height": { "type": "number", "minimum": 0.5, "maximum": 12, "default": 3, "description": "Jump: how high, in tiles." },
+              "height": { "type": "number", "minimum": 0.5, "maximum": 12, "default": 3, "description": "Jump: how high, in tiles (seen from above, a hop on the spot: 0.6)." },
               "points": { "type": "integer", "description": "Points added to the score as the step starts (reaching a goal)." }
             }
           }
@@ -397,7 +403,7 @@
         "health": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Show a health bar of this many hearts; each \"hit\" takes one." },
         "follow": { "type": "string", "description": "The sprite the view follows as the level scrolls (the first that is not a pickup when left out)." },
         "pixel": { "type": "integer", "minimum": 1, "maximum": 20, "description": "How many pixels of the video each pixel of the art takes: as big as fits the map's height when left out. Always a whole number, so pixel art stays sharp." },
-        "sounds": { "type": "boolean", "default": true, "description": "The sounds of steps, jumps, landings, pickups and hits, made by ClickTrail." }
+        "sounds": { "type": "boolean", "default": true, "description": "The sounds of steps, jumps, landings, pickups, hits and buildings rising, made by ClickTrail." }
       }
     },
     "plot": {
@@ -691,7 +697,7 @@
             }
           }
         },
-        "game": { "$ref": "#/$defs/game", "description": "Game scenes: a level of tiles that scrolls side-on with background layers, and sprites cut from sprite sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a score, with hearts and sounds." },
+        "game": { "$ref": "#/$defs/game", "description": "Game scenes: a level of tiles that scrolls side-on with background layers, or a map seen from above at an angle; and sprites cut from sprite sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a score, with hearts and sounds." },
         "plot": { "$ref": "#/$defs/plot", "description": "Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to right, points, tangents, areas, segments; on a number line, points, jumps and intervals." },
         "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
