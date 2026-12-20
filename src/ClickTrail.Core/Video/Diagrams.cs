@@ -617,6 +617,8 @@ public static partial class DiagramLayout
 
         // Fewer crossings: median sweeps, exact small layers and exchanges, the order with fewest crossings kept (Order).
         layers = Order(layers, up, down, laneOf);
+        // Fewer still, where crossings are left: an iterated local search from the sweeps' order (Searched).
+        layers = Searched(layers, up, down, laneOf);
 
         // Places along each layer: as straight as the lines can be, long ones most of all (Positions).
         double Separation(int a, int b) => (span[a] + span[b]) / 2 + (a < n && b < n ? gap : a < n || b < n ? gap * 0.5 : gap * 0.35);

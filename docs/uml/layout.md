@@ -10,7 +10,7 @@ The code is in `src/ClickTrail.Core/Video`:
 |---|---|---|
 | 1. Break cycles | `Diagrams.cs` | Depth-first search; lines that lead back are turned round |
 | 2. Layers | `Diagrams.Layering.cs` (`Ranks`), `NetworkSimplex.cs` | Network simplex |
-| 3. Order in each layer | `Diagrams.Layering.cs` (`Order`) | Weighted median sweeps, exact order for small layers, transposition |
+| 3. Order in each layer | `Diagrams.Layering.cs` (`Order`), `Diagrams.Search.cs` (`Searched`) | Weighted median sweeps, exact order for small layers, transposition, iterated local search |
 | 4. Places along the layers | `Diagrams.Layering.cs` (`Positions`, `Zones`, `Balance`) | Network simplex on an auxiliary graph, with ports and reweighted bends |
 | 5. Lines | `Diagrams.Channels.cs` | Ports on each side, straight runs, corners of decisions, tracks in channels |
 | Parts | `Diagrams.Parts.cs` (`InParts`) | Divide and conquer: each part laid out alone, the parts packed in shelves |
@@ -90,6 +90,49 @@ two layers (Garey and Johnson, 1983; Eades and Wormald, 1994), so the engine com
 The sweeps start from the order the boxes were written in, and again from its mirror image. They stop after 24
 sweeps, or 4 sweeps without improvement. The order with the fewest crossings is kept; if two tie, the first one found.
 Swim lanes keep their order: nodes only move within their own lane.
+
+**Iterated local search** (`Diagrams.Search.cs`, `Searched`; Lourenço, Martin and Stützle, "Iterated local search",
+2003). Sweeps stop at an order that no single sweep or swap improves, though a better one may lie past a few changes.
+So, where crossings are left, the best order so far is shaken: one to four times, two nodes of the same lane in a
+layer, picked at random, change places. Then one sweep down, one sweep up and transposition improve it. It replaces
+the best only when it has fewer crossings. It makes 64 tries. The shaking uses a fixed seed, never the clock, so a
+diagram always comes out the same.
+
+The search helps most where the sweeps leave a few crossings on a small or middle-sized graph. On random layered
+graphs, five of each size, it took away this share of the crossings the sweeps left (size counts nodes, points and
+lines):
+
+| Size | Crossings: sweeps → search | Fewer | Sweeps | Search |
+|---|---|---|---|---|
+| 104 | 55 → 43 | 22 % | 4 ms | 21 ms |
+| 237 | 385 → 366 | 5 % | 14 ms | 121 ms |
+| 481 | 1440 → 1362 | 5 % | 25 ms | 121 ms |
+| 1110 | 6388 → 6259 | 2 % | 20 ms | 70 ms |
+| 2170 | 17373 → 17373 | 0 % | 55 ms | 151 ms |
+| 4407 | 63266 → 63266 | 0 % | 121 ms | 328 ms |
+
+So graphs larger than 1500 are not searched: there the search only took time. A scene shows up to 30 boxes, so in a
+video the search is always used; on the benchmark's largest random graph of 30 boxes it added about 60 ms.
+
+A genetic search was tried first and measured against it with the same work. It kept a population of 8 orders, chose
+parents by tournament, took each layer's order from one parent or the other, and shook and improved each child the
+same way: a memetic algorithm (Moscato, 1989), after the evolutionary layering of Utech, Branke, Schmeck and Eades
+(1998). Crossings left on 300 random layered graphs, counted on the layers, and drawn on the benchmark's 18 random
+graphs:
+
+| Method | 300 graphs: crossings | Benchmark: crossings | Benchmark: bends |
+|---|---|---|---|
+| Sweeps alone | 7128 | 76 | 410 |
+| Genetic search, as first written | 5886 | 51 | 386 |
+| Genetic search, every child shaken | 5639 | | |
+| The same, no layers from two parents | 5626 | | |
+| Iterated search, ties taken too | 5580 | 43 | 426 |
+| **Iterated search, only fewer crossings (used)** | 5676 | 46 | 396 |
+
+Taking layers from two parents added nothing that shaking and improving did not already give, so the simpler search
+is used. Taking ties too finds a few more crossings away but drifts from the sweeps' order, whose lines run
+straightest, and adds 30 bends. Fewer crossings matter most to readers, then fewer bends (Purchase, "Which aesthetic
+has the greatest effect on human understanding?", 1997). The search used has the best balance of the two.
 
 ## 4. Places along the layers
 
@@ -223,6 +266,10 @@ which makes the other line into it 35 pixels shorter.
 | 400 | 1212 ms | 547 ms |
 | 800 | 5534 ms | 2320 ms |
 
+The search for fewer crossings of stage 3 then added time where it runs: the 200-box graph of seed 1 took 630 to 800 ms
+in two runs alone. The 200-box graphs of seeds 1 to 3 kept 112 of 112 crossings, 194 of 213 and 140 of 162. Graphs of
+400 boxes and more are over the search's size limit and are not searched, so their times did not change.
+
 At 800 boxes about three quarters of the time left is in stage 4, and stages 1 to 4 run up to three times. (A line back
 up goes round the outside only when both its boxes are at an edge of their layers, which is known only after a
 layout.)
@@ -272,11 +319,14 @@ The methods are also proved on their own, against brute force (`LayoutMethodTest
   feasible) and from its own answer;
 - the accumulator tree counts the same crossings as comparing every pair of lines;
 - the exact one-sided order has no more crossings than any other order of its layer;
+- the search for fewer crossings never returns more than it was given, keeps every box in its layer and the lanes in
+  order, finds fewer on some graphs, and gives the same order twice for the same graph (`OrderSearchTests`);
 - parts packed together keep the places along the layers and the layers that each has when laid out alone, every box
   inside the drawing, none on another, and each in the band the router is told.
 
 The solver's proofs were checked by putting faults in on purpose: moving the smaller side the wrong way, or a first tree
-the wrong way, makes three of them fail. Each readability rule is shown to catch a fault put in on purpose
+the wrong way, makes three of them fail. The search's proof fails when the search keeps every try, shakes boxes across
+lanes, or takes its seed from the clock. Each readability rule is shown to catch a fault put in on purpose
 (`UmlCheckProofTests`).
 
 To write the table and save every drawing as a picture:
@@ -293,25 +343,25 @@ isotonic regression), run with the same benchmark and the same rules copied into
 
 | Measure | Old engine | This engine |
 |---|---|---|
-| Random graphs: bends | 856 | 410 (52 % fewer) |
-| Random graphs: crossings | 75 | 76 |
-| Random graphs: line length | 1324 | 1289 (3 % shorter) |
+| Random graphs: bends | 856 | 396 (54 % fewer) |
+| Random graphs: crossings | 75 | 46 (39 % fewer) |
+| Random graphs: line length | 1324 | 1245 (6 % shorter) |
 | Random graphs: rules broken | 60 (57 small steps, 3 lines on top of each other) | 0 |
 | Fixtures: bends | 39 | 24 (38 % fewer) |
 | Fixtures: crossings | 0 | 0 |
 | Fixtures: line length | 142.2 | 133.0 (6 % shorter) |
 | Fixtures: rules broken | 1 (a small step) | 0 |
-| Layout of 200 boxes | 460 to 1131 ms | 434 to 773 ms |
+| Layout of 200 boxes | 460 to 1131 ms | 728 to 2011 ms, beside other tests (the search adds a few hundred ms) |
 
 By size of the random graphs (6 graphs each):
 
 | Boxes | Bends, old | Bends, new | Crossings, old | Crossings, new |
 |---|---|---|---|---|
-| 10 | 108 | 54 | 4 | 5 |
-| 20 | 298 | 146 | 24 | 26 |
-| 30 | 450 | 210 | 47 | 45 |
+| 10 | 108 | 52 | 4 | 2 |
+| 20 | 298 | 138 | 24 | 12 |
+| 30 | 450 | 206 | 47 | 32 |
 
-The gain is in bends, and in lines that no longer slip or lie on top of each other. Crossings are about the same: on
-graphs this small the old sweeps were already near the fewest. Where two lines used to lie on top of each other, there
-is now one clean crossing instead, which counts as one more. Times vary up to two-fold from run to run on the same
-machine; both engines are far inside the 10-second limit.
+The gain is in bends, in crossings, and in lines that no longer slip or lie on top of each other. Before the search of
+stage 3 was added, crossings were about the same as the old engine's (76 against 75): where two lines used to lie on
+top of each other, there is now one clean crossing instead, which counts as one more. The search then took away 30 of
+the 76. Times vary up to two-fold from run to run on the same machine; both engines are far inside the 10-second limit.
