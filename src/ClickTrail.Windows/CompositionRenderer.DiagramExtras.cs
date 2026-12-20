@@ -80,7 +80,7 @@ public sealed partial class CompositionRenderer
     /// package (a folder, its name on the tab). Each comes just before its first box, the pen tracing it.
     /// </summary>
     private void DrawZones(DrawingContext dc, IReadOnlyList<ZoneBox> zones, Dictionary<string, DiagramZone> styles, IReadOnlyList<DiagramNode> nodes,
-        Func<int, double> nodeAt, bool pen, double local, double U)
+        Func<int, double> nodeAt, bool pen, double local, double U, double notBefore = 0)
     {
         if (zones.Count == 0) return;
         bool light = Luminance(ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B))) > 0.5;
@@ -94,7 +94,7 @@ public sealed partial class CompositionRenderer
                 var p = Diagrams.ZonePath(nodes[i].Zone);
                 return p == z.Path || p.StartsWith(z.Path + "/", StringComparison.Ordinal);
             }).ToList();
-            double start = members.Count == 0 ? 0 : Math.Max(0, members.Min(nodeAt) - 0.35);
+            double start = Math.Max(notBefore, members.Count == 0 ? 0 : Math.Max(0, members.Min(nodeAt) - 0.35));
             double t = Math.Clamp((local - start) / (pen ? 0.7 : 0.4), 0, 1);
             if (t <= 0) continue;
             styles.TryGetValue(z.Title, out var style);

@@ -578,7 +578,7 @@ public static partial class ContentChecks
             var s = c.Scenes[i];
             double start = t.Starts[i];
             double Seen(double action) => start + t.SeenTime(i, action);
-            if (i > 0 && s.Transition != TransitionKind.Cut) spans.Add((start, start + t.TransitionLength(i), "the change of scene"));
+            if (i > 0 && c.TransitionInto(i) != TransitionKind.Cut) spans.Add((start, start + t.TransitionLength(i), "the change of scene"));
             foreach (var z in s.Zooms)
             {
                 spans.Add((Seen(Math.Max(0, z.Start)), Seen(Math.Max(0, z.Start)) + z.Ease, "a zoom"));

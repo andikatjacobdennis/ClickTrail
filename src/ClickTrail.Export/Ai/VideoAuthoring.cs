@@ -154,7 +154,10 @@ public static class VideoAuthoring
                 200 OK"] } runs a dot along each arrow in turn once the diagram is drawn. Zones round boxes:
                 "zone Cloud: Web, Api", "zone Private in Cloud: Db" (nested), "package Billing: Invoice, Payment" (a
                 folder); their boxes stay together. Components: "component Orders", "Orders provides IOrders" (a
-                ball), "Billing requires IOrders" (a socket round it).
+                ball), "Billing requires IOrders" (a socket round it). A diagram scene can follow on from the
+                diagram scene before it: diagram { inside: "Api" } zooms into its box Api and draws this diagram as
+                its insides; { outOf: "Api" } zooms back out to this diagram; { changes: true } is a new version,
+                its boxes gliding to their new places.
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

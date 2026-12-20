@@ -601,10 +601,11 @@ public static class CompositionSound
     {
         var c = timeline.Composition;
         var s = c.Scenes[scene];
-        if (scene > 0 && s.Transition is TransitionKind.Slide or TransitionKind.Zoom or TransitionKind.Wipe)
+        var into = c.TransitionInto(scene);
+        if (scene > 0 && into is TransitionKind.Slide or TransitionKind.Zoom or TransitionKind.Wipe)
             yield return (c.Canvas.TransitionSeconds / 2 - WhooshPeak, SoundEffect.Whoosh, 0);
         // A duster rubs the board: as the scene comes in, and at each wipe of a maths scene.
-        if (scene > 0 && s.Transition == TransitionKind.Duster) yield return (0, SoundEffect.RubIn, 0);
+        if (scene > 0 && into == TransitionKind.Duster) yield return (0, SoundEffect.RubIn, 0);
         if (timeline.Lesson(scene) is { } lesson)
             foreach (var wipe in lesson.Wipes) yield return (wipe.At, SoundEffect.Rub, 0);
         // (A shortcut's keys are heard as key presses instead.)

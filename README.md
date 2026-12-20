@@ -253,6 +253,10 @@ and any AI assistant can write them for it.
     out so that its boxes stay together and no other box comes inside;
   * **component diagrams**: components with their mark and ports, interfaces they provide (a ball on a stalk) and
     require (a socket that cups the ball), the sockets of one interface joined in one line;
+  * **zoom into a box** and back out (`"inside": "Api"`, `"outOf": "Api"`): the system, then its parts, then one
+    part's insides, the picture zooming into the box until it fills the frame; and **a diagram that changes**
+    (`"changes": true`): the boxes glide to their places in the new version, what is gone fades away, and what is
+    new is drawn;
   * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.

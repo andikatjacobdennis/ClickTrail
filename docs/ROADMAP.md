@@ -688,8 +688,8 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      queue, cache, storage, cloud, load balancer and gateway
 396. ✅ Boundaries and zones: dashed groups around boxes (a network, a region, a team), with a title tab, nested
 397. ✅ Data on the move: dots travel along the arrows in order, a request and its reply, to show how a call flows
-398. ⬜ Zoom into a box: a box opens into its own diagram (the system, then its parts, then one part's insides)
-399. ⬜ A diagram that changes: boxes and arrows added, moved or taken away between two versions, animated
+398. ✅ Zoom into a box: a box opens into its own diagram (the system, then its parts, then one part's insides)
+399. ✅ A diagram that changes: boxes and arrows added, moved or taken away between two versions, animated
 400. ✅ Diagrams from short text: lines such as `Order -> Payment: pays` become boxes and arrows
 
 ### Graphs and algorithms

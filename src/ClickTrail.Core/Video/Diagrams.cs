@@ -36,6 +36,21 @@ public sealed class DiagramOptions
     public List<string>? Moves { get; set; }
     /// <summary>How the zones are drawn: as a dashed boundary (a network, a region, a team) or as a package (a folder), and in what colour.</summary>
     public List<DiagramZone>? Zones { get; set; }
+    /// <summary>
+    /// This diagram is what is inside a box of the diagram before (its id): the picture zooms into that box until it
+    /// fills the frame, and this diagram is drawn there. The system, then its parts, then one part's insides.
+    /// </summary>
+    public string? Inside { get; set; }
+    /// <summary>
+    /// The diagram before was what is inside this box of this diagram (its id): it shrinks back into the box as the
+    /// picture zooms out, and this diagram is already drawn round it.
+    /// </summary>
+    public string? OutOf { get; set; }
+    /// <summary>
+    /// A new version of the diagram before: the boxes in both glide to their new places, the boxes and arrows that are
+    /// gone fade away, and the new ones are drawn.
+    /// </summary>
+    public bool Changes { get; set; }
 }
 
 /// <summary>Lines written as one text (split at line breaks) or as a list.</summary>
@@ -120,7 +135,18 @@ public static partial class Diagrams
     /// When each box and arrow starts. With the pen and no times given, a box is drawn when its name is said, or else
     /// after the one before; an arrow once both its boxes are drawn (or when its label is said, if later).
     /// </summary>
-    public static DiagramTimes Times(Scene s, IReadOnlyList<TimedWord> words)
+    /// <summary>How long the picture takes to zoom into a box or out of it, and how long boxes take to glide to a new version.</summary>
+    public const double ZoomSeconds = 1.2, ChangeSeconds = 1.2;
+
+    /// <summary>When a box or an arrow that is already there (from the diagram before) was drawn.</summary>
+    public const double Already = -10;
+
+    /// <summary>Whether a scene's diagram follows on from the scene before: it zooms in or out of it, or changes it.</summary>
+    public static bool FollowsOn(Scene s, Scene? before) =>
+        before is { Kind: SceneKind.Diagram } && before.Diagram?.Type != DiagramType.Sequence && s.Diagram is { Type: not DiagramType.Sequence } o
+        && (o.Inside is { Length: > 0 } || o.OutOf is { Length: > 0 } || o.Changes);
+
+    public static DiagramTimes Times(Scene s, IReadOnlyList<TimedWord> words, Scene? before = null)
     {
         if (s.Diagram is { Type: DiagramType.Sequence, Text: { Count: > 0 } lines })
         {
@@ -139,12 +165,31 @@ public static partial class Diagrams
         for (int i = 0; i < nodes.Count; i++) index.TryAdd(nodes[i].Id, i);
         var done = new bool[edges.Count];
         double cursor = 0.3;
+        // Following on from the diagram before: after the zoom into a box; with all of it there already, when zooming
+        // out of one; or, for a new version, with the boxes and arrows it shares already there and the new ones after.
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        var keptEdges = new HashSet<(string, string)>();
+        bool outOf = false;
+        if (FollowsOn(s, before))
+        {
+            var o = s.Diagram!;
+            if (o.Inside is { Length: > 0 }) cursor += ZoomSeconds;
+            else if (o.OutOf is { Length: > 0 }) outOf = true;
+            else
+            {
+                var (was, wasEdges, _) = Expand(before!);
+                kept.UnionWith(was.Select(n => n.Id));
+                keptEdges.UnionWith(wasEdges.Select(e => (e.From, e.To)));
+                cursor += ChangeSeconds;
+            }
+        }
         for (int i = 0; i < nodes.Count; i++)
         {
             var n = nodes[i];
+            bool there = (outOf || kept.Contains(n.Id)) && Given(n.At, n.Appear) is null;
             double start = Given(n.At, n.Appear) ?? Said(words, n.Title) ?? cursor;
-            nodeAt[i] = Math.Max(0, start);
-            if (pen) cursor = Math.Max(cursor, nodeAt[i] + BoxSeconds);
+            nodeAt[i] = there ? Already : Math.Max(0, start);
+            if (pen && !there) cursor = Math.Max(cursor, nodeAt[i] + BoxSeconds);
             // The arrows whose boxes are both drawn now.
             for (int k = 0; k < edges.Count; k++)
             {
@@ -152,6 +197,9 @@ public static partial class Diagrams
                 if (done[k] || !index.TryGetValue(e.From, out int a) || !index.TryGetValue(e.To, out int b) || a > i || b > i) continue;
                 done[k] = true;
                 if (Given(e.At, e.Appear) is { } given) { edgeAt[k] = Math.Max(0, given); continue; }
+                // Already there; or kept from the version before, all drawn again together once the boxes are in place.
+                if (outOf) { edgeAt[k] = Already; continue; }
+                if (keptEdges.Contains((e.From, e.To)) && kept.Contains(e.From) && kept.Contains(e.To)) { edgeAt[k] = ChangeSeconds; continue; }
                 double ready = Math.Max(nodeAt[a], nodeAt[b]) + BoxSeconds;
                 if (e.Label is { Length: > 0 } label && LessonSchedule.WordTime(words, label) is { } said) ready = Math.Max(ready, said);
                 edgeAt[k] = Math.Max(ready, cursor);
@@ -160,6 +208,7 @@ public static partial class Diagrams
         }
         for (int k = 0; k < edges.Count; k++) if (!done[k]) edgeAt[k] = Math.Max(0, Given(edges[k].At, edges[k].Appear) ?? cursor);
         double end = nodeAt.Select(t => t + (pen ? BoxSeconds : 0)).Concat(edgeAt.Select(t => t + (pen ? ArrowSeconds : 0))).DefaultIfEmpty(0).Max();
+        if (FollowsOn(s, before)) end = Math.Max(end, s.Diagram!.Changes ? ChangeSeconds : ZoomSeconds);
         var moves = Moves(s, nodes, edges, end, words).Moves;
         if (moves.Count > 0) end = Math.Max(end, moves[^1].At + MoveSeconds);
         return new DiagramTimes(nodeAt, edgeAt, pen, end) { Walk = Walk(s, nodes, nodeAt, words), Moves = moves };

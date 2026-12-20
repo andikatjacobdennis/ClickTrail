@@ -216,21 +216,22 @@ public sealed partial class CompositionRenderer : IDisposable
             PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
             double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
-            bool changing = scene > 0 && s.Transition != TransitionKind.Cut && t < 1;
+            var into = C.TransitionInto(scene);
+            bool changing = scene > 0 && into != TransitionKind.Cut && t < 1;
             // A fade or a slide is made from the two scenes each drawn whole on the background, as pictures.
-            bool layered = changing && GridPictures && !shaking && s.Transition is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus;
+            bool layered = changing && GridPictures && !shaking && into is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus;
             // Pictures line up with the frame's pixels only while nothing moves or scales the whole scene.
-            _offGrid = !layered && (shaking || changing && s.Transition is TransitionKind.Slide or TransitionKind.Zoom) ? 1 : 0;
+            _offGrid = !layered && (shaking || changing && into is TransitionKind.Slide or TransitionKind.Zoom) ? 1 : 0;
             if (layered)
             {
                 int prev = scene - 1;
                 double e = VideoPlan.Ease(t);
-                if (s.Transition == TransitionKind.Fade)
+                if (into == TransitionKind.Fade)
                 {
                     // Mixed pixel by pixel.
                     DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
                 }
-                else if (s.Transition == TransitionKind.Focus)
+                else if (into == TransitionKind.Focus)
                 {
                     // A focus pull: the old scene softens, the new one takes over at the softest moment and sharpens.
                     double soft = FocusBlur * Math.Sin(Math.PI * t);
@@ -264,7 +265,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 double e = VideoPlan.Ease(t);
                 int prev = scene - 1;
                 double prevLocal = _timeline.Lengths[prev];
-                switch (s.Transition)
+                switch (into)
                 {
                     case TransitionKind.Slide:
                         dc.PushTransform(new TranslateTransform(-_width * e, 0));
@@ -421,7 +422,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var now = _looks.LookOf(scene);
         var s = C.Scenes[scene];
         double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
-        if (scene > 0 && s.Transition != TransitionKind.Cut && t < 1 && _looks.LookOf(scene - 1) is var before && !ReferenceEquals(before, now))
+        if (scene > 0 && C.TransitionInto(scene) != TransitionKind.Cut && t < 1 && _looks.LookOf(scene - 1) is var before && !ReferenceEquals(before, now))
         {
             double e = VideoPlan.Ease(t);
             ColourLut? from = _looks.TableOf(before), to = _looks.TableOf(now), table = null;

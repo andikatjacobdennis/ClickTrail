@@ -39,6 +39,95 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawDiagram(DrawingContext dc, int index, Scene s, double local)
     {
+        if (!_poster && index > 0 && Diagrams.FollowsOn(s, C.Scenes[index - 1]) && DrawFollowing(dc, index, s, local)) return;
+        DrawDiagramCore(dc, index, s, local);
+    }
+
+    /// <summary>Where each box of a diagram scene is on the frame, once laid out (worked out by drawing it, if not yet drawn).</summary>
+    private readonly Dictionary<int, Dictionary<string, Rect>> _diagramScreen = new();
+
+    /// <summary>A diagram's boxes moving to a new version: where each was on the frame, and how far it has come (0 to 1).</summary>
+    private (Dictionary<string, Rect> From, double T)? _glide;
+
+    private Dictionary<string, Rect> ScreenBoxes(int index)
+    {
+        if (!_diagramScreen.ContainsKey(index))
+        {
+            var scratch = new DrawingGroup();
+            using (var dc = scratch.Open()) DrawDiagramCore(dc, index, C.Scenes[index], _timeline.Lengths[index]);
+        }
+        return _diagramScreen.TryGetValue(index, out var found) ? found : new Dictionary<string, Rect>();
+    }
+
+    /// <summary>A zoom: at 0 nothing moves; at 1 <paramref name="target"/> fills the frame, in its middle.</summary>
+    private Transform ZoomTo(Rect target, double t)
+    {
+        double most = Math.Min(_width / Math.Max(1, target.Width), _height / Math.Max(1, target.Height));
+        double k = Math.Pow(most, t);
+        var from = new Point(target.X + target.Width / 2, target.Y + target.Height / 2);
+        var to = from + (new Point(_width / 2.0, _height / 2.0) - from) * t;
+        return new MatrixTransform(k, 0, 0, k, to.X - k * from.X, to.Y - k * from.Y);
+    }
+
+    private static double Between(double x, double from, double to) => VideoPlan.Ease(Math.Clamp((x - from) / (to - from), 0, 1));
+
+    /// <summary>
+    /// A diagram that follows on from the one before, in its first moments: zooming into one of its boxes (which
+    /// opens into this diagram), out of one of this diagram's boxes (the one before shrinking back into it), or a
+    /// new version (the boxes gliding to their new places). False once that is over.
+    /// </summary>
+    private bool DrawFollowing(DrawingContext dc, int index, Scene s, double local)
+    {
+        var o = s.Diagram!;
+        var before = C.Scenes[index - 1];
+        double beforeEnd = _timeline.Lengths[index - 1];
+        if (o.Inside is { Length: > 0 } inside)
+        {
+            if (local >= Diagrams.ZoomSeconds || !ScreenBoxes(index - 1).TryGetValue(inside, out var target)) return false;
+            double share = local / Diagrams.ZoomSeconds;
+            dc.PushTransform(ZoomTo(target, VideoPlan.Ease(share)));
+            dc.PushOpacity(1 - Between(share, 0.55, 1));
+            DrawDiagramCore(dc, index - 1, before, beforeEnd);
+            dc.Pop();
+            dc.Pop();
+            dc.PushOpacity(Between(share, 0.6, 1));
+            DrawDiagramCore(dc, index, s, local);
+            dc.Pop();
+            return true;
+        }
+        if (o.OutOf is { Length: > 0 } outOf)
+        {
+            if (local >= Diagrams.ZoomSeconds || !ScreenBoxes(index).TryGetValue(outOf, out var home)) return false;
+            // The zoom into a box played backwards: the diagram before fades away, the box comes up filling the
+            // frame, and the picture pulls back to show the whole of this diagram.
+            double share = local / Diagrams.ZoomSeconds;
+            dc.PushTransform(ZoomTo(home, 1 - Between(share, 0.3, 1)));
+            dc.PushOpacity(Between(share, 0.15, 0.4));
+            DrawDiagramCore(dc, index, s, local);
+            dc.Pop();
+            dc.Pop();
+            dc.PushOpacity(1 - Between(share, 0, 0.3));
+            DrawDiagramCore(dc, index - 1, before, beforeEnd);
+            dc.Pop();
+            return true;
+        }
+        if (local >= Diagrams.ChangeSeconds) return false;
+        // A new version: the one before fades (its arrows and the boxes that are gone), then the boxes glide.
+        var was = ScreenBoxes(index - 1);
+        if (local < 0.3)
+        {
+            dc.PushOpacity(1 - local / 0.3);
+            DrawDiagramCore(dc, index - 1, before, beforeEnd);
+            dc.Pop();
+        }
+        _glide = (was, VideoPlan.Ease(Math.Clamp((local - 0.3) / (Diagrams.ChangeSeconds - 0.3), 0, 1)));
+        try { DrawDiagramCore(dc, index, s, local); }
+        finally { _glide = null; }
+        return true;
+    }
+
+    private void DrawDiagramCore(DrawingContext dc, int index, Scene s, double local)
+    {
         if (s.Diagram?.Type == DiagramType.Sequence)
         {
             DrawSequence(dc, index, s, local);
@@ -132,8 +221,30 @@ public sealed partial class CompositionRenderer
         {
             if (placing is not null && placing.Boxes.TryGetValue(drawn[i].Node.Id, out var laid)) drawn[i] = drawn[i] with { Box = laid };
             if (drawn[i].Node.Kind == NodeKind.Provided) drawn[i] = drawn[i] with { Box = BallOf(drawn[i].Box, U) };
-            boxes.TryAdd(drawn[i].Node.Id, drawn[i].Box);
         }
+        // Where the boxes are on the frame: kept for a diagram that follows on from this one.
+        var onFrame = placing is not null ? new ScaleTransform(placing.Scale, placing.Scale, placing.Centre.X, placing.Centre.Y).Value : Matrix.Identity;
+        if (_glide is null && !_diagramScreen.ContainsKey(index))
+        {
+            var screen = new Dictionary<string, Rect>(StringComparer.Ordinal);
+            foreach (var d in drawn) screen.TryAdd(d.Node.Id, Rect.Transform(d.Box, onFrame));
+            _diagramScreen[index] = screen;
+        }
+        // A new version: each box that was in the one before glides from where it was.
+        if (_glide is { } glide && onFrame.HasInverse)
+        {
+            var back = onFrame;
+            back.Invert();
+            for (int i = 0; i < drawn.Count; i++)
+            {
+                if (!glide.From.TryGetValue(drawn[i].Node.Id, out var was)) continue;
+                var now = Rect.Transform(drawn[i].Box, onFrame);
+                double t = glide.T;
+                var between = new Rect(was.X + (now.X - was.X) * t, was.Y + (now.Y - was.Y) * t, was.Width + (now.Width - was.Width) * t, was.Height + (now.Height - was.Height) * t);
+                drawn[i] = drawn[i] with { Box = Rect.Transform(between, back) };
+            }
+        }
+        for (int i = 0; i < drawn.Count; i++) boxes.TryAdd(drawn[i].Node.Id, drawn[i].Box);
         if (placing is not null) dc.PushTransform(new ScaleTransform(placing.Scale, placing.Scale, placing.Centre.X, placing.Centre.Y));
         if (placing is not null) DrawFrames(dc, placing, s.Diagram?.Direction == DiagramDirection.Right, pen, local, U);
         // Zones and packages round boxes: worked out with the layout, or round boxes placed by hand.
@@ -142,7 +253,8 @@ public sealed partial class CompositionRenderer
                 ? DiagramLayout.Round(drawn.Select(d => new DiagramBox(d.Box.X, d.Box.Y, d.Box.Width, d.Box.Height)).ToList(), nodes.Select(n => n.Zone).ToList(),
                     ZonePad * U, ZoneTab * U, p => ZoneTitleWidth(p, U))
                 : new List<ZoneBox>();
-        DrawZones(dc, zones, Diagrams.ZonesOf(s), nodes, NodeAt, pen, local, U);
+        // A new version's zones come once its boxes are in place.
+        DrawZones(dc, zones, Diagrams.ZonesOf(s), nodes, NodeAt, pen, local, U, s.Diagram?.Changes == true && index > 0 ? Diagrams.ChangeSeconds : 0);
 
         // A walk through a state machine or a flow: the box whose name was said last is the current one, and the
         // arrow from the one before is lit, a dot running along it.

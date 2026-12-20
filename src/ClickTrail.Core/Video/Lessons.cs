@@ -346,7 +346,8 @@ public sealed class LessonSchedule
     /// <summary>A schedule for scenes that need one (terminal and memory scenes, code with a "before"); null for others.</summary>
     /// <param name="words">The narration's words, with when each is said (seconds into the scene).</param>
     /// <param name="voice">When the voice starts (seconds into the scene).</param>
-    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice)
+    /// <param name="previous">The scene before, which a diagram can follow on from.</param>
+    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice, Scene? previous = null)
     {
         var sentences = SentenceStarts(words);
         switch (s.Kind)
@@ -361,7 +362,7 @@ public sealed class LessonSchedule
             }
             case SceneKind.Diagram:
             {
-                var times = Diagrams.Times(s, words);
+                var times = Diagrams.Times(s, words, previous);
                 return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), times.End)
                     { Diagram = times };
             }

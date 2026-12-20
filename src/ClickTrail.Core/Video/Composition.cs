@@ -17,6 +17,13 @@ public sealed class VideoComposition
 {
     public const string SchemaId = "clicktrail.video.v1";
 
+    /// <summary>
+    /// How the video changes into a scene: its own transition, or a cut when it is a diagram that follows on from the
+    /// diagram before (zooming into or out of a box, or a new version), whose first moment carries on from that one.
+    /// </summary>
+    public TransitionKind TransitionInto(int scene) =>
+        scene > 0 && scene < Scenes.Count && Diagrams.FollowsOn(Scenes[scene], Scenes[scene - 1]) ? TransitionKind.Cut : Scenes[scene].Transition;
+
     [JsonPropertyName("schema")] public string Schema { get; set; } = SchemaId;
     public string? Title { get; set; }
     /// <summary>The title without its accent and highlight marks (see <see cref="TitleMarks"/>): for everything outside the picture.</summary>
@@ -348,6 +355,19 @@ public sealed class VideoComposition
                     yield return $"{at}: node \"{n.Id}\" has the picture \"{icon}\", which it does not know. Use {string.Join(", ", Diagrams.Icons)}.";
             if (s.Diagram?.Type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase && allNodes.Any(n => Diagrams.ZonePath(n.Zone).Length > 0))
                 yield return $"{at}: zones and packages belong to box and table diagrams{(s.Diagram.Type == DiagramType.Flow ? "; a flow has swim lanes (\"lane\")" : "")}.";
+            // A diagram that follows on from the one before: into one of its boxes, out of one of its own, or a new version.
+            if (s.Diagram is { } follows && (follows.Inside is { Length: > 0 } || follows.OutOf is { Length: > 0 } || follows.Changes))
+            {
+                var previous = i > 0 ? Scenes[i - 1] : null;
+                int ways = (follows.Inside is { Length: > 0 } ? 1 : 0) + (follows.OutOf is { Length: > 0 } ? 1 : 0) + (follows.Changes ? 1 : 0);
+                if (ways > 1) yield return $"{at}: a diagram follows on from the one before in one way: \"inside\", \"outOf\" or \"changes\".";
+                if (follows.Type == DiagramType.Sequence || !Diagrams.FollowsOn(s, previous))
+                    yield return $"{at}: \"inside\", \"outOf\" and \"changes\" follow on from a diagram in the scene just before (not a sequence diagram).";
+                else if (follows.Inside is { Length: > 0 } inside && !Diagrams.Expand(previous!).Nodes.Any(n => n.Id == inside))
+                    yield return $"{at}: \"inside\": \"{inside}\" is not a box of the diagram before.";
+                if (follows.OutOf is { Length: > 0 } outOf && !allNodes.Any(n => n.Id == outOf))
+                    yield return $"{at}: \"outOf\": \"{outOf}\" is not a box of this diagram.";
+            }
             foreach (var z in s.Diagram?.Zones ?? new List<DiagramZone>())
                 if (string.IsNullOrWhiteSpace(z.Name)) yield return $"{at}: a zone in \"zones\" needs a \"name\": the zone it styles, as written in the boxes' \"zone\".";
             if (s.Diagram?.Moves is { Count: > 0 })
@@ -1644,7 +1664,7 @@ public sealed class CompositionTimeline
     public const double WipeSeconds = 1.6;
 
     /// <summary>How long the change into <paramref name="scene"/> takes: a duster takes longer than the video's other transitions.</summary>
-    public double TransitionLength(int scene) => Composition.Scenes[scene].Transition == TransitionKind.Duster
+    public double TransitionLength(int scene) => Composition.TransitionInto(scene) == TransitionKind.Duster
         ? Math.Max(DusterSeconds, Composition.Canvas.TransitionSeconds)
         : Composition.Canvas.TransitionSeconds;
     /// <summary>The shortest end screen: video sites show end-screen links over the last 5 to 20 seconds.</summary>
@@ -1726,7 +1746,7 @@ public sealed class CompositionTimeline
                 if (o.At is not null && LessonSchedule.Time(o.At, heard) is { } when) o.Start = Math.Max(0, when);
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Keys))
                 length = Math.Max(length, Seen(KeyStrokes.Done(o.Text, o.Start)) + 0.8);
-            var lesson = LessonSchedule.For(s, heard, Act(voice));
+            var lesson = LessonSchedule.For(s, heard, Act(voice), i > 0 ? composition.Scenes[i - 1] : null);
             lessons[i] = lesson;
             if (lesson is not null) length = Math.Max(length, Seen(lesson.End) + 1.2);
             // Overlays and zooms that end later keep the scene going too.

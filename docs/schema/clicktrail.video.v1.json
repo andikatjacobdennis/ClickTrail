@@ -586,6 +586,9 @@
           "description": "Diagram scenes: how boxes without x and y are laid out, whether the pen draws the diagram, and the diagram written as short lines.",
           "properties": {
             "system": { "type": "string", "description": "Use cases: the name of the system drawn round them (\"system Shop\" in the text does the same)." },
+            "inside": { "type": "string", "description": "This diagram is what is inside a box of the diagram in the scene before (its id): the picture zooms into that box until it fills the frame, then this diagram is drawn. The system, then its parts, then one part's insides. The change into this scene is a cut." },
+            "outOf": { "type": "string", "description": "The diagram in the scene before was what is inside this box of this diagram (its id): it fades, the box fills the frame, and the picture pulls back to show this diagram, already drawn." },
+            "changes": { "type": "boolean", "description": "A new version of the diagram in the scene before: the boxes in both glide to their new places, the boxes and arrows that are gone fade away, the arrows kept are drawn again together, and the new boxes and arrows are drawn after." },
             "zones": {
               "type": "array",
               "description": "How the zones are drawn, by name: as a dashed boundary (a network, a region, a team) or as a package (a folder with its name on a tab), and in what colour. Zones written \"package X: …\" in text are packages already.",
