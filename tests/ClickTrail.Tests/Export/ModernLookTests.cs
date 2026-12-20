@@ -238,6 +238,35 @@ public sealed class ModernLookTests
     }
 
     [Fact]
+    public async Task A_title_in_words_keeps_its_line_breaks_and_every_word()
+    {
+        var c = new VideoComposition
+        {
+            Canvas = FullHd(),
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = "Record once.\nShare a guide\nand a video.", Seconds = 3, Animation = CardAnimation.Words } },
+        };
+        static (long Count, int Top, int Bottom) Bright(byte[] f)
+        {
+            long n = 0;
+            int top = int.MaxValue, bottom = -1;
+            for (int i = 0; i < f.Length; i += 4)
+                if (f[i] > 200 && f[i + 1] > 200 && f[i + 2] > 200)
+                {
+                    n++;
+                    int row = i / 4 / 1920;
+                    top = Math.Min(top, row);
+                    bottom = Math.Max(bottom, row);
+                }
+            return (n, top, bottom);
+        }
+        var words = Bright(await Frame(c, 20));
+        c.Scenes[0].Animation = CardAnimation.Rise;
+        var whole = Bright(await Frame(c, 20));
+        Assert.InRange(words.Count, whole.Count * 0.9, whole.Count * 1.1);                       // "Share" and "and" are there
+        Assert.InRange(words.Bottom - words.Top, (whole.Bottom - whole.Top) * 0.9, (whole.Bottom - whole.Top) * 1.1); // on three lines
+    }
+
+    [Fact]
     public async Task Word_captions_light_up_the_word_being_said_in_the_accent_colour()
     {
         var c = Spoken("Click the brush tool.", FullHd());

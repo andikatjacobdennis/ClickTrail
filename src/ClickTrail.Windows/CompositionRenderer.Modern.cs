@@ -203,16 +203,21 @@ public sealed partial class CompositionRenderer
 
     // ------------------------------------------------------------------ words that arrive one by one
 
-    /// <summary>Words laid out in lines no wider than <paramref name="maxWidth"/> (at most <paramref name="maxLines"/> lines).</summary>
+    /// <summary>
+    /// Words laid out in lines no wider than <paramref name="maxWidth"/> (at most <paramref name="maxLines"/> lines); a
+    /// word in <paramref name="breaks"/> (by its place) starts a new line, as the line break written before it asks.
+    /// </summary>
     private static List<(FormattedText Word, double X, int Line)> LayOut(IEnumerable<FormattedText> words, double space, double maxWidth, int maxLines,
-        out List<double> lineWidths)
+        out List<double> lineWidths, IReadOnlySet<int>? breaks = null)
     {
         var placed = new List<(FormattedText, double, int)>();
         lineWidths = new List<double> { 0 };
+        int index = -1;
         foreach (var w in words)
         {
+            index++;
             double x = lineWidths[^1] == 0 ? 0 : lineWidths[^1] + space;
-            if (lineWidths[^1] > 0 && x + w.Width > maxWidth)
+            if (lineWidths[^1] > 0 && (x + w.Width > maxWidth || breaks?.Contains(index) == true))
             {
                 if (lineWidths.Count == maxLines) break;
                 lineWidths.Add(0);
@@ -231,12 +236,20 @@ public sealed partial class CompositionRenderer
     private double DrawRisingWords(DrawingContext dc, string text, double size, Brush brush, Typeface face, double maxWidth, bool centred, double left, double top, double t, int maxLines = 3,
         IReadOnlyList<TitleMarks.Span>? marks = null, Brush? accent = null)
     {
-        // Each word knows where it starts in the title, for its marks.
+        // Each word knows where it starts in the title, for its marks, and whether a line break comes before it.
         var starts = new List<int>();
+        var breaks = new HashSet<int>();
+        bool broken = false;
         for (int i = 0; i < text.Length; i++)
-            if (text[i] != ' ' && (i == 0 || text[i - 1] == ' ')) starts.Add(i);
+        {
+            if (text[i] == '\n') broken = true;
+            if (char.IsWhiteSpace(text[i]) || i > 0 && !char.IsWhiteSpace(text[i - 1])) continue;
+            if (broken) breaks.Add(starts.Count);
+            broken = false;
+            starts.Add(i);
+        }
         marks ??= Array.Empty<TitleMarks.Span>();
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        var words = text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries)
             .Select((w, i) => Marked(Text(w, size, brush, face, 100_000, 1), marks, accent ?? brush, starts[i])).ToList();
         if (words.Count == 0) return 0;
         double stroke = HighlightIn(t + 0.15, words.Count);
@@ -245,7 +258,7 @@ public sealed partial class CompositionRenderer
         var plain = Text("x", size, brush, face, 100_000, 1);
         double space = size * 0.27, lineHeight = plain.Height;
         double Drop(FormattedText w) => plain.Baseline - w.Baseline;
-        var placed = LayOut(words, space, maxWidth, maxLines, out var widths);
+        var placed = LayOut(words, space, maxWidth, maxLines, out var widths, breaks);
         double LineLeft(int line) => centred ? left + (maxWidth - widths[line]) / 2 : left;
         // Highlighter strokes: one band for each marked stretch on each line, under the words where they end up.
         if (stroke > 0)
