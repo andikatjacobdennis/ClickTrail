@@ -706,15 +706,15 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 ### Data structures
 
-408. ⬜ Arrays: cells with their indexes, pointers (i, j, low, high) as arrows that slide, swaps that arc across, the
+408. ✅ Arrays: cells with their indexes, pointers (i, j, low, high) as arrows that slide, swaps that arc across, the
      sorted part shaded
-409. ⬜ Linked lists: nodes with next arrows; insert, delete and reverse shown one arrow at a time
-410. ⬜ Stacks and queues: push, pop, enqueue and dequeue with the item moving in or out; a call stack of frames
+409. ✅ Linked lists: nodes with next arrows; insert, delete and reverse shown one arrow at a time
+410. ✅ Stacks and queues: push, pop, enqueue and dequeue with the item moving in or out; a call stack of frames
 411. ⬜ Hash tables: each key's hash shown, the key placed in its bucket, collisions chained or probed
 412. ⬜ Heaps: the array and the tree shown together and kept in step as items move up and down
 413. ⬜ Search trees and balanced trees, with rotations animated
 414. ⬜ Tables that fill cell by cell (dynamic programming), with the cells each value comes from marked
-415. ⬜ Sorting step by step: two items compared (both lit), swapped, then placed, with a count of comparisons
+415. ✅ Sorting step by step: two items compared (both lit), swapped, then placed, with a count of comparisons
 416. ⬜ Recursion: the call tree grows as calls are made, and return values flow back up
 417. ⬜ Sets and maps: set diagrams with regions lit; key and value pairs
 

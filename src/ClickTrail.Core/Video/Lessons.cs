@@ -319,6 +319,8 @@ public sealed class LessonSchedule
     public IReadOnlyList<(double At, int[]? Lines)> Wipes { get; private init; } = Array.Empty<(double, int[]?)>();
     /// <summary>Chart scenes: when the chart builds in, when each value is called out, and when its trend line is drawn.</summary>
     public ChartTimes? Chart { get; private init; }
+    /// <summary>A structure scene's moves and their times.</summary>
+    public StructurePlan? Structure { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -347,6 +349,12 @@ public sealed class LessonSchedule
         {
             case SceneKind.Terminal:
                 return Terminal(s, words, sentences);
+            case SceneKind.Structure when s.Structure is { } structure:
+            {
+                var plan = Structures.Plan(structure, words, sentences);
+                return new LessonSchedule(plan.Moves.Select(m => m.Start).ToList(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null,
+                    Array.Empty<double>(), plan.Last + 1.2) { Structure = plan };
+            }
             case SceneKind.Chart when s.Chart is { } chart:
             {
                 var times = Charts.Times(chart, words, sentences, voice);

@@ -300,6 +300,11 @@ and any AI assistant can write them for it.
   and scatter plots can be drawn **in depth**, the camera moving slowly round them. The colours are chosen to be told
   apart by people with colour blindness too, and the checks before rendering warn of too many slices, labels that
   will not fit and colours that look alike.
+* **Data structures**: a **structure scene** shows an array, stack, queue or linked list, each step with its
+  sentence: cells compared and lit, swaps that arc across, named arrows (low, high, i, j) that slide, items pushed,
+  popped, put in and taken out, and a list reversed one arrow at a time. An array can sort itself (bubble,
+  selection, insertion or quick sort), every comparison and swap shown with their counts and each item shaded once
+  it is in its place; its values can be drawn as bars too.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

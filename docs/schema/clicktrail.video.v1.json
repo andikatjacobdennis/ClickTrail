@@ -253,6 +253,45 @@
         "callouts": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/chartCallout" }, "description": "Values called out one after another: the rest step back, a slice is pulled out, and the value (or the words given) shows beside it." }
       }
     },
+    "structure": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["array", "stack", "queue", "list"], "default": "array", "description": "array: cells with their indexes; stack: a column, pushed and popped at the top; queue: a row, in at the back and out at the front; list: nodes with arrows to the next." },
+        "items": { "type": "array", "maxItems": 16, "items": { "type": ["number", "string"] }, "description": "What it holds at the start (an array's cells, a stack from the bottom, a queue from the front, a list from its head). A value is up to 12 characters; a call stack's frames can be items too (\"main()\", \"fib(3)\")." },
+        "name": { "type": "string", "description": "The variable's name, written beside it." },
+        "indexes": { "type": "boolean", "default": true, "description": "An array: each cell's index under it." },
+        "bars": { "type": "boolean", "default": false, "description": "An array of numbers: each value drawn as a bar over its cell too; pointers then go under the cells." },
+        "sort": { "enum": ["bubble", "selection", "insertion", "quick"], "description": "An array that sorts itself: every comparison (both cells lit) and swap shown, each item marked once it is in its place, with counts of comparisons and swaps. Takes no steps." },
+        "sortAt": { "$ref": "#/$defs/moment", "description": "When the sort starts; else with the second sentence." },
+        "speed": { "type": "number", "minimum": 0.2, "maximum": 3, "description": "Seconds for each comparison of a sort (0.6 when left out); a swap takes a little longer." },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/structureStep" }, "description": "Step N comes with sentence N + 1 (the first sentence shows the structure as it starts), or at its own \"at\"." }
+      }
+    },
+    "structureStep": {
+      "type": "object",
+      "properties": {
+        "at": { "$ref": "#/$defs/moment" },
+        "compare": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 0 }, "description": "Cells compared with each other, or one cell with the value looked for: lit, and counted." },
+        "swap": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 }, "description": "Two cells whose values change places, one arcing over and one under." },
+        "pointers": { "type": "object", "additionalProperties": { "type": ["integer", "null"] }, "description": "Named arrows over places (\"low\": 0, \"high\": 9), sliding when they move; null takes one away. A stack's top, a queue's front and back and a list's head are drawn by themselves." },
+        "done": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Cells in their final place, shaded from then on." },
+        "mark": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Cells lit for this step (the one found, the one looked at)." },
+        "set": { "$ref": "#/$defs/structureValue", "description": "An array cell given a new value: the old one rises out as the new one comes in." },
+        "push": { "type": ["number", "string"], "description": "A stack: the value pushed on top, dropping in." },
+        "pop": { "type": "boolean", "description": "A stack: the top item lifted out." },
+        "enqueue": { "type": ["number", "string"], "description": "A queue: the value coming in at the back." },
+        "dequeue": { "type": "boolean", "description": "A queue: the front item going out." },
+        "insert": { "$ref": "#/$defs/structureValue", "description": "An array or list: a value put in at an index, the rest moving along. In a list one arrow at a time: the new node points on, then the node before points to it." },
+        "delete": { "type": "integer", "minimum": 0, "description": "An array or list: the item at this index taken out. In a list the arrow before it first skips it." },
+        "reverse": { "type": "boolean", "description": "A list turned round in place, one arrow at a time (prev and curr walking along), then its nodes settle in their new order." },
+        "note": { "type": "string", "description": "Words under the structure while this step shows." }
+      }
+    },
+    "structureValue": {
+      "type": "object",
+      "required": ["index", "value"],
+      "properties": { "index": { "type": "integer", "minimum": 0 }, "value": { "type": ["number", "string"] } }
+    },
     "chartSeries": {
       "type": "object",
       "properties": {
@@ -369,7 +408,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -444,6 +483,7 @@
         },
         "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
         "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
+        "structure": { "$ref": "#/$defs/structure", "description": "Structure scenes: an array, stack, queue or linked list whose steps come with the sentences, or an array that sorts itself step by step." },
         "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
         "wipes": {

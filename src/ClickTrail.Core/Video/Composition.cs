@@ -313,6 +313,9 @@ public sealed class VideoComposition
                 case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
                     yield return $"{at}: a {s.Kind.ToString().ToLowerInvariant()} scene needs \"steps\".";
                     break;
+                case SceneKind.Structure when s.Structure is null:
+                    yield return $"{at}: a structure scene needs \"structure\": its type, items and steps ({{ \"type\": \"array\", \"items\": [5, 2, 9], \"steps\": [{{ \"compare\": [0, 1] }}] }}).";
+                    break;
                 case SceneKind.Chart when s.Chart is null:
                     yield return $"{at}: a chart scene needs \"chart\": its type and figures ({{ \"type\": \"column\", \"labels\": [\"2023\", \"2024\"], \"series\": [{{ \"name\": \"Sales\", \"values\": [4, 7] }}] }}).";
                     break;
@@ -559,6 +562,14 @@ public sealed class VideoComposition
                 }
             }
             if (s.Chart is not null && s.Kind != SceneKind.Chart) yield return $"{at}: \"chart\" belongs to chart scenes (\"kind\": \"chart\").";
+            if (s.Structure is not null && s.Kind != SceneKind.Structure) yield return $"{at}: \"structure\" belongs to structure scenes (\"kind\": \"structure\").";
+            if (s.Kind == SceneKind.Structure && s.Structure is { } structure)
+            {
+                foreach (var problem in Structures.Problems(structure, at)) yield return problem;
+                foreach (var (step, k) in structure.Steps.Select((x, k) => (x, k)))
+                    if (MomentProblem(step.At, $"{at}: step {k + 1}'s \"at\"") is { } stepMoment) yield return stepMoment;
+                if (MomentProblem(structure.SortAt, $"{at}: the structure's \"sortAt\"") is { } sortMoment) yield return sortMoment;
+            }
             if (s.Kind == SceneKind.Chart && s.Chart is { } chart)
             {
                 foreach (var problem in Charts.Problems(chart, at)) yield return problem;
@@ -1097,7 +1108,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
@@ -1209,6 +1220,11 @@ public sealed class Scene
     /// with values called out as they are said. In 2D, or in depth.
     /// </summary>
     public Chart? Chart { get; set; }
+    /// <summary>
+    /// Structure scenes: an array, stack, queue or linked list whose steps come with the sentences: cells compared and
+    /// swapped, items pushed, popped, put in and taken out, named arrows that slide; or an array that sorts itself.
+    /// </summary>
+    public Structure? Structure { get; set; }
     /// <summary>
     /// Maths scenes: parts named in the formulae (\class{name}{…}) shown, lit or circled as the words reach them. A
     /// named part keeps one colour (and its own underline) on every line, and moves to its place on the next line.

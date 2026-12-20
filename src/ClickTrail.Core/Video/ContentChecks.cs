@@ -455,6 +455,31 @@ public static partial class ContentChecks
         return notes;
     }
 
+    /// <summary>A sort longer than this loses viewers: fewer items, or a faster speed.</summary>
+    public const double LongestSort = 45;
+
+    /// <summary>Structure scenes that will be hard to follow: a sort that runs too long, or cells too many to read.</summary>
+    public static IReadOnlyList<ContentNote> StructureNotes(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            if (c.Scenes[i].Kind != SceneKind.Structure || c.Scenes[i].Structure is not { } st || Structures.Problems(st, "").Any()) continue;
+            string at = $"Scene {i + 1}";
+            if (st.Sort is { } sort)
+            {
+                var plan = Structures.Plan(st, Array.Empty<TimedWord>(), Array.Empty<double>());
+                double seconds = plan.Moves.Count == 0 ? 0 : plan.Last - plan.Moves[0].Start;
+                if (seconds > LongestSort)
+                    notes.Add(new(i, "structure", string.Create(CultureInfo.InvariantCulture,
+                        $"{at}: the {sort.ToString().ToLowerInvariant()} sort of {st.Items.Count} items takes {seconds:0} s ({plan.Moves.Count(m => m.Action == StructureAction.Compare)} comparisons). Sort 6 to 8 items, or give \"speed\" a smaller number of seconds.")));
+            }
+            if (st.Items.Count > 12 && st.Type != StructureKind.Stack)
+                notes.Add(new(i, "structure", $"{at}: {st.Items.Count} items in a row make small cells, hard to read on a phone. Show 12 or fewer."));
+        }
+        return notes;
+    }
+
     // ------------------------------------------------------------------ too much at once
 
     /// <summary>More than this many things moving at once is hard to follow.</summary>
@@ -529,6 +554,8 @@ public static partial class ContentChecks
             {
                 foreach (var row in lesson.Rows.Where(r => r.TypeEnd > r.TypeStart)) spans.Add((Seen(row.TypeStart), Seen(row.TypeEnd), "a command being typed"));
                 if (s.Kind == SceneKind.Memory) foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.6, "the memory diagram"));
+                if (lesson.Structure is { } structurePlan)
+                    foreach (var move in structurePlan.Moves) spans.Add((Seen(move.Start), Seen(move.End), "the structure changing"));
                 if (lesson.Chart is { } chartTimes)
                 {
                     spans.Add((Seen(chartTimes.BuildStart), Seen(chartTimes.BuildEnd), "the chart building in"));

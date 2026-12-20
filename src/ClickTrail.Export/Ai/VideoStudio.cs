@@ -90,6 +90,8 @@ public sealed class VideoStudio
         };
         if (c.Scenes.Any(x => x.Kind == SceneKind.Chart))
             sections.Add(new("Charts", ContentChecks.ChartNotes(c), "each chart reads clearly"));
+        if (c.Scenes.Any(s => s.Kind == SceneKind.Structure))
+            sections.Add(new("Structures", ContentChecks.StructureNotes(c), "each structure is easy to follow"));
         if (c.Scenes.Any(x => x.Overlays.Any(o => o.Type == OverlayType.Keys)))
             sections.Add(new("Shortcuts", ContentChecks.Shortcuts(t), "each shortcut has time to be seen"));
         var spelling = _composer.Spelling(c.Language);
