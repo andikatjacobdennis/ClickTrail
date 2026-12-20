@@ -209,4 +209,77 @@ public sealed class GraphLayoutTests
         }
         Assert.True(fell > 20, $"stress fell by half from only {fell} starts");
     }
+
+    /// <summary>Tags that touch another tag or a node, and edges that pass under a tag, with each tag at its share.</summary>
+    private static (int Tags, int Nodes, int Under) Clashes(IReadOnlyList<EdgeCurve?> curves, IReadOnlyList<(double W, double H)?> tags,
+        IReadOnlyList<(double X, double Y)> nodes, double radius, double[] place)
+    {
+        var boxes = Enumerable.Range(0, curves.Count).Select(k =>
+        {
+            if (curves[k] is not { } c || tags[k] is not { } t) return ((double L, double T, double R, double B)?)null;
+            var (x, y) = c.At(place[k]);
+            return (x - t.W / 2, y - t.H / 2, x + t.W / 2, y + t.H / 2);
+        }).ToArray();
+        int touching = 0, onNodes = 0, under = 0;
+        for (int k = 0; k < boxes.Length; k++)
+        {
+            if (boxes[k] is not { } b) continue;
+            for (int j = k + 1; j < boxes.Length; j++)
+                if (boxes[j] is { } o && b.L < o.R && o.L < b.R && b.T < o.B && o.T < b.B) touching++;
+            foreach (var (x, y) in nodes)
+            {
+                double nx = Math.Clamp(x, b.L, b.R) - x, ny = Math.Clamp(y, b.T, b.B) - y;
+                if (nx * nx + ny * ny < radius * radius) onNodes++;
+            }
+            for (int j = 0; j < curves.Count; j++)
+            {
+                if (j == k || curves[j] is not { } c) continue;
+                // Sampled finely: a point of another edge inside the tag.
+                for (int i = 0; i <= 200; i++)
+                {
+                    var (x, y) = c.At(i / 200.0);
+                    if (x > b.L && x < b.R && y > b.T && y < b.B) { under++; break; }
+                }
+            }
+        }
+        return (touching, onNodes, under);
+    }
+
+    [Fact]
+    public void Weight_tags_move_along_their_edges_off_crossings_nodes_and_each_other()
+    {
+        const double Radius = 40;
+        var square = Graph(4, new[] { (0, 1), (1, 2), (2, 3), (0, 3), (0, 2), (1, 3) });
+        square.Positions = new() { ["A"] = new() { 0, 0 }, ["B"] = new() { 1, 0 }, ["C"] = new() { 1, 1 }, ["D"] = new() { 0, 1 } };
+        int[] middle = new int[3], placed = new int[3];
+        foreach (var (name, g) in Graphs().Append(("square with diagonals", square)))
+        {
+            var layout = Structures.GraphLayout(g);
+            var at = layout.Select(q => (X: 120 + q.X * 1500, Y: 140 + q.Y * 760)).ToList();
+            var edges = Structures.GraphEdges(g);
+            var curves = edges.Select(e =>
+            {
+                var (a, b) = (at[e.From], at[e.To]);
+                double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
+                var (s, end) = ((a.X + dx / length * Radius, a.Y + dy / length * Radius), (b.X - dx / length * Radius, b.Y - dy / length * Radius));
+                return (EdgeCurve?)new EdgeCurve(s.Item1, s.Item2, (s.Item1 + end.Item1) / 2, (s.Item2 + end.Item2) / 2, end.Item1, end.Item2);
+            }).ToList();
+            // Weights of one or two figures, in tags as the renderer draws them.
+            var tags = edges.Select((_, k) => ((double W, double H)?)(18 + 13 * (k % 3 == 0 ? 1 : 2), 30)).ToList();
+            var before = Clashes(curves, tags, at, Radius, Enumerable.Repeat(0.5, edges.Count).ToArray());
+            var places = Structures.TagPlaces(curves, tags, at, Radius);
+            var after = Clashes(curves, tags, at, Radius, places);
+            Assert.All(places, u => Assert.InRange(u, 0.3, 0.7));
+            Assert.Equal(places, Structures.TagPlaces(curves, tags, at, Radius));
+            Assert.True(after.Tags == 0, $"{name}: {after.Tags} tags on each other");
+            Assert.True(after.Nodes == 0, $"{name}: {after.Nodes} tags on nodes");
+            Assert.True(after.Under <= before.Under, $"{name}: {before.Under} edges under tags became {after.Under}");
+            if (name == "square with diagonals") Assert.True(before.Tags > 0, "the two diagonals' tags meet in the middle");
+            middle[0] += before.Tags; middle[1] += before.Nodes; middle[2] += before.Under;
+            placed[0] += after.Tags; placed[1] += after.Nodes; placed[2] += after.Under;
+        }
+        _output.WriteLine($"at the middle: {middle[0]} tags on tags, {middle[1]} on nodes, {middle[2]} edges under tags; " +
+                          $"placed: {placed[0]}, {placed[1]}, {placed[2]}");
+        Assert.True(placed[2] < middle[2], $"edges under tags: {middle[2]} at the middle, {placed[2]} placed");
+    }
 }

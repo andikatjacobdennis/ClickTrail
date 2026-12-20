@@ -349,6 +349,19 @@ angles were left (2 or 0), but 21 or 23 crossings came back, and K5 had 3 or 5. 
 pairs stayed under 20°. The stress and spring starts alone, without moving nodes, gave 35 crossings: moving nodes does
 most of the work. Before nodes were moved, more random starts (up to 32) took away only one crossing more.
 
+**Weight tags** (`Structures.Tags.cs`, `TagPlaces`). A weight sits in a small tag on its edge. In the middle it can
+land on a crossing, where it could belong to either edge: with a square and both its diagonals, the two diagonals'
+tags fell on the same spot and one hid the other. As Kakoulis and Tollis place edge labels ("A unified approach to
+automatic label placement", 2003), each tag has a few places along its own edge, from 0.3 to 0.7 of the way, middle
+first. It takes the one of least energy, one tag at a time and then once more each with the others in place:
+
+```
+E = 10 × other edges under it + 20 × nodes and other tags it touches + 4 × |u − ½|
+```
+
+On the 35 graphs given weights, and the square with its diagonals, tags in the middle had 2 on other tags, 1 on a
+node and 5 edges under them; placed, none of each.
+
 ## Constants
 
 | Name | Value | Meaning |

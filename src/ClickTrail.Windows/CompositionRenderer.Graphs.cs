@@ -125,12 +125,16 @@ public sealed partial class CompositionRenderer
             else Stroke(k, ink.Compared, 7 * U, 0, grow, 1);
         }
 
-        // Weights, in tags on their edges.
+        // Weights, in tags on their edges: in the middle, or moved along the edge off crossings, nodes and other tags.
+        var tagTexts = edges.Select(e => e.Weight is { } w ? Text(w, small, ink.Text, SemiBold, 400 * U, 1) : null).ToArray();
+        var tagPlaces = Structures.TagPlaces(
+            curves.Select(c => c.Ok ? new EdgeCurve(c.S.X, c.S.Y, c.C.X, c.C.Y, c.E.X, c.E.Y) : (EdgeCurve?)null).ToList(),
+            tagTexts.Select(t => t is null ? ((double W, double H)?)null : (t.Width + 18 * U, t.Height + 6 * U)).ToList(),
+            at.Select(q => (q.X, q.Y)).ToList(), radius);
         for (int k = 0; k < edges.Count; k++)
         {
-            if (edges[k].Weight is not { } weight || !curves[k].Ok) continue;
-            var mid = On(k, 0.5);
-            var t = Text(weight, small, ink.Text, SemiBold, 400 * U, 1);
+            if (tagTexts[k] is not { } t || !curves[k].Ok) continue;
+            var mid = On(k, tagPlaces[k]);
             var box = new Rect(mid.X - t.Width / 2 - 9 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 18 * U, t.Height + 6 * U);
             bool lit = after.Tried.Contains(k);
             dc.DrawRoundedRectangle(new SolidColorBrush(ink.Back), new Pen(new SolidColorBrush(lit ? ink.Compared : ink.Edge), lit ? 3 * U : 1.5 * U), box, box.Height / 2, box.Height / 2);
