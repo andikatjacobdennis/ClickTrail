@@ -101,6 +101,29 @@ public sealed class ContentChecksTests
                                    || n.Text.StartsWith("\"Javascript\" (scene 3) is also written \"JavaScript\" (scene 2)", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Words_in_capitals_for_weight_and_memory_hooks_are_not_second_spellings()
+    {
+        var c = Video(
+            new Scene { Kind = SceneKind.Card, Title = "Type and kind", Seconds = 3, Narration = "The type of a thing and its kind are not the same. Each kind has a place." },
+            new Scene { Kind = SceneKind.Card, Title = "Where it lives", Seconds = 3, Narration = "A value kind lives inline. A reference kind lives on the heap." },
+            new Scene { Kind = SceneKind.Card, Title = "TYPE decides WHAT, KIND decides WHERE", Seconds = 3, Narration = "Remember it." },
+            new Scene { Kind = SceneKind.Card, Title = "B.O.X.: Becomes an Object, eXtra bytes", Seconds = 3, Narration = "Boxing costs extra bytes." });
+        Assert.Empty(ContentChecks.Spellings(c));
+
+        // A short word in capitals that is mostly written so is a name: another way of it still counts.
+        var names = Video(
+            new Scene { Kind = SceneKind.Card, Title = "Reading JSON", Seconds = 3, Narration = "JSON is plain text." },
+            new Scene { Kind = SceneKind.Card, Title = "Writing JSON", Seconds = 3, Narration = "Save the json file." });
+        Assert.Contains(ContentChecks.Spellings(names), n => n.Text.StartsWith("\"JSON\" (scene 1, scene 2) is also written \"json\" (scene 2)", StringComparison.Ordinal));
+
+        // A capital further into a word is a second spelling, not a memory hook.
+        var camel = Video(
+            new Scene { Kind = SceneKind.Card, Title = "The database", Seconds = 3, Narration = "Open the database." },
+            new Scene { Kind = SceneKind.Card, Title = "Saving", Seconds = 3, Narration = "Save it in the dataBase." });
+        Assert.Single(ContentChecks.Spellings(camel));
+    }
+
     [Theory]
     [InlineData("csharp", "if (bill > 0)\n{\n    Console.WriteLine(\"Bill: {bill}\");\n", 2, "a \"{\" is never closed: a \"}\" is missing.")]
     [InlineData("csharp", "var total = (bill + tip;\nConsole.WriteLine(total);", 1, "a \"(\" is never closed: a \")\" is missing.")]

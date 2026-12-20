@@ -31,6 +31,8 @@ public sealed class SensitiveTextTests
     [InlineData("card 4111 1111 1111 1111 exp", SensitiveKind.CardNumber, "4111 1111 1111 1111")]
     [InlineData("pay with 4111111111111111.", SensitiveKind.CardNumber, "4111111111111111")]
     [InlineData("key AKIAIOSFODNN7EXAMPLE used", SensitiveKind.ApiKey, "AKIAIOSFODNN7EXAMPLE")]
+    [InlineData("Token: 9f86d081884c7d659a2feaa0c55ad015", SensitiveKind.ApiKey, "Token: 9f86d081884c7d659a2feaa0c55ad015")]
+    [InlineData("api_key=Zt4kQ9mB2xLw7rPa", SensitiveKind.ApiKey, "api_key=Zt4kQ9mB2xLw7rPa")]
     [InlineData("use sk-test-4eC39HqLyjWDarjtT1zdp7dc ok", SensitiveKind.ApiKey, "sk-test-4eC39HqLyjWDarjtT1zdp7dc")]
     [InlineData("Server=db;User Id=sa;Password=Hunter2x;", SensitiveKind.ConnectionSecret, "Password=Hunter2x")]
     [InlineData("https://files.example.com/a.zip?sv=2020&sig=AbCdEfGhIjKlMnOpQrSt%2B12 end", SensitiveKind.SignedLink, "&sig=AbCdEfGhIjKlMnOpQrSt%2B12")]
@@ -50,6 +52,9 @@ public sealed class SensitiveTextTests
     [InlineData("Order 12345 shipped")]
     [InlineData("0x000000F247FFE1C8 = 0x0000000000000190")]
     [InlineData("dd 0000000000000190 L2")]
+    [InlineData("Token:       0000000002000003")]
+    [InlineData("mdToken:         0000000002000003")]
+    [InlineData("Token: 0x0000000002000004 (a metadata token)")]
     [InlineData("User left-clicked “Save” in Example Editor")]
     public void Ordinary_text_is_not_reported(string text) => Assert.Empty(SensitiveText.Find(text));
 

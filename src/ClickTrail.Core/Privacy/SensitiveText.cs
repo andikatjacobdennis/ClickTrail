@@ -34,7 +34,7 @@ public static class SensitiveText
 
     private static (SensitiveKind, Regex, bool)[] Build() => Raw.Select(r => (r.Kind, r.Pattern, ReferenceEquals(r.Pattern, GenericKey))).ToArray();
 
-    private static readonly Regex GenericKey = new(@"(?i)\b(?:api[_ -]?key|secret|client[_ -]?secret|token|bearer)\b\s*[:=]?\s*[""']?[A-Za-z0-9_\-./+=]{16,}", Opts, Limit);
+    private static readonly Regex GenericKey = new(@"(?i)\b(?:api[_ -]?key|secret|client[_ -]?secret|token|bearer)\b\s*[:=]?\s*[""']?(?<secret>[A-Za-z0-9_\-./+=]{16,})", Opts, Limit);
 
     private static readonly (SensitiveKind Kind, Regex Pattern)[] Raw =
     {
@@ -86,7 +86,10 @@ public static class SensitiveText
             try
             {
                 foreach (Match m in pattern.Matches(text))
-                    if (Accept(kind, m.Value, generic)) found.Add((new TextFinding(kind, m.Index, m.Length), generic));
+                    // A keyword and a value: the value alone is weighed, so the letters of "token" do not make
+                    // "Token: 0000000002000003" (a number a debugger prints) look like a key.
+                    if (Accept(kind, m.Groups["secret"] is { Success: true } secret ? secret.Value : m.Value, generic))
+                        found.Add((new TextFinding(kind, m.Index, m.Length), generic));
             }
             catch (RegexMatchTimeoutException) { /* skip this pattern for this text */ }
         }

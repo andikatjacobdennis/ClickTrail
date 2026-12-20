@@ -773,6 +773,27 @@ public static partial class ContentChecks
     private static partial Regex Word();
 
     /// <summary>
+    /// A form of a word written so for weight, not a second spelling: a long word in capitals; a short one ("KIND
+    /// decides WHERE") when the word is written in small letters at least as often (if not, it may be a name such as
+    /// JSON, and two ways of it count); and a word with one capital near its start, a memory hook that spells a word ("eXtra" for the
+    /// X of B.O.X.). A capital further in ("dataBase") is still a second spelling.
+    /// </summary>
+    private static bool ForWeight(string form, Dictionary<string, SortedSet<int>> seen)
+    {
+        var others = seen.Keys.Where(o => o != form && string.Equals(o, form, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (others.Count == 0) return false;
+        var letters = form.Where(char.IsLetter).ToList();
+        if (letters.All(char.IsUpper))
+        {
+            if (form.Length > 5) return true;
+            int small = others.Where(o => o.Skip(1).All(ch => !char.IsLetter(ch) || char.IsLower(ch))).Select(o => seen[o].Count).DefaultIfEmpty(0).Max();
+            return letters.Count >= 2 && small >= seen[form].Count;
+        }
+        int capital = form.Select((ch, k) => char.IsUpper(ch) ? k : -1).Where(k => k >= 0).DefaultIfEmpty(-1).Max();
+        return form.Count(char.IsUpper) == 1 && capital is 1 or 2 && others.Any(o => !o.Any(char.IsUpper));
+    }
+
+    /// <summary>
     /// Words written two ways in the video's words (titles, captions, narration, notes and key terms; never code):
     /// "UTF-8" and "UTF8", "JavaScript" and "Javascript", "e-mail" and "email". A capital at the start of a sentence
     /// and words in capitals for weight are not counted.
@@ -817,8 +838,7 @@ public static partial class ContentChecks
         foreach (var (_, seen) in forms.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             // The same word with only its first letter changed (a sentence's start), or in capitals for weight, is one form.
-            // A long word in capitals is for weight; a short one is a name (JSON, HTML), and two ways of it count.
-            var distinct = seen.Keys.Where(f => !(f.Length > 5 && f.All(ch => !char.IsLetter(ch) || char.IsUpper(ch)) && seen.Keys.Any(o => o != f && o.ToUpperInvariant() == f)))
+            var distinct = seen.Keys.Where(f => !ForWeight(f, seen))
                 .GroupBy(f => char.ToLowerInvariant(f[0]) + f[1..], StringComparer.Ordinal).Select(g => g.OrderByDescending(f => seen[f].Count).First()).ToList();
             if (distinct.Count < 2) continue;
             var order = distinct.OrderByDescending(f => seen[f].Count).ToList();
