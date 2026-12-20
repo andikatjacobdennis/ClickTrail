@@ -504,6 +504,30 @@ public sealed class SoundFinishingTests : IDisposable
     // ---- Stems and loudness ----
 
     [Fact]
+    public void Music_with_no_voice_is_brought_up_to_what_video_sites_play_and_a_lone_effect_is_left_alone()
+    {
+        VideoComposition Video(bool music, bool level) => new()
+        {
+            Voice = new VoiceLayer { Loudness = level },
+            Music = music ? new MusicLayer { Style = "upbeat" } : null,
+            Scenes =
+            {
+                new Scene { Kind = SceneKind.Card, Title = "A", Seconds = 10 },
+                new Scene { Kind = SceneKind.Card, Title = "B", Seconds = 10, Sounds = { new SceneSound { Effect = "ding", At = 1 } } },
+            },
+        };
+        short[] Mixed(bool music, bool level) => CompositionSound.Mix(new CompositionTimeline(Video(music, level)), new Dictionary<int, PcmAudio>(), null);
+        double raw = LoudnessMeter.Integrated(Mixed(true, false), Rate)!.Value, levelled = LoudnessMeter.Integrated(Mixed(true, true), Rate)!.Value;
+        _output.WriteLine($"music alone: {raw:0.0} LUFS as made, {levelled:0.0} LUFS levelled");
+        Assert.InRange(levelled, -20, -13);
+        Assert.True(levelled > raw + 6);
+        double peak = TruePeak.Decibels(TruePeak.Measure(Mixed(true, true)));
+        _output.WriteLine($"true peak {peak:0.00} dBTP");
+        Assert.True(peak <= -1.0);                                                              // and it will not distort
+        Assert.Equal(Mixed(false, false), Mixed(false, true));                                 // a ding alone: not pushed up
+    }
+
+    [Fact]
     public void The_voice_music_and_effects_can_be_kept_apart_and_add_up_to_the_mix()
     {
         var c = new VideoComposition

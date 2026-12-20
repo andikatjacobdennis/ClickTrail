@@ -206,6 +206,31 @@ public sealed class LookCheckTests
 
 
     [Fact]
+    public void A_game_score_sits_under_the_chapter_sign()
+    {
+        var map = Enumerable.Range(0, 8).Select(_ => new string(' ', 40)).Append(new string('#', 40)).Append(new string('#', 40)).ToList();
+        map[6] = "        o o o".PadRight(40);
+        var game = new Game
+        {
+            Map = map, Key = new() { ["o"] = "gem" }, Score = true,
+            Sprites = { ["hero"] = new GameSprite { Sheet = "sample:runner", At = new() { 2, 7 } }, ["gem"] = new GameSprite { Sheet = "sample:gem" } },
+            Steps = { new GameStep { Do = "walk", To = 14 } },
+        };
+        var c = Video(new Scene { Kind = SceneKind.Game, Title = "A little run", Seconds = 4, Chapter = "Games and characters", Game = game });
+        c.Canvas.Signpost = true;
+        Assert.DoesNotContain(Check(c), p => p.Kind == "covered" && p.Text.Contains("Score"));
+    }
+
+    [Fact]
+    public void An_end_screen_subtitle_in_a_dark_accent_still_reads()
+    {
+        var c = Video(new Scene { Kind = SceneKind.Card, Layout = CardLayout.EndScreen, Role = "outro", Seconds = 4,
+            Title = "Make your own", Subtitle = "Write one file. The rest is drawn for you." });
+        c.Brand = new BrandLayer { Accent = "#7C6CFF" };
+        Assert.DoesNotContain(Check(c), p => p.Kind == "contrast" && p.Text.Contains("Write one file"));
+    }
+
+    [Fact]
     public void A_subtitle_in_the_accent_colour_stays_readable_on_a_light_background()
     {
         var light = Video(new Scene { Kind = SceneKind.Card, Title = "Saving your work", Subtitle = "A first lesson", Seconds = 4 });

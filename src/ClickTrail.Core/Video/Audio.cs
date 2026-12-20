@@ -435,8 +435,10 @@ public static class CompositionSound
                     if (Heard(Seen(press))) Add(click, Seen(press), follow ? timeline.PanOf(i, hand.At(press)?.X) : 0);
         }
         var layer = c.Music ?? new MusicLayer();
+        bool musicPlays = false;
         if (MusicPlan(timeline, music, rate, length) is { } bed)
         {
+            musicPlays = true;
             double gain = Math.Clamp(layer.Volume, 0, 1);
             // The duck level follows the voice smoothly (a quarter second down, half a second back up).
             double duck = 1, down = 1.0 / (0.25 * rate), up = 1.0 / (0.5 * rate);
@@ -463,12 +465,16 @@ public static class CompositionSound
             }
         }
         double level = 1;
-        if (c.Voice.Loudness && Loudness.Gain(mix, speaking, channels) is { } g)
+        // Levelled on the speech. A video where no one speaks but music plays is levelled on all its sound, so the music
+        // is not left far under what video sites play; with neither, a few clicks alone are not pushed up.
+        bool[]? measured = Array.IndexOf(speaking, true) >= 0 || !musicPlays ? speaking : null;
+        if (c.Voice.Loudness && Loudness.Gain(mix, measured, channels) is { } g)
         {
             level = g;
             Loudness.Round(mix, g);
         }
-        if (c.Voice.Compressor) TruePeak.Limit(mix, rate, channels, -1);
+        // Music brought up has dense peaks, some between the samples: it is held under −1 dBTP as a compressed voice is.
+        if (c.Voice.Compressor || measured is null && level > 1) TruePeak.Limit(mix, rate, channels, -1);
         return new SoundMix(ToShorts(mix, 1), channels,
             apart ? ToShorts(voice, level) : null, apart ? ToShorts(tune, level) : null, apart ? ToShorts(effects, level) : null);
     }

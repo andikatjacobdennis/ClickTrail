@@ -293,7 +293,7 @@ public sealed partial class CompositionRenderer
         bool light = text is SolidColorBrush { Color.R: < 0x80 };
         if (s.Subtitle is { Length: > 0 } sub)
         {
-            var eyebrow = Text(sub, 30 * U, new SolidColorBrush(Accent), SemiBold, _width * 0.83, 1);
+            var eyebrow = Text(sub, 30 * U, AccentOn(4.5), SemiBold, _width * 0.83, 1);   // small: it needs 4.5 : 1
             dc.PushOpacity(In(0));
             dc.DrawText(eyebrow, new Point(left, y + (1 - In(0)) * 14 * U));
             dc.Pop();

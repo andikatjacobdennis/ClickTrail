@@ -101,9 +101,11 @@ public sealed partial class CompositionRenderer
             dc.Pop();
         }
 
-        // The score and the hearts.
+        // The score and the hearts; the score goes under the chapter's name when that shows at the top left.
         double margin = 30 * U;
-        if (game.Score) HudText(dc, Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1), new Point(margin + 12 * U, margin));
+        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
+        double scoreTop = signpost ? TopMargin(90 * U) : margin;
+        if (game.Score) HudText(dc, Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1), new Point(margin + 12 * U, scoreTop));
         if (game.Health is int most && GameSamples.SheetNamed("heart") is { } heart)
         {
             int scale = Math.Max(3, (int)Math.Round(4 * U)), left = plan.HeartsAt(t);
