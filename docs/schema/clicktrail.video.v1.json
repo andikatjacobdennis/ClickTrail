@@ -256,7 +256,7 @@
     "structure": {
       "type": "object",
       "properties": {
-        "type": { "enum": ["array", "stack", "queue", "list", "hash", "heap", "tree"], "default": "array", "description": "array: cells with their indexes; stack: a column, pushed and popped at the top; queue: a row, in at the back and out at the front; list: nodes with arrows to the next; hash: a hash table, each key's hash worked out and the key put in its bucket; heap: its tree and its array shown together, kept in step; tree: a binary search tree, each walk down shown, turns (rotations) animated." },
+        "type": { "enum": ["array", "stack", "queue", "list", "hash", "heap", "tree", "table", "calls", "sets", "map"], "default": "array", "description": "array: cells with their indexes; stack: a column, pushed and popped at the top; queue: a row, in at the back and out at the front; list: nodes with arrows to the next; hash: a hash table, each key's hash worked out and the key put in its bucket; heap: its tree and its array shown together, kept in step; tree: a binary search tree, each walk down shown, turns (rotations) animated; table: cells filled one by one, with arrows from the cells each value comes from (dynamic programming); calls: a call tree that grows as calls are made, the call stack beside it, answers passed back up; sets: two or three sets drawn as circles, regions lit; map: keys and their values." },
         "items": { "type": "array", "maxItems": 16, "items": { "type": ["number", "string"] }, "description": "What it holds at the start (an array's cells, a stack from the bottom, a queue from the front, a list from its head). A value is up to 12 characters; a call stack's frames can be items too (\"main()\", \"fib(3)\")." },
         "name": { "type": "string", "description": "The variable's name, written beside it." },
         "indexes": { "type": "boolean", "default": true, "description": "An array: each cell's index under it." },
@@ -268,6 +268,16 @@
         "probe": { "enum": ["chain", "linear"], "default": "chain", "description": "A hash table: keys that collide join a chain in their bucket, or take the next free place (a key taken out leaves its place marked, so that searches look on past it)." },
         "order": { "enum": ["min", "max"], "default": "min", "description": "A heap: the smallest value at the top, or the largest." },
         "balance": { "type": "boolean", "default": false, "description": "A tree: kept balanced (an AVL tree); each node's lean is shown, and every turn that balances it." },
+        "rows": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "A table: the rows' labels, down the left." },
+        "columns": { "type": "array", "maxItems": 14, "items": { "type": "string" }, "description": "A table: the columns' labels, along the top." },
+        "cells": { "type": "array", "items": { "type": "array", "items": { "type": ["number", "string", "null"] } }, "description": "A table: its cells at the start, row by row; null is an empty cell." },
+        "solve": { "enum": ["lcs", "edit", "fibonacci", "factorial"], "description": "A table or call tree that works out the answer by itself, each step shown with its working. A table solves \"lcs\" (the longest common subsequence of two words), \"edit\" (the edit distance between them), \"fibonacci\" or \"factorial\"; a call tree solves \"fibonacci\" or \"factorial\" by recursion. Takes no steps." },
+        "solveAt": { "$ref": "#/$defs/moment", "description": "When the solving starts; else with the second sentence." },
+        "texts": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string", "minLength": 1 }, "description": "For \"lcs\" and \"edit\": the two words compared (up to 11 and 13 letters)." },
+        "n": { "type": "integer", "minimum": 1, "description": "For \"fibonacci\" and \"factorial\": the number worked out. A call tree without \"memo\" draws fib(n) up to n = 6." },
+        "memo": { "type": "boolean", "default": false, "description": "A call tree solving \"fibonacci\": each answer remembered, so that a call made again returns at once (drawn dashed)." },
+        "sets": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "$ref": "#/$defs/structureSet" }, "description": "Sets: two or three, each with its name and items; an item in more than one set sits where they cross." },
+        "pairs": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/structurePair" }, "description": "A map: its keys and values at the start." },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/structureStep" }, "description": "Step N comes with sentence N + 1 (the first sentence shows the structure as it starts), or at its own \"at\"." }
       }
     },
@@ -294,8 +304,34 @@
         "build": { "type": "boolean", "description": "A heap: its items put in heap order, each parent sifting down from the last one back to the top." },
         "rotateLeft": { "type": ["number", "string"], "description": "A tree: turned left at the node with this value; its right child moves up." },
         "rotateRight": { "type": ["number", "string"], "description": "A tree: turned right at the node with this value; its left child moves up." },
+        "fill": { "$ref": "#/$defs/tableFill", "description": "A table: a cell filled in, the cells its value comes from lit, with arrows to it." },
+        "call": { "type": "string", "maxLength": 16, "description": "A call tree: a call made by the call under way (\"fib(3)\"), which is then the one under way." },
+        "return": { "type": ["number", "string"], "description": "A call tree: what the call under way returns; the value goes up to its caller." },
+        "light": { "type": "string", "description": "Sets: the region to light, as set names joined by | (union), & (both), - (but not) and ^ (one but not both), worked out from left to right; brackets group. \"A & B\" lights where A and B cross." },
+        "put": { "$ref": "#/$defs/structurePair", "description": "A map: a key given a value, a new pair or a new value for a key there already." },
+        "get": { "type": ["number", "string"], "description": "A map: the value of this key looked up." },
         "note": { "type": "string", "description": "Words under the structure while this step shows." }
       }
+    },
+    "tableFill": {
+      "type": "object",
+      "required": ["row", "column", "value"],
+      "properties": {
+        "row": { "type": "integer", "minimum": 0 },
+        "column": { "type": "integer", "minimum": 0 },
+        "value": { "type": ["number", "string"] },
+        "from": { "type": "array", "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } }, "description": "The cells the value comes from, each [row, column]." }
+      }
+    },
+    "structurePair": {
+      "type": "object",
+      "required": ["key", "value"],
+      "properties": { "key": { "type": ["number", "string"] }, "value": { "type": ["number", "string"] } }
+    },
+    "structureSet": {
+      "type": "object",
+      "required": ["name", "items"],
+      "properties": { "name": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,12}$" }, "items": { "type": "array", "items": { "type": ["number", "string"] } } }
     },
     "structureValue": {
       "type": "object",

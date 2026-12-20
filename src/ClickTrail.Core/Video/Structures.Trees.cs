@@ -68,7 +68,8 @@ public static partial class Structures
     /// <summary>A tree or table built from its items before the scene starts: nothing is shown moving.</summary>
     private static void Start(Structure s, Work w)
     {
-        if (s.Type == StructureKind.Tree)
+        if (s.Type is StructureKind.Table or StructureKind.Sets or StructureKind.Map) StartOther(s, w);
+        else if (s.Type == StructureKind.Tree)
         {
             var items = w.Items.ToList();
             w.Items.Clear();
@@ -152,6 +153,8 @@ public static partial class Structures
         Name(step.Insert is not null, "insert"); Name(step.Delete is not null, "delete"); Name(step.Reverse, "reverse");
         Name(step.Add is not null, "add"); Name(step.Find is not null, "find"); Name(step.Remove is not null, "remove");
         Name(step.Build, "build"); Name(step.RotateLeft is not null, "rotateLeft"); Name(step.RotateRight is not null, "rotateRight");
+        Name(step.Fill is not null, "fill"); Name(step.Call is not null, "call"); Name(step.Return is not null, "return");
+        Name(step.Light is not null, "light"); Name(step.Put is not null, "put"); Name(step.Get is not null, "get");
         var (kind, allowed) = s.Type switch
         {
             StructureKind.Hash => ("hash table", new[] { "add", "find", "remove" }),

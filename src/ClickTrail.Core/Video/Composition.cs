@@ -569,6 +569,7 @@ public sealed class VideoComposition
                 foreach (var (step, k) in structure.Steps.Select((x, k) => (x, k)))
                     if (MomentProblem(step.At, $"{at}: step {k + 1}'s \"at\"") is { } stepMoment) yield return stepMoment;
                 if (MomentProblem(structure.SortAt, $"{at}: the structure's \"sortAt\"") is { } sortMoment) yield return sortMoment;
+                if (MomentProblem(structure.SolveAt, $"{at}: the structure's \"solveAt\"") is { } solveMoment) yield return solveMoment;
             }
             if (s.Kind == SceneKind.Chart && s.Chart is { } chart)
             {
@@ -1221,9 +1222,11 @@ public sealed class Scene
     /// </summary>
     public Chart? Chart { get; set; }
     /// <summary>
-    /// Structure scenes: an array, stack, queue, linked list, hash table, heap or search tree whose steps come with the
-    /// sentences: cells compared and swapped, items pushed, popped, put in and taken out, named arrows that slide, keys
-    /// hashed to their buckets, a heap kept in order, a tree walked and turned; or an array that sorts itself.
+    /// Structure scenes: an array, stack, queue, linked list, hash table, heap, search tree, table, call tree, set
+    /// diagram or map whose steps come with the sentences: cells compared and swapped, items pushed, popped, put in and
+    /// taken out, named arrows that slide, keys hashed to their buckets, a heap kept in order, a tree walked and turned,
+    /// a table filled cell by cell, calls made and returned, regions lit; or an array that sorts itself, or a table or
+    /// call tree that solves by itself.
     /// </summary>
     public Structure? Structure { get; set; }
     /// <summary>

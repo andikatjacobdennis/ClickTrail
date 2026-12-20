@@ -698,7 +698,7 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 402. ⬜ Algorithm walk-throughs: the visit order lit step by step (breadth-first, depth-first, shortest path, spanning
      tree), with the queue or stack shown beside the graph
 403. ⬜ Distances on the nodes that update as they change, and the path found drawn thick at the end
-404. ⬜ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
+404. ✅ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
 405. ✅ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
 406. ⬜ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth
      curves (n, n log n, n²) compared
@@ -713,10 +713,10 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 411. ✅ Hash tables: each key's hash shown, the key placed in its bucket, collisions chained or probed
 412. ✅ Heaps: the array and the tree shown together and kept in step as items move up and down
 413. ✅ Search trees and balanced trees, with rotations animated
-414. ⬜ Tables that fill cell by cell (dynamic programming), with the cells each value comes from marked
+414. ✅ Tables that fill cell by cell (dynamic programming), with the cells each value comes from marked
 415. ✅ Sorting step by step: two items compared (both lit), swapped, then placed, with a count of comparisons
-416. ⬜ Recursion: the call tree grows as calls are made, and return values flow back up
-417. ⬜ Sets and maps: set diagrams with regions lit; key and value pairs
+416. ✅ Recursion: the call tree grows as calls are made, and return values flow back up
+417. ✅ Sets and maps: set diagrams with regions lit; key and value pairs
 
 ### Maths, symbols and notation
 

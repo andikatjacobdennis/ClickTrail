@@ -71,7 +71,7 @@ public sealed partial class CompositionRenderer
         var lay = LayOutStructure(st, plan, area);
         var back = ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
         var ink = new StructureInk(Luminance(back) > 0.5, back, Accent, CardText);
-        if (st.Type is StructureKind.Tree or StructureKind.Heap or StructureKind.Hash)
+        if (st.Type is not (StructureKind.Array or StructureKind.Stack or StructureKind.Queue or StructureKind.List))
         {
             DrawShapedStructure(dc, st, plan, area, move, before, after, p, e, ink);
             return;

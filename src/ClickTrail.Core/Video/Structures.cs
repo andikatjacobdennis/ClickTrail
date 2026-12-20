@@ -7,7 +7,10 @@ using System.Text.Json.Serialization;
 namespace ClickTrail.Core.Video;
 
 /// <summary>The data structures a structure scene shows.</summary>
-public enum StructureKind { Array, Stack, Queue, List, Hash, Heap, Tree }
+public enum StructureKind { Array, Stack, Queue, List, Hash, Heap, Tree, Table, Calls, Sets, Map }
+
+/// <summary>Problems a table or a call tree can work out by itself, every step shown.</summary>
+public enum SolveKind { Lcs, Edit, Fibonacci, Factorial }
 
 /// <summary>How a hash table settles a collision: a chain of keys in the bucket, or the next free place.</summary>
 public enum ProbeKind { Chain, Linear }
@@ -58,6 +61,67 @@ public sealed class TextListConverter : JsonConverter<List<string>>
 }
 
 /// <summary>A value put at a place: an array cell set, or an item inserted.</summary>
+/// <summary>A table cell filled in, and the cells its value comes from.</summary>
+public sealed class TableFill
+{
+    public int Row { get; set; }
+    public int Column { get; set; }
+    [JsonConverter(typeof(TextConverter))]
+    public string Value { get; set; } = "";
+    /// <summary>The cells the value comes from, each [row, column]: lit, with arrows to the new value.</summary>
+    public List<List<int>>? From { get; set; }
+}
+
+/// <summary>A key and its value, in a map.</summary>
+public sealed class StructurePair
+{
+    [JsonConverter(typeof(TextConverter))]
+    public string Key { get; set; } = "";
+    [JsonConverter(typeof(TextConverter))]
+    public string Value { get; set; } = "";
+}
+
+/// <summary>A named set and what is in it.</summary>
+public sealed class StructureSet
+{
+    public string Name { get; set; } = "";
+    [JsonConverter(typeof(TextListConverter))]
+    public List<string> Items { get; set; } = new();
+}
+
+/// <summary>Reads a table's cells: rows of numbers, words or nulls (empty).</summary>
+public sealed class TextGridConverter : JsonConverter<List<List<string?>>>
+{
+    private static readonly TextConverter One = new();
+
+    public override List<List<string?>>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("\"cells\" is a list of rows.");
+        var rows = new List<List<string?>>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("each row of \"cells\" is a list.");
+            var row = new List<string?>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                row.Add(reader.TokenType == JsonTokenType.Null ? null : One.Read(ref reader, typeof(string), options));
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<List<string?>> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var row in value)
+        {
+            writer.WriteStartArray();
+            foreach (var cell in row) if (cell is null) writer.WriteNullValue(); else writer.WriteStringValue(cell);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+    }
+}
+
 public sealed class StructureValue
 {
     public int Index { get; set; }
@@ -112,8 +176,28 @@ public sealed class StructureStep
     /// <summary>A search tree: turned right at the node with this value (its left child moves up).</summary>
     [JsonConverter(typeof(TextConverter))]
     public string? RotateRight { get; set; }
+    /// <summary>A table: a cell filled in, the cells it comes from lit.</summary>
+    public TableFill? Fill { get; set; }
+    /// <summary>A call tree: a call made by the call under way ("fib(3)"), which is then the one under way.</summary>
+    public string? Call { get; set; }
+    /// <summary>A call tree: the call under way returns this value, which goes up to its caller.</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? Return { get; set; }
+    /// <summary>Sets: the region to light, as names joined by | (union), &amp; (both), - (but not) and ^ (one but not both).</summary>
+    public string? Light { get; set; }
+    /// <summary>A map: a key given a value (a new pair, or a new value for a key there already).</summary>
+    public StructurePair? Put { get; set; }
+    /// <summary>A map: the value of a key looked up.</summary>
+    [JsonConverter(typeof(TextConverter))]
+    public string? Get { get; set; }
     /// <summary>Words under the structure while this step shows.</summary>
     public string? Note { get; set; }
+    /// <summary>The working to show with a step worked out by ClickTrail (a table solved, a call tree run).</summary>
+    [JsonIgnore]
+    internal string? Detail { get; set; }
+    /// <summary>A call answered from memory.</summary>
+    [JsonIgnore]
+    internal bool FromMemory { get; set; }
 }
 
 /// <summary>A structure scene's structure: what kind, what it starts with, and its steps (or a sort that runs itself).</summary>
@@ -143,11 +227,32 @@ public sealed class Structure
     public HeapOrder Order { get; set; }
     /// <summary>A search tree: kept balanced (an AVL tree), each turn that balances it shown.</summary>
     public bool Balance { get; set; }
+    /// <summary>A table: the rows' labels down the left.</summary>
+    public List<string>? Rows { get; set; }
+    /// <summary>A table: the columns' labels along the top.</summary>
+    public List<string>? Columns { get; set; }
+    /// <summary>A table: its cells at the start, row by row (null for empty).</summary>
+    [JsonConverter(typeof(TextGridConverter))]
+    public List<List<string?>>? Cells { get; set; }
+    /// <summary>A table or call tree: worked out by itself, every step shown, in place of steps.</summary>
+    public SolveKind? Solve { get; set; }
+    /// <summary>When the solving starts (else with the second sentence).</summary>
+    public Moment? SolveAt { get; set; }
+    /// <summary>The two texts compared, for "lcs" and "edit".</summary>
+    public List<string>? Texts { get; set; }
+    /// <summary>The number worked out, for "fibonacci" and "factorial".</summary>
+    public int? N { get; set; }
+    /// <summary>A call tree for "fibonacci": each answer remembered, so that a call made again returns at once.</summary>
+    public bool Memo { get; set; }
+    /// <summary>Sets: each set's name and what is in it (two or three sets).</summary>
+    public List<StructureSet>? Sets { get; set; }
+    /// <summary>A map: its keys and values at the start.</summary>
+    public List<StructurePair>? Pairs { get; set; }
     public List<StructureStep> Steps { get; set; } = new();
 }
 
 /// <summary>What a step does, as drawn.</summary>
-public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link, Hash, Rotate }
+public enum StructureAction { Show, Compare, Swap, Set, Insert, Delete, Push, Pop, Enqueue, Dequeue, Flip, Settle, Link, Hash, Rotate, Fill, Call, Return }
 
 /// <summary>An item and the identity it keeps as it moves, so that it can be followed from one place to another.</summary>
 public sealed record StructureItem(int Id, string Value);
@@ -171,6 +276,7 @@ public sealed record StructureState(
     private static readonly IReadOnlyDictionary<int, (int Left, int Right)> NoLinks = new Dictionary<int, (int, int)>();
     private static readonly IReadOnlyDictionary<int, int> NoBuckets = new Dictionary<int, int>();
     private static readonly IReadOnlySet<int> NoneGone = new HashSet<int>();
+    private static readonly IReadOnlyDictionary<int, string> NoResults = new Dictionary<int, string>();
 
     /// <summary>A search tree's children (item id to left and right; -1 is none); the root is <see cref="Head"/>.</summary>
     public IReadOnlyDictionary<int, (int Left, int Right)> Links { get; init; } = NoLinks;
@@ -182,6 +288,16 @@ public sealed record StructureState(
     public string? Detail { get; init; }
     /// <summary>A hash table: the bucket being looked at (-1 for none).</summary>
     public int Slot { get; init; } = -1;
+    /// <summary>A call tree: each call's caller (-1 for the first call); the call under way is <see cref="Head"/>.</summary>
+    public IReadOnlyDictionary<int, int> Callers { get; init; } = NoBuckets;
+    /// <summary>A call tree: what each finished call returned.</summary>
+    public IReadOnlyDictionary<int, string> Results { get; init; } = NoResults;
+    /// <summary>A call tree: calls answered from memory, at once.</summary>
+    public IReadOnlySet<int> Remembered { get; init; } = NoneGone;
+    /// <summary>Sets: the regions lit, one bit for each region (a region is the sets an item is in, as bits).</summary>
+    public int Regions { get; init; }
+    /// <summary>A map: each pair's key (its value is the item's value).</summary>
+    public IReadOnlyDictionary<int, string> Keys { get; init; } = NoResults;
 
     public int PlaceOf(int id)
     {
@@ -248,6 +364,7 @@ public static partial class Structures
         if (s.Bars && s.Items.Any(v => !Number(v, out _))) problems.Add($"{at}: \"bars\" needs every item to be a number.");
         if (s.Bars && s.Type != StructureKind.Array) problems.Add($"{at}: \"bars\" is for arrays.");
         ShapeProblems(s, at, problems);
+        TableProblems(s, at, problems);
         if (problems.Count == 0) Expand(s, problems, at);
         return problems;
     }
@@ -258,14 +375,20 @@ public static partial class Structures
         var (first, steps) = Expand(s, null, "");
         var moves = new List<StructureMove>();
         double previous = 0;
-        if (s.Sort is not null)
+        if (s.Sort is not null || (s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls))
         {
-            double each = Math.Clamp(s.Speed ?? CompareSeconds, 0.2, 3);
-            double t = LessonSchedule.Time(s.SortAt, words) ?? (sentences.Count > 1 ? sentences[1] : 1.0);
+            double each = Math.Clamp(s.Speed ?? (s.Sort is not null ? CompareSeconds : SolveSeconds), 0.2, 3);
+            double t = LessonSchedule.Time(s.SortAt ?? s.SolveAt, words) ?? (sentences.Count > 1 ? sentences[1] : 1.0);
             foreach (var step in steps)
                 foreach (var (action, before, after, ids) in step.Moves)
                 {
-                    double seconds = action switch { StructureAction.Swap => each * 1.3, StructureAction.Show => each * 0.6, _ => each };
+                    // The answer at the end of a solve stays long enough to read.
+                    double seconds = action switch
+                    {
+                        StructureAction.Swap => each * 1.3,
+                        StructureAction.Show => s.Sort is not null ? each * 0.6 : Math.Max(2.4, each * 2),
+                        _ => each,
+                    };
                     moves.Add(new StructureMove(action, before, after, ids, t, seconds));
                     t += seconds;
                 }
@@ -321,11 +444,18 @@ public static partial class Structures
         public HashSet<int> Gone = new();
         public string? Detail;
         public int Slot = -1;
+        public Dictionary<int, int> Callers = new();
+        public Dictionary<int, string> Results = new();
+        public HashSet<int> Remembered = new();
+        public int Regions;
+        public Dictionary<int, string> Keys = new();
 
         public StructureState Snap() => new(Items.ToList(), new Dictionary<string, int>(Pointers), new HashSet<int>(Done), new HashSet<int>(Lit),
             new Dictionary<int, int>(Next), Head, Comparisons, Swaps, Note)
         {
             Links = new Dictionary<int, (int, int)>(Links), Buckets = new Dictionary<int, int>(Bucket), Gone = new HashSet<int>(Gone), Detail = Detail, Slot = Slot,
+            Callers = new Dictionary<int, int>(Callers), Results = new Dictionary<int, string>(Results), Remembered = new HashSet<int>(Remembered),
+            Regions = Regions, Keys = new Dictionary<int, string>(Keys),
         };
 
         /// <summary>A list's nodes from its head, following the arrows.</summary>
@@ -353,7 +483,8 @@ public static partial class Structures
         Start(s, w);
         var first = w.Snap();
         var steps = new List<Expanded>();
-        var source = s.Sort is { } sort && s.Type == StructureKind.Array && s.Items.Count >= 2 ? Sorted(s.Items, sort) : s.Steps;
+        var source = s.Sort is { } sort && s.Type == StructureKind.Array && s.Items.Count >= 2 ? Sorted(s.Items, sort)
+            : s.Solve is not null && s.Type is StructureKind.Table or StructureKind.Calls ? Solved(s) : s.Steps;
         for (int k = 0; k < source.Count; k++)
         {
             var moves = new List<(StructureAction, StructureState, StructureState, IReadOnlyList<int>)>();
@@ -373,8 +504,19 @@ public static partial class Structures
         var before = w.Snap();
         w.Lit.Clear();
         w.Note = step.Note;
-        w.Detail = null;
+        w.Detail = step.Detail;
         w.Slot = -1;
+
+        // Tables, call trees, sets and maps have changes of their own.
+        if (s.Type is StructureKind.Table or StructureKind.Calls or StructureKind.Sets or StructureKind.Map)
+        {
+            OtherStep(s, w, step, before, moves, Problem);
+            return;
+        }
+        if (step.Fill is not null) Problem("\"fill\" is for tables.");
+        if (step.Call is not null || step.Return is not null) Problem("\"call\" and \"return\" are for call trees (\"type\": \"calls\").");
+        if (step.Light is not null) Problem("\"light\" is for sets.");
+        if (step.Put is not null || step.Get is not null) Problem("\"put\" and \"get\" are for maps.");
 
         // Hash tables, heaps and search trees have changes of their own.
         bool shaped = step.Add is not null || step.Find is not null || step.Remove is not null || step.Build || step.RotateLeft is not null || step.RotateRight is not null;

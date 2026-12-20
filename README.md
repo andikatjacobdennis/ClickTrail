@@ -307,7 +307,11 @@ and any AI assistant can write them for it.
   it is in its place; its values can be drawn as bars too. A **hash table** works out each key's hash and puts the
   key in its bucket, collisions chained or probed; a **heap** shows its tree and its array together, kept in step as
   items sift up and down; a **search tree** shows each walk down from the root, nodes gliding to their places as it
-  grows, shrinks and turns, and can keep itself balanced. Each move has its working written above it.
+  grows, shrinks and turns, and can keep itself balanced. Each move has its working written above it. A **table**
+  fills cell by cell with arrows from the cells each value comes from, and can solve the longest common subsequence,
+  edit distance, Fibonacci or factorial by itself, lighting the answer's path; a **call tree** grows as calls are made,
+  with the call stack beside it and each answer passed back up (remembered calls drawn dashed); **set diagrams** light
+  regions such as A ∩ B; a **map** shows keys and values as pairs are put, looked up and taken out.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

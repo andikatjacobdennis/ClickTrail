@@ -243,6 +243,10 @@ public static class VideoAuthoring
                 type "hash" (buckets: 7, probe: "chain" | "linear"), "heap" (order: "min" | "max"; steps push, pop: true,
                 build: true) and "tree" (a binary search tree; balance: true keeps it an AVL tree; steps rotateLeft,
                 rotateRight) take steps add, find and remove: each hash, comparison and swap is shown with its working.
+                type "table" (rows, columns, cells; steps fill { row, column, value, from [[r, c]] }), "calls" (steps
+                call "f(2)" and return 1), "sets" (sets [{ name, items }]; steps light "A & B", with | & - ^) and "map"
+                (pairs [{ key, value }]; steps put, get, remove). A table or call tree can solve by itself: solve "lcs" or
+                "edit" with texts ["ABCB", "BDCA"], or "fibonacci" or "factorial" with n (a call tree: memo: true).
               - Smoke on any scene: an overlay { "type": "smoke", "start", "size": 0 to 1, and x, y, width, height to
                 keep it to a part of the frame, toX, toY for the way it drifts }; it rises by default.
               - A change to code: a code scene's before (the old code) and code (the new). The lines taken out turn
