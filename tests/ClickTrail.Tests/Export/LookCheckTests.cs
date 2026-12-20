@@ -197,6 +197,53 @@ public sealed class LookCheckTests
         Assert.Contains(Found(bandY: 388), f => f.Kind == "covered" && f.Text == "Turned words here");
     }
 
+    [Fact]
+    public void A_word_on_its_own_coloured_pill_is_judged_on_the_pill()
+    {
+        // A dark word on a light pill inside a dark box: what sits right behind its letters is the pill, not the box
+        // round it. The same dark word with no pill under it cannot be read, and is still found.
+        var (found, _) = Sta(() =>
+        {
+            const int w = 1920, h = 1080;
+            var group = new System.Windows.Media.DrawingGroup();
+            using (var dc = group.Open())
+            {
+                dc.DrawRectangle(Brush("#1E293B"), null, new System.Windows.Rect(0, 0, w, h));
+                dc.DrawRoundedRectangle(Brush("#C8101318"), null, new System.Windows.Rect(150, 180, 900, 220), 14, 14);
+                // As tight as a caption's pill: 6 pixels each side of the word.
+                var word = new System.Windows.Media.FormattedText("Profile,", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Windows.FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), 42, Brush("#0B0D12"), 1.0);
+                dc.DrawRoundedRectangle(Brush("#A99BFF"), null, new System.Windows.Rect(194, 202 + word.Height * 0.06, word.Width + 12, word.Height * 0.92), 10, 10);
+                Words(dc, "Profile,", "#0B0D12", 42, 202);
+                Words(dc, "Hidden", "#0B0D12", 42, 300);
+            }
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var v = visual.RenderOpen()) v.DrawDrawing(group);
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var pixels = new byte[w * h * 4];
+            bitmap.CopyPixels(pixels, w * 4, 0);
+            return LookCheck.Read(group, pixels, w, h);
+        });
+        foreach (var f in found) _output.WriteLine(f.Kind + ": " + f.Words);
+        var faint = Assert.Single(found, f => f.Kind == "contrast");
+        Assert.Equal("Hidden", faint.Text);
+    }
+
+    [Theory]
+    [InlineData(CaptionPreset.Box)]
+    [InlineData(CaptionPreset.Highlight)]
+    public void Captions_lit_a_word_at_a_time_read_on_what_is_behind_each_word(CaptionPreset preset)
+    {
+        var c = Video(new Scene { Kind = SceneKind.Card, Title = "Answer it once", Seconds = 4,
+            Narration = "Press record, do the task, then press stop and share the guide." });
+        c.Brand = new BrandLayer { Accent = "#7C6CFF" };
+        c.Canvas.Captions = true;
+        c.Canvas.CaptionWords = true;
+        c.Canvas.CaptionLook = new CaptionLook { Preset = preset };
+        Assert.DoesNotContain(Check(c), p => p.Kind == "contrast");
+    }
+
     private static System.Windows.Media.SolidColorBrush Brush(string hex) =>
         new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
 

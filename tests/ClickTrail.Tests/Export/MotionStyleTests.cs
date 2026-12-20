@@ -40,6 +40,8 @@ public sealed class MotionStyleTests
     [InlineData("Press ==Save== now", "Press Save now", 6, 4, true)]
     [InlineData("Why *this one* works", "Why this one works", 4, 8, false)]
     [InlineData("(*really*)", "(really)", 1, 6, false)]
+    [InlineData("Click*Trail*", "ClickTrail", 5, 5, false)]
+    [InlineData("Re*think* it", "Rethink it", 2, 5, false)]
     public void Marked_words_are_found_and_the_marks_taken_out(string title, string plain, int start, int length, bool highlight)
     {
         var (text, spans) = TitleMarks.Parse(title);
@@ -51,6 +53,8 @@ public sealed class MotionStyleTests
 
     [Theory]
     [InlineData("3 * 4 = 12")]
+    [InlineData("2*3*4 = 24")]
+    [InlineData("x * y*z")]
     [InlineData("if a == b")]
     [InlineData("a *b")]
     [InlineData("*not closed")]

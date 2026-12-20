@@ -31,6 +31,41 @@ internal static class LookCheck
         /// <summary>A filled shape: its outline and what places it in the frame, to tell whether it covers a point.</summary>
         public Geometry? Shape { get; init; }
         public Matrix ShapeToFrame { get; init; } = Matrix.Identity;
+        /// <summary>A shape filled with one colour: that colour (how much it hides is <see cref="Cover"/>).</summary>
+        public Color? Paint { get; init; }
+        /// <summary>Text: each piece of the line in one colour, with points over its letters (a line is drawn a word at a time).</summary>
+        public (Color Ink, Point[] Samples)[] Parts { get; init; } = Array.Empty<(Color, Point[])>();
+    }
+
+    /// <summary>
+    /// What is right behind some letters, when one colour is: the last shape drawn before the text (index
+    /// <paramref name="before"/>) that covers them, filled with one colour that hides nearly all under it. A word on its
+    /// own pill sits on the pill, not on the box round it. Null when a picture, a shaded or see-through shape, or a shape
+    /// covering only some of the letters is behind them; the band round the text then tells.
+    /// </summary>
+    private static Color? RightBehind(List<Item> items, int before, Point[] samples, Color band)
+    {
+        if (samples.Length == 0) return null;
+        for (int j = before - 1; j >= 0; j--)
+        {
+            var s = items[j];
+            if (s.Text is not null) continue;
+            int inside = s.Shape is { } outline && s.ShapeToFrame.HasInverse
+                ? samples.Count(p => s.Box.Contains(p) && outline.FillContains(Inverse(s.ShapeToFrame).Transform(p)))
+                : samples.Count(s.Box.Contains);
+            double share = (double)inside / samples.Length;
+            if (share <= 0.1) continue;                                       // beside the letters, not behind them
+            if (share < 0.9 || s.Paint is not { } paint || s.Cover < 0.9) return null;
+            double a = s.Cover;
+            return Color.FromRgb((byte)(paint.R * a + band.R * (1 - a)), (byte)(paint.G * a + band.G * (1 - a)), (byte)(paint.B * a + band.B * (1 - a)));
+        }
+        return null;
+    }
+
+    private static Matrix Inverse(Matrix m)
+    {
+        m.Invert();
+        return m;
     }
 
     /// <summary>
@@ -149,12 +184,15 @@ internal static class LookCheck
                 break;
             }
 
-            // Contrast: the text's colours (the faintest of them) against the colour of the band round it (text
-            // already found covered is not judged again on what covers it).
-            if (!covered && t.Inks.Length > 0 && t.Cover >= 0.95 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } back)
+            // Contrast: each colour of the text (the faintest of them) against what is right behind its letters, or the
+            // colour of the band round it (text already found covered is not judged again on what covers it).
+            if (!covered && t.Inks.Length > 0 && t.Cover >= 0.95 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } band)
             {
-                double ratio = t.Inks.Min(ink =>
+                var parts = t.Parts.Length > 0 ? t.Parts : t.Inks.Select(ink => (ink, t.Samples ?? Array.Empty<Point>())).ToArray();
+                double ratio = parts.Min(part =>
                 {
+                    var (ink, samples) = part;
+                    var back = RightBehind(items, i, samples, band) ?? band;
                     double a = ink.A / 255.0 * t.Cover;
                     return Contrast(Color.FromRgb((byte)(ink.R * a + back.R * (1 - a)), (byte)(ink.G * a + back.G * (1 - a)), (byte)(ink.B * a + back.B * (1 - a))), back);
                 });
@@ -192,6 +230,7 @@ internal static class LookCheck
                 {
                     Box = box, Text = before + (gap > it.Em * 0.3 ? " " : "") + words, Inks = last.Inks.Union(it.Inks).ToArray(),
                     Samples = last.Samples is { } a && it.Samples is { } b ? a.Concat(b).ToArray() : null,
+                    Parts = last.Parts.Concat(it.Parts).ToArray(),
                 };
                 continue;
             }
@@ -273,8 +312,13 @@ internal static class LookCheck
                         var p = toFrame.Transform(new Point(own.X + own.Width * (sx + 0.5) / 8, own.Y + own.Height * (sy + 0.5) / 3));
                         if (seenBox.Contains(p)) samples.Add(p);
                     }
+                var points = samples.ToArray();
                 found.Add(new Item(box, words, run.FontRenderingEmSize * scale, ink is { } solid ? new[] { solid } : Array.Empty<Color>(),
-                    opacity * (text.ForegroundBrush?.Opacity ?? 1), true) { Samples = samples.ToArray() });
+                    opacity * (text.ForegroundBrush?.Opacity ?? 1), true)
+                {
+                    Samples = points,
+                    Parts = ink is { } one ? new[] { (one, points) } : Array.Empty<(Color, Point[])>(),
+                });
                 break;
             }
             case GeometryDrawing shape when shape.Brush is { } brush && shape.Geometry is { } geometry:
@@ -290,7 +334,10 @@ internal static class LookCheck
                     GradientBrush gradient => gradient.GradientStops.Count == 0 ? 0 : gradient.GradientStops.Min(s => s.Color.A) / 255.0,
                     _ => 1,
                 };
-                found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity * alpha * brush.Opacity, true) { Shape = geometry, ShapeToFrame = toFrame });
+                found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity * alpha * brush.Opacity, true)
+                {
+                    Shape = geometry, ShapeToFrame = toFrame, Paint = (brush as SolidColorBrush)?.Color,
+                });
                 break;
             }
             case ImageDrawing picture:

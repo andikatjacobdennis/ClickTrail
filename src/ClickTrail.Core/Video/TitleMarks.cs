@@ -5,8 +5,9 @@ namespace ClickTrail.Core.Video;
 /// <summary>
 /// Marks in a card's title (and the video's title, which the opening card shows): <c>*words*</c> are the accent, drawn
 /// in a slanted serif in the accent colour, and <c>==words==</c> get a highlighter stroke that wipes in behind them.
-/// A subtitle, already in the accent colour, is drawn with its marks left out. A mark opens before a word and closes after
-/// one, so "3 * 4" and "a == b" are left as they are; <c>\*</c> and <c>\=</c> are a plain star and equals sign.
+/// A subtitle, already in the accent colour, is drawn with its marks left out. A mark opens before a word (or, a star,
+/// between two letters of one: <c>Click*Trail*</c>) and closes after one, so "3 * 4", "2*3*4" and "a == b" are left as
+/// they are; <c>\*</c> and <c>\=</c> are a plain star and equals sign.
 /// Anything that leaves the picture (chapters, captions, files) uses <see cref="Plain"/>.
 /// </summary>
 public static class TitleMarks
@@ -36,7 +37,9 @@ public static class TitleMarks
                 int width = pair ? 2 : 1;
                 ref int? from = ref pair ? ref markFrom : ref accentFrom;
                 char before = i > 0 ? title[i - 1] : ' ', after = i + width < title.Length ? title[i + width] : ' ';
-                if (from is null && !char.IsWhiteSpace(after) && (char.IsWhiteSpace(before) || char.IsPunctuation(before) || i == 0)
+                // A star between two letters opens a mark inside a word ("Click*Trail*"); between digits it is a sum.
+                bool inWord = !pair && char.IsLetter(before) && char.IsLetter(after);
+                if (from is null && !char.IsWhiteSpace(after) && (char.IsWhiteSpace(before) || char.IsPunctuation(before) || i == 0 || inWord)
                     && Closes(title, i + width, pair))
                 {
                     from = text.Length;

@@ -124,8 +124,9 @@ public static class VideoAuthoring
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
               wipes the old board away to show the new scene), and per kind:
               In a card's title (or the video's title, shown on the opening card), *word* is the accent: a slanted
-              serif in the accent colour. ==words== get a highlighter stroke behind them. Use one or two marks in a
-              title, no more. Chapters, captions and files get the title without the marks. \* is a plain star.
+              serif in the accent colour (Click*Trail* marks part of a word). ==words== get a highlighter stroke behind
+              them. Use one or two marks in a title, no more. Chapters, captions and files get the title without the
+              marks. \* is a plain star.
               - code: code, language, highlightLines (1 = first line), reveal, typingSeconds, typingSound, and focus
                 [{ lines ("4-6"), at, end, zoom (true) }]: the lines are marked and the camera moves in until they fill
                 about half the frame, then straight on to the next; focus N comes with sentence N + 1 (the first
