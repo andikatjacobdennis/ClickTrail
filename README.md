@@ -233,6 +233,14 @@ and any AI assistant can write them for it.
   * **sequence diagrams** from short lines (`User -> Shop: order(items)`, `Shop --> User: receipt`): participants and
     stick-figure actors with their lifelines, each message drawn across with its sentence, replies dashed, messages to
     itself, busy bars that grow with the messages, notes, and loop, alt/else, opt and par frames;
+  * **state machines** (`[*] -> Idle`, `Idle -> Playing: play`): the start dot, the end ring, states with what they
+    do, and a walk through them: each time the narration says a state again it lights up, and a dot runs along the
+    arrow that led there;
+  * **flowcharts and activity diagrams** in **swim lanes** (`lane Shop`, `In stock? -> Pack: yes`): decisions as
+    diamonds, forks and joins as bars with straight lines to every branch, each lane a column with its name at the
+    top;
+  * **use case diagrams** (`actor Customer`, `Customer -- Place order`, `Pay ..> Check card: include`): stick-figure
+    actors, ovals inside the system box, who starts a use case on the left and who answers on the right;
   * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.

@@ -2,8 +2,11 @@ using System.Text.RegularExpressions;
 
 namespace ClickTrail.Core.Video;
 
-/// <summary>What a diagram scene draws: boxes and arrows, or a sequence diagram (participants and their messages in order).</summary>
-public enum DiagramType { Boxes, Sequence }
+/// <summary>
+/// What a diagram scene draws: boxes and arrows, a sequence diagram (participants and their messages in order), a state
+/// machine, a flow (an activity diagram or a flowchart), or use cases.
+/// </summary>
+public enum DiagramType { Boxes, Sequence, State, Flow, UseCase }
 
 /// <summary>Someone or something taking part in a sequence diagram: a box, or a stick figure for an actor.</summary>
 public sealed record SequenceParticipant(string Id, string Title, bool Actor);

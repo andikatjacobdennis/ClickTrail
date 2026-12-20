@@ -11,8 +11,13 @@ public enum DiagramDirection { Down, Right }
 /// <summary>How a diagram scene is laid out and drawn, and diagrams written as short lines of text.</summary>
 public sealed class DiagramOptions
 {
-    /// <summary>Boxes and arrows, or a sequence diagram written in "text" (participants and their messages in order).</summary>
+    /// <summary>
+    /// What the text describes: boxes and arrows, a sequence diagram (participants and their messages in order), a
+    /// state machine, a flow (an activity diagram or flowchart, in swim lanes if wanted), or use cases.
+    /// </summary>
     public DiagramType Type { get; set; } = DiagramType.Boxes;
+    /// <summary>Use cases: the name of the system drawn round them ("system Shop" in the text does the same).</summary>
+    public string? System { get; set; }
     /// <summary>Which way the layers run when the boxes are laid out for you.</summary>
     public DiagramDirection Direction { get; set; } = DiagramDirection.Down;
     /// <summary>
@@ -50,6 +55,8 @@ public sealed class LinesConverter : JsonConverter<List<string>>
 /// <summary>When each box and arrow of a diagram scene starts to be drawn, and whether the pen draws them.</summary>
 public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<double> Edges, bool Pen, double End)
 {
+    /// <summary>A walk through a state machine or a flow: from when each box is the current one (lit), in time order.</summary>
+    public IReadOnlyList<(double At, int Node)> Walk { get; init; } = Array.Empty<(double, int)>();
     /// <summary>A sequence diagram: when each row (message, note, frame line) is drawn. Nodes are then its participants.</summary>
     public IReadOnlyList<double> Rows { get; init; } = Array.Empty<double>();
 }
@@ -71,7 +78,7 @@ public static partial class Diagrams
         var edges = new List<DiagramEdge>(s.Edges);
         if (s.Diagram?.Text is not { Count: > 0 } text) return (nodes, edges, new List<string>());
         if (s.Diagram.Type == DiagramType.Sequence) return (nodes, edges, Sequences.Parse(text).Problems.ToList());
-        var (more, links, problems) = Parse(text);
+        var (more, links, problems) = Parse(text, s.Diagram.Type);
         var known = new HashSet<string>(nodes.Select(n => n.Id), StringComparer.Ordinal);
         nodes.AddRange(more.Where(n => !known.Contains(n.Id)));
         edges.AddRange(links);
@@ -128,7 +135,33 @@ public static partial class Diagrams
         }
         for (int k = 0; k < edges.Count; k++) if (!done[k]) edgeAt[k] = Math.Max(0, Given(edges[k].At, edges[k].Appear) ?? cursor);
         double end = nodeAt.Select(t => t + (pen ? BoxSeconds : 0)).Concat(edgeAt.Select(t => t + (pen ? ArrowSeconds : 0))).DefaultIfEmpty(0).Max();
-        return new DiagramTimes(nodeAt, edgeAt, pen, end);
+        return new DiagramTimes(nodeAt, edgeAt, pen, end) { Walk = Walk(s, nodes, nodeAt, words) };
+    }
+
+    /// <summary>
+    /// A walk through a state machine or a flow: each time a box's name is said again after it is drawn, it becomes the
+    /// current one (lit) until the next is said. In time order: when, and which box.
+    /// </summary>
+    public static List<(double At, int Node)> Walk(Scene s, IReadOnlyList<DiagramNode> nodes, IReadOnlyList<double> drawnAt, IReadOnlyList<TimedWord> words)
+    {
+        var walk = new List<(double At, int Node)>();
+        if (s.Diagram?.Type is not (DiagramType.State or DiagramType.Flow) || words.Count == 0) return walk;
+        for (int i = 0; i < nodes.Count && i < drawnAt.Count; i++)
+        {
+            if (nodes[i].Title is not { Length: > 0 } title || nodes[i].Kind is NodeKind.Note) continue;
+            for (int k = 1; k <= 50 && LessonSchedule.WordTime(words, title, k) is { } t; k++)
+                if (t >= drawnAt[i] + BoxSeconds) walk.Add((t, i));
+        }
+        return walk.OrderBy(w => w.At).ThenBy(w => w.Node).ToList();
+    }
+
+    /// <summary>Use cases: the name of the system round them, from "system" or a "system Shop" line.</summary>
+    public static string? SystemOf(Scene s)
+    {
+        if (s.Diagram?.System is { Length: > 0 } given) return given;
+        foreach (var line in s.Diagram?.Text ?? new List<string>())
+            if (SystemLine().Match(line.Trim()) is { Success: true } m) return Unquote(m.Groups["a"].Value.Trim());
+        return null;
     }
 
     /// <summary>When a box's name is first said (as written, or with an s: "orders" for Order).</summary>
@@ -189,8 +222,9 @@ public static partial class Diagrams
     /// (a member); "interface A", "box A as "Long name"" (a box of a kind); and "A" alone (a box). Blank lines and
     /// lines starting with // are skipped.
     /// </summary>
-    public static (List<DiagramNode> Nodes, List<DiagramEdge> Edges, List<string> Problems) Parse(IReadOnlyList<string> lines)
+    public static (List<DiagramNode> Nodes, List<DiagramEdge> Edges, List<string> Problems) Parse(IReadOnlyList<string> lines, DiagramType type = DiagramType.Boxes)
     {
+        if (type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase) return ParseSteps(lines, type);
         var nodes = new List<DiagramNode>();
         var byId = new Dictionary<string, DiagramNode>(StringComparer.Ordinal);
         var declared = new HashSet<string>(StringComparer.Ordinal);
@@ -306,8 +340,23 @@ public static class DiagramLayout
     public static (List<(double X, double Y)> Centres, double Width, double Height) Layers(IReadOnlyList<(double W, double H)> sizes,
         IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap)
     {
+        var (centres, width, height, _) = Layers(sizes, links, across, layerGap, gap, null, null);
+        return (centres, width, height);
+    }
+
+    /// <summary>
+    /// The same, in swim lanes: <paramref name="lanes"/> gives each box's lane (0, 1, …), and the lanes are side by side
+    /// across the layers (columns when the layers run down), each at least as wide as <paramref name="laneSpans"/> asks.
+    /// Also returns where each lane starts and ends across the layers.
+    /// </summary>
+    public static (List<(double X, double Y)> Centres, double Width, double Height, List<(double From, double To)> Lanes) Layers(
+        IReadOnlyList<(double W, double H)> sizes, IReadOnlyList<(int Upper, int Lower)> links, bool across, double layerGap, double gap,
+        IReadOnlyList<int>? lanes, IReadOnlyList<double>? laneSpans)
+    {
         int n = sizes.Count;
-        if (n == 0) return (new(), 0, 0);
+        if (n == 0) return (new(), 0, 0, new());
+        var laneOf = Enumerable.Range(0, n).Select(i => lanes is not null && i < lanes.Count ? Math.Max(0, lanes[i]) : 0).ToList();
+        int laneCount = lanes is null ? 1 : Math.Max(laneOf.Max() + 1, laneSpans?.Count ?? 0);
         var span = new List<double>(sizes.Select(s => across ? s.H : s.W));
         var thick = new List<double>(sizes.Select(s => across ? s.W : s.H));
         var pairs = links.Where(l => l.Upper != l.Lower && l.Upper >= 0 && l.Lower >= 0 && l.Upper < n && l.Lower < n).Distinct().ToList();
@@ -359,9 +408,10 @@ public static class DiagramLayout
         var layerOf = new List<int>(rank);
         var up = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
         var down = Enumerable.Range(0, n).Select(_ => new List<int>()).ToList();
-        int Add(int layer)
+        int Add(int layer, int lane)
         {
             layerOf.Add(layer);
+            laneOf.Add(lane);
             span.Add(0);
             thick.Add(0);
             up.Add(new());
@@ -373,7 +423,7 @@ public static class DiagramLayout
             int last = u;
             for (int r = rank[u] + 1; r < rank[v]; r++)
             {
-                int d = Add(r);
+                int d = Add(r, laneOf[u]);
                 down[last].Add(d);
                 up[d].Add(last);
                 last = d;
@@ -394,6 +444,8 @@ public static class DiagramLayout
         }
         for (int i = 0; i < n; i++) if (up[i].Count == 0) Meet(i);
         for (int i = 0; i < total; i++) Meet(i);
+        // In lanes: each layer in lane order, keeping the order met within a lane.
+        for (int l = 0; l < layerCount; l++) layers[l] = layers[l].OrderBy(v => laneOf[v]).ToList();
 
         // Fewer crossings: each box moved to the average place of its links in the layer before, down and up in turn.
         int Crossings(List<List<int>> ls)
@@ -427,7 +479,7 @@ public static class DiagramLayout
                 {
                     var linked = (goingDown ? up[v] : down[v]).Where(place.ContainsKey).ToList();
                     return (v, key: linked.Count == 0 ? k : linked.Average(x => (double)place[x]), k);
-                }).OrderBy(x => x.key).ThenBy(x => x.k).Select(x => x.v).ToList();
+                }).OrderBy(x => laneOf[x.v]).ThenBy(x => x.key).ThenBy(x => x.k).Select(x => x.v).ToList();
                 layers[l] = keyed;
             }
             int c = Crossings(layers);
@@ -442,7 +494,12 @@ public static class DiagramLayout
         // Places along each layer: packed in order, then each box pulled towards its links, keeping the order and gaps.
         var pos = new double[total];
         double Separation(int a, int b) => (span[a] + span[b]) / 2 + (a < n && b < n ? gap : a < n || b < n ? gap * 0.5 : gap * 0.35);
-        foreach (var l in layers)
+        // Each lane on its own: its boxes pulled only towards boxes in the same lane.
+        for (int lane = 0; lane < laneCount; lane++)
+        {
+        int thisLane = lane;
+        var rows = layers.Select(l => l.Where(v => laneOf[v] == thisLane).ToList()).ToList();
+        foreach (var l in rows)
         {
             double x = 0;
             for (int k = 0; k < l.Count; k++)
@@ -460,13 +517,13 @@ public static class DiagramLayout
             for (int step = 0; step < layerCount; step++)
             {
                 int l = goingDown ? step : layerCount - 1 - step;
-                var row = layers[l];
+                var row = rows[l];
                 var wanted = new double[row.Count];
                 var weight = new double[row.Count];
                 for (int k = 0; k < row.Count; k++)
                 {
                     int v = row[k];
-                    var linked = both ? up[v].Concat(down[v]).ToList() : goingDown ? up[v] : down[v];
+                    var linked = (both ? up[v].Concat(down[v]) : goingDown ? up[v] : down[v]).Where(x => laneOf[x] == thisLane).ToList();
                     wanted[k] = linked.Count == 0 ? pos[v] : linked.Average(x => pos[x]);
                     weight[k] = v < n ? 1 : 2;
                 }
@@ -476,13 +533,32 @@ public static class DiagramLayout
                 for (int k = 0; k < row.Count; k++) pos[row[k]] = fit[k] + offsets[k];
             }
         }
+        }
+
+        // The lanes side by side, each as wide as its boxes need (or its name asks), its boxes in its middle.
+        var laneBounds = new List<(double From, double To)>();
+        if (lanes is not null)
+        {
+            double at = 0;
+            for (int lane = 0; lane < laneCount; lane++)
+            {
+                var members = Enumerable.Range(0, total).Where(v => laneOf[v] == lane).ToList();
+                double lo = members.Count > 0 ? members.Min(v => pos[v] - span[v] / 2) : 0;
+                double hi = members.Count > 0 ? members.Max(v => pos[v] + span[v] / 2) : 0;
+                double width = Math.Max(hi - lo + gap, laneSpans is not null && lane < laneSpans.Count ? laneSpans[lane] : 0);
+                double shift = at + (width - (hi - lo)) / 2 - lo;
+                foreach (int v in members) pos[v] += shift;
+                laneBounds.Add((at, at + width));
+                at += width;
+            }
+        }
 
         // Layer by layer: each as thick as its thickest box.
         var layerThick = layers.Select(l => l.Select(v => thick[v]).DefaultIfEmpty(0).Max()).ToList();
         var layerTop = new double[layerCount];
         for (int l = 1; l < layerCount; l++) layerTop[l] = layerTop[l - 1] + layerThick[l - 1] + layerGap;
-        double minAlong = Enumerable.Range(0, total).Min(v => pos[v] - span[v] / 2);
-        double maxAlong = Enumerable.Range(0, total).Max(v => pos[v] + span[v] / 2);
+        double minAlong = lanes is not null ? 0 : Enumerable.Range(0, total).Min(v => pos[v] - span[v] / 2);
+        double maxAlong = lanes is not null ? laneBounds[^1].To : Enumerable.Range(0, total).Max(v => pos[v] + span[v] / 2);
         double depth = layerTop[^1] + layerThick[^1];
         var centres = new List<(double X, double Y)>();
         for (int i = 0; i < n; i++)
@@ -490,11 +566,11 @@ public static class DiagramLayout
             double along = pos[i] - minAlong, layer = layerTop[layerOf[i]] + layerThick[layerOf[i]] / 2;
             centres.Add(across ? (layer, along) : (along, layer));
         }
-        return across ? (centres, depth, maxAlong - minAlong) : (centres, maxAlong - minAlong, depth);
+        return across ? (centres, depth, maxAlong - minAlong, laneBounds) : (centres, maxAlong - minAlong, depth, laneBounds);
     }
 
     /// <summary>The non-decreasing values nearest to <paramref name="values"/> (least squares, weighted): pooled neighbours.</summary>
-    internal static double[] Increasing(double[] values, double[] weights)
+    public static double[] Increasing(double[] values, double[] weights)
     {
         var blocks = new List<(double Mean, double Weight, int Count)>();
         for (int i = 0; i < values.Length; i++)
@@ -531,7 +607,12 @@ public sealed class DiagramRouter
     private readonly Dictionary<(int Box, int Side, int Slot), List<int>> _usedPorts = new();
     private readonly int[] _crossH, _crossV;
     private int _groups = -10;
-    private static readonly double[] Slots = { 0.5, 0.3, 0.7 };
+    /// <summary>
+    /// The places on a side where lines may meet it: the middle, and one each side of it at the same distance on every
+    /// box (so that boxes in a line share them and lines between them run straight); closer on a small box.
+    /// </summary>
+    private static readonly double[] Slots = { 0, -1, 1 };
+    private double SlotAt(double start, double length, int slot) => start + length / 2 + Slots[slot] * Math.Min(_bend * 0.6, length * 0.3);
 
     public DiagramRouter(IReadOnlyList<DiagramBox> boxes, double margin, double bend)
     {
@@ -545,7 +626,7 @@ public sealed class DiagramRouter
         {
             xs.Add(R(b.X - margin)); xs.Add(R(b.Right + margin));
             ys.Add(R(b.Y - margin)); ys.Add(R(b.Bottom + margin));
-            foreach (double f in Slots) { xs.Add(R(b.X + b.W * f)); ys.Add(R(b.Y + b.H * f)); }
+            for (int slot = 0; slot < Slots.Length; slot++) { xs.Add(R(SlotAt(b.X, b.W, slot))); ys.Add(R(SlotAt(b.Y, b.H, slot))); }
         }
         if (boxes.Count > 0)
         {
@@ -589,13 +670,13 @@ public sealed class DiagramRouter
     private ((double X, double Y) On, (double X, double Y) Out, int Dir) Port(int box, int side, int slot)
     {
         var b = _boxes[box];
-        double f = Slots[slot];
+        double x = Math.Round(SlotAt(b.X, b.W, slot), 2), y = Math.Round(SlotAt(b.Y, b.H, slot), 2);
         return side switch
         {
-            0 => ((b.X + b.W * f, b.Y), (b.X + b.W * f, b.Y - _margin), 3),
-            1 => ((b.Right, b.Y + b.H * f), (b.Right + _margin, b.Y + b.H * f), 0),
-            2 => ((b.X + b.W * f, b.Bottom), (b.X + b.W * f, b.Bottom + _margin), 2),
-            _ => ((b.X, b.Y + b.H * f), (b.X - _margin, b.Y + b.H * f), 1),
+            0 => ((x, b.Y), (x, b.Y - _margin), 3),
+            1 => ((b.Right, y), (b.Right + _margin, y), 0),
+            2 => ((x, b.Bottom), (x, b.Bottom + _margin), 2),
+            _ => ((b.X, y), (b.X - _margin, y), 1),
         };
     }
 

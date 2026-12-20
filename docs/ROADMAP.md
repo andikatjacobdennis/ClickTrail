@@ -676,10 +676,10 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      drawn from end to end, in time with the words
 389. ✅ Sequence diagrams: participants with lifelines, messages in order, replies dashed, activation bars, notes, and
      loop, alt and optional frames
-390. ⬜ State machines: states, the start dot and end ring, transitions with their events, and the current state lit as
+390. ✅ State machines: states, the start dot and end ring, transitions with their events, and the current state lit as
      the words walk through it
-391. ⬜ Activity diagrams and flowcharts: start and end, actions, decisions with yes and no, forks and joins, swim lanes
-392. ⬜ Use case diagrams: actors, the system box, use cases, include and extend
+391. ✅ Activity diagrams and flowcharts: start and end, actions, decisions with yes and no, forks and joins, swim lanes
+392. ✅ Use case diagrams: actors, the system box, use cases, include and extend
 393. ⬜ Entity–relationship diagrams: tables with their keys and columns, relationships marked one, many and optional
      at each end
 394. ⬜ Component and package diagrams: packages as tabbed folders, components with ports, provided and required

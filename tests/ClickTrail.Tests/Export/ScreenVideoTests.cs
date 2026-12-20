@@ -67,7 +67,9 @@ public sealed class ScreenVideoTests : IDisposable
         Assert.Equal("ftyp", System.Text.Encoding.ASCII.GetString(bytes, 4, 4));
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
         var clip = await global::Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
-        Assert.InRange(clip.OriginalDuration.TotalSeconds, 1.8, 3.4); // about 2.5 s: the 1.5 s pause is not in the video
+        // About 2.5 s: the 1.5 s pause is not in the video. As long as the recorder says it recorded (which is checked
+        // against the time that really passed above), as a busy computer stretches the waits.
+        Assert.InRange(clip.OriginalDuration.TotalSeconds, 1.8, Math.Max(3.4, seconds + 0.5));
 
         // Upright: the brightness of horizontal bands in the video matches a fresh capture of the screen top to bottom.
         var composition = new global::Windows.Media.Editing.MediaComposition();

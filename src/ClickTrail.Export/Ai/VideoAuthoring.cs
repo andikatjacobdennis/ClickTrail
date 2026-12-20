@@ -142,6 +142,11 @@ public static class VideoAuthoring
                 declined", "end", "Shop --> User: receipt"] }: -> a call, --> a reply, ->> sent without waiting; note
                 over A, B: text; loop / alt / else / opt / par … end. Write one sentence of narration per message after
                 a first sentence that names the participants: each message is drawn with its sentence.
+                Also type "state" (["[*] -> Idle", "Idle -> Playing: play", "Playing -> [*]", "Idle: entry / beep"];
+                saying a state again lights it as the current one), "flow" (["lane Customer", "start -> Place order",
+                "lane Shop", "Place order -> In stock?", "In stock? -> Pack: yes", "In stock? -> Say sorry: no",
+                "Pack -> end"]: a name ending in ? is a decision; fork F and join J are bars) and "useCase"
+                (["system Shop", "actor Customer", "Customer -- Place order", "Pay ..> Check card: include"]).
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

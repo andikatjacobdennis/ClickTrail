@@ -1134,8 +1134,12 @@ public sealed class CardPoint
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
 public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot }
-/// <summary>Box: a plain box with rounded corners, for flows and ideas that are not classes.</summary>
-public enum NodeKind { Class, Interface, Abstract, Object, Note, Box }
+/// <summary>
+/// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
+/// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
+/// Decision: a diamond with its question. Bar: a fork or a join (a thick bar). UseCase: an oval. Actor: a stick figure.
+/// </summary>
+public enum NodeKind { Class, Interface, Abstract, Object, Note, Box, State, Start, End, Decision, Bar, UseCase, Actor }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
 /// (generalization: solid line, hollow triangle), implements (realization: dashed line, hollow triangle), creates
@@ -1558,6 +1562,8 @@ public sealed class DiagramNode
     /// <summary>When the box is drawn: seconds, or the word that marks it ({ "word": "payment" }); wins over "appear".</summary>
     public Moment? At { get; set; }
     public string? Color { get; set; }
+    /// <summary>The swim lane the box is in (a flow diagram): boxes of one lane share a column, its name at the top.</summary>
+    public string? Lane { get; set; }
     /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
     public string? Image { get; set; }
     /// <summary>
