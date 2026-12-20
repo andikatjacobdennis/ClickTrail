@@ -6,3 +6,6 @@ TestResults/
 artifacts/
 # Local secrets (keys for outside services)
 /.env
+# Packages built by the MSI setup project (installer/ClickTrail.Msi)
+/installer/ClickTrail.Msi/Debug/
+/installer/ClickTrail.Msi/Release/

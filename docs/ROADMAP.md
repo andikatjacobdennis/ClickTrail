@@ -167,7 +167,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 
 82. ✅ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
 83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json|mp4|gif`
-84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall) — portable ZIP and package-manager manifest ⬜
+84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall), and the same program as an MSI package (repair, upgrade in place, open after install) — portable ZIP and package-manager manifest ⬜
 85. ✅ Single-instance app with file associations (`.ctrail`)
 86. ✅ Enterprise policy (registry): forced privacy rules, words to find, allowed export formats, AI features — ADMX template and storage path ⬜
 87. ✅ Bug-report mode: OS build, app version and file version of the clicked process (opt-in)

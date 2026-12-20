@@ -25,6 +25,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "installer", "installer", "{
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClickTrail.Setup", "installer\ClickTrail.Setup\ClickTrail.Setup.csproj", "{DF9D56B2-7CE9-46BA-B556-CA7B806AF8AD}"
 EndProject
+Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "ClickTrail.Msi", "installer\ClickTrail.Msi\ClickTrail.Msi.vdproj", "{F87D66A0-703B-40B5-A467-92C9F286030B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -131,6 +133,12 @@ Global
 		{DF9D56B2-7CE9-46BA-B556-CA7B806AF8AD}.Release|x64.Build.0 = Release|Any CPU
 		{DF9D56B2-7CE9-46BA-B556-CA7B806AF8AD}.Release|x86.ActiveCfg = Release|Any CPU
 		{DF9D56B2-7CE9-46BA-B556-CA7B806AF8AD}.Release|x86.Build.0 = Release|Any CPU
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Debug|Any CPU.ActiveCfg = Debug
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Debug|x64.ActiveCfg = Debug
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Debug|x86.ActiveCfg = Debug
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Release|Any CPU.ActiveCfg = Release
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Release|x64.ActiveCfg = Release
+		{F87D66A0-703B-40B5-A467-92C9F286030B}.Release|x86.ActiveCfg = Release
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -144,5 +152,6 @@ Global
 		{EA8A248B-4515-43CD-8F54-BBCBBADF8892} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{FBD843EF-EE30-4660-A50B-7493983E081C} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{DF9D56B2-7CE9-46BA-B556-CA7B806AF8AD} = {1860D2E4-5C43-71D5-59A5-599A4DE1DF67}
+		{F87D66A0-703B-40B5-A467-92C9F286030B} = {1860D2E4-5C43-71D5-59A5-599A4DE1DF67}
 	EndGlobalSection
 EndGlobal

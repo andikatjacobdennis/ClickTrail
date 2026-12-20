@@ -42,7 +42,7 @@ narrated video, with a picture of every step. The [README](../README.md) shows w
 | Open an old recording | **Open** (Ctrl+O). Also opens recordings from the old step recorder that came with Windows. |
 | Get back a recording after a crash | Start ClickTrail again: it offers the unsaved recording. |
 | Let an AI assistant read my guides | Add ClickTrail's MCP server to the assistant. See [Use with AI assistants](#use-with-ai-assistants). |
-| Uninstall | **Settings › Apps** in Windows. Your recordings and settings are kept unless you tick the box to delete them. |
+| Uninstall | **Settings › Apps** in Windows. Your recordings and settings are kept (the setup also offers a box to delete them). |
 
 ## Install
 
@@ -51,6 +51,12 @@ it. It installs ClickTrail for the current user (no administrator rights),
 adds it to the Start menu (and, if you like, the desktop), and lists it in **Settings › Apps › Installed apps**, where
 **Uninstall** removes it again. Updating is the same: run a newer setup; your settings and recordings are kept.
 ClickTrail brings its own runtime, so nothing else needs to be installed.
+
+The release also has an MSI package, `ClickTrail-<version>-x64.msi`, with the same program. It installs in the same
+folder, for the current user, without administrator rights, and its last page offers **Open ClickTrail now**. Opening the
+package again offers **Repair** and **Remove**, and a newer package replaces the installed one. Uninstalling it keeps your
+settings and recordings. Use the setup or the MSI package, not both: the MSI package asks you to remove a copy installed
+by the setup first.
 
 For IT departments:
 
@@ -65,6 +71,18 @@ ClickTrail-Setup-2.0.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-
 Exit codes: 0 success, 1 cancelled, 2 failed, 3 ClickTrail is running. Setup writes a log to `%TEMP%\ClickTrail-Setup.log`.
 Uninstall removes only the files setup installed (listed in `install-manifest.txt`) and never touches your recordings
 unless you tick *Also delete my settings and unsaved recordings*.
+
+The MSI package, for the user who runs it:
+
+```bash
+msiexec /i ClickTrail-2.0.0-x64.msi /qn /l*v install.log
+```
+
+```bash
+msiexec /x ClickTrail-2.0.0-x64.msi /qn
+```
+
+`msiexec` returns 0 on success and 1603 when the package stops; the log says why.
 
 The setup is not signed yet, so Windows may say that it does not know the publisher: choose **More info**, then
 **Run anyway**. To build it yourself, see [For developers](#for-developers).
@@ -599,7 +617,8 @@ rights are needed. A self-contained build can be produced with:
 dotnet publish src/ClickTrail.App -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
 
-The setup, written to `artifacts/installer`:
+The setup and the MSI package, written to `artifacts/installer` (the MSI needs devenv with the Installer Projects
+extension; add `-NoMsi` to leave it out):
 
 ```bash
 pwsh -File installer/build-installer.ps1

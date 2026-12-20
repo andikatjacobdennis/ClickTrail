@@ -61,6 +61,9 @@ Download the setup, `ClickTrail-Setup-<version>-x64.exe`, from the
 you alone, needs no administrator rights and adds it to the Start menu. ClickTrail brings its own runtime, so nothing else is
 needed. You need Windows 10 (1809 or later) or Windows 11 on x64.
 
+If you prefer an MSI package, download `ClickTrail-<version>-x64.msi` instead and open it. It installs the same program in
+the same way. Use one or the other, not both.
+
 The setup is not signed yet, so Windows may say that it does not know the publisher. Choose **More info**, then
 **Run anyway**. To build the setup yourself, see [Build from source](#build-from-source).
 
@@ -211,7 +214,8 @@ dotnet test tests/ClickTrail.Tests
 dotnet run --project src/ClickTrail.App -c Release
 ```
 
-To build the setup, which is written to `artifacts/installer`:
+To build the setup and the MSI package, which are written to `artifacts/installer` (the MSI needs devenv with the
+Installer Projects extension; add `-NoMsi` to leave it out):
 
 ```powershell
 pwsh -File installer/build-installer.ps1
