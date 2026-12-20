@@ -343,6 +343,11 @@ public sealed class VideoComposition
             foreach (var problem in textProblems) yield return $"{at}: {problem}";
             foreach (var n in allNodes) ids.Add(n.Id);
             if (allNodes.Count > Diagrams.MostBoxes) yield return $"{at}: a diagram shows up to {Diagrams.MostBoxes} boxes, so that each can be read; it has {allNodes.Count}. Split it over two scenes.";
+            foreach (var n in allNodes)
+                if (n.Icon is { } icon && !Diagrams.Icons.Contains(icon))
+                    yield return $"{at}: node \"{n.Id}\" has the picture \"{icon}\", which it does not know. Use {string.Join(", ", Diagrams.Icons)}.";
+            if (s.Diagram?.Moves is { Count: > 0 })
+                foreach (var problem in Diagrams.Moves(s, allNodes, allEdges, 0, Array.Empty<TimedWord>()).Problems) yield return $"{at}: {problem}";
             foreach (var e in allEdges)
             {
                 if (!ids.Contains(e.From) || !ids.Contains(e.To)) yield return $"{at}: the arrow from \"{e.From}\" to \"{e.To}\" names a node that does not exist.";
@@ -1138,8 +1143,9 @@ public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
 /// Decision: a diamond with its question. Bar: a fork or a join (a thick bar). UseCase: an oval. Actor: a stick figure.
+/// Table: a database table, its name in a band and a row for each column, keys marked.
 /// </summary>
-public enum NodeKind { Class, Interface, Abstract, Object, Note, Box, State, Start, End, Decision, Bar, UseCase, Actor }
+public enum NodeKind { Class, Interface, Abstract, Object, Note, Box, State, Start, End, Decision, Bar, UseCase, Actor, Table }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
 /// (generalization: solid line, hollow triangle), implements (realization: dashed line, hollow triangle), creates
@@ -1564,6 +1570,11 @@ public sealed class DiagramNode
     public string? Color { get; set; }
     /// <summary>The swim lane the box is in (a flow diagram): boxes of one lane share a column, its name at the top.</summary>
     public string? Lane { get; set; }
+    /// <summary>
+    /// A line picture drawn above the name, for architecture diagrams: user, browser, phone, server, service, function,
+    /// database, queue, cache, storage, cloud, balancer or gateway.
+    /// </summary>
+    public string? Icon { get; set; }
     /// <summary>A small picture (PNG) shown beside the name, so viewers recognise the idea at a glance.</summary>
     public string? Image { get; set; }
     /// <summary>

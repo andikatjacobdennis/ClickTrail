@@ -241,6 +241,13 @@ and any AI assistant can write them for it.
     top;
   * **use case diagrams** (`actor Customer`, `Customer -- Place order`, `Pay ..> Check card: include`): stick-figure
     actors, ovals inside the system box, who starts a use case on the left and who answers on the right;
+  * **database tables** (`Customer: id int PK`, `Customer ||--o{ Order: places`): each table's name in a band, its
+    columns with PK, FK and UK badges and their types, and crow's feet for one, none or one, one or many, and none
+    or many;
+  * **architecture diagrams** with built-in line pictures (`database Db`, `server Web`, `queue Jobs`: user, browser,
+    phone, server, service, function, database, queue, cache, storage, cloud, load balancer, gateway), and **data on
+    the move**: a request and its reply run along the arrows as dots carrying their words, and each box glows as
+    they reach it;
   * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.

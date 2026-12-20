@@ -108,6 +108,13 @@ public sealed partial class CompositionRenderer
                 case NodeKind.Decision: w = Math.Max(150 * U, title.Width * 1.6 + 50 * U); h = Math.Max(100 * U, title.Height * 1.7 + 44 * U); break;
                 case NodeKind.UseCase: w = Math.Max(190 * U, title.Width * 1.3 + 56 * U); h = Math.Max(88 * U, title.Height + 50 * U); break;
                 case NodeKind.Actor: w = Math.Max(96 * U, title.Width + 12 * U); h = 98 * U + title.Height; break;
+                case NodeKind.Table: (w, h) = TableSize(n, U); break;
+            }
+            // A box with a picture: the picture above its name.
+            if (n.Icon is { Length: > 0 } && !Shaped(n.Kind) && n.Kind != NodeKind.Table)
+            {
+                w = Math.Max(w, 160 * U);
+                h += (IconSide + 14) * U;
             }
             sizes.Add((w, h));
             var box = new Rect(area.X + area.Width * (n.X ?? 0.5) - w / 2, area.Y + area.Height * (n.Y ?? 0.5) - h / 2, w, h);
@@ -175,6 +182,7 @@ public sealed partial class CompositionRenderer
                     fans[g.Key] = source.Bottom + (targets.Min(b => b.Top) - source.Bottom) / 2;
             }
         }
+        var paths = new Dictionary<int, List<Point>>();
         for (int ei = 0; ei < edges.Count; ei++)
         {
             var e = edges[ei];
@@ -202,9 +210,11 @@ public sealed partial class CompositionRenderer
 
             double head = 22 * U;
             bool dashed = e.Style is EdgeStyle.Implements or EdgeStyle.Creates or EdgeStyle.Depends or EdgeStyle.Calls;
-            bool triangle = General(e);
-            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates;
-            bool plain = e.Style == EdgeStyle.Line;
+            // Between tables: no arrowheads, crow's feet at the ends instead.
+            bool er = s.Diagram?.Type == DiagramType.Er;
+            bool triangle = General(e) && !er;
+            bool diamond = e.Style is EdgeStyle.Contains or EdgeStyle.Aggregates && !er;
+            bool plain = e.Style == EdgeStyle.Line || er;
             bool walked = ei == litEdge;
             var brush = new SolidColorBrush(walked ? Accent : line);
             var pen2 = new Pen(brush, (walked ? 3.4 : 2.2) * U)
@@ -221,6 +231,7 @@ public sealed partial class CompositionRenderer
             if (triangle) trimmed[^1] = b - dEnd * head;
             if (diamond) trimmed[0] = a + dStart * head * 1.6;
             var shown = Along(trimmed, grow);
+            paths[ei] = trimmed;
             // Drawn from the arrowhead back, so dashes on a shared trunk line up exactly.
             var geometry = new StreamGeometry();
             using (var c = geometry.Open())
@@ -297,6 +308,13 @@ public sealed partial class CompositionRenderer
                 var at = end + inward * 22 * U + across * 16 * U;
                 dc.DrawText(m, new Point(at.X - m.Width / 2, at.Y - m.Height / 2));
             }
+            if (er)
+            {
+                var canvas = new SolidColorBrush(ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B)));
+                CrowsFoot(dc, a, -dStart, e.FromMultiplicity, brush, canvas, U);
+                CrowsFoot(dc, b, dEnd, e.ToMultiplicity, brush, canvas, U);
+                continue;
+            }
             Multiplicity(e.FromMultiplicity, a, dStart);
             Multiplicity(e.ToMultiplicity, b, -dEnd);
         }
@@ -323,6 +341,12 @@ public sealed partial class CompositionRenderer
             double boxLit = n.Highlights.Where(h => h.Text is null).Select(Lit).DefaultIfEmpty(0).Max();
             double tint = ni == current ? currentLit : 0;
             boxLit = Math.Max(boxLit, tint);
+            // Data arriving: the box it reaches glows for a moment.
+            foreach (var m in times?.Moves ?? Array.Empty<DiagramMove>())
+            {
+                double since = local - m.At - Diagrams.MoveSeconds;
+                if (m.To == ni && since >= 0 && since < 0.6) boxLit = Math.Max(boxLit, 1 - since / 0.6);
+            }
             var marked = n.Highlights.Where(h => h.Text is { Length: > 0 } && Lit(h) > 0).ToList();
             double k = (pen ? 1 : 0.85 + 0.15 * appear) * (1 + 0.05 * boxLit);
             dc.PushTransform(new ScaleTransform(k, k, box.X + box.Width / 2, box.Y + box.Height / 2));
@@ -337,6 +361,13 @@ public sealed partial class CompositionRenderer
                     if (Shaped(n.Kind)) dc.DrawGeometry(glow, null, Outline(n.Kind, g, U));
                     else dc.DrawRoundedRectangle(glow, null, g, i * 4 * U, i * 4 * U);
                 }
+            }
+            if (n.Kind == NodeKind.Table)
+            {
+                DrawTable(dc, n, box, colour, pen, outline, words, U, tint);
+                dc.Pop();
+                dc.Pop();
+                continue;
             }
             if (Shaped(n.Kind))
             {
@@ -407,6 +438,13 @@ public sealed partial class CompositionRenderer
             }
             bool left = note;
             double centred = rounded && compartments.Count == 0 ? (box.Height - title.Height - 2 * pad) / 2 : 0;
+            if (n.Icon is { Length: > 0 } picture)
+            {
+                // The picture first (as the outline is traced), the name under it.
+                double side = IconSide * U;
+                DrawIcon(dc, picture, new Rect(box.X + (box.Width - side) / 2, box.Y + 18 * U, side, side), colour, pen ? outline * 1.3 : 1, U);
+                centred = 18 * U + side + 10 * U - pad;
+            }
             if (Image(n.Image, IconSize) is { } pic)
             {
                 // The picture beside the name, the pair centred: a reminder of the idea at a glance.
@@ -461,6 +499,7 @@ public sealed partial class CompositionRenderer
             dc.Pop();
             dc.Pop();
         }
+        if (times?.Moves is { Count: > 0 } moves) DrawMoves(dc, moves, paths, local, U);
         if (placing is not null) dc.Pop();
     }
 
@@ -555,7 +594,8 @@ public sealed partial class CompositionRenderer
                 : new Rect(Math.Min(bar.X, lo), bar.Y, Math.Max(bar.Right, hi) - Math.Min(bar.X, lo), bar.Height);
         }
         var list = nodes.Select(n => boxes[n.Id]).Select(r => new DiagramBox(r.X, r.Y, r.Width, r.Height)).ToList();
-        var router = new DiagramRouter(list, 16 * U, 50 * U);
+        // Crow's feet need a straight end to each line, so lines between tables leave their sides further out.
+        var router = new DiagramRouter(list, (s.Diagram?.Type == DiagramType.Er ? 38 : 16) * U, 50 * U);
         var routes = new Dictionary<int, List<Point>>();
         var groups = new Dictionary<string, int>(StringComparer.Ordinal);
         // The short arrows first: they have the fewest ways to go.

@@ -146,7 +146,12 @@ public static class VideoAuthoring
                 saying a state again lights it as the current one), "flow" (["lane Customer", "start -> Place order",
                 "lane Shop", "Place order -> In stock?", "In stock? -> Pack: yes", "In stock? -> Say sorry: no",
                 "Pack -> end"]: a name ending in ? is a decision; fork F and join J are bars) and "useCase"
-                (["system Shop", "actor Customer", "Customer -- Place order", "Pay ..> Check card: include"]).
+                (["system Shop", "actor Customer", "Customer -- Place order", "Pay ..> Check card: include"]) and "er"
+                (["Customer: id int PK", "Order: customer_id int FK", "Customer ||--o{ Order: places"]: crow's feet
+                || one, |o none or one, o{ none or many, |{ one or many). Pictures for architecture: "database Db",
+                "server Web", "queue Jobs", "browser", "user", "phone", "service", "function", "cache", "storage",
+                "cloud", "balancer", "gateway". diagram { moves: ["Browser -> Api: GET /orders", "Api -> Browser:
+                200 OK"] } runs a dot along each arrow in turn once the diagram is drawn.
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

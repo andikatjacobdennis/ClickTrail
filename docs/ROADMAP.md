@@ -680,14 +680,14 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      the words walk through it
 391. ✅ Activity diagrams and flowcharts: start and end, actions, decisions with yes and no, forks and joins, swim lanes
 392. ✅ Use case diagrams: actors, the system box, use cases, include and extend
-393. ⬜ Entity–relationship diagrams: tables with their keys and columns, relationships marked one, many and optional
+393. ✅ Entity–relationship diagrams: tables with their keys and columns, relationships marked one, many and optional
      at each end
 394. ⬜ Component and package diagrams: packages as tabbed folders, components with ports, provided and required
      interfaces
-395. ⬜ Architecture diagrams: built-in line icons for user, browser, phone, server, service, function, database,
+395. ✅ Architecture diagrams: built-in line icons for user, browser, phone, server, service, function, database,
      queue, cache, storage, cloud, load balancer and gateway
 396. ⬜ Boundaries and zones: dashed groups around boxes (a network, a region, a team), with a title tab, nested
-397. ⬜ Data on the move: dots travel along the arrows in order, a request and its reply, to show how a call flows
+397. ✅ Data on the move: dots travel along the arrows in order, a request and its reply, to show how a call flows
 398. ⬜ Zoom into a box: a box opens into its own diagram (the system, then its parts, then one part's insides)
 399. ⬜ A diagram that changes: boxes and arrows added, moved or taken away between two versions, animated
 400. ✅ Diagrams from short text: lines such as `Order -> Payment: pays` become boxes and arrows

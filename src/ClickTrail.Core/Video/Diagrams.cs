@@ -28,6 +28,12 @@ public sealed class DiagramOptions
     /// <summary>The diagram as short lines: "Order -> Payment: pays", "Dog --|> Animal", "Order: + total: decimal", "interface Shape".</summary>
     [JsonConverter(typeof(LinesConverter))]
     public List<string>? Text { get; set; }
+    /// <summary>
+    /// Data on the move, once the diagram is drawn: "Browser -> Api: GET /orders", then "Api -> Browser: 200 OK". A dot
+    /// runs along the arrow between the two (either way), carrying its words, one after another or when its words are said.
+    /// </summary>
+    [JsonConverter(typeof(LinesConverter))]
+    public List<string>? Moves { get; set; }
 }
 
 /// <summary>Lines written as one text (split at line breaks) or as a list.</summary>
@@ -57,9 +63,14 @@ public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<dou
 {
     /// <summary>A walk through a state machine or a flow: from when each box is the current one (lit), in time order.</summary>
     public IReadOnlyList<(double At, int Node)> Walk { get; init; } = Array.Empty<(double, int)>();
+    /// <summary>Data on the move: when each dot starts, along which arrow (and whether against it), and its words.</summary>
+    public IReadOnlyList<DiagramMove> Moves { get; init; } = Array.Empty<DiagramMove>();
     /// <summary>A sequence diagram: when each row (message, note, frame line) is drawn. Nodes are then its participants.</summary>
     public IReadOnlyList<double> Rows { get; init; } = Array.Empty<double>();
 }
+
+/// <summary>A dot running along an arrow: when it starts, the arrow, whether it runs against the arrow, the box it reaches, and its words.</summary>
+public sealed record DiagramMove(double At, int Edge, bool Backward, int To, string? Label);
 
 /// <summary>Diagram scenes: their boxes and arrows (given and written as text), and when each is drawn.</summary>
 public static partial class Diagrams
@@ -135,7 +146,9 @@ public static partial class Diagrams
         }
         for (int k = 0; k < edges.Count; k++) if (!done[k]) edgeAt[k] = Math.Max(0, Given(edges[k].At, edges[k].Appear) ?? cursor);
         double end = nodeAt.Select(t => t + (pen ? BoxSeconds : 0)).Concat(edgeAt.Select(t => t + (pen ? ArrowSeconds : 0))).DefaultIfEmpty(0).Max();
-        return new DiagramTimes(nodeAt, edgeAt, pen, end) { Walk = Walk(s, nodes, nodeAt, words) };
+        var moves = Moves(s, nodes, edges, end, words).Moves;
+        if (moves.Count > 0) end = Math.Max(end, moves[^1].At + MoveSeconds);
+        return new DiagramTimes(nodeAt, edgeAt, pen, end) { Walk = Walk(s, nodes, nodeAt, words), Moves = moves };
     }
 
     /// <summary>
@@ -225,6 +238,7 @@ public static partial class Diagrams
     public static (List<DiagramNode> Nodes, List<DiagramEdge> Edges, List<string> Problems) Parse(IReadOnlyList<string> lines, DiagramType type = DiagramType.Boxes)
     {
         if (type is DiagramType.State or DiagramType.Flow or DiagramType.UseCase) return ParseSteps(lines, type);
+        if (type == DiagramType.Er) return ParseEr(lines);
         var nodes = new List<DiagramNode>();
         var byId = new Dictionary<string, DiagramNode>(StringComparer.Ordinal);
         var declared = new HashSet<string>(StringComparer.Ordinal);
@@ -293,13 +307,16 @@ public static partial class Diagrams
             }
             if (Declare().Match(line) is { Success: true } d)
             {
-                if (!Kinds.TryGetValue(d.Groups["kind"].Value, out var kind))
+                // A kind of box, or a picture: "database Orders" is a box with a database drawn above its name.
+                string? icon = Icons.Contains(d.Groups["kind"].Value) ? d.Groups["kind"].Value : null;
+                if (!Kinds.TryGetValue(d.Groups["kind"].Value, out var kind) && icon is null)
                 {
-                    problems.Add($"line {li + 1} of \"text\": \"{d.Groups["kind"].Value}\" is not a kind of box it knows. Use {string.Join(", ", Kinds.Keys)}.");
+                    problems.Add($"line {li + 1} of \"text\": \"{d.Groups["kind"].Value}\" is not a kind of box it knows. Use {string.Join(", ", Kinds.Keys)}, or a picture: {string.Join(", ", Icons)}.");
                     continue;
                 }
                 var n = Box(d.Groups["a"].Value);
-                n.Kind = kind;
+                n.Kind = icon is null ? kind : NodeKind.Box;
+                n.Icon = icon ?? n.Icon;
                 if (d.Groups["title"].Success) n.Title = Unquote(d.Groups["title"].Value.Trim());
                 declared.Add(n.Id);
                 if (kind is not NodeKind.Box and not NodeKind.Note) uml = true;

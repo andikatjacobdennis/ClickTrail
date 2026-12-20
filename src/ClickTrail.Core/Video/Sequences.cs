@@ -4,9 +4,10 @@ namespace ClickTrail.Core.Video;
 
 /// <summary>
 /// What a diagram scene draws: boxes and arrows, a sequence diagram (participants and their messages in order), a state
-/// machine, a flow (an activity diagram or a flowchart), or use cases.
+/// machine, a flow (an activity diagram or a flowchart), use cases, or the tables of a database and how they relate
+/// (an entity-relationship diagram).
 /// </summary>
-public enum DiagramType { Boxes, Sequence, State, Flow, UseCase }
+public enum DiagramType { Boxes, Sequence, State, Flow, UseCase, Er }
 
 /// <summary>Someone or something taking part in a sequence diagram: a box, or a stick figure for an actor.</summary>
 public sealed record SequenceParticipant(string Id, string Title, bool Actor);
