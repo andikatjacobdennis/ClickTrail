@@ -8,14 +8,14 @@ namespace ClickTrail.Tests.Uml;
 /// <summary>
 /// The layout benchmark: the fixtures and seeded random layered graphs of 10 to 30 boxes (the most a diagram scene
 /// shows) are drawn through the renderer and measured (crossings, bends, line length, frame filled, notation problems,
-/// time), and none may break a rule; layouts of 200 boxes are timed on their own. Set CT_UML_BENCH to a file to write
+/// time), and none may break a rule. Layouts of 200 and 800 boxes are timed in <see cref="UmlLayoutSpeedTests"/>. Set CT_UML_BENCH to a file to write
 /// the table there (docs/uml/layout.md shows how).
 /// </summary>
 public sealed class UmlLayoutBenchmarkTests
 {
     private static readonly string? Output = Environment.GetEnvironmentVariable("CT_UML_BENCH");
 
-    private static void Write(string row)
+    internal static void Write(string row)
     {
         if (Output is { Length: > 0 }) File.AppendAllText(Output, row + Environment.NewLine);
     }
@@ -101,6 +101,16 @@ public sealed class UmlLayoutBenchmarkTests
             }
         }
     }
+}
+
+/// <summary>
+/// Layouts of 200 and 800 boxes, timed. They run on their own, with no other test beside them: with the whole
+/// suite running in parallel, a layout of 200 boxes that takes 1 to 2 s alone once took 13 s.
+/// </summary>
+[Collection(nameof(UmlLayoutSpeedTests))]
+public sealed class UmlLayoutSpeedTests
+{
+    private static void Write(string row) => UmlLayoutBenchmarkTests.Write(row);
 
     [Fact]
     public void Layouts_of_two_hundred_boxes_take_little_time()
@@ -133,3 +143,7 @@ public sealed class UmlLayoutBenchmarkTests
         Assert.True(ms < 30_000, $"{ms:0} ms");
     }
 }
+
+/// <summary>The speed tests run on their own, with no other test beside them.</summary>
+[CollectionDefinition(nameof(UmlLayoutSpeedTests), DisableParallelization = true)]
+public sealed class UmlLayoutSpeedTestsAlone;
