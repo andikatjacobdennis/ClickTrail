@@ -119,7 +119,7 @@ public static class VideoAuthoring
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "plot" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "plot" | "game" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
               wipes the old board away to show the new scene), and per kind:
@@ -268,6 +268,13 @@ public static class VideoAuthoring
                 point ([x]), jump ([from, to], an arc with +5 above it) and interval ([from, to], null for no end;
                 open [false, true]). of: 2 picks the second curve. Compare growth on x [1, 20], y [0, 100]: curves "n",
                 "n log2(n)", "n^2", each with its label.
+              - game scenes: game { map (rows of letters: "#" ground, "1" to "9" tiles, a space nothing), key
+                ({ "o": "gem", "B": 4 }: a letter is a tile number or a sprite placed there), sprites { name: { sheet
+                ("sample:runner", "sample:blob", "sample:gem", or the author's own sheet with frame [16, 16] and moves
+                { walk: { row, count, fps, loop } }), at [column, row] } }, steps [{ at, sprite, do: "walk" | "run" |
+                "jump" | "wait" | "turn" | "play" | "hit", to (a column), move, seconds, points }], score: true,
+                health: 3 }. The level scrolls with the sprite; a jump to a column lands on what is there. Never copy a
+                game's characters, levels or music: use the samples or the author's own art.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },

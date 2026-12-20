@@ -1100,18 +1100,18 @@ characters, levels or music.
 
 ### Sprites and game-style scenes
 
-648. ⬜ Sprite sheets: a grid of frames cut into named moves (stand, walk, run, jump, climb, celebrate), each with its
+648. ✅ Sprite sheets: a grid of frames cut into named moves (stand, walk, run, jump, climb, celebrate), each with its
      speed, its holds and whether it loops
-649. ⬜ Pixel art kept sharp: grown by whole steps with no blur and moved by whole pixels, with the old television look
-     (611) if wanted
-650. ⬜ Tile maps: a level built from a tile set on a grid, scrolling side-on with background layers at different
+649. ✅ Pixel art kept sharp: grown by whole steps with no blur and moved by whole pixels (the old television look
+     comes with 611)
+650. ✅ Tile maps: a level built from a tile set on a grid, scrolling side-on with background layers at different
      depths
 651. ⬜ Maps seen from above at an angle: units that walk in eight directions from their sprite sheets, along paths
      across the grid, buildings that rise
-652. ⬜ Game-style motion: a jump with gravity, a run that speeds up, pickups that spin, a score that counts up, a
+652. ✅ Game-style motion: a jump with gravity, a run that speeds up, pickups that spin, a score that counts up, a
      health bar, a hit that flashes
-653. ⬜ A sprite directed in the composition: walk to here, jump, wait, turn round, play a move, in time with the words
-654. ⬜ Sounds for sprite moves (steps, a jump, a pickup) from the sound effects library, made by ClickTrail itself
+653. ✅ A sprite directed in the composition: walk to here, jump, wait, turn round, play a move, in time with the words
+654. ✅ Sounds for sprite moves (steps, a jump, a pickup) from the sound effects library, made by ClickTrail itself
 
 ### 2D characters
 

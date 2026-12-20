@@ -325,6 +325,8 @@ public sealed class LessonSchedule
     public PlotPlan? Plot { get; private init; }
     /// <summary>A diagram scene: when each box and arrow is drawn, and whether the pen draws them.</summary>
     public DiagramTimes? Diagram { get; private init; }
+    /// <summary>A game scene: every sprite's place and move at each moment, the pickups taken, the score and the sounds.</summary>
+    public GamePlan? Game { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -365,6 +367,12 @@ public sealed class LessonSchedule
                 var times = Diagrams.Times(s, words, previous);
                 return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), times.End)
                     { Diagram = times };
+            }
+            case SceneKind.Game when s.Game is { } game:
+            {
+                var plan = Games.Plan(game, words);
+                return new LessonSchedule(plan.StepTimes.Where(x => !double.IsNaN(x.Start)).Select(x => x.Start).ToList(), Array.Empty<TerminalRow>(),
+                    Array.Empty<FocusSpan>(), null, Array.Empty<double>(), plan.Last) { Game = plan };
             }
             case SceneKind.Plot when s.Plot is { } plotted:
             {

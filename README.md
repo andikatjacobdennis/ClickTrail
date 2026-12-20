@@ -352,6 +352,15 @@ and any AI assistant can write them for it.
   out with their slope; areas fill with their size; segments and arrows draw in. On a number line, jumps arc from one
   number to another (+5) and intervals light up with open or closed ends (−1 ≤ x < 4). Growth curves (n, n log n,
   n²) can be drawn one after another to compare them.
+* **Games** (`"kind": "game"`): a level built from tiles, a row of letters a line (`#` ground), that scrolls side-on
+  as the view follows a sprite, with background layers that move more slowly the further back they are. Sprites are
+  cut from sprite sheets into named moves (stand, walk, run, jump, fall, celebrate, hurt), each with its speed, its
+  holds and whether it loops, and are directed in time with the words: walk or run to a column, jump (it comes down
+  on what is there), wait, turn round, play a move, take a hit. Jumps follow gravity, a run speeds up, pickups spin
+  and fly up as they are taken, a score counts up, hearts blink as they go, and steps, jumps, landings, pickups and
+  hits are heard. Pixel art is grown by whole steps and placed on whole pixels, so it stays sharp. ClickTrail comes
+  with sample art of its own (a runner, a blob, a gem, a heart, tiles, hills, mountains and clouds); use those or
+  your own art, never another game's.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

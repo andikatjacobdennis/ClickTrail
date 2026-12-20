@@ -412,6 +412,10 @@ public static class CompositionSound
                     }
                     else if (Heard(Seen(when))) Add(Made("pop", () => Pop(rate)), Math.Max(0, Seen(when)), follow ? pan : 0);
                 }
+            // A game's own sounds: steps, jumps, landings, pickups and hits.
+            if (timeline.Lesson(i)?.Game is { } game)
+                foreach (var (when, name) in game.Sounds)
+                    if (Heard(Seen(when))) Add(Made("effect:" + name, () => SoundEffects.Make(name, rate) ?? Array.Empty<float>()), Math.Max(0, Seen(when)));
             foreach (var placed in scene.Sounds)
             {
                 float[]? sound = placed.Effect is { Length: > 0 } name

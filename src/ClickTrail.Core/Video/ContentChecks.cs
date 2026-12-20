@@ -456,6 +456,15 @@ public static partial class ContentChecks
     }
 
     /// <summary>
+    /// Game scenes that will not go as written: a walk stopped by a wall, a jump that lands short, a sprite that falls
+    /// off the map, a step that starts well after its word because the sprite is still busy.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> GameNotes(CompositionTimeline t) =>
+        Enumerable.Range(0, t.Composition.Scenes.Count)
+            .SelectMany(i => (t.Lesson(i)?.Game?.Notes ?? Array.Empty<string>()).Select(n => new ContentNote(i, "game", $"Scene {i + 1}: {char.ToUpperInvariant(n[0])}{n[1..]}")))
+            .ToList();
+
+    /// <summary>
     /// Plot scenes that will mislead or be hard to read: a curve that is on the plot for less than a quarter of its
     /// width (a "y" range that cuts it off), or two curves that lie on top of each other, so that only one is seen.
     /// </summary>

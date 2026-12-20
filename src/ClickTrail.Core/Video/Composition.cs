@@ -323,6 +323,9 @@ public sealed class VideoComposition
                 case SceneKind.Structure when s.Structure is null:
                     yield return $"{at}: a structure scene needs \"structure\": its type, items and steps ({{ \"type\": \"array\", \"items\": [5, 2, 9], \"steps\": [{{ \"compare\": [0, 1] }}] }}).";
                     break;
+                case SceneKind.Game when s.Game is null:
+                    yield return $"{at}: a game scene needs \"game\": its map and sprites ({{ \"map\": [\"   \", \"###\"], \"sprites\": {{ \"hero\": {{ \"sheet\": \"sample:runner\", \"at\": [0, 0] }} }} }}).";
+                    break;
                 case SceneKind.Plot when s.Plot is null:
                     yield return $"{at}: a plot scene needs \"plot\": its axes and steps ({{ \"x\": [-3, 3], \"steps\": [{{ \"curve\": \"x^2\" }}] }}).";
                     break;
@@ -610,6 +613,13 @@ public sealed class VideoComposition
             if (s.Chart is not null && s.Kind != SceneKind.Chart) yield return $"{at}: \"chart\" belongs to chart scenes (\"kind\": \"chart\").";
             if (s.Structure is not null && s.Kind != SceneKind.Structure) yield return $"{at}: \"structure\" belongs to structure scenes (\"kind\": \"structure\").";
             if (s.Plot is not null && s.Kind != SceneKind.Plot) yield return $"{at}: \"plot\" belongs to plot scenes (\"kind\": \"plot\").";
+            if (s.Game is not null && s.Kind != SceneKind.Game) yield return $"{at}: \"game\" belongs to game scenes (\"kind\": \"game\").";
+            if (s.Kind == SceneKind.Game && s.Game is { } game)
+            {
+                foreach (var problem in Games.Problems(game, at)) yield return problem;
+                foreach (var (step, k) in game.Steps.Select((x, k) => (x, k)))
+                    if (MomentProblem(step.At, $"{at}: step {k + 1}'s \"at\"") is { } gameMoment) yield return gameMoment;
+            }
             if (s.Kind == SceneKind.Plot && s.Plot is { } plot)
             {
                 foreach (var problem in Plots.Problems(plot, at)) yield return problem;
@@ -808,6 +818,14 @@ public sealed class VideoComposition
             foreach (var o in s.Overlays) o.Image = Full(o.Image);
             foreach (var n in s.Nodes) n.Image = Full(n.Image);
             if (s.Chart is { } chart) chart.Table = Full(chart.Table);
+            if (s.Game is { } game)
+            {
+                // Samples ("sample:runner") are ClickTrail's own, not files.
+                string? Art(string? p) => GameSamples.NameOf(p) is null ? Full(p) : p;
+                game.Tiles = Art(game.Tiles);
+                foreach (var sprite in game.Sprites.Values) sprite.Sheet = Art(sprite.Sheet);
+                foreach (var layer in game.Layers ?? new()) layer.Image = Art(layer.Image);
+            }
         }
     }
 
@@ -1162,7 +1180,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game }
 /// <summary>
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
@@ -1297,6 +1315,12 @@ public sealed class Scene
     /// size, segments and arrows; on a number line, points, jumps and intervals.
     /// </summary>
     public Plot? Plot { get; set; }
+    /// <summary>
+    /// Game scenes: a level built from tiles that scrolls side-on with background layers, and sprites cut from sprite
+    /// sheets that walk, run, jump, wait, turn and play their moves in time with the words, picking things up for a
+    /// score, with a health bar and sounds to match.
+    /// </summary>
+    public Game? Game { get; set; }
     /// <summary>
     /// Diagram scenes: which way boxes laid out for you run, whether the pen draws the diagram as a tutor would, and the
     /// diagram written as short lines ("Order -> Payment: pays").

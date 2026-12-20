@@ -693,7 +693,7 @@ public static class LoudnessMeter
 /// <summary>Sound effects made on this computer, by name: nothing to download and nothing to license.</summary>
 public static class SoundEffects
 {
-    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock" };
+    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock", "step", "jump", "land", "pickup", "hurt" };
 
     /// <summary>The effect at its normal level (well under the voice), or null for a name not in <see cref="Names"/>.</summary>
     public static float[]? Make(string name, int rate) => name.ToLowerInvariant() switch
@@ -708,8 +708,99 @@ public static class SoundEffects
         "chime" => CompositionSound.Chime(rate),
         "tick" => CompositionSound.Tick(rate, true),
         "tock" => CompositionSound.Tick(rate, false),
+        "step" => Step(rate),
+        "jump" => Jump(rate),
+        "land" => Land(rate),
+        "pickup" => Pickup(rate),
+        "hurt" => Hurt(rate),
         _ => null,
     };
+
+    /// <summary>A soft footstep: a short muffled tap, gone in 60 ms.</summary>
+    public static float[] Step(int rate)
+    {
+        int n = (int)(rate * 0.06);
+        var samples = new float[n];
+        var random = new Random(61);
+        var low = Biquad.LowPass(rate, 1200);
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate;
+            double envelope = Math.Min(1, t / 0.002) * Math.Exp(-t * 70) * Math.Min(1, (n - k) / (rate * 0.005));
+            samples[k] = (float)((low.Next(random.NextDouble() * 2 - 1) * 1.4 + Math.Sin(2 * Math.PI * 140 * t) * 0.5) * envelope * 2400);
+        }
+        return samples;
+    }
+
+    /// <summary>A jump: a quick, bright tone that slides up, over a fifth of a second.</summary>
+    public static float[] Jump(int rate)
+    {
+        int n = (int)(rate * 0.2);
+        var samples = new float[n];
+        double phase = 0;
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate, u = t / 0.2;
+            phase += 2 * Math.PI * (320 + 560 * Math.Sqrt(u)) / rate;
+            // A tone with a little of its third harmonic: bright, like a small game console, but not harsh.
+            double tone = Math.Sin(phase) + 0.22 * Math.Sin(3 * phase);
+            double envelope = Math.Min(1, t / 0.004) * (1 - u) * Math.Min(1, (n - k) / (rate * 0.01));
+            samples[k] = (float)(tone * envelope * 2600);
+        }
+        return samples;
+    }
+
+    /// <summary>A landing: a low, soft thud, gone in a tenth of a second.</summary>
+    public static float[] Land(int rate)
+    {
+        int n = (int)(rate * 0.12);
+        var samples = new float[n];
+        var random = new Random(67);
+        var low = Biquad.LowPass(rate, 600);
+        double phase = 0;
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate;
+            phase += 2 * Math.PI * (90 + 60 * Math.Exp(-t * 40)) / rate;
+            double envelope = Math.Min(1, t / 0.002) * Math.Exp(-t * 32) * Math.Min(1, (n - k) / (rate * 0.01));
+            samples[k] = (float)((Math.Sin(phase) * 0.8 + low.Next(random.NextDouble() * 2 - 1)) * envelope * 3200);
+        }
+        return samples;
+    }
+
+    /// <summary>A pickup: two quick rising notes, bell-like, about a quarter of a second in all.</summary>
+    public static float[] Pickup(int rate)
+    {
+        int n = (int)(rate * 0.32);
+        var samples = new float[n];
+        foreach (var (pitch, delay) in new[] { (987.8, 0.0), (1318.5, 0.07) })
+            for (int k = (int)(delay * rate); k < n; k++)
+            {
+                double t = k / (double)rate - delay;
+                double envelope = Math.Min(1, t / 0.003) * Math.Exp(-t * 14) * Math.Min(1, (n - k) / (rate * 0.01));
+                samples[k] += (float)((Math.Sin(2 * Math.PI * pitch * t) + 0.3 * Math.Sin(2 * Math.PI * pitch * 2 * t)) * envelope * 2400);
+            }
+        return samples;
+    }
+
+    /// <summary>A hurt: a buzzing tone that falls in pitch over a third of a second.</summary>
+    public static float[] Hurt(int rate)
+    {
+        int n = (int)(rate * 0.32);
+        var samples = new float[n];
+        double phase = 0;
+        var low = Biquad.LowPass(rate, 2000);
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate, u = t / 0.32;
+            phase += 2 * Math.PI * (420 * Math.Pow(0.3, u)) / rate;
+            // A soft sawtooth (its first few harmonics), smoothed.
+            double saw = Math.Sin(phase) + Math.Sin(2 * phase) / 2 + Math.Sin(3 * phase) / 3 + Math.Sin(4 * phase) / 4;
+            double envelope = Math.Min(1, t / 0.004) * (1 - u * 0.7) * Math.Min(1, (n - k) / (rate * 0.015));
+            samples[k] = (float)(low.Next(saw) * envelope * 2600);
+        }
+        return samples;
+    }
 
     /// <summary>A short, quick swish (a quarter of a second): airy noise sweeping up, for a fast cut or a list item flying in.</summary>
     public static float[] Swish(int rate)
