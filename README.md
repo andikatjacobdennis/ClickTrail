@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/andikatjacobdennis/ClickTrail/releases/latest"><b>Download</b></a> ·
   <a href="#get-started-in-three-steps">Get started</a> ·
   <a href="#make-a-video-from-one-file">Make a video</a> ·
   <a href="#what-a-video-can-show">Gallery</a> ·
@@ -54,16 +55,13 @@ text reads on a phone.
 
 ### 1. Install
 
-Build the setup once from this repository. You need Windows 10 (1809 or later) or Windows 11 on x64, and the
-.NET 10 SDK.
+Download the setup, `ClickTrail-Setup-<version>-x64.exe`, from the
+[**latest release**](https://github.com/andikatjacobdennis/ClickTrail/releases/latest) and run it. It installs ClickTrail for
+you alone, needs no administrator rights and adds it to the Start menu. ClickTrail brings its own runtime, so nothing else is
+needed. You need Windows 10 (1809 or later) or Windows 11 on x64.
 
-```powershell
-pwsh -File installer/build-installer.ps1
-```
-
-Then run `artifacts/installer/ClickTrail-Setup-<version>-x64.exe`. It installs ClickTrail for you alone, needs no
-administrator rights and adds it to the Start menu. ClickTrail brings its own runtime. To try it without installing,
-run `dotnet run --project src/ClickTrail.App -c Release`.
+The setup is not signed yet, so Windows may say that it does not know the publisher. Choose **More info**, then
+**Run anyway**. To build the setup yourself, see [Build from source](#build-from-source).
 
 ### 2. Record
 
@@ -207,6 +205,12 @@ dotnet test tests/ClickTrail.Tests
 
 ```powershell
 dotnet run --project src/ClickTrail.App -c Release
+```
+
+To build the setup, which is written to `artifacts/installer`:
+
+```powershell
+pwsh -File installer/build-installer.ps1
 ```
 
 ## Learn more
