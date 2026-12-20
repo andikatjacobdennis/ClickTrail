@@ -323,6 +323,41 @@
         "note": { "type": "string", "description": "Words under the structure while this step shows." }
       }
     },
+    "plot": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["axes", "line"], "default": "axes", "description": "axes: x and y with a faint grid, for curves, points and arrows; line: a number line, for points, jumps and intervals." },
+        "x": { "type": ["array", "number"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The range along x, [from, to]: -5 to 5 when left out." },
+        "y": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Axes: the range up y, [from, to]; from the curves, points and segments when left out (a curve that runs off to infinity does not squash the rest)." },
+        "xStep": { "type": "number", "exclusiveMinimum": 0, "description": "The space between ticks along x; about 10 ticks, whole numbers when the range is 4 or more, when left out." },
+        "yStep": { "type": "number", "exclusiveMinimum": 0, "description": "The space between ticks up y." },
+        "grid": { "type": "boolean", "default": true, "description": "Axes: faint grid lines at the ticks." },
+        "xTitle": { "type": "string", "description": "The name at the end of the x axis: the curves' letter (x, n or t) when left out." },
+        "yTitle": { "type": "string", "description": "The name at the top of the y axis: y when left out." },
+        "speed": { "type": "number", "minimum": 0.4, "maximum": 6, "default": 1.8, "description": "Seconds to draw each curve, from left to right." },
+        "steps": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/plotStep" }, "description": "What is drawn, one thing a step: step N comes with sentence N + 1, or at its own \"at\"." }
+      }
+    },
+    "plotStep": {
+      "type": "object",
+      "properties": {
+        "at": { "$ref": "#/$defs/moment" },
+        "curve": { "type": "string", "description": "A curve, drawn from left to right with the pen's tip showing: \"x^2 - 3x + 2\", \"2(x + 1)\", \"sin(x)/x\", \"n log2(n)\", \"|x|\", \"x²\". One letter (x, n or t); a number can stand before what it multiplies. Functions sin, cos, tan, asin, acos, atan, sqrt, abs, ln, log (base 10), log2 or lg (base 2), exp, floor, ceil, round; pi (π) and e. Up to 6 curves, each in a colour of its own." },
+        "point": { "type": ["array", "number"], "items": { "type": "number" }, "description": "A point: [x, y]; or [x] alone, on the curve (axes) or on the line (a number line). Its coordinates are written beside it unless \"label\" is given." },
+        "tangent": { "type": "number", "description": "Axes: the tangent to the curve where x is this, growing out from where it touches, with its slope." },
+        "area": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Axes: the area between the curve and the x axis from x = a to x = b, filling from left to right, with its size (below the axis counts as less)." },
+        "segment": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }, "description": "Axes: a line segment, [[x1, y1], [x2, y2]]." },
+        "arrow": { "type": "boolean", "default": false, "description": "A segment drawn as an arrow (a vector), with a head at its end." },
+        "jump": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "A number line: an arc from one number to another, with its size above it (+5)." },
+        "interval": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": ["number", "null"] }, "description": "A number line: the numbers from one to another lit along the line; null for no end (on to ∞). Written beside it as an inequality (-1 ≤ x < 4) unless \"label\" is given." },
+        "open": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "boolean" }, "description": "An interval's ends left out, drawn hollow: [false, true] leaves out the right end." },
+        "guides": { "type": "boolean", "default": false, "description": "A point: dashed lines to the axes, so that its x and y can be read off." },
+        "label": { "type": "string", "maxLength": 40, "description": "Words beside what is drawn; for a curve, its formula when left out." },
+        "color": { "type": "string", "description": "Its colour (#RRGGBB); a curve else takes the next of the chart colours." },
+        "of": { "type": "integer", "minimum": 1, "description": "Which curve a point, tangent or area belongs to, from 1; else the last one drawn." },
+        "note": { "type": "string", "description": "Words under the plot from this step on." }
+      }
+    },
     "tableFill": {
       "type": "object",
       "required": ["row", "column", "value"],
@@ -470,7 +505,7 @@
     "scene": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure"], "default": "step" },
+        "kind": { "enum": ["step", "card", "image", "code", "diagram", "terminal", "memory", "math", "chart", "structure", "plot"], "default": "step" },
         "role": { "enum": ["intro", "outro", "section"] },
         "layout": { "enum": ["centered", "left", "split", "picture", "end-screen"], "description": "picture: title and points on the left, the scene's image (PNG, JPEG or SVG) on the right. end-screen: the closing card with room for end-screen links (two videos and a subscribe button, labelled by the card's first three points); it lasts at least 8 seconds." },
         "points": { "type": "array", "description": "A card's points, shown one at a time; without a start they follow the narration.", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 } } } },
@@ -545,7 +580,8 @@
         },
         "numbered": { "type": "boolean", "default": false, "description": "Maths scenes: number the lines, as in a proof, with each line's note as its reason." },
         "write": { "enum": ["type", "pen", "chalk", "brush", "crayon"], "description": "Maths scenes: how each line is written. type: symbol by symbol with a key sound for each and a caret. pen: each symbol traced by a marker. chalk: grainy strokes with dusty edges. brush: bristle lines with ink pooled at the edges. crayon: waxy strokes in streaks. A line written by hand shows the tool in the hand. Without it, each line fades in." },
-        "structure": { "$ref": "#/$defs/structure", "description": "Structure scenes: an array, stack, queue or linked list whose steps come with the sentences, or an array that sorts itself step by step." },
+        "structure": { "$ref": "#/$defs/structure", "description": "Structure scenes: an array, stack, queue, linked list, hash table, heap, search tree, table, call tree, set diagram, map or graph whose steps come with the sentences; or one that sorts or solves by itself, step by step." },
+        "plot": { "$ref": "#/$defs/plot", "description": "Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to right, points, tangents, areas, segments; on a number line, points, jumps and intervals." },
         "chart": { "$ref": "#/$defs/chart", "description": "Chart scenes: the chart, its parts building in one after another, its values called out as they are said." },
         "board": { "enum": ["chalkboard", "whiteboard"], "description": "Maths scenes: a board in its frame behind the working, its ink chosen to read on it." },
         "wipes": {

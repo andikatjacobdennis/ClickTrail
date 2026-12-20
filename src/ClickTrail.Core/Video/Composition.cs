@@ -316,6 +316,9 @@ public sealed class VideoComposition
                 case SceneKind.Structure when s.Structure is null:
                     yield return $"{at}: a structure scene needs \"structure\": its type, items and steps ({{ \"type\": \"array\", \"items\": [5, 2, 9], \"steps\": [{{ \"compare\": [0, 1] }}] }}).";
                     break;
+                case SceneKind.Plot when s.Plot is null:
+                    yield return $"{at}: a plot scene needs \"plot\": its axes and steps ({{ \"x\": [-3, 3], \"steps\": [{{ \"curve\": \"x^2\" }}] }}).";
+                    break;
                 case SceneKind.Chart when s.Chart is null:
                     yield return $"{at}: a chart scene needs \"chart\": its type and figures ({{ \"type\": \"column\", \"labels\": [\"2023\", \"2024\"], \"series\": [{{ \"name\": \"Sales\", \"values\": [4, 7] }}] }}).";
                     break;
@@ -563,6 +566,13 @@ public sealed class VideoComposition
             }
             if (s.Chart is not null && s.Kind != SceneKind.Chart) yield return $"{at}: \"chart\" belongs to chart scenes (\"kind\": \"chart\").";
             if (s.Structure is not null && s.Kind != SceneKind.Structure) yield return $"{at}: \"structure\" belongs to structure scenes (\"kind\": \"structure\").";
+            if (s.Plot is not null && s.Kind != SceneKind.Plot) yield return $"{at}: \"plot\" belongs to plot scenes (\"kind\": \"plot\").";
+            if (s.Kind == SceneKind.Plot && s.Plot is { } plot)
+            {
+                foreach (var problem in Plots.Problems(plot, at)) yield return problem;
+                foreach (var (step, k) in plot.Steps.Select((x, k) => (x, k)))
+                    if (MomentProblem(step.At, $"{at}: step {k + 1}'s \"at\"") is { } plotMoment) yield return plotMoment;
+            }
             if (s.Kind == SceneKind.Structure && s.Structure is { } structure)
             {
                 foreach (var problem in Structures.Problems(structure, at)) yield return problem;
@@ -1109,7 +1119,7 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure }
+public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot }
 public enum NodeKind { Class, Interface, Abstract, Object, Note }
 /// <summary>
 /// Relationships in UML class-diagram notation: uses (directed association: solid line, open arrow), inherits
@@ -1229,6 +1239,12 @@ public sealed class Scene
     /// or a table, call tree or graph that solves by itself.
     /// </summary>
     public Structure? Structure { get; set; }
+    /// <summary>
+    /// Plot scenes: axes with a grid, or a number line, drawn on as the sentences come: curves traced from left to
+    /// right, points marked (their coordinates read off the axes), tangents with their slopes, areas shaded with their
+    /// size, segments and arrows; on a number line, points, jumps and intervals.
+    /// </summary>
+    public Plot? Plot { get; set; }
     /// <summary>
     /// Maths scenes: parts named in the formulae (\class{name}{…}) shown, lit or circled as the words reach them. A
     /// named part keeps one colour (and its own underline) on every line, and moves to its place on the next line.

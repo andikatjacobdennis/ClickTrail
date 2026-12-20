@@ -321,6 +321,8 @@ public sealed class LessonSchedule
     public ChartTimes? Chart { get; private init; }
     /// <summary>A structure scene's moves and their times.</summary>
     public StructurePlan? Structure { get; private init; }
+    /// <summary>A plot scene's ranges and steps, with their times.</summary>
+    public PlotPlan? Plot { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
@@ -354,6 +356,12 @@ public sealed class LessonSchedule
                 var plan = Structures.Plan(structure, words, sentences);
                 return new LessonSchedule(plan.Moves.Select(m => m.Start).ToList(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null,
                     Array.Empty<double>(), plan.Last + 1.2) { Structure = plan };
+            }
+            case SceneKind.Plot when s.Plot is { } plotted:
+            {
+                var plan = Plots.Plan(plotted, words, sentences);
+                return new LessonSchedule(plan.Items.Select(i => i.Start).ToList(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null,
+                    Array.Empty<double>(), plan.Last + 1.2) { Plot = plan };
             }
             case SceneKind.Chart when s.Chart is { } chart:
             {

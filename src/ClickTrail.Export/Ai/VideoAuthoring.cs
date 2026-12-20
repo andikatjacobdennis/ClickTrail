@@ -119,7 +119,7 @@ public static class VideoAuthoring
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "plot" | "step" | "image", with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
               wipes the old board away to show the new scene), and per kind:
@@ -233,6 +233,14 @@ public static class VideoAuthoring
                 the labels are long; shares of a whole a pie or donut (at most 6 slices); two measures of each thing a
                 scatter (points [[x, y]], or [[x, y, z]] in depth); how values spread a histogram (series values are
                 the raw figures). Up to 8 series; the colours are told apart with colour blindness too.
+              - plot scenes: plot { type ("axes", or "line" for a number line), x [from, to], y, xStep, yStep, xTitle,
+                yTitle, steps [...] }: step N comes with sentence N + 1 (or at "at"), one thing a step: curve
+                ("x^2 - 3x + 2", "sin(x)", "n log2(n)"; label), point ([x, y], or [x] on the curve; guides: true for
+                dashed lines to the axes), tangent (an x on the curve: its slope is written), area ([a, b] under the
+                curve: its size is written), segment ([[x1, y1], [x2, y2]], arrow: true for a vector); on a number line
+                point ([x]), jump ([from, to], an arc with +5 above it) and interval ([from, to], null for no end;
+                open [false, true]). of: 2 picks the second curve. Compare growth on x [1, 20], y [0, 100]: curves "n",
+                "n log2(n)", "n^2", each with its label.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },

@@ -455,6 +455,40 @@ public static partial class ContentChecks
         return notes;
     }
 
+    /// <summary>
+    /// Plot scenes that will mislead or be hard to read: a curve that is on the plot for less than a quarter of its
+    /// width (a "y" range that cuts it off), or two curves that lie on top of each other, so that only one is seen.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> PlotNotes(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            if (c.Scenes[i].Kind != SceneKind.Plot || c.Scenes[i].Plot is not { Type: PlotKind.Axes } p || Plots.Problems(p, "").Any()) continue;
+            var (x, y, _, _) = Plots.Ranges(p);
+            var curves = Plots.Curves(p);
+            const int Samples = 200;
+            double[] Xs() => Enumerable.Range(0, Samples + 1).Select(k => x.Min + (x.Max - x.Min) * k / Samples).ToArray();
+            var xs = Xs();
+            for (int k = 0; k < curves.Count; k++)
+            {
+                if (curves[k] is not { } f) continue;
+                int on = xs.Count(v => f.At(v) is var w && double.IsFinite(w) && w >= y.Min && w <= y.Max);
+                if (on < Samples / 4)
+                    notes.Add(new(i, "plot", string.Create(CultureInfo.InvariantCulture,
+                        $"Scene {i + 1}: curve {k + 1} is on the plot for only {100.0 * on / (Samples + 1):0}% of its width. Widen \"y\", or leave it out to fit the curves.")));
+                for (int j = 0; j < k; j++)
+                {
+                    if (curves[j] is not { } g) continue;
+                    var gaps = xs.Select(v => Math.Abs(f.At(v) - g.At(v))).Where(double.IsFinite).ToList();
+                    if (gaps.Count > Samples / 2 && gaps.Max() < (y.Max - y.Min) * 0.01)
+                        notes.Add(new(i, "plot", $"Scene {i + 1}: curves {j + 1} and {k + 1} lie on top of each other, so only one is seen. Say they are the same, or draw just one."));
+                }
+            }
+        }
+        return notes;
+    }
+
     /// <summary>A sort longer than this loses viewers: fewer items, or a faster speed.</summary>
     public const double LongestSort = 45;
 

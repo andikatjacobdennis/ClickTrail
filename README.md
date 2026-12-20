@@ -315,6 +315,12 @@ and any AI assistant can write them for it.
   nodes laid out evenly (or placed), its edges directed or not, with weights; it can walk itself breadth-first or
   depth-first, find shortest paths or build a spanning tree, each step with its working, the edge being followed lit,
   distances updated in place, the queue, stack or list beside it, and the way found drawn thick at the end.
+* **Plots** (`"kind": "plot"`): axes with ticks and a faint grid, or a number line, drawn on as the sentences come.
+  Formulas are written as people write them (`x^2 - 3x + 2`, `2(x + 1)`, `n log2(n)`, `|x|`) and traced from left to
+  right with the pen's tip showing; points pop in with their coordinates (and dashed guides to the axes); tangents grow
+  out with their slope; areas fill with their size; segments and arrows draw in. On a number line, jumps arc from one
+  number to another (+5) and intervals light up with open or closed ends (−1 ≤ x < 4). Growth curves (n, n log n,
+  n²) can be drawn one after another to compare them.
 * **Compilations** (schema [`clicktrail.compile.v1`](docs/schema/clicktrail.compile.v1.json)): one long video from
   chapters or scenes of other videos (a whole course, or every lesson's recap), with a title card for each part and
   chapters named with each part's id.

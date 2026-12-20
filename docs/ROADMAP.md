@@ -700,9 +700,9 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 403. ✅ Distances on the nodes that update as they change, and the path found drawn thick at the end
 404. ✅ Trees drawn top-down and evenly; an insert or delete shown as the path walked from the root, then the change
 405. ✅ Teaching charts: bar, line and scatter charts that build in, with a value called out as it is said
-406. ⬜ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth
+406. ✅ Function plots: axes with ticks, a curve drawn left to right, points marked, a tangent or an area shaded; growth
      curves (n, n log n, n²) compared
-407. ⬜ Number lines and coordinate grids for small maths examples
+407. ✅ Number lines and coordinate grids for small maths examples
 
 ### Data structures
 
