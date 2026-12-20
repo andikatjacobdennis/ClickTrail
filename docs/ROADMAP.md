@@ -674,7 +674,7 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      (an x and y given still win)
 388. ✅ Diagrams drawn as a tutor draws them: each box's outline traced by the pen, its words written, then each arrow
      drawn from end to end, in time with the words
-389. ⬜ Sequence diagrams: participants with lifelines, messages in order, replies dashed, activation bars, notes, and
+389. ✅ Sequence diagrams: participants with lifelines, messages in order, replies dashed, activation bars, notes, and
      loop, alt and optional frames
 390. ⬜ State machines: states, the start dot and end ring, transitions with their events, and the current state lit as
      the words walk through it

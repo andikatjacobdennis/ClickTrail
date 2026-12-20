@@ -29,6 +29,11 @@ public sealed partial class CompositionRenderer
     /// </summary>
     private void DrawDiagram(DrawingContext dc, int index, Scene s, double local)
     {
+        if (s.Diagram?.Type == DiagramType.Sequence)
+        {
+            DrawSequence(dc, index, s, local);
+            return;
+        }
         if (s.Title is { Length: > 0 } heading)
         {
             var t = Text(TitleMarks.Plain(heading), 40 * this.U, CardText, Bold, _width * 0.8, 1);

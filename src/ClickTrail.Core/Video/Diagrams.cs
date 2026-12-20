@@ -11,6 +11,8 @@ public enum DiagramDirection { Down, Right }
 /// <summary>How a diagram scene is laid out and drawn, and diagrams written as short lines of text.</summary>
 public sealed class DiagramOptions
 {
+    /// <summary>Boxes and arrows, or a sequence diagram written in "text" (participants and their messages in order).</summary>
+    public DiagramType Type { get; set; } = DiagramType.Boxes;
     /// <summary>Which way the layers run when the boxes are laid out for you.</summary>
     public DiagramDirection Direction { get; set; } = DiagramDirection.Down;
     /// <summary>
@@ -46,7 +48,11 @@ public sealed class LinesConverter : JsonConverter<List<string>>
 }
 
 /// <summary>When each box and arrow of a diagram scene starts to be drawn, and whether the pen draws them.</summary>
-public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<double> Edges, bool Pen, double End);
+public sealed record DiagramTimes(IReadOnlyList<double> Nodes, IReadOnlyList<double> Edges, bool Pen, double End)
+{
+    /// <summary>A sequence diagram: when each row (message, note, frame line) is drawn. Nodes are then its participants.</summary>
+    public IReadOnlyList<double> Rows { get; init; } = Array.Empty<double>();
+}
 
 /// <summary>Diagram scenes: their boxes and arrows (given and written as text), and when each is drawn.</summary>
 public static partial class Diagrams
@@ -64,6 +70,7 @@ public static partial class Diagrams
         var nodes = new List<DiagramNode>(s.Nodes);
         var edges = new List<DiagramEdge>(s.Edges);
         if (s.Diagram?.Text is not { Count: > 0 } text) return (nodes, edges, new List<string>());
+        if (s.Diagram.Type == DiagramType.Sequence) return (nodes, edges, Sequences.Parse(text).Problems.ToList());
         var (more, links, problems) = Parse(text);
         var known = new HashSet<string>(nodes.Select(n => n.Id), StringComparer.Ordinal);
         nodes.AddRange(more.Where(n => !known.Contains(n.Id)));
@@ -83,6 +90,14 @@ public static partial class Diagrams
     /// </summary>
     public static DiagramTimes Times(Scene s, IReadOnlyList<TimedWord> words)
     {
+        if (s.Diagram is { Type: DiagramType.Sequence, Text: { Count: > 0 } lines })
+        {
+            var plan = Sequences.Parse(lines);
+            var rows = Sequences.Times(plan, LessonSchedule.SentenceStarts(words));
+            var people = Enumerable.Range(0, plan.Participants.Count).Select(Sequences.ParticipantAt).ToList();
+            double last = rows.DefaultIfEmpty(0).Max() + Sequences.MessageSeconds + 0.4;
+            return new DiagramTimes(people, Array.Empty<double>(), true, Math.Max(last, people.DefaultIfEmpty(0).Max() + Sequences.ParticipantSeconds)) { Rows = rows };
+        }
         var (nodes, edges, _) = Expand(s);
         bool pen = Pen(s, nodes);
         var nodeAt = new double[nodes.Count];

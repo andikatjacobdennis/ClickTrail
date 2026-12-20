@@ -307,7 +307,7 @@ public sealed class VideoComposition
                 case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title):
                     yield return $"{at}: a card scene needs \"title\".";
                     break;
-                case SceneKind.Diagram when s.Nodes.Count == 0 && s.Diagram?.Text is not { Count: > 0 }:
+                case SceneKind.Diagram when s.Nodes.Count == 0 && s.Diagram?.Text is not { Count: > 0 } && s.Diagram?.Type != DiagramType.Sequence:
                     yield return $"{at}: a diagram scene needs \"nodes\", or its lines in \"diagram\": {{ \"text\": [\"Order -> Payment: pays\"] }}.";
                     break;
                 case SceneKind.Terminal or SceneKind.Memory when s.Steps.Count == 0:
@@ -334,6 +334,11 @@ public sealed class VideoComposition
                 if (MomentProblem(n.At, $"{at}: node \"{n.Id}\"'s \"at\"") is { } nodeMoment) yield return nodeMoment;
             }
             if (s.Diagram is not null && s.Kind != SceneKind.Diagram) yield return $"{at}: \"diagram\" belongs to diagram scenes (\"kind\": \"diagram\").";
+            if (s.Diagram?.Type == DiagramType.Sequence)
+            {
+                if (s.Diagram.Text is not { Count: > 0 }) yield return $"{at}: a sequence diagram is written in \"text\" ([\"User -> Shop: order\", \"Shop --> User: receipt\"]).";
+                if (s.Nodes.Count > 0 || s.Edges.Count > 0) yield return $"{at}: a sequence diagram is written in \"text\"; its \"nodes\" and \"edges\" are not used. Write \"participant Shop\" and \"User -> Shop: order\" instead.";
+            }
             var (allNodes, allEdges, textProblems) = Diagrams.Expand(s);
             foreach (var problem in textProblems) yield return $"{at}: {problem}";
             foreach (var n in allNodes) ids.Add(n.Id);

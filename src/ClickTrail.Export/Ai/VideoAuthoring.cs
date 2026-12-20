@@ -137,6 +137,11 @@ public static class VideoAuthoring
                 them as a tutor would: each box when its title is said, each arrow once both its boxes are there. Say
                 the boxes' names in the narration in the order to draw them. Kind "box" is a plain box; style "line"
                 has no arrowhead. Keep a diagram to about 8 boxes; at most 30.
+                A sequence diagram: diagram { type: "sequence", text: ["actor User", "User -> Shop: order(items)",
+                "Shop -> Bank: charge(total)", "alt paid", "Bank --> Shop: approved", "else declined", "Bank --> Shop:
+                declined", "end", "Shop --> User: receipt"] }: -> a call, --> a reply, ->> sent without waiting; note
+                over A, B: text; loop / alt / else / opt / par … end. Write one sentence of narration per message after
+                a first sentence that names the participants: each message is drawn with its sentence.
               - step: step; image: image (PNG/JPEG path).
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").

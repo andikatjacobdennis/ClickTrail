@@ -180,7 +180,7 @@ public sealed class DiagramLayoutTests
 
     // ------------------------------------------------------------------ drawing
 
-    private static List<(string Text, Rect Box)> Drawn(Scene scene, double at)
+    internal static List<(string Text, Rect Box)> Drawn(Scene scene, double at)
     {
         var c = new VideoComposition { Title = "Diagrams", Canvas = { Resolution = "HD", Fps = 15, ProgressBar = false, Captions = false }, Scenes = { scene } };
         Assert.Empty(c.Validate());

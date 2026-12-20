@@ -593,7 +593,10 @@ public static partial class ContentChecks
             for (int k = 0; k < s.Points.Count; k++) spans.Add((start + t.PointStart(i, k), start + t.PointStart(i, k) + 0.5, "a point"));
             if (t.Lesson(i)?.Diagram is { } drawn)
             {
-                foreach (var at in drawn.Nodes) spans.Add((Seen(at), Seen(at) + (drawn.Pen ? Diagrams.BoxSeconds : 0.5), "a box of the diagram"));
+                bool sequence = drawn.Rows.Count > 0;
+                foreach (var at in drawn.Nodes)
+                    spans.Add((Seen(at), Seen(at) + (sequence ? Sequences.ParticipantSeconds : drawn.Pen ? Diagrams.BoxSeconds : 0.5), sequence ? "a participant" : "a box of the diagram"));
+                foreach (var at in drawn.Rows.Distinct()) spans.Add((Seen(at), Seen(at) + Sequences.MessageSeconds, "a message"));
                 if (drawn.Pen) foreach (var at in drawn.Edges) spans.Add((Seen(at), Seen(at) + Diagrams.ArrowSeconds, "an arrow of the diagram"));
             }
             if (s.PunchIn is { } punch) spans.Add((Seen(punch.At), Seen(punch.At) + 0.5, "a punch-in"));

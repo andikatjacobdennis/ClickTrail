@@ -230,6 +230,9 @@ and any AI assistant can write them for it.
     `Order: + total: decimal`): boxes placed in layers with the fewest crossings, arrows routed at right angles
     round the boxes, labels kept clear of each other, and the whole drawn as a tutor draws it: each outline traced
     by the pen and its words written in as its name is said, then each arrow drawn from end to end;
+  * **sequence diagrams** from short lines (`User -> Shop: order(items)`, `Shop --> User: receipt`): participants and
+    stick-figure actors with their lifelines, each message drawn across with its sentence, replies dashed, messages to
+    itself, busy bars that grow with the messages, notes, and loop, alt/else, opt and par frames;
   * a **plain editor** look for code (light page, menu, status bar) beside the dark one;
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.
