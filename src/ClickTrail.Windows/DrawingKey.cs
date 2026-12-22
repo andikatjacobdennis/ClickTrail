@@ -18,14 +18,96 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
     private readonly byte[] _bytes;
     private readonly object[] _pictures;
 
-    private DrawingKey(byte[] bytes, object[] pictures) => (_bytes, _pictures) = (bytes, pictures);
+    private readonly Node? _root;
+
+    private DrawingKey(byte[] bytes, object[] pictures, Node? root) => (_bytes, _pictures, _root) = (bytes, pictures, root);
 
     /// <summary>The key of a drawing, or null when it holds something that cannot be compared exactly.</summary>
     public static DrawingKey? Of(Drawing? drawing)
     {
         if (drawing is null) return null;
         var w = new Writer();
-        return w.Drawing(drawing) ? new DrawingKey(w.Bytes(), w.Pictures.ToArray()) : null;
+        return w.Drawing(drawing) ? new DrawingKey(w.Bytes(), w.Pictures.ToArray(), w.Root) : null;
+    }
+
+    /// <summary>What the key was made from.</summary>
+    public Drawing? Drawn => _root?.Drawing;
+
+    /// <summary>One part of a drawing: where it is written in the key, and for a group, the parts it holds.</summary>
+    private sealed class Node(Drawing drawing, int start, int firstPicture)
+    {
+        public readonly Drawing Drawing = drawing;
+        public readonly int Start = start, FirstPicture = firstPicture;
+        public int End, LastPicture;
+        /// <summary>Where a group's own settings (its transform, clip, opacity) end and its parts begin.</summary>
+        public int Head, HeadPicture;
+        public List<Node>? Children;
+    }
+
+    private bool Same(int from, int to, int picture, int pictureEnd, DrawingKey other, int otherFrom, int otherTo, int otherPicture, int otherPictureEnd)
+    {
+        if (pictureEnd - picture != otherPictureEnd - otherPicture || !_bytes.AsSpan(from, to - from).SequenceEqual(other._bytes.AsSpan(otherFrom, otherTo - otherFrom))) return false;
+        for (int i = 0; i < pictureEnd - picture; i++)
+            if (!ReferenceEquals(_pictures[picture + i], other._pictures[otherPicture + i])) return false;
+        return true;
+    }
+
+    private bool Same(Node a, DrawingKey other, Node b) =>
+        Same(a.Start, a.End, a.FirstPicture, a.LastPicture, other, b.Start, b.End, b.FirstPicture, b.LastPicture);
+
+    /// <summary>
+    /// The places where this drawing and <paramref name="before"/> differ: everything outside them is drawn by the same
+    /// instructions, in the same order, in both. Null when they differ as a whole.
+    /// </summary>
+    public List<Rect>? ChangedSince(DrawingKey before)
+    {
+        if (_root is not { } now || before._root is not { } then) return null;
+        var changed = new List<Rect>();
+        return Changed(now, before, then, Matrix.Identity, Rect.Empty, changed) ? changed : null;
+    }
+
+    /// <param name="to">From the coordinates of what holds the parts to the frame's.</param>
+    /// <param name="within">The clip of the groups around the parts, in the frame's coordinates (empty: none).</param>
+    private bool Changed(Node a, DrawingKey other, Node b, Matrix to, Rect within, List<Rect> changed)
+    {
+        if (Same(a, other, b)) return true;
+        if (a.Children is null || b.Children is null
+            || !Same(a.Start, a.Head, a.FirstPicture, a.HeadPicture, other, b.Start, b.Head, b.FirstPicture, b.HeadPicture))
+            return Add(a) && Add(b);
+        // The same group with other parts: those at its start and at its end that are the same stay as they are.
+        var group = (DrawingGroup)a.Drawing;
+        if (group.ClipGeometry is { } clip)
+        {
+            var box = Rect.Transform(clip.Bounds, (group.Transform?.Value ?? Matrix.Identity) * to);
+            within = within.IsEmpty ? box : Rect.Intersect(within, box);
+            if (within.IsEmpty) return true; // nothing of it is seen
+        }
+        if (group.Transform is { } t) to = t.Value * to;
+        var (x, y) = (a.Children, b.Children);
+        int start = 0, xEnd = x.Count, yEnd = y.Count;
+        while (start < xEnd && start < yEnd && Same(x[start], other, y[start])) start++;
+        while (xEnd > start && yEnd > start && Same(x[xEnd - 1], other, y[yEnd - 1])) { xEnd--; yEnd--; }
+        if (xEnd - start == yEnd - start)
+        {
+            for (int i = start; i < xEnd; i++)
+                if (!Changed(x[i], other, y[i], to, within, changed)) return false;
+            return true;
+        }
+        for (int i = start; i < xEnd; i++) if (!Add(x[i])) return false;
+        for (int i = start; i < yEnd; i++) if (!Add(y[i])) return false;
+        return true;
+
+        bool Add(Node part)
+        {
+            var bounds = part.Drawing.Bounds;
+            if (bounds.IsEmpty) return true;
+            bounds.Transform(to);
+            if (!within.IsEmpty) bounds.Intersect(within);
+            if (bounds.IsEmpty) return true;
+            if (!double.IsFinite(bounds.X + bounds.Y + bounds.Width + bounds.Height)) return false;
+            changed.Add(bounds);
+            return true;
+        }
     }
 
     public bool Equals(DrawingKey? other) =>
@@ -58,6 +140,9 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
         private readonly MemoryStream _stream = new();
         private readonly BinaryWriter _w;
         public readonly List<object> Pictures = new();
+        public Node? Root;
+        private Node? _holder;
+        private int At { get { _w.Flush(); return (int)_stream.Position; } }
 
         public Writer() => _w = new BinaryWriter(_stream);
         public byte[] Bytes() { _w.Flush(); return _stream.ToArray(); }
@@ -83,6 +168,18 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
         private sealed record Part(byte[]? Bytes, object[] Pictures);
 
         public bool Drawing(Drawing d)
+        {
+            var (holder, node) = (_holder, new Node(d, At, Pictures.Count));
+            if (holder is null) Root = node;
+            else (holder.Children ??= new()).Add(node);
+            _holder = node;
+            bool known = Written(d);
+            _holder = holder;
+            (node.End, node.LastPicture) = (At, Pictures.Count);
+            return known;
+        }
+
+        private bool Written(Drawing d)
         {
             switch (d)
             {
@@ -134,6 +231,7 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
             _w.Write((int)TextOptions.GetTextFormattingMode(g));
             _w.Write((int)TextOptions.GetTextRenderingMode(g));
             _w.Write((int)TextOptions.GetTextHintingMode(g));
+            if (_holder is { } node && ReferenceEquals(node.Drawing, g)) (node.Head, node.HeadPicture, node.Children) = (At, Pictures.Count, new());
             _w.Write(g.Children.Count);
             foreach (var child in g.Children)
                 if (!Drawing(child)) return false;
@@ -228,7 +326,13 @@ internal sealed class DrawingKey : IEquatable<DrawingKey>
                     if (tb is ImageBrush ib) return Picture(ib.ImageSource);
                     var inner = ((DrawingBrush)tb).Drawing;
                     _w.Write(inner is not null);
-                    return inner is null || Drawing(inner);
+                    if (inner is null) return true;
+                    // Part of the brush, not of the picture: it has no place of its own.
+                    var (holder, root) = (_holder, Root);
+                    _holder = null;
+                    bool known = Drawing(inner);
+                    (_holder, Root) = (holder, root);
+                    return known;
                 default:
                     return false; // visual brushes and others
             }

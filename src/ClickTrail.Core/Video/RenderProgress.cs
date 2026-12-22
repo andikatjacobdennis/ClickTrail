@@ -95,3 +95,63 @@ public sealed class RenderProgressWriter : IRenderProgress
             : string.Create(CultureInfo.InvariantCulture, $"about {minutes / 60} h {minutes % 60} min left");
     }
 }
+
+/// <summary>
+/// Render progress as one short text kept up to date, for a window: "video frame 1,240 of 5,400, 23%, about 2 min left".
+/// It changes at most four times a second, so a fast render does not keep the window busy. Safe to call from several threads.
+/// </summary>
+public sealed class RenderProgressText : IRenderProgress
+{
+    private static readonly TimeSpan Between = TimeSpan.FromSeconds(0.25);
+    private readonly Action<string> _show;
+    private readonly Func<TimeSpan> _clock;
+    private readonly object _gate = new();
+    private string _step = "frames", _unit = "frames";
+    private int _total, _done;
+    private TimeSpan _started, _shown;
+
+    public RenderProgressText(Action<string> show, Func<TimeSpan>? clock = null)
+    {
+        _show = show;
+        if (clock is null) { var sw = Stopwatch.StartNew(); clock = () => sw.Elapsed; }
+        _clock = clock;
+    }
+
+    public void Begin(string step, string unit, int total)
+    {
+        lock (_gate)
+        {
+            (_step, _unit, _total, _done) = (step, unit, total, 0);
+            _started = _clock();
+            Show();
+        }
+    }
+
+    public void Report(int value)
+    {
+        lock (_gate)
+        {
+            if (value <= _done) return; // frames can finish out of order: only ever count forward
+            _done = _total > 0 ? Math.Min(value, _total) : value;
+            if (_done < _total && _clock() - _shown < Between) return;
+            Show();
+        }
+    }
+
+    private void Show()
+    {
+        _shown = _clock();
+        _show(Text(_step, _unit, _done, _total, _shown - _started));
+    }
+
+    /// <summary>"video frame 1,240 of 5,400, 23%, about 2 min left"; for the voice, "voice: 3 of 12 scenes, 25%, about 1 min left".</summary>
+    public static string Text(string step, string unit, int done, int total, TimeSpan elapsed)
+    {
+        bool frames = unit == "frames";
+        if (total <= 0) return string.Create(CultureInfo.InvariantCulture, $"{(frames ? "video frame" : step + ":")} {done:N0}");
+        var count = string.Create(CultureInfo.InvariantCulture, $"{done:N0} of {total:N0}");
+        int percent = (int)(100L * done / total);
+        return (frames ? $"video frame {count}" : $"{step}: {count} {unit}") + $", {percent}%, "
+            + (done >= total ? "finishing" : RenderProgressWriter.TimeLeft(done, total, elapsed));
+    }
+}

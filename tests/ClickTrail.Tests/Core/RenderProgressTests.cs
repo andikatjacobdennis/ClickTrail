@@ -22,6 +22,29 @@ public sealed class RenderProgressTests
     public void The_time_left_is_plain(int done, int total, int seconds, string expected) =>
         Assert.Equal(expected, RenderProgressWriter.TimeLeft(done, total, TimeSpan.FromSeconds(seconds)));
 
+    [Theory]
+    [InlineData("frames", "frames", 1240, 5400, 60, "video frame 1,240 of 5,400, 22%, about 3 min left")]
+    [InlineData("frames", "frames", 5, 5400, 2, "video frame 5 of 5,400, 0%, working out the time left")]
+    [InlineData("frames", "frames", 5400, 5400, 90, "video frame 5,400 of 5,400, 100%, finishing")]
+    [InlineData("voice", "scenes", 3, 12, 60, "voice: 3 of 12 scenes, 25%, about 3 min left")]
+    [InlineData("frames", "frames", 7, 0, 60, "video frame 7")]
+    public void A_window_is_told_how_many_there_are_and_the_time_left(string step, string unit, int done, int total, int seconds, string expected) =>
+        Assert.Equal(expected, RenderProgressText.Text(step, unit, done, total, TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void A_window_is_told_a_few_times_a_second_and_always_of_the_last_frame()
+    {
+        var now = TimeSpan.Zero;
+        var texts = new List<string>();
+        var progress = new RenderProgressText(texts.Add, () => now);
+        progress.Begin("frames", "frames", 1000);
+        for (int f = 1; f <= 999; f++) { now += TimeSpan.FromMilliseconds(10); progress.Report(f); }
+        progress.Report(500); // an earlier frame finishing late does not count back
+        Assert.InRange(texts.Count, 35, 45);
+        progress.Report(1000);
+        Assert.Equal("video frame 1,000 of 1,000, 100%, finishing", texts[^1]);
+    }
+
     [Fact]
     public void It_writes_once_per_percent_and_restarts_the_clock_for_each_step()
     {

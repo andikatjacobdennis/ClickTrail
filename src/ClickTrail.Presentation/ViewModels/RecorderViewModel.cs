@@ -1923,13 +1923,16 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             int total = session.Steps.Count(s => s.HasScreenshot);
-            var progress = new Progress<int>(done =>
+            // Shown in the title bar; no extra UI is added: "ClickTrail - Saving (3 of 10 screenshots)", or for a video
+            // "ClickTrail - Saving (video frame 1,240 of 5,400, 23%, about 2 min left)".
+            IProgress<string?> title = new Progress<string?>(text =>
             {
-                // Shown in the title bar ("ClickTrail - Saving (3 of 10 screenshots)"); no extra UI is added.
-                _saveProgress = choice.Format is ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav ? $"video frame {done}"
-                    : total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots";
+                _saveProgress = text;
                 RaisePropertyChanged(nameof(Title));
             });
+            IProgress<int> progress = choice.Format is ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav
+                ? new ClickTrail.Core.Video.RenderProgressText(title.Report)
+                : new Progress<int>(done => title.Report(total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots"));
             var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
                 _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth, _settings.Current.Markdown,
                 JpegQuality: _settings.Current.JpegQuality), progress, ct);

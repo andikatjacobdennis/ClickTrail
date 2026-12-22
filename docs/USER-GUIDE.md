@@ -190,6 +190,7 @@ If ClickTrail closes unexpectedly, the next start offers to recover the unsaved 
 Step by step, with pictures: [tutorial, parts 4 and 5](TUTORIAL.md#part-4-turn-the-steps-into-a-video).
 
 Save as **Video made from the steps (\*.mp4)** or **Animated GIF** (also `ClickTrail export … --format mp4|gif`).
+While it is made, the title bar shows the frames done, how many there are, and about how long is left.
 Each step is shown for a few seconds; the camera eases in towards the click and back out, a ripple marks the click,
 the step title appears in a bar along the bottom, keyboard shortcuts appear as a badge, and steps cross-fade. Notes
 become title cards. Sizes: VGA 640×480, XGA 1024×768, WXGA 1280×800, SXGA 1280×1024, HD 1280×720, Full HD,

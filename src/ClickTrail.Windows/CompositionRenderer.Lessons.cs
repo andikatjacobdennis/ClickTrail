@@ -48,7 +48,7 @@ public sealed partial class CompositionRenderer
         var area = LessonAreaAt(index, local);
         double titleBar = 44 * U, corner = 8 * U, pad = 22 * U;
         var panel = area;
-        DrawWindowShadow(dc, panel, corner);
+        DrawWindowShadow(dc, panel, corner, still: area == LessonArea(index));
         dc.PushClip(new RectangleGeometry(panel, corner, corner));
         dc.DrawRectangle(new SolidColorBrush(light ? Color.FromRgb(0xEE, 0xEE, 0xEE) : Color.FromRgb(0x1F, 0x1F, 0x1F)), null, panel);
         var screen = new Rect(panel.X, panel.Y + titleBar, panel.Width, panel.Height - titleBar);

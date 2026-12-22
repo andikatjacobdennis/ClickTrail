@@ -363,8 +363,14 @@ internal sealed class Mascot3D
         var transform = new Transform3DGroup();
         transform.Children.Add(new ScaleTransform3D(scale));
         transform.Children.Add(new TranslateTransform3D(at));
-        return new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
+        var part = new GeometryModel3D(mesh, material) { Transform = transform };
+        // The inside of a closed shape is never seen, and painting it takes as long as painting the outside.
+        if (!Closed.TryGetValue(mesh, out _)) part.BackMaterial = material;
+        return part;
     }
+
+    /// <summary>Shapes with no opening to see their inside through.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshGeometry3D, object> Closed = new();
 
     /// <summary>A unit sphere with smooth normals.</summary>
     private static MeshGeometry3D Sphere(int slices, int stacks)
@@ -389,6 +395,7 @@ internal sealed class Mascot3D
             mesh.TriangleIndices.Add(b); mesh.TriangleIndices.Add(a + 1); mesh.TriangleIndices.Add(b + 1);
         }
         mesh.Freeze();
+        Closed.Add(mesh, mesh);
         return mesh;
     }
 

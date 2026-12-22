@@ -70,10 +70,12 @@ internal sealed class FakeExporter : IExportService
     public List<ExportRequest> Requests { get; } = new();
     public Exception? Error;
     public TaskCompletionSource? Gate;
+    public Action<IProgress<int>>? Working;
 
     public async Task<ExportResult> ExportAsync(ExportRequest request, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
     {
         Requests.Add(request);
+        if (progress is not null) Working?.Invoke(progress);
         if (Gate is not null) await Gate.Task.WaitAsync(cancellationToken);
         if (Error is not null) throw Error;
         return new ExportResult(request.DestinationPath, 0, 0);
@@ -461,6 +463,21 @@ public class RecorderViewModelTests
         Assert.True(await _vm.RequestCloseAsync());
         Assert.False(await save);
         Assert.True(_rec.ClosedWithDelete);
+    }
+
+    [Fact]
+    public async Task Saving_a_video_shows_all_its_frames_and_the_time_left_in_the_title()
+    {
+        await ToReview();
+        _files.Choice = new SaveChoice("C:\\out\\Rec.mp4", ExportFormat.Mp4, false);
+        _exporter.Gate = new TaskCompletionSource();
+        _exporter.Working = p => Assert.IsAssignableFrom<ClickTrail.Core.Video.IRenderProgress>(p).Begin("frames", "frames", 5400);
+        var save = _vm.SaveAsync();
+        const string expected = "ClickTrail - Saving (video frame 0 of 5,400, 0%, working out the time left)";
+        for (int i = 0; i < 100 && _vm.Title != expected; i++) await Task.Delay(20);
+        Assert.Equal(expected, _vm.Title);
+        _exporter.Gate.SetResult();
+        Assert.True(await save);
     }
 
     [Fact]

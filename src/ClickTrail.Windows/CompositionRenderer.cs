@@ -23,7 +23,7 @@ public sealed partial class CompositionRenderer : IDisposable
     private readonly BlockingCollection<Action> _work = new();
     private readonly Thread _thread;
     private readonly Dictionary<string, BitmapSource?> _images = new(StringComparer.OrdinalIgnoreCase);
-    private RenderTargetBitmap? _target;
+    private FrameCanvas? _canvas, _sceneCanvas;
     private readonly bool _poster;
     /// <summary>How loud the voice is at each frame (0 to 1), so the presenter moves with it.</summary>
     private readonly float[]? _speech;
@@ -205,6 +205,7 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         _shadowDrawn = null;
+        _base = null;
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
@@ -229,22 +230,22 @@ public sealed partial class CompositionRenderer : IDisposable
                 if (into == TransitionKind.Fade)
                 {
                     // Mixed pixel by pixel.
-                    DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
+                    DrawExact(dc, Mixed(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
                 }
                 else if (into == TransitionKind.Focus)
                 {
                     // A focus pull: the old scene softens, the new one takes over at the softest moment and sharpens.
                     double soft = FocusBlur * Math.Sin(Math.PI * t);
                     double share = VideoPlan.Ease(Math.Clamp((t - 0.35) / 0.3, 0, 1));
-                    DrawExact(dc, Faded(prev, _timeline.Lengths[prev], scene, local, share, soft), new Int32Rect(0, 0, _width, _height));
+                    DrawExact(dc, Mixed(prev, _timeline.Lengths[prev], scene, local, share, soft), new Int32Rect(0, 0, _width, _height));
                 }
                 else
                 {
                     // Side by side, moved a whole pixel at a time: the background is the same all along each row, so
                     // it looks as if both scenes slide over it.
                     int dx = (int)Math.Round(_width * e);
-                    DrawExact(dc, SceneBefore(prev, _timeline.Lengths[prev]).Picture, new Int32Rect(-dx, 0, _width, _height));
-                    DrawExact(dc, Picture(ScenePixels(scene, local)), new Int32Rect(_width - dx, 0, _width, _height));
+                    DrawExact(dc, SceneStandIn(prev, _timeline.Lengths[prev]) ?? SceneBefore(prev, _timeline.Lengths[prev]).Picture, new Int32Rect(-dx, 0, _width, _height));
+                    DrawExact(dc, SceneStandIn(scene, local) ?? Picture(ScenePixels(scene, local)), new Int32Rect(_width - dx, 0, _width, _height));
                 }
             }
             else if (changing || shaking)
@@ -367,13 +368,11 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         else
         {
-            if (_target is null) _target = new RenderTargetBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32);
-            else _target.Clear();
-            _target.Render(visual);
+            pixels = (_canvas ??= new FrameCanvas(_width, _height)).Paint(visual, PaintInPlaces ? key : null);
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             Stages[2] += t2 - t1;
-            pixels = GC.AllocateUninitializedArray<byte>(_width * _height * 4);
-            _target.CopyPixels(pixels, _width * 4, 0);
+            // The next frame is made from these pixels: a look is put on a copy.
+            if (look.Curves is not null || look.Table is not null || look.Vignette > 0) pixels = (byte[])pixels.Clone();
             // The look: colour first, then the vignette (both the same on every frame of a still scene, so kept with it).
             if (look.Curves is { } curves) _grader.Apply(pixels, curves);
             else if (look.Table is { } table) _grader.Apply(pixels, table);
@@ -493,6 +492,15 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>Copy a frame that repeats the one before instead of drawing it again (on unless a test turns it off).</summary>
     internal bool ReuseRepeats { get; set; } = true;
 
+    /// <summary>
+    /// Paint only the places where a frame differs from the one before (on unless a test turns it off).
+    /// </summary>
+    internal bool PaintInPlaces { get; set; } = true;
+
+    /// <summary>How many frames were painted only in the places that differ from the frame before.</summary>
+    internal int InPlaces => _canvas?.InPlaces ?? 0;
+    internal List<Int32Rect>? LastPlaces => _canvas?.LastPlaces;
+
     /// <summary>How many frames were copied from the frame before.</summary>
     internal int Reused { get; private set; }
 
@@ -511,6 +519,8 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawScene(DrawingContext dc, int index, double local)
     {
         var s = C.Scenes[index];
+        // A code window or a console is the first thing drawn on its base: its shadow is made with it.
+        (_under, _base) = (s.Kind == SceneKind.Terminal || s.Kind == SceneKind.Code && s.Wrong is null ? _base : null, null);
         _pointerTip = null;
         _codeZoom = 0;
         LastCodeScale = 1;
@@ -1157,7 +1167,56 @@ public sealed partial class CompositionRenderer : IDisposable
     /// The window hides the rest, so a large window costs a few rings rather than eight see-through layers over its
     /// whole area (most of a frame's drawing time before).
     /// </summary>
-    private void DrawWindowShadow(DrawingContext dc, Rect panel, double corner)
+    /// <param name="still">The window stays where it is: its shadow is drawn once, into a picture copied into each frame.</param>
+    private void DrawWindowShadow(DrawingContext dc, Rect panel, double corner, bool still)
+    {
+        var under = _under;
+        _under = null;
+        if (!still || under is null || _offGrid > 0 || !Solid)
+        {
+            DrawShadowRings(dc, panel, corner);
+            return;
+        }
+        int found = _windowShadows.FindIndex(w => ReferenceEquals(w.Under, under) && w.Panel == panel && w.Corner == corner);
+        if (found < 0)
+        {
+            // Drawn at its place in a whole frame, over what is under it, so the pixels are the ones it has when drawn there.
+            var pixels = Pixels(d =>
+            {
+                DrawExact(d, under, new Int32Rect(0, 0, _width, _height));
+                DrawShadowRings(d, panel, corner);
+            });
+            var reach = panel;
+            reach.Inflate(24 * U + 2, 24 * U + 2);
+            reach.Union(new Rect(reach.X, reach.Y, reach.Width, reach.Height + 12 * U));
+            reach.Intersect(new Rect(0, 0, _width, _height));
+            int x0 = (int)Math.Floor(reach.Left), y0 = (int)Math.Floor(reach.Top);
+            var at = new Int32Rect(x0, y0, Math.Min(_width, (int)Math.Ceiling(reach.Right)) - x0, Math.Min(_height, (int)Math.Ceiling(reach.Bottom)) - y0);
+            var part = new byte[at.Width * at.Height * 4];
+            for (int y = 0; y < at.Height; y++) Buffer.BlockCopy(pixels, ((at.Y + y) * _width + at.X) * 4, part, y * at.Width * 4, at.Width * 4);
+            var picture = BitmapSource.Create(at.Width, at.Height, 96, 96, PixelFormats.Pbgra32, null, part, at.Width * 4);
+            picture.Freeze();
+            _windowShadows.Insert(0, (under, panel, corner, picture, at));
+            if (_windowShadows.Count > 3) _windowShadows.RemoveAt(3);
+            found = 0;
+        }
+        DrawExact(dc, _windowShadows[found].Picture, _windowShadows[found].At);
+    }
+
+    /// <summary>
+    /// Nothing shows through the background. (A picture of a see-through one, laid over the same background, would show
+    /// it twice.)
+    /// </summary>
+    private bool Solid => _solid ??= ColourOf(C.Canvas.Background, Colors.Black).A == 255 && ColourOf(C.Canvas.Background2, Colors.Black).A == 255;
+    private bool? _solid;
+
+    /// <summary>Windows' shadows on what is under them, each made once.</summary>
+    private readonly List<(BitmapSource Under, Rect Panel, double Corner, BitmapSource Picture, Int32Rect At)> _windowShadows = new();
+
+    /// <summary>The picture the scene being drawn stands on, while nothing else has been drawn over it; otherwise null.</summary>
+    private BitmapSource? _base, _under;
+
+    private void DrawShadowRings(DrawingContext dc, Rect panel, double corner)
     {
         var hole = panel;
         hole.Inflate(-1.5 * U, -1.5 * U);
@@ -1231,6 +1290,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         DrawExact(dc, picture, new Int32Rect(0, 0, _width, _height));
         if (!screen.IsEmpty) _shadowDrawn = screen;
+        _base = picture;
     }
 
     private (DrawingKey Key, BitmapSource Picture, Int32Rect At)? _flat;
@@ -1311,13 +1371,58 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     /// <summary>A scene drawn whole on its background, as its pixels.</summary>
-    private byte[] ScenePixels(int index, double local) => Pixels(dc =>
+    private byte[] ScenePixels(int index, double local)
     {
+        var visual = SceneDrawing(index, local);
+        var key = PaintInPlaces ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
+        return (_sceneCanvas ??= new FrameCanvas(_width, _height)).Paint(visual, key);
+    }
+
+    private DrawingVisual SceneDrawing(int index, double local)
+    {
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using var dc = visual.RenderOpen();
         _shadowDrawn = null;
         DrawBase(dc, index);
         DrawScene(dc, index, local);
         _shadowDrawn = null;
-    });
+        return visual;
+    }
+
+    private (int Index, double Local, string? Id)? _beforeId;
+
+    /// <summary>
+    /// What a scene drawn whole looks like, as a fingerprint of its drawing, without painting it; null when the drawing
+    /// cannot be known exactly.
+    /// </summary>
+    private string? SceneId(int index, double local, bool last)
+    {
+        if (last && _beforeId is { } kept && kept.Index == index && kept.Local == local) return kept.Id;
+        long fresh = 0;
+        var id = DrawingKey.Of(VisualTreeHelper.GetDrawing(SceneDrawing(index, local)))?.Fingerprint(ref fresh) is { } known ? Convert.ToHexString(known) : null;
+        if (last) _beforeId = (index, local, id);
+        return id;
+    }
+
+    /// <summary>While a frame is only being described: a stand-in for the picture of a whole scene. Null otherwise.</summary>
+    private BitmapSource? SceneStandIn(int index, double local)
+    {
+        if (!_describing || SceneId(index, local, last: local == _timeline.Lengths[index]) is not { } id) return null;
+        _standIn = true;
+        return PictureFingerprint.StandIn("scene|" + id);
+    }
+
+    /// <summary>One scene fading into the next, or a stand-in for the picture while the frame is only being described.</summary>
+    private BitmapSource Mixed(int from, double fromLocal, int to, double toLocal, double share, double blur = 0)
+    {
+        if (_describing && SceneId(from, fromLocal, last: true) is { } a && SceneId(to, toLocal, last: false) is { } b)
+        {
+            _standIn = true;
+            return PictureFingerprint.StandIn(FormattableString.Invariant($"mixed|{a}|{b}|{share:R}|{blur:R}"));
+        }
+        return Faded(from, fromLocal, to, toLocal, share, blur);
+    }
 
     private BitmapSource Picture(byte[] pixels)
     {
@@ -2048,7 +2153,7 @@ public sealed partial class CompositionRenderer : IDisposable
         LastCodeScale = Math.Max(LastCodeScale, scale);
         if (zoomed) dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, moveX, moveY));
 
-        DrawWindowShadow(dc, panel, corner);
+        DrawWindowShadow(dc, panel, corner, still: !zoomed && area is null && LessonAreaAt(index, local) == LessonArea(index));
         var frameColour = plain ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1F, 0x1F, 0x1F);
         var editorColour = plain ? Colors.White : CodeBack;
         var chromeText = plain ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xE8, 0xE8, 0xE8);
