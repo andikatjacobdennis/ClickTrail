@@ -6,8 +6,9 @@ namespace ClickTrail.Windows;
 
 /// <summary>
 /// Keeps the spoken narration of rendered videos, so a video made again speaks only the scenes whose words changed.
-/// A saved clip is used only for the same words, voice, pace and the same build of the voice code; any change there
-/// speaks the words afresh. Clips live in %LOCALAPPDATA%\ClickTrail\Cache\Speech and are removed after 30 days unused.
+/// A saved clip is used only for the same words, voice and pace, made the same way (see <see cref="INarrator.Recipe"/>;
+/// for a narrator that cannot say how, by the same build of the voice code); any change there speaks the words afresh.
+/// Words two renders want at the same moment are spoken once: the second waits for the first. Clips live in %LOCALAPPDATA%\ClickTrail\Cache\Speech and are removed after 30 days unused.
 /// </summary>
 internal static class SpeechCache
 {
@@ -21,13 +22,28 @@ internal static class SpeechCache
     /// <summary>Tests: keep clips from any narrator, not just this computer's voices.</summary>
     internal static bool AnyNarrator { get; set; }
 
+    /// <summary>
+    /// Whether this narrator's speech is kept. Only this computer's own voices are: other narrators (such as test ones)
+    /// may not say the same words the same way.
+    /// </summary>
+    public static bool Keeps(INarrator narrator) => Folder is not null && (narrator.GetType().Assembly == typeof(SpeechCache).Assembly || AnyNarrator);
+
+    /// <summary>One lock for each clip being spoken or read.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Busy = new(StringComparer.OrdinalIgnoreCase);
+
     public static PcmAudio? Speak(INarrator narrator, string text, string? voice, double pace, CancellationToken ct)
     {
-        // Only this computer's own voices are kept: other narrators (such as test ones) may not say the same words the same way.
-        var folder = narrator.GetType().Assembly == typeof(SpeechCache).Assembly || AnyNarrator ? Folder : null;
-        if (folder is null) return narrator.SpeakAsync(text, voice, pace, ct).GetAwaiter().GetResult();
+        if (!Keeps(narrator) || Folder is not { } folder) return narrator.SpeakAsync(text, voice, pace, ct).GetAwaiter().GetResult();
         Tidy(folder);
         var file = Path.Combine(folder, Key(narrator, text, voice, pace) + ".wav");
+        var turn = Busy.GetOrAdd(file, _ => new SemaphoreSlim(1, 1));
+        turn.Wait(ct);
+        try { return ReadOrSpeak(file, folder, narrator, text, voice, pace, ct); }
+        finally { turn.Release(); }
+    }
+
+    private static PcmAudio? ReadOrSpeak(string file, string folder, INarrator narrator, string text, string? voice, double pace, CancellationToken ct)
+    {
         try
         {
             if (File.Exists(file))
@@ -55,13 +71,14 @@ internal static class SpeechCache
     }
 
     /// <summary>
-    /// The clip's name: a hash of the words, voice, pace and the builds of the code that turns words into speech
-    /// (a rebuilt voice or phrasing step changes the build, so old clips are not used).
+    /// The clip's name: a hash of the words, voice, pace and how the narrator makes them into speech, so a new build of
+    /// ClickTrail that speaks the same way uses the clips again. For a narrator that cannot say how, the builds of the
+    /// code that turns words into speech instead (a rebuilt voice or phrasing step changes the build).
     /// </summary>
     internal static string Key(INarrator narrator, string text, string? voice, double pace)
     {
-        var builds = string.Join(",", new[] { narrator.GetType().Assembly, typeof(PcmAudio).Assembly }.Distinct().Select(a => a.ManifestModule.ModuleVersionId));
-        var all = string.Join("\n", narrator.GetType().FullName, builds, voice ?? "", pace.ToString("R", System.Globalization.CultureInfo.InvariantCulture), text);
+        var how = narrator.Recipe(text, voice, pace) is { } recipe ? "recipe 1|" + recipe : string.Join(",", new[] { narrator.GetType().Assembly, typeof(PcmAudio).Assembly }.Distinct().Select(a => a.ManifestModule.ModuleVersionId));
+        var all = string.Join("\n", narrator.GetType().FullName, how, voice ?? "", pace.ToString("R", System.Globalization.CultureInfo.InvariantCulture), text);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all)))[..32].ToLowerInvariant();
     }
 

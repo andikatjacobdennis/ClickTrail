@@ -108,6 +108,123 @@ public sealed class RenderSpeedTests : IDisposable
         }
     }
 
+    /// <summary>Test narrator that says how it speaks, and takes a moment over it.</summary>
+    private sealed class SlowNarrator : INarrator
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Said = new();
+        public string? How = "tone 1";
+        public string? Broken;
+        public Action<string>? Speaking;
+        public bool IsAvailable => true;
+        public IReadOnlyList<string> Voices => new[] { "Test voice" };
+        public string? Recipe(string text, string? voice, double pace) => How;
+        public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default) => SpeakAsync(text, voice, 1, ct);
+        public async Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
+        {
+            Said.Enqueue(text);
+            Speaking?.Invoke(text);
+            await Task.Delay(30, ct);
+            if (text == Broken) throw new InvalidOperationException("No breath left.");
+            return new PcmAudio(24_000, Enumerable.Range(0, 12_000).Select(i => (short)(i * 7 % 3000 - 1500)).ToArray());
+        }
+    }
+
+    private async Task WithSpeechKept(Func<Task> test)
+    {
+        var (folder, any) = (SpeechCache.Folder, SpeechCache.AnyNarrator);
+        (SpeechCache.Folder, SpeechCache.AnyNarrator) = (Path.Combine(_dir.Path, "speech"), true);
+        try { await test(); }
+        finally { (SpeechCache.Folder, SpeechCache.AnyNarrator) = (folder, any); }
+    }
+
+    private static VideoPlaylist Series(params string[] words) => new()
+    {
+        Title = "Series",
+        Videos = words.Select((w, i) => new VideoComposition
+        {
+            Title = "Part " + (i + 1),
+            Canvas = new CanvasLayer { Width = 320, Height = 240, Fps = 15 },
+            Scenes = { new Scene { Kind = SceneKind.Card, Title = w, Narration = w + " one." }, new Scene { Kind = SceneKind.Card, Title = w, Narration = w + " two." } },
+        }).ToList(),
+    };
+
+    [Fact]
+    public Task Words_wanted_twice_at_once_are_spoken_once() => WithSpeechKept(async () =>
+    {
+        var n = new SlowNarrator();
+        var both = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => SpeechCache.Speak(n, "Together.", "Test voice", 1, default)!)));
+        Assert.Single(n.Said);
+        Assert.All(both, b => Assert.Equal(both[0].Samples, b.Samples));
+    });
+
+    [Fact]
+    public void Kept_speech_depends_on_how_it_is_made_not_on_the_build_when_the_narrator_says_how()
+    {
+        var n = new SlowNarrator();
+        var first = SpeechCache.Key(n, "Hello.", "Test voice", 1);
+        Assert.Equal(first, SpeechCache.Key(n, "Hello.", "Test voice", 1));
+        n.How = "tone 2";
+        Assert.NotEqual(first, SpeechCache.Key(n, "Hello.", "Test voice", 1));
+        n.How = null; // cannot say: the build counts instead
+        Assert.NotEqual(first, SpeechCache.Key(n, "Hello.", "Test voice", 1));
+    }
+
+    [Fact]
+    public Task A_playlist_speaks_the_next_videos_while_one_is_made_and_nothing_twice() => WithSpeechKept(async () =>
+    {
+        var n = new SlowNarrator();
+        var folder = Path.Combine(_dir.Path, "series");
+        bool ahead = false;
+        // The last video's words are being spoken before the first video is finished.
+        n.Speaking = text => ahead |= text.StartsWith("Three", StringComparison.Ordinal) && !File.Exists(Path.Combine(folder, "02 - Part 2.mp4"));
+        var made = await new ClickTrail.Export.Ai.VideoStudio(new VideoWriter(n) { CacheFolder = null }).RenderPlaylistAsync(Series("One", "Two", "Three"), folder, overwrite: false);
+        Assert.Equal(3, made.Count);
+        Assert.True(ahead);
+        Assert.Equal(6, n.Said.Count);
+        Assert.Equal(6, n.Said.Distinct().Count());
+    });
+
+    [Fact]
+    public Task Words_that_cannot_be_spoken_ahead_fail_their_own_video_not_the_ones_before() => WithSpeechKept(async () =>
+    {
+        var n = new SlowNarrator { Broken = "Two one." };
+        var folder = Path.Combine(_dir.Path, "broken");
+        await Assert.ThrowsAnyAsync<Exception>(() => new ClickTrail.Export.Ai.VideoStudio(new VideoWriter(n) { CacheFolder = null })
+            .RenderPlaylistAsync(Series("One", "Two"), folder, overwrite: false));
+        Assert.True(File.Exists(Path.Combine(folder, "01 - Part 1.mp4")));
+        Assert.False(File.Exists(Path.Combine(folder, "02 - Part 2.mp4")));
+    });
+
+    [Fact]
+    public Task A_stopped_playlist_stops_speaking_ahead_too() => WithSpeechKept(async () =>
+    {
+        using var stop = new CancellationTokenSource();
+        var n = new SlowNarrator { Speaking = text => { if (text == "Two one.") stop.Cancel(); } };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ClickTrail.Export.Ai.VideoStudio(new VideoWriter(n) { CacheFolder = null })
+            .RenderPlaylistAsync(Series("One", "Two", "Three", "Four"), Path.Combine(_dir.Path, "stopped"), overwrite: false, ct: stop.Token));
+        int said = n.Said.Count;
+        await Task.Delay(150);
+        Assert.Equal(said, n.Said.Count);
+        Assert.DoesNotContain("Four two.", n.Said);
+    });
+
+    /// <summary>
+    /// Speech made by natural voices is kept between builds, so a change to how it is finished must be told apart by
+    /// its version. When this fails: raise <see cref="NaturalVoices.Finish"/>, and put the new hash here.
+    /// </summary>
+    [Fact]
+    public void A_change_to_how_natural_speech_is_finished_raises_its_version()
+    {
+        static float[] Tone(int length, double gain) => Enumerable.Range(0, length)
+            .Select(i => i < 900 || i > length - 700 ? 0f : (float)(gain * ((i * 37 % 200) / 100.0 - 1))).ToArray();
+        var clip = NaturalVoices.Joined(new[] { (Tone(9000, 0.3), 0.45), (Tone(7000, 0.9), 0.8), (Tone(5000, 0.05), 0.0) }, 24_000)!;
+        // A little rounding is allowed for: the hash is of the sound to about 0.1%.
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(clip.Samples.Select(s => (short)Math.Round(s / 32.0)).ToArray().AsSpan())))[..16];
+        Assert.Equal((1, clip.Samples.Length, "C092AD26C0AF3462"), (NaturalVoices.Finish, clip.Samples.Length, hash));
+        Assert.Null(NaturalVoices.Joined(new[] { (new float[100], 0.5) }, 24_000));
+    }
+
     /// <summary>
     /// With CT_SPEED_JSON set to a composition (and CT_SPEED_FRAMES to how many frames, 600 by default), draws runs of
     /// frames from across the video with every frame drawn, then with repeated frames copied, checks the frames are

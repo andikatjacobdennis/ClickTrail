@@ -117,14 +117,15 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>How long each scene's narration lasts, as it will be heard (your recordings, else the computer's voice).</summary>
     public IReadOnlyDictionary<int, double>? NarrationSeconds(VideoComposition composition, CancellationToken ct) =>
-        Narrations(composition, null, ct).All.ToDictionary(n => n.Key, n => n.Value.Seconds);
+        Narrations(composition, null, null, ct).All.ToDictionary(n => n.Key, n => n.Value.Seconds);
 
     /// <summary>
     /// The narration of every scene that has some: your own recording when a scene has one, otherwise the computer's
     /// voice at the scene's pace (kept, so asking again is quick). Where a recording stops dead in the middle of a
     /// sound, the moment before is faded so it does not click. <c>Recorded</c>: the scenes read from your recordings.
     /// </summary>
-    private (Dictionary<int, PcmAudio> All, HashSet<int> Recorded) Narrations(VideoComposition composition, IProgress<int>? progress, CancellationToken ct)
+    /// <param name="takes">Is told which take was kept of each recording with more than one, for the render's notes.</param>
+    private (Dictionary<int, PcmAudio> All, HashSet<int> Recorded) Narrations(VideoComposition composition, IProgress<int>? progress, List<string>? takes, CancellationToken ct)
     {
         var narrations = new Dictionary<int, PcmAudio>();
         for (int i = 0; i < composition.Scenes.Count; i++)
@@ -134,7 +135,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             try
             {
                 // One file, or a sentence a file: the best take of each, joined with a short natural gap.
-                var kept = Retakes.Choose(parts, composition.Scenes[i].Narration, file => AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), number, _takeNotes);
+                var kept = Retakes.Choose(parts, composition.Scenes[i].Narration, file => AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), number, takes);
                 narrations[i] = Cleaned(Retakes.Join(kept), composition.Voice).SoftCuts();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -149,28 +150,51 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             if (_narrator is not { IsAvailable: true })
                 throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the narration. Add a voice (Settings > Video), record the narration yourself, or remove it.");
-            var voice = composition.Voice.Name;
-            if (voice is null && Personas.Find(composition.Voice.Persona)?.Voice is { } preferred && _narrator.Voices.Contains(preferred)) voice = preferred;
+            var voice = VoiceOf(composition, _narrator);
             var steps = progress as IRenderProgress;
             steps?.Begin("voice", "scenes", toSpeak.Count);
             int spoken = 0;
             foreach (var i in toSpeak)
             {
                 ct.ThrowIfCancellationRequested();
-                var scene = composition.Scenes[i];
-                // A scene spoken by one of the video's speakers is read in that speaker's voice and pace.
-                var speaker = SpeakerOf(composition, scene);
-                double pace = scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace;
-                if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!), composition.Language), speaker?.Voice ?? voice, pace, ct) is { Samples.Length: > 0 } speech)
-                    narrations[i] = speech;
+                if (SpeakScene(composition, composition.Scenes[i], voice, _narrator, ct) is { Samples.Length: > 0 } speech) narrations[i] = speech;
                 steps?.Report(++spoken);
             }
         }
         return (narrations, recorded);
     }
 
-    /// <summary>Which take was kept of each recording with more than one, for the render's notes.</summary>
-    private readonly List<string> _takeNotes = new();
+    /// <summary>The voice that reads the video: the one it names, or its presenter's when this computer has it.</summary>
+    private static string? VoiceOf(VideoComposition c, INarrator narrator) =>
+        c.Voice.Name ?? (Personas.Find(c.Voice.Persona)?.Voice is { } preferred && narrator.Voices.Contains(preferred) ? preferred : null);
+
+    /// <summary>A scene's narration read aloud. One spoken by one of the video's speakers is read in that speaker's voice and pace.</summary>
+    private static PcmAudio? SpeakScene(VideoComposition composition, Scene scene, string? voice, INarrator narrator, CancellationToken ct)
+    {
+        var speaker = SpeakerOf(composition, scene);
+        double pace = scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace;
+        return SpeechCache.Speak(narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!), composition.Language), speaker?.Voice ?? voice, pace, ct);
+    }
+
+    /// <summary>
+    /// Speaks everything the video will say and keeps it, so the render that follows finds it ready. Does nothing for
+    /// a narrator whose speech is not kept. Scenes read from your own recordings are left to the render.
+    /// </summary>
+    public void PrepareSpeech(VideoComposition composition, CancellationToken ct)
+    {
+        if (_narrator is not { IsAvailable: true } narrator || !SpeechCache.Keeps(narrator)) return;
+        composition = Restructure.Apply(composition);
+        var voice = VoiceOf(composition, narrator);
+        for (int i = 0; i < composition.Scenes.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var scene = composition.Scenes[i];
+            if (!string.IsNullOrWhiteSpace(scene.Narration) && composition.RecordingParts(i).Count == 0) SpeakScene(composition, scene, voice, narrator, ct);
+        }
+        var notes = new List<string>();
+        OtherLanguages(composition, null, notes, ct);
+        Descriptions(composition, notes, ct);
+    }
 
     private static SpeakerLayer? SpeakerOf(VideoComposition c, Scene s) => s.Speaker is { Length: > 0 } name
         ? c.Speakers?.FirstOrDefault(x => string.Equals(x.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) : null;
@@ -268,9 +292,9 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
         }
 
-        _takeNotes.Clear();
-        var (narrations, recorded) = Narrations(composition, progress, ct);
-        extraNotes.AddRange(_takeNotes.Distinct());
+        var takes = new List<string>();
+        var (narrations, recorded) = Narrations(composition, progress, takes, ct);
+        extraNotes.AddRange(takes.Distinct());
         // The other languages and the descriptions are said first too: scenes last long enough for them as well.
         var languages = OtherLanguages(composition, progress, extraNotes, ct);
         var descriptions = Descriptions(composition, extraNotes, ct);

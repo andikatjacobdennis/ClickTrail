@@ -133,7 +133,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                 // air at each thought's edges trimmed, then a pause that suits what comes next: short when the next
                 // thought carries on, longer after a question or before a new point, a real beat at each [pause].
                 var engine = other is not null ? LanguageEngine(other.Reader) : Engine(chosen.BritishWords);
-                var speech = new List<float>();
+                var thoughts = new List<(float[] Samples, double Pause)>();
                 int rate = 24_000;
                 foreach (var (phrase, pause) in SpeechPhrasing.Thoughts(text))
                 {
@@ -149,12 +149,9 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                     {
                         audio.Dispose();
                     }
-                    speech.AddRange(SpeechPhrasing.Trim(samples, rate));
-                    speech.AddRange(new float[(int)(pause * rate)]);
+                    thoughts.Add((samples, pause));
                 }
-                var all = SpeechPhrasing.Trim(speech.ToArray(), rate);
-                if (all.Length == 0) return null;
-                return new PcmAudio(rate, Level(all));
+                return Joined(thoughts, rate);
             }
             finally
             {
@@ -162,6 +159,50 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
             }
         }, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The version of what is done to the sound after the model has made it (<see cref="Joined"/>). Raise it whenever
+    /// that changes how speech sounds, so speech kept from before is spoken again. A test fails when it is forgotten.
+    /// </summary>
+    internal const int Finish = 1;
+
+    /// <summary>The thoughts as one clip: each trimmed, with its pause after it, then all brought to an even level. Null when silent.</summary>
+    internal static PcmAudio? Joined(IEnumerable<(float[] Samples, double Pause)> thoughts, int rate)
+    {
+        var speech = new List<float>();
+        foreach (var (samples, pause) in thoughts)
+        {
+            speech.AddRange(SpeechPhrasing.Trim(samples, rate));
+            speech.AddRange(new float[(int)(pause * rate)]);
+        }
+        var all = SpeechPhrasing.Trim(speech.ToArray(), rate);
+        return all.Length == 0 ? null : new PcmAudio(rate, Level(all));
+    }
+
+    /// <summary>
+    /// The model's files, the engine that runs it, the voice and speed, the words as they are handed to it with their
+    /// pauses, and what is done to the sound afterwards.
+    /// </summary>
+    public string? Recipe(string text, string? voice, double pace)
+    {
+        if (!IsAvailable) return null;
+        var other = FindOther(voice);
+        var chosen = Find(voice) ?? All.First(v => v.Name == DefaultVoiceName);
+        var recipe = new System.Text.StringBuilder();
+        recipe.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"natural|{Archive}|{Model}|{typeof(OfflineTts).Assembly.ManifestModule.ModuleVersionId}|finish {Finish}|");
+        recipe.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"speaker {other?.Speaker ?? chosen.Speaker}|{other?.Reader ?? (chosen.BritishWords ? "en-gb" : "en-us")}|speed {(float)Math.Clamp(Pace * pace, 0.5, 2.0):R}");
+        foreach (var (phrase, pause) in SpeechPhrasing.Thoughts(text))
+            recipe.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{pause:R}|{phrase}");
+        return recipe.ToString();
+    }
+
+    private string? _model;
+
+    /// <summary>The sizes of the model's files and when they were last changed: another model gives other speech.</summary>
+    private string Model => _model ??= string.Join(",", new DirectoryInfo(_folder).GetFiles().Where(f => f.Extension is ".onnx" or ".bin" or ".txt")
+        .OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => FormattableString.Invariant($"{f.Name}:{f.Length}@{f.LastWriteTimeUtc.Ticks}")));
 
     /// <summary>
     /// 16-bit samples at a clear, even level: the voiced part's loudness raised to about −18 dBFS; peaks above 0.8 are
@@ -304,6 +345,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
 
     private void Unload()
     {
+        _model = null;
         foreach (var e in _engines.Values) e.Dispose();
         _engines.Clear();
         _other?.Engine.Dispose();
@@ -335,9 +377,14 @@ public sealed class ComputerVoices : INarrator
 
     public IReadOnlyList<string> VoicesFor(string language) => _natural.VoicesFor(language).Concat(_system.VoicesFor(language)).ToList();
 
+    public string? Recipe(string text, string? voice, double pace) => IsNatural(voice) && _natural.IsAvailable ? _natural.Recipe(text, voice, pace) : null;
+
+    private bool IsNatural(string? voice) =>
+        NaturalVoices.Find(voice) is not null || NaturalVoices.FindOther(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
+
     public Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
     {
-        bool natural = NaturalVoices.Find(voice) is not null || NaturalVoices.FindOther(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
+        bool natural = IsNatural(voice);
         return natural && _natural.IsAvailable ? _natural.SpeakAsync(text, voice, pace, ct) : _system.SpeakAsync(text, natural ? null : voice, ct);
     }
 }

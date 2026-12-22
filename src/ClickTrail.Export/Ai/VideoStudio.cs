@@ -180,6 +180,7 @@ public sealed class VideoStudio
     /// <summary>
     /// Renders every video of a playlist into <paramref name="folder"/>: "01 - Title.mp4" with its extras, a thumbnail
     /// (1280 × 720 PNG), a description ready to paste (with chapter times and tags), and playlist.md listing them all.
+    /// While one video's frames are drawn, the narration of the videos after it is spoken.
     /// </summary>
     public async Task<IReadOnlyList<PlaylistVideo>> RenderPlaylistAsync(VideoPlaylist playlist, string folder, bool overwrite,
         IProgress<string>? progress = null, IRenderProgress? steps = null, CancellationToken ct = default)
@@ -200,6 +201,50 @@ public sealed class VideoStudio
                 throw new ExportException(ExportError.DestinationExists, $"\"{taken}\" already exists. Choose another folder, or allow replacing files.");
         }
         Directory.CreateDirectory(full);
+        // Speaking takes longer than drawing, and drawing leaves the processor room: the voice carries on through the
+        // playlist beside the renders. Each render finds its words ready, or waits for those being spoken.
+        using var stopSpeaking = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var speaking = Task.Run(() => SpeakAhead(playlist.Videos.ToList(), stopSpeaking.Token), CancellationToken.None);
+        List<PlaylistVideo> made;
+        try { made = await RenderEachAsync(playlist, full, overwrite, progress, steps, ct).ConfigureAwait(false); }
+        finally
+        {
+            stopSpeaking.Cancel();
+            await speaking.ConfigureAwait(false);
+        }
+        var index = new StringBuilder();
+        index.Append("# ").Append(playlist.Title ?? "Playlist").Append("\n\n");
+        if (playlist.Description is { Length: > 0 } d) index.Append(d.Trim()).Append("\n\n");
+        foreach (var v in made)
+            index.Append(v.Number.ToString(CultureInfo.InvariantCulture)).Append(". **").Append(v.Title).Append("** — ")
+                 .Append(Path.GetFileName(v.Video)).Append(" (thumbnail ").Append(Path.GetFileName(v.Thumbnail)).Append(")\n");
+        // Every key term of the playlist, with the video and time that explains it.
+        if (Handouts.Glossary(playlist.Videos) is { Count: > 0 } glossary)
+        {
+            index.Append("\nKey terms: glossary.md\n");
+            await File.WriteAllTextAsync(Path.Combine(full, "glossary.md"), Handouts.GlossaryMarkdown(playlist.Title, glossary), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        }
+        await File.WriteAllTextAsync(Path.Combine(full, "playlist.md"), index.ToString(), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        return made;
+    }
+
+    /// <summary>
+    /// Speaks the videos' narration in order. A video whose words cannot be spoken is left to its own render, which
+    /// says what is wrong.
+    /// </summary>
+    private void SpeakAhead(IReadOnlyList<VideoComposition> videos, CancellationToken ct)
+    {
+        foreach (var video in videos)
+        {
+            if (ct.IsCancellationRequested) return;
+            try { _composer.PrepareSpeech(video, ct); }
+            catch (Exception) { }
+        }
+    }
+
+    private async Task<List<PlaylistVideo>> RenderEachAsync(VideoPlaylist playlist, string full, bool overwrite,
+        IProgress<string>? progress, IRenderProgress? steps, CancellationToken ct)
+    {
         var made = new List<PlaylistVideo>();
         for (int i = 0; i < playlist.Videos.Count; i++)
         {
@@ -222,19 +267,6 @@ public sealed class VideoStudio
             var description = Path.Combine(full, stem + ".description.txt");
             made.Add(new PlaylistVideo(i + 1, video.Title ?? stem, result.OutputPath, thumbnail, description));
         }
-        var index = new StringBuilder();
-        index.Append("# ").Append(playlist.Title ?? "Playlist").Append("\n\n");
-        if (playlist.Description is { Length: > 0 } d) index.Append(d.Trim()).Append("\n\n");
-        foreach (var v in made)
-            index.Append(v.Number.ToString(CultureInfo.InvariantCulture)).Append(". **").Append(v.Title).Append("** — ")
-                 .Append(Path.GetFileName(v.Video)).Append(" (thumbnail ").Append(Path.GetFileName(v.Thumbnail)).Append(")\n");
-        // Every key term of the playlist, with the video and time that explains it.
-        if (Handouts.Glossary(playlist.Videos) is { Count: > 0 } glossary)
-        {
-            index.Append("\nKey terms: glossary.md\n");
-            await File.WriteAllTextAsync(Path.Combine(full, "glossary.md"), Handouts.GlossaryMarkdown(playlist.Title, glossary), new UTF8Encoding(false), ct).ConfigureAwait(false);
-        }
-        await File.WriteAllTextAsync(Path.Combine(full, "playlist.md"), index.ToString(), new UTF8Encoding(false), ct).ConfigureAwait(false);
         return made;
     }
 }

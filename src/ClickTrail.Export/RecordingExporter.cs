@@ -138,6 +138,12 @@ public interface ICompositionWriter
     IReadOnlyDictionary<int, double>? NarrationSeconds(Core.Video.VideoComposition composition, CancellationToken ct) => null;
 
     /// <summary>
+    /// Makes the composition's speech ahead of its render and keeps it, so the render finds it ready. Can run while
+    /// another video is being rendered. Writers that keep no speech do nothing.
+    /// </summary>
+    void PrepareSpeech(Core.Video.VideoComposition composition, CancellationToken ct) { }
+
+    /// <summary>
     /// The thumbnails the composition asks for (1280 × 720 PNGs, in order), adding to <paramref name="notes"/> any that
     /// will be hard to read at list size; none when it asks for none.
     /// </summary>

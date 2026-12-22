@@ -180,6 +180,13 @@ public interface INarrator
 
     /// <summary>The voices that speak <paramref name="language"/> ("fr", "es", …), best first; none when not known.</summary>
     IReadOnlyList<string> VoicesFor(string language) => Array.Empty<string>();
+
+    /// <summary>
+    /// Everything the sound of these words is made from, written out: while it stays the same, words spoken before can
+    /// be used again, even by a newer build of ClickTrail. Null when the narrator cannot say, and then they are kept
+    /// for the same build only.
+    /// </summary>
+    string? Recipe(string text, string? voice, double pace) => null;
 }
 
 /// <summary>

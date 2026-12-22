@@ -425,7 +425,8 @@ section lists everything a video can do.
 * **Playlists** (schema [`clicktrail.playlist.v1`](schema/clicktrail.playlist.v1.json)): many videos sharing
   a template, voice and brand. Rendering one writes `01 - Title.mp4` and so on, each with chapters, subtitles of
   the narration (`.srt`), a 1280 × 720 thumbnail, a description ready to paste with chapter times and hashtags,
-  and `playlist.md`.
+  and `playlist.md`. While one video is drawn, the voice already reads the next ones. What the natural voices have read is
+  kept for 30 days, so words that did not change are not read again, even after ClickTrail is updated.
 
 Ask an AI assistant connected to ClickTrail (below) for, say, *"a playlist on design patterns in C#"*: it reads the
 authoring guide, plans the videos, writes the scripts in the chosen persona with code, diagrams and recaps, and
