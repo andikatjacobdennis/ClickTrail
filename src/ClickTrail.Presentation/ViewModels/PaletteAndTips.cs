@@ -46,16 +46,15 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public const string Version = "2.0.1";
+    public const string Version = "2.0.2";
 
     public static IReadOnlyList<string> Items { get; } = new[]
     {
-        "Every button and setting explains itself: rest the pointer on it to see what it does and its keyboard shortcut.",
-        "Comment on the pill keeps the pill on screen while you write.",
-        "E-mail no longer stops ClickTrail from responding when no mail program is set up.",
-        "The review toolbar moves onto a second row in a narrow window, so no button is cut off.",
-        "Previous and Next are greyed out on the first and the last step.",
-        "A new About window, a user guide with a contents list and a table of shortcuts, and a clearer quick tour.",
+        "Videos are made faster, most of all lessons with code and text: only what changes on the screen is drawn again.",
+        "Playlists are made faster: the narration of the next video is spoken while the one before it is drawn.",
+        "While a video is saved, the title bar shows the frames done, how many there are, and about how long is left.",
+        "Narration is kept after an update of ClickTrail, so the same words are not spoken again.",
+        "Video files of lessons are a little smaller.",
     };
 }
 

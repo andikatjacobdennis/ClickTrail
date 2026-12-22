@@ -61,7 +61,7 @@ by the setup first.
 For IT departments:
 
 ```bash
-ClickTrail-Setup-2.0.1-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+ClickTrail-Setup-2.0.2-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
 ```
 
 ```bash
@@ -75,11 +75,11 @@ unless you tick *Also delete my settings and unsaved recordings*.
 The MSI package, for the user who runs it:
 
 ```bash
-msiexec /i ClickTrail-2.0.1-x64.msi /qn /l*v install.log
+msiexec /i ClickTrail-2.0.2-x64.msi /qn /l*v install.log
 ```
 
 ```bash
-msiexec /x ClickTrail-2.0.1-x64.msi /qn
+msiexec /x ClickTrail-2.0.2-x64.msi /qn
 ```
 
 `msiexec` returns 0 on success and 1603 when the package stops; the log says why.
