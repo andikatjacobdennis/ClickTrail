@@ -135,6 +135,27 @@ public sealed class NaturalVoiceTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir.Path, "escape.txt")));
     }
 
+    /// <summary>
+    /// A speech engine may leave out words that are not in its list, with only a line in its log. Words that lessons
+    /// use and the list does not have must be heard, so an engine that skips them is not taken into use.
+    /// </summary>
+    [Fact]
+    public async Task Words_that_are_not_in_the_word_list_are_spoken_too()
+    {
+        var folder = Environment.GetEnvironmentVariable("CT_NATURAL_VOICES");
+        var natural = new NaturalVoices(string.IsNullOrEmpty(folder) ? null : folder);
+        if (!natural.IsAvailable) return;
+        using (natural)
+            foreach (var word in new[] { "references", "examples", "ReferenceEquals" })
+            {
+                var once = await natural.SpeakAsync($"The {word} here.", "Heart (natural, American, female)");
+                var often = await natural.SpeakAsync($"The {word} {word} {word} here.", "Heart (natural, American, female)");
+                Assert.NotNull(once);
+                Assert.NotNull(often);
+                Assert.True(often!.Seconds > once!.Seconds + 0.6, $"\"{word}\" is left out: once {once.Seconds:0.00} s, three times {often.Seconds:0.00} s");
+            }
+    }
+
     /// <summary>Runs where the model has been downloaded (ClickTrail's own folder, or CT_NATURAL_VOICES pointing at a copy).</summary>
     [Fact]
     public async Task A_natural_voice_speaks_when_the_model_is_present()
