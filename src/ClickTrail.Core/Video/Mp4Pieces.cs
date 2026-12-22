@@ -363,7 +363,31 @@ public static class Mp4Pieces
             if (to > fromAudio) runs.Add(new Run(1, sound!, audio, fromAudio, to));
             fromAudio = to;
         }
+        Start(output, videos, audio, runs);
+        Samples(output, runs);
+    }
 
+    /// <summary>
+    /// Writes an MP4 with one picture track, described as <paramref name="like"/> is: its samples are in
+    /// <paramref name="data"/>, one after another.
+    /// </summary>
+    internal static void WritePicture(Stream output, Mp4Track like, MemoryStream data, long[] offsets, int[] sizes, int[] durations, bool[] sync)
+    {
+        long duration = 0;
+        foreach (var d in durations) duration += d;
+        var track = new Mp4Track
+        {
+            Handler = like.Handler, Timescale = like.Timescale, Width = like.Width, Height = like.Height, Language = like.Language,
+            Hdlr = like.Hdlr, MediaHeader = like.MediaHeader, Dinf = like.Dinf, Stsd = like.Stsd,
+            Offsets = offsets, Sizes = sizes, Durations = durations, Sync = sync, Start = like.Start, Duration = duration,
+        };
+        Start(output, new List<Mp4Track> { track }, null, new List<Run> { new(0, "", track, 0, track.Count) });
+        data.WriteTo(output);
+    }
+
+    /// <summary>Writes everything before the samples: the file type, the movie header, and the start of the samples' box.</summary>
+    private static void Start(Stream output, List<Mp4Track> videos, Mp4Track? audio, List<Run> runs)
+    {
         var ftyp = Box("ftyp", w => { w.Ascii("mp42"); w.U32(0); w.Ascii("mp42"); w.Ascii("mp41"); w.Ascii("isom"); });
         // The movie header's size does not depend on the offsets in it (they are all 64-bit): made once to measure it.
         var moov = Movie(videos, audio, runs, 0);
@@ -378,6 +402,11 @@ public static class Mp4Pieces
         Encoding.ASCII.GetBytes("mdat", mdat[4..]);
         BinaryPrimitives.WriteUInt64BigEndian(mdat[8..], (ulong)(dataLength + 16));
         output.Write(mdat);
+    }
+
+    /// <summary>Copies the samples of <paramref name="runs"/>, in order, from the files they are in.</summary>
+    private static void Samples(Stream output, List<Run> runs)
+    {
         var buffer = new byte[1 << 20];
         var open = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
         try

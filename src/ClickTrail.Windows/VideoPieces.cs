@@ -12,6 +12,8 @@ namespace ClickTrail.Windows;
 /// <list type="bullet">
 /// <item>a piece whose frames are drawn exactly as a piece already made (same drawing, same pictures, same look) is
 /// used again instead of being drawn, so after a small change only the changed pieces are drawn;</item>
+/// <item>a frame that repeats the one before is neither drawn nor coded: the coder is given the frames that differ, and
+/// the repeats are put in afterwards as frames that say "the same as before" (see <see cref="StillFrames"/>);</item>
 /// <item>finished pieces are kept as they are made, so a render stopped by a crash or a restart carries on from where
 /// it stopped when it is started again;</item>
 /// <item>each finished piece is added to a video that can be watched while the rest is still being made.</item>
@@ -145,15 +147,16 @@ internal sealed class VideoPieces
                 if (coding.FirstOrDefault(t => t.IsFaulted || t.IsCanceled) is { } failed) await failed.ConfigureAwait(false);
                 var (start, end) = ranges[c];
                 string? key = null, found = null;
+                byte[]?[]? ids = null;
                 // A piece is described only when it can be coded straight away, so at most two pieces' drawings are kept.
                 await gate.WaitAsync(stop.Token).ConfigureAwait(false);
                 // Carrying on: this piece of this very render was made before.
                 if (made.TryGetValue(c, out var noted) && _cache!.Find(noted) is { } again && Usable(again, end - start))
                     (key, found) = (noted, again);
-                else if (_cache is not null)
+                else if (_cache is not null || Repeats)
                 {
-                    var ids = await Task.WhenAll(Enumerable.Range(start, end - start).Select(_drawers.DescribeAsync)).ConfigureAwait(false);
-                    key = PieceKey(ids);
+                    ids = await Task.WhenAll(Enumerable.Range(start, end - start).Select(_drawers.DescribeAsync)).ConfigureAwait(false);
+                    if (_cache is not null) key = PieceKey(ids);
                     if (key is not null && _cache?.Find(key) is { } same && Usable(same, end - start)) found = same;
                     if (found is not null) _drawers.Forget(start, end);
                 }
@@ -173,7 +176,7 @@ internal sealed class VideoPieces
                 {
                     try
                     {
-                        var piece = await CodeAsync(start, end, work, number, stop.Token).ConfigureAwait(false);
+                        var piece = await CodeAsync(start, end, ids, work, number, stop.Token).ConfigureAwait(false);
                         if (pieceKey is not null && _cache is not null)
                         {
                             piece = _cache.Keep(pieceKey, piece);
@@ -220,14 +223,94 @@ internal sealed class VideoPieces
         }
     }
 
-    /// <summary>Codes frames [start, end) as a piece of its own.</summary>
-    private async Task<string> CodeAsync(int start, int end, string work, int number, CancellationToken ct)
+    /// <summary>
+    /// False once this computer's coder has been found to code in a way repeats cannot be put into (see
+    /// <see cref="StillFrames"/>): every frame is then coded, for as long as the program runs.
+    /// </summary>
+    private static volatile bool _canRepeat = true;
+
+    /// <summary>Tests: code every frame, repeats too.</summary>
+    internal bool CodeEveryFrame { get; init; }
+
+    /// <summary>Whether frames that repeat are put in rather than coded: H.264 only, not the HEVC large sizes need.</summary>
+    private bool Repeats => _canRepeat && !CodeEveryFrame && _coding?.Codec != VideoCodec.Hevc && (long)_drawers.Width * _drawers.Height <= 4096L * 2304;
+
+    /// <summary>
+    /// The frames of a piece that differ from the one before (numbered from the piece's start), and how many times
+    /// each is shown. A frame that is not known exactly counts as different.
+    /// </summary>
+    internal static (int[] Frames, int[] Times) Different(byte[]?[] ids)
     {
+        var frames = new List<int>();
+        var times = new List<int>();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (i > 0 && ids[i] is { } id && ids[i - 1] is { } before && id.AsSpan().SequenceEqual(before)) times[^1]++;
+            else { frames.Add(i); times.Add(1); }
+        }
+        return (frames.ToArray(), times.ToArray());
+    }
+
+    /// <summary>
+    /// Codes frames [start, end) as a piece of its own. With the frames' fingerprints (<paramref name="ids"/>), only
+    /// those that differ from the one before are drawn and coded, and the repeats are put in.
+    /// </summary>
+    private async Task<string> CodeAsync(int start, int end, byte[]?[]? ids, string work, int number, CancellationToken ct)
+    {
+        int counted = 0;
+        void Upto(int frames)
+        {
+            if (frames <= counted) return;
+            Count(frames - counted);
+            counted = frames;
+        }
         var path = _cache?.NewPiecePath() ?? Path.Combine(work, "piece-" + number.ToString("D5", CultureInfo.InvariantCulture) + ".mp4");
+        if (ids is not null && Repeats && Different(ids) is var (frames, times) && frames.Length < ids.Length)
+        {
+            // The drawings kept for the repeats are not needed.
+            for (int i = 0; i < frames.Length; i++)
+                if (times[i] > 1) _drawers.Forget(start + frames[i] + 1, start + frames[i] + times[i]);
+            var different = Path.Combine(work, "different-" + number.ToString("D5", CultureInfo.InvariantCulture) + ".mp4");
+            try
+            {
+                await CodeFramesAsync(different, frames.Length, i => start + frames[i], n => Upto(n < frames.Length ? frames[n] : end - start), ct).ConfigureAwait(false);
+                bool put;
+                using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    put = StillFrames.Repeat(different, times, fs);
+                if (put && Usable(path, end - start)) return path;
+                // Coded in a way this cannot be done to: every frame is coded, here and from now on.
+                _canRepeat = false;
+                TryDelete(path);
+            }
+            catch
+            {
+                TryDelete(path);
+                throw;
+            }
+            finally
+            {
+                TryDelete(different);
+            }
+        }
         try
         {
-            int sent = 0;
-            var counted = new Progress(n => { int more = n - sent; sent = n; Count(more); });
+            await CodeFramesAsync(path, end - start, i => start + i, Upto, ct).ConfigureAwait(false);
+            if (!Usable(path, end - start))
+                throw new ExportException(ExportError.WriteFailed, $"Piece {number + 1} of the video came out incomplete.");
+            return path;
+        }
+        catch
+        {
+            TryDelete(path);
+            throw;
+        }
+    }
+
+    /// <summary>Codes <paramref name="count"/> frames into a file: the i-th is frame <paramref name="which"/>(i) of the video.</summary>
+    private async Task CodeFramesAsync(string path, int count, Func<int, int> which, Action<int> coded, CancellationToken ct)
+    {
+        try
+        {
             // Each frame waits for room before it is drawn, in the order the encoder asks for them: the frame an encoder
             // needs next never waits behind its later frames, so two encoders can never hold each other up.
             Task queue = Task.CompletedTask;
@@ -235,7 +318,7 @@ internal sealed class VideoPieces
             {
                 var turn = Turn(queue);
                 queue = turn;
-                return Draw(turn, start + i);
+                return Draw(turn, which(i));
             }
             async Task Turn(Task before)
             {
@@ -251,11 +334,8 @@ internal sealed class VideoPieces
                 return await _drawers.RenderAsync(frame).ConfigureAwait(false);
             }
             using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await VideoWriter.EncodeMp4Async(fs, _drawers.Width, _drawers.Height, _fps, end - start, Frame, null,
-                    counted, ct, ahead: _drawers.Ahead, taken: () => { Interlocked.Decrement(ref _waiting); _room.Release(); }, coding: _coding).ConfigureAwait(false);
-            if (!Usable(path, end - start))
-                throw new ExportException(ExportError.WriteFailed, $"Piece {number + 1} of the video came out incomplete.");
-            return path;
+                await VideoWriter.EncodeMp4Async(fs, _drawers.Width, _drawers.Height, _fps, count, Frame, null,
+                    new Progress(coded), ct, ahead: _drawers.Ahead, taken: () => { Interlocked.Decrement(ref _waiting); _room.Release(); }, coding: _coding).ConfigureAwait(false);
         }
         catch
         {
