@@ -20,6 +20,8 @@ public static class TargetNamePolicy
 {
     public const string EditableNote = "the name of this text field was not recorded because it may contain typed text";
     public const string PasswordNote = "password field: only its label is recorded";
+    /// <summary>A field that is no password field, but is called like one.</summary>
+    public const string SecretNote = "the field's name says that it holds a secret, so what was typed was not recorded";
     public const string NoNameNote = "the element has no accessible name";
 
     /// <summary>A classic control's caption as shown: "&amp;Save" → "Save", "&amp;&amp;" → "&amp;", spaces tidied.</summary>

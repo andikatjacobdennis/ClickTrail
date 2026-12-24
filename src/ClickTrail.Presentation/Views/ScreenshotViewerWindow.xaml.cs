@@ -22,10 +22,19 @@ public partial class ScreenshotViewerWindow : Window
     public ScreenshotViewerWindow(ScreenshotViewerViewModel viewModel)
     {
         InitializeComponent();
+        Controls.TextSize.Fit(this);
         _vm = viewModel;
         DataContext = viewModel;
         viewModel.PendingChanged += (_, _) => DrawPending();
         RedactionCanvas.SizeChanged += (_, _) => DrawPending();
+        RedactionCanvas.Began += Begin;
+        RedactionCanvas.Moved += UpdateRubberBand;
+        RedactionCanvas.Ended += End;
+        RedactionCanvas.GivenUp += DropBand;
+        // A number and a text have one place; everything else goes from one to another.
+        void Follow() => RedactionCanvas.IsOnePlace = viewModel.Tool is EditTool.Number or EditTool.Text;
+        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ScreenshotViewerViewModel.Tool)) Follow(); };
+        Follow();
     }
 
     internal ScreenshotViewerViewModel ViewModel => _vm;
@@ -45,8 +54,15 @@ public partial class ScreenshotViewerWindow : Window
     private void Redaction_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (!_vm.IsEditing) return;
-        _dragStart = e.GetPosition(RedactionCanvas);
         RedactionCanvas.CaptureMouse();
+        Begin(e.GetPosition(RedactionCanvas));
+        e.Handled = true;
+    }
+
+    private void Begin(Point at)
+    {
+        DropBand();
+        _dragStart = at;
         _rubberBand = new Rectangle
         {
             Stroke = Brushes.Red,
@@ -56,8 +72,21 @@ public partial class ScreenshotViewerWindow : Window
             IsHitTestVisible = false,
         };
         RedactionCanvas.Children.Add(_rubberBand);
-        UpdateRubberBand(_dragStart.Value);
-        e.Handled = true;
+        UpdateRubberBand(at);
+    }
+
+    private void End(Point at)
+    {
+        if (_dragStart is not { } start) return;
+        DropBand();
+        AddMark(start, at);
+    }
+
+    private void DropBand()
+    {
+        _dragStart = null;
+        if (_rubberBand is not null) RedactionCanvas.Children.Remove(_rubberBand);
+        _rubberBand = null;
     }
 
     private void Redaction_MouseMove(object sender, MouseEventArgs e)
@@ -67,13 +96,9 @@ public partial class ScreenshotViewerWindow : Window
 
     private void Redaction_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragStart is not { } start) return;
+        if (_dragStart is null) return;
         RedactionCanvas.ReleaseMouseCapture();
-        var end = e.GetPosition(RedactionCanvas);
-        _dragStart = null;
-        if (_rubberBand is not null) RedactionCanvas.Children.Remove(_rubberBand);
-        _rubberBand = null;
-        AddMark(start, end);
+        End(e.GetPosition(RedactionCanvas));
         e.Handled = true;
     }
 
@@ -138,6 +163,7 @@ public partial class ScreenshotViewerWindow : Window
             }
         }
         var preview = new Image { Tag = "pending", Source = new DrawingImage(drawing), Width = w, Height = h, IsHitTestVisible = false, Stretch = Stretch.Fill };
+        System.Windows.Automation.AutomationProperties.SetName(preview, T("Your marks on the screenshot"));
         Canvas.SetLeft(preview, 0);
         Canvas.SetTop(preview, 0);
         RedactionCanvas.Children.Insert(0, preview);

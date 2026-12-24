@@ -12,7 +12,7 @@ namespace ClickTrail.Export.Ai;
 /// given) write narrated videos and whole playlists for ClickTrail to render. Recordings are only read. Private
 /// information is enforced away before anything reaches the assistant: texts are masked, and a screenshot is only handed
 /// out after its text was read on this computer and nothing private was found. Videos are only written where the
-/// assistant asks, as .mp4 or .wav, and never over an existing file unless it says so.
+/// assistant asks, as .mp4, .m4a or .wav, and never over an existing file unless it says so.
 /// </summary>
 public sealed class McpServer
 {
@@ -240,8 +240,10 @@ public sealed class McpServer
             {
                 ["name"] = "get_video_guide",
                 ["description"] = "How to write videos and playlists for ClickTrail: the workflow, the JSON format (clicktrail.video.v1 and " +
-                                  "clicktrail.playlist.v1), scene recipes, presenter personas, the voices on this computer and an example. Read it first.",
-                ["inputSchema"] = Schema(("persona", "string", "Optional persona id to mark as chosen.", false)),
+                                  "clicktrail.playlist.v1), scene recipes, presenter personas, the voices on this computer and an example. Read it first. " +
+                                  "It lists more pages, each read with \"topic\".",
+                ["inputSchema"] = Schema(("persona", "string", "Optional persona id to mark as chosen.", false),
+                    ("topic", "string", "One page instead of the main guide: " + string.Join(", ", GuideTopics.All.Select(t => t.Id)) + ".", false)),
             },
             new JsonObject
             {
@@ -281,7 +283,7 @@ public sealed class McpServer
             {
                 ["name"] = "render_video",
                 ["description"] = "Renders a video composition (clicktrail.video.v1) to an .mp4 (with chapters, subtitles, description times and the " +
-                                  "composition beside it) or its sound to a .wav. Returns the files, or the problems to fix. While an .mp4 " +
+                                  "composition beside it), or its sound to an .m4a (for listening, with chapters) or a .wav. Returns the files, or the problems to fix. While an .mp4 " +
                                   "renders, <name>.so-far.mp4 beside it can be watched. Rendering again after a small change, or after a " +
                                   "render was stopped, draws only what changed or was not finished. Beside an .mp4 it also writes thumbnails, a " +
                                   "description to paste and <name>.publish.txt (checks against video sites' limits, card and end-screen times, credits, " +
@@ -289,9 +291,10 @@ public sealed class McpServer
                                   "language's and the audio description's sound as .m4a (also inside the .mp4 as extra sound tracks); " +
                                   "the title, description, chapters and cover go inside the .mp4. A preset, a shape or a part to cut makes the " +
                                   "video for where it is going (a vertical short from a chapter, a square post, a 4K master).",
-                ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true), ("output", "string", "Full path of the .mp4 or .wav to write.", true),
+                ["inputSchema"] = Schema(("composition", "string", "The composition as JSON.", true), ("output", "string", "Full path of the .mp4, .m4a or .wav to write.", true),
                     ("overwrite", "boolean", "Replace an existing file.", false),
-                    ("preset", "string", "long, short, square, portrait or master: size, shape and coding for where the video goes.", false),
+                    ("preset", "string", "long, short, square, portrait or master: size, shape and coding for where the video goes. high-contrast (plain black or white behind everything, bigger captions), slower (the voice at 85 %) and email (a short side of 720 at most, 18 MB at most) can be added to one: \"square+high-contrast\".", false),
+                    ("megabytes", "number", "The most the file may take, in megabytes, such as 25: the picture is coded once more when it would be larger, as well as fits.", false),
                     ("shape", "string", "wide, square, portrait or vertical: the same video in another shape.", false),
                     ("chapter", "string", "Cut a vertical short from this chapter.", false),
                     ("first_scene", "integer", "Cut a vertical short from this scene (counted from 1)...", false),
@@ -330,6 +333,7 @@ public sealed class McpServer
                     ("build", "boolean", "Also build the C# code of code scenes with this computer's C# build tools (version 10 or newer), to find code that does not build (about 5 s a scene).", false),
                     ("page", "string", "Also write every check to this .html file, with a still and a time for each finding.", false)),
             },
+            VideoFilesTool(),
             new JsonObject
             {
                 ["name"] = "rough_cut",
@@ -356,6 +360,50 @@ public sealed class McpServer
                 tools.Remove(t);
         if (_ui is not null) foreach (var t in UiTools()) tools.Add(t);
         return tools;
+    }
+
+    /// <summary>One tool for the commands that work on composition files: the command, then its options as on the command line.</summary>
+    private static JsonObject VideoFilesTool()
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["command"] = new JsonObject { ["type"] = "string", ["description"] = "One of: " + VideoTools.AssistantCommandNames + "." },
+                ["arguments"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject { ["type"] = "string" },
+                    ["description"] = "What follows the command, one item each: full paths of files, and options such as \"--out\", \"C:/Videos/sheet.png\".",
+                },
+            },
+            ["required"] = new JsonArray("command"),
+        };
+        return new JsonObject
+        {
+            ["name"] = "video_files",
+            ["description"] = "Works on composition files (.json) themselves, and makes what goes with a video: titles, short clips, an article, slides, the player page, a course page, " +
+                              "a copy in another language (\"words\" writes a file whose empty translations you fill in yourself, \"translate\" puts them in). " +
+                              "Look at the contact sheet of a new composition before rendering it.\n" + VideoTools.AssistantHelp,
+            ["inputSchema"] = schema,
+        };
+    }
+
+    private async Task<JsonObject> VideoFilesAsync(JsonObject args, CancellationToken ct)
+    {
+        var command = Required(args, "command");
+        if (!VideoTools.HasForAssistants(command))
+            return ToolError(VideoTools.Has(command) ? $"\"{command}\" opens web pages, so it is left to the user: ClickTrail video {command} <file>." : $"Unknown command \"{command}\". Use one of: {VideoTools.AssistantCommandNames}.");
+        var words = (args["arguments"] as JsonArray ?? new JsonArray()).Select(a => a?.ToString() ?? "").ToArray();
+        // An assistant has no folder of its own to start from: every file and folder is named in full.
+        for (int i = 0; i < words.Length; i++)
+            if ((words[i].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || i > 0 && words[i - 1] is "--out" or "--in") && !Path.IsPathFullyQualified(words[i]))
+                return ToolError($"Give the full path of \"{words[i]}\".");
+        var (text, code) = await Task.Run(() => new VideoTools(() => Studio) { Allows = _policy.AllowsFormat, Privacy = () => new Core.Settings.PrivacyOptions { CustomTerms = _customTerms } }.Run(command, words, null, ct), ct).ConfigureAwait(false);
+        // What somebody said may hold what an assistant should not learn, like the words of a guide.
+        if (command.Equals("transcribe", StringComparison.OrdinalIgnoreCase)) text = StepsJson.Mask(text, _customTerms);
+        return code == 0 ? Text(text) : ToolError(text);
     }
 
     /// <summary>Tools that operate the computer: only when the user started the server with --allow-ui-control.</summary>
@@ -423,6 +471,8 @@ public sealed class McpServer
     {
         var name = p?["name"]?.GetValue<string>() ?? throw new ArgumentException("The tool name is missing.");
         var args = p["arguments"] as JsonObject ?? new JsonObject();
+        // An assistant makes its videos while someone works at the computer: their programs go first meanwhile.
+        using var last = name is "render_video" or "render_playlist" or "compile_video" or "video_files" or "check_video" ? new Core.Video.LowPriority() : null;
         try
         {
             return name switch
@@ -432,7 +482,7 @@ public sealed class McpServer
                 "search_steps" => Text(JsonSerializer.Serialize(Search(Required(args, "query"), Optional(args, "folder")), Indented)),
                 "get_step_screenshot" => await GetScreenshotAsync(Required(args, "path"), RequiredInt(args, "step"), ct).ConfigureAwait(false),
                 "read_screen_text" => await ReadScreenTextAsync(Required(args, "path"), RequiredInt(args, "step"), ct).ConfigureAwait(false),
-                "get_video_guide" => Text(VideoAuthoring.Guide(_personas(), _studio?.Voices ?? Array.Empty<string>(),
+                "get_video_guide" => Optional(args, "topic") is { } topic ? Text(GuideTopics.Read(topic)) : Text(VideoAuthoring.Guide(_personas(), _studio?.Voices ?? Array.Empty<string>(),
                     Core.Video.Personas.Find(Optional(args, "persona"), _personas()), _templates())),
                 "list_personas" => Text(JsonSerializer.Serialize(_personas().Select(p => new { p.Id, p.Name, p.Summary, p.Voice }), Indented)),
                 "list_voices" => Text(JsonSerializer.Serialize(_studio?.Voices ?? Array.Empty<string>(), Indented)),
@@ -456,7 +506,8 @@ public sealed class McpServer
                 "draft_video" => DraftVideo(Required(args, "path"), Optional(args, "persona"), Optional(args, "voice")),
                 "render_video" => await RenderVideoAsync(JsonArgument(args, "composition"), Required(args, "output"), Flag(args, "overwrite"), Delivery(args), ct).ConfigureAwait(false),
                 "compile_video" => await CompileVideoAsync(args, ct).ConfigureAwait(false),
-                "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromJson(JsonArgument(args, "composition")), Flag(args, "measure"), ct, Flag(args, "build"), Optional(args, "page"))),
+                "video_files" => await VideoFilesAsync(args, ct).ConfigureAwait(false),
+                "check_video" => Text(Studio.Check(Core.Video.VideoComposition.FromText(JsonArgument(args, "composition")), Flag(args, "measure"), ct, Flag(args, "build"), Optional(args, "page"))),
                 "rough_cut" => Text(Core.Video.RoughCut.FromScript(args["script"]?.GetValue<string>() ?? throw new ArgumentException("\"script\" is required."),
                     Optional(args, "title"), OptionalNumber(args, "words_per_minute") is { } wpm ? Math.Clamp(wpm, 80, 250) : Core.Video.Pacing.UsualWordsPerMinute).ToJson()),
                 "render_playlist" => await RenderPlaylistAsync(JsonArgument(args, "playlist"), Required(args, "folder"), Flag(args, "overwrite"), ct).ConfigureAwait(false),
@@ -635,7 +686,7 @@ public sealed class McpServer
 
     private async Task<JsonObject> RenderVideoAsync(string json, string output, bool overwrite, DeliveryChoice? delivery, CancellationToken ct)
     {
-        var composition = Core.Video.VideoComposition.FromJson(json);
+        var composition = Core.Video.VideoComposition.FromText(json);
         var problems = composition.Validate().ToList();
         if (problems.Count > 0) return ToolError("Fix these and render again:\n• " + string.Join("\n• ", problems));
         var notes = new List<string>();
@@ -690,7 +741,8 @@ public sealed class McpServer
             : null;
         double? teaser = OptionalNumber(args, "teaser");
         if (teaser is not null && cut is not null) throw new ArgumentException("Make either a short or a teaser, not both at once.");
-        return preset is null && shape is null && cut is null && teaser is null ? null : new DeliveryChoice(preset, shape, cut, teaser);
+        double? most = OptionalNumber(args, "megabytes");
+        return preset is null && shape is null && cut is null && teaser is null && most is null ? null : new DeliveryChoice(preset, shape, cut, teaser, most);
     }
 
     private static double? OptionalNumber(JsonObject args, string name) => args[name] switch
@@ -706,6 +758,7 @@ public sealed class McpServer
     private async Task<JsonObject> RenderPlaylistAsync(string json, string folder, bool overwrite, CancellationToken ct)
     {
         var playlist = Core.Video.VideoPlaylist.FromJson(json);
+        foreach (var video in playlist.Videos) Core.Video.SceneBlocks.Open(video, null);
         var problems = playlist.Validate().ToList();
         if (problems.Count > 0) return ToolError("Fix these and render again:\n• " + string.Join("\n• ", problems));
         if (!Path.IsPathFullyQualified(folder)) throw new ArgumentException("\"folder\" must be a full path.");
@@ -722,7 +775,7 @@ public sealed class McpServer
     {
         if (!Path.IsPathFullyQualified(output)) throw new ArgumentException("\"output\" must be a full path.");
         var ext = Path.GetExtension(output).ToLowerInvariant();
-        if (ext is not (".mp4" or ".wav")) throw new ArgumentException("\"output\" must end in .mp4 or .wav.");
+        if (ext is not (".mp4" or ".wav" or ".m4a")) throw new ArgumentException("\"output\" must end in .mp4, .m4a or .wav.");
         if (!_policy.AllowsFormat(ext.TrimStart('.'))) throw new ArgumentException("Your organisation does not allow saving this type of file.");
         if (Path.GetDirectoryName(output) is not { } dir || !Directory.Exists(dir)) throw new ArgumentException("The folder for \"output\" does not exist.");
         return output;
@@ -824,7 +877,7 @@ public sealed class McpServer
 
     private List<SearchHit> Search(string query, string? folder)
     {
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = WordSearch.Words(query);
         var hits = new List<SearchHit>();
         foreach (var path in Projects(folder))
         {
@@ -833,8 +886,7 @@ public sealed class McpServer
                 using var doc = ProjectFile.Open(path);
                 foreach (var s in doc.Session.Steps)
                 {
-                    var text = string.Join(" ", StepText.Heading(s), s.Description, s.Comment, s.WindowTitle, s.TargetName, s.ApplicationName);
-                    if (words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+                    if (WordSearch.Has(words, StepText.Heading(s), s.Description, s.Comment, s.WindowTitle, s.TargetName, s.ApplicationName, s.Kept?.Text))
                         hits.Add(new SearchHit(path, StepsJson.Mask(doc.Session.DisplayTitle, _customTerms), s.Number, StepsJson.Mask(StepText.Heading(s), _customTerms)));
                     if (hits.Count >= 200) return hits;
                 }
@@ -858,7 +910,7 @@ public sealed class McpServer
         {
             if (!_allowUncheckedScreenshots)
                 return ToolError("The screenshot was not sent: its text cannot be checked for private information on this computer. " +
-                                 "Open the recording in ClickTrail, check it (Privacy → Check for private information), and start the " +
+                                 "Open the recording in ClickTrail, check it (Tools → Check for private information), and start the " +
                                  "server with --allow-unchecked-screenshots if you still want screenshots to be sent.");
         }
         else
@@ -871,7 +923,7 @@ public sealed class McpServer
                 var kinds = PrivacyScanner.FindInLines(lines, _customTerms).Select(f => SensitiveText.Describe(f.Kind)).Distinct().ToList();
                 if (kinds.Count > 0)
                     return ToolError($"The screenshot of step {step} was not sent because it shows private information ({string.Join(", ", kinds)}). " +
-                                     "Hide it in ClickTrail first (Privacy → Check for private information), save the project, and ask again.");
+                                     "Hide it in ClickTrail first (Tools → Check for private information), save the project, and ask again.");
             }
             finally
             {

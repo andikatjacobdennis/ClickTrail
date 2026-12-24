@@ -8,6 +8,7 @@
   "properties": {
     "schema": { "const": "clicktrail.steps.v1" },
     "title": { "type": "string" },
+    "language": { "type": "string", "description": "The language of the guide's sentences, for example \"de\". Left out when it is English." },
     "author": { "type": "string" },
     "introduction": { "type": "string" },
     "startedAt": { "type": "string", "format": "date-time" },
@@ -36,10 +37,20 @@
       "required": ["number", "kind", "heading", "description", "elapsedSeconds"],
       "properties": {
         "number": { "type": "integer", "minimum": 1 },
-        "kind": { "enum": ["click", "rightClick", "middleClick", "doubleClick", "drag", "scroll", "keys", "comment", "note", "other"] },
+        "kind": { "enum": ["click", "rightClick", "middleClick", "doubleClick", "drag", "scroll", "keys", "type", "comment", "note", "other"] },
         "heading": { "type": "string", "description": "Short imperative title, for example \"Click “Save”\"." },
         "description": { "type": "string", "description": "Full sentence, for example \"User left-clicked “Save” in Example Editor\"." },
         "note": { "type": "string", "description": "The user's comment on this step." },
+        "text": {
+          "type": "object",
+          "description": "What was typed into a field, or what a code editor or terminal showed. Only there when that was turned on for the recording; what is typed into password fields never is.",
+          "required": ["kind", "content"],
+          "properties": {
+            "kind": { "enum": ["typed", "code", "terminal"] },
+            "language": { "type": "string", "description": "The programming language, when it is known, for example \"csharp\"." },
+            "content": { "type": "string" }
+          }
+        },
         "elapsedSeconds": { "type": "number", "minimum": 0 },
         "time": { "type": "string", "format": "date-time" },
         "application": { "type": "string" },
@@ -47,17 +58,20 @@
         "window": { "type": "string" },
         "programVersion": { "type": "string" },
         "pageAddress": { "type": "string", "description": "The web page's address (opt-in; query strings removed unless chosen otherwise)." },
+        "transaction": { "type": "string", "description": "The transaction of a business program that ran in the window, with its program and screen, for example \"ZOR1 (ZORDERS 0100)\" (opt-in)." },
         "element": {
           "type": "object",
           "properties": {
             "name": { "type": "string", "description": "Accessible name of the clicked element." },
             "type": { "type": "string", "description": "Localized control type, for example \"button\"." },
+            "id": { "type": "string", "description": "The element's id and kind inside its program, only for programs whose names are being collected." },
             "bounds": { "$ref": "#/$defs/rect" },
             "path": { "type": "string", "description": "Menu or tree path (\"File › Save As\"), or the list or tab the element is in." },
             "state": { "type": "string", "description": "A check box's state when it was clicked (\"checked\", \"not checked\")." }
           }
         },
-        "keys": { "type": "string", "description": "Keyboard shortcut, for example \"Ctrl+S\". Typed text is never recorded." },
+        "keys": { "type": "string", "description": "Keyboard shortcut, for example \"Ctrl+S\", or \"Ctrl+K, Ctrl+C\" for keys pressed one after the other. Letters that are typed are not keys here." },
+        "command": { "type": "string", "description": "What the keys do in that program, when it is known, in words that follow \"to\", for example \"save\"." },
         "repeat": { "type": "integer", "minimum": 2 },
         "pointer": { "$ref": "#/$defs/point" },
         "dragTo": { "$ref": "#/$defs/point" },

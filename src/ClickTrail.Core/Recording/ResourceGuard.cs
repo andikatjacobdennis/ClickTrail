@@ -1,3 +1,5 @@
+using static ClickTrail.Core.Text.AppWords;
+
 namespace ClickTrail.Core.Recording;
 
 /// <summary>A cheap snapshot of the machine's spare capacity.</summary>
@@ -70,8 +72,8 @@ public static class ResourcePolicy
     /// <summary>A short notice for the title bar while recording, or null when everything is normal.</summary>
     public static string? Notice(ResourceLevel level) => level switch
     {
-        ResourceLevel.LowDisk => "screenshots paused: disk almost full",
-        ResourceLevel.LowMemory => "screenshots paused: low memory",
+        ResourceLevel.LowDisk => T("screenshots paused: disk almost full"),
+        ResourceLevel.LowMemory => T("screenshots paused: low memory"),
         _ => null,
     };
 }

@@ -14,6 +14,8 @@ public sealed record GroupingOptions
     public int DragHeight { get; init; } = 4;
     /// <summary>Identical consecutive key chords within this window are grouped into one step.</summary>
     public int KeyGroupWindowMs { get; init; } = 1000;
+    /// <summary>How long the next key of a shortcut of several keys, one after the other, is waited for.</summary>
+    public int SequenceWindowMs { get; init; } = 3000;
     /// <summary>Consecutive wheel notches in the same direction within this window are grouped.</summary>
     public int WheelGroupWindowMs { get; init; } = 1000;
 

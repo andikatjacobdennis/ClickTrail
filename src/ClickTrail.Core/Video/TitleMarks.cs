@@ -59,8 +59,8 @@ public static class TitleMarks
         return (text.ToString(), spans.OrderBy(s => s.Start).ToList());
     }
 
-    /// <summary>The title as it reads, without marks.</summary>
-    public static string Plain(string? title) => Parse(title).Text;
+    /// <summary>The title as it reads in a file: without marks, its formulae written with signs.</summary>
+    public static string Plain(string? title) => Parse(MathInText.Shown(title)).Text;
 
     /// <summary>Whether a mark opened at <paramref name="at"/> is closed later in the title.</summary>
     private static bool Closes(string title, int at, bool pair)

@@ -7,7 +7,7 @@ namespace ClickTrail.Core.Video;
 /// A series of composed videos (a course or a channel playlist), schema <see cref="SchemaId"/>. Settings shared by
 /// every video (canvas, voice, brand, music) are given once under "defaults"; a video's own settings win.
 /// </summary>
-public sealed class VideoPlaylist
+public sealed partial class VideoPlaylist
 {
     public const string SchemaId = "clicktrail.playlist.v1";
 
@@ -17,15 +17,20 @@ public sealed class VideoPlaylist
     public List<string>? Tags { get; set; }
     public List<VideoComposition> Videos { get; set; } = new();
 
-    private static readonly string[] Shared = { "canvas", "voice", "brand", "music" };
+    private static readonly string[] Shared = { "canvas", "voice", "brand", "music", "encoding" };
+
+    /// <summary>Reads a playlist from its file; pictures and recordings it names are found next to it.</summary>
+    public static VideoPlaylist FromFile(string path)
+    {
+        var playlist = FromJson(File.ReadAllText(path));
+        foreach (var video in playlist.Videos) video.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        return playlist;
+    }
 
     /// <summary>Reads a playlist, applying its defaults to each video.</summary>
     public static VideoPlaylist FromJson(string json)
     {
-        JsonNode? root;
-        try { root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
-        catch (JsonException ex) { throw new InvalidDataException("The playlist is not valid JSON: " + ex.Message, ex); }
-        if (root is not JsonObject obj) throw new InvalidDataException("The playlist must be a JSON object.");
+        if (JsonFault.Nodes(json, "The playlist") is not JsonObject obj) throw new InvalidDataException("The playlist must be a JSON object.");
         var playlist = new VideoPlaylist
         {
             Schema = TextOf(obj["schema"], "schema") ?? "",
@@ -50,8 +55,13 @@ public sealed class VideoPlaylist
                 if (defaults["template"] is JsonValue template && !merged.ContainsKey("template")) merged["template"] = template.DeepClone();
             }
             var next = index + 1 < list.Count ? TextOf((list[index + 1] as JsonObject)?["title"], "title") : null;
-            playlist.Videos.Add(VideoComposition.FromJson(merged.ToJsonString(), new TemplateContext(playlist.Title, index + 1, next)));
+            try { playlist.Videos.Add(VideoComposition.FromJson(merged.ToJsonString(), new TemplateContext(playlist.Title, index + 1, next))); }
+            catch (InvalidDataException ex) when (ex.InnerException is JsonException wrong)
+            {
+                throw JsonFault.Of($"Video {(index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} of the playlist", wrong, json, typeof(VideoComposition), $"videos[{index.ToString(System.Globalization.CultureInfo.InvariantCulture)}]");
+            }
         }
+        Courses.Prepare(playlist, obj["course"], json);
         return playlist;
     }
 
@@ -69,6 +79,7 @@ public sealed class VideoPlaylist
     {
         if (Schema != SchemaId) yield return $"\"schema\" must be \"{SchemaId}\".";
         if (Videos.Count == 0) yield return "Add at least one video.";
+        foreach (var problem in Courses.Problems(this)) yield return problem;
         for (int i = 0; i < Videos.Count; i++)
         {
             var name = Videos[i].Title is { Length: > 0 } t ? $"Video {i + 1} ({t})" : $"Video {i + 1}";

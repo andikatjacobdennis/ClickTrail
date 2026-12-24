@@ -140,10 +140,79 @@ public sealed class RenderPiecesTests : IDisposable
     [Fact]
     public void A_short_last_stretch_joins_the_piece_before_it()
     {
-        Assert.Equal(new[] { (0, 90), (90, 180), (180, 270) }, VideoPieces.Ranges(270, 15));
-        Assert.Equal(new[] { (0, 90), (90, 200) }, VideoPieces.Ranges(200, 15));
+        // Pieces of 12 seconds; a rest of up to four seconds makes the last one longer.
+        Assert.Equal(new[] { (0, 180), (180, 360), (360, 540) }, VideoPieces.Ranges(540, 15));
+        Assert.Equal(new[] { (0, 180), (180, 400) }, VideoPieces.Ranges(400, 15));
         Assert.Equal(new[] { (0, 50) }, VideoPieces.Ranges(50, 15));
-        Assert.Equal(new[] { (0, 180), (180, 400) }, VideoPieces.Ranges(400, 30));
+        Assert.Equal(new[] { (0, 360), (360, 800) }, VideoPieces.Ranges(800, 30));
+    }
+
+    [Fact]
+    public void A_scene_has_pieces_of_its_own_and_a_short_one_joins_the_next()
+    {
+        // 15 frames a second: a piece is 180 frames, and 15 are enough for one of its own.
+        Assert.Equal(new[] { (0, 45), (45, 225), (225, 300) }, VideoPieces.Ranges(300, 15, new[] { 45 }));
+        Assert.Equal(new[] { (0, 45), (45, 100), (100, 280), (280, 480) }, VideoPieces.Ranges(480, 15, new[] { 45, 52, 100 })); // 7 frames of a change: part of the next
+        Assert.Equal(new[] { (0, 180), (180, 400) }, VideoPieces.Ranges(400, 15, new[] { 395 }));                                // too little is left at the end
+        Assert.Equal(new[] { (0, 60) }, VideoPieces.Ranges(60, 15, new[] { 5, 9 }));
+        foreach (var cuts in new[] { new[] { 1 }, new[] { 20, 21, 22, 90, 400 }, new[] { 100, 200, 300, 400, 500, 600 } })
+        {
+            var ranges = VideoPieces.Ranges(700, 15, cuts);
+            Assert.Equal(0, ranges[0].Start);
+            Assert.Equal(700, ranges[^1].End);
+            Assert.All(ranges.Zip(ranges.Skip(1)), p => Assert.Equal(p.First.End, p.Second.Start)); // every frame once
+            Assert.All(ranges, r => Assert.InRange(r.End - r.Start, 15, 254));
+        }
+    }
+
+    [Fact]
+    public void A_scene_begins_with_a_frame_of_its_own_and_is_the_same_wherever_it_stands()
+    {
+        static CompositionTimeline Of(params double[] seconds)
+        {
+            var c = new VideoComposition { Canvas = new CanvasLayer { Resolution = "VGA", Fps = 30 } };
+            foreach (var s in seconds) c.Scenes.Add(new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = s });
+            return new CompositionTimeline(c);
+        }
+        var t = Of(3.21, 4.017, 2, 5.5);
+        Assert.All(t.Starts.Concat(t.Lengths).Append(t.Duration), x => Assert.Equal(Math.Round(x * 30), x * 30, 9));
+        Assert.Equal(97 / 30.0, t.Lengths[0]);  // never shorter than it was: up to the next frame
+        Assert.Equal(121 / 30.0, t.Lengths[1]);
+        Assert.Equal(t.FrameCount, t.Duration * 30, 9);
+        // Every frame is in exactly one scene, and the same moment of a scene is the same number in every video.
+        foreach (var other in new[] { Of(1.234, 4.017, 7), Of(301.77, 4.017), Of(0.5, 0.7, 4.017) })
+        {
+            int scene = other.Composition.Scenes.FindIndex(s => s.Seconds == 4.017);
+            Assert.Equal(t.Lengths[1], other.Lengths[scene]);
+            int first = (int)Math.Round(t.Starts[1] * 30), firstThere = (int)Math.Round(other.Starts[scene] * 30);
+            for (int f = 0; f < 121; f++)
+            {
+                var (here, local) = t.At((first + f) / 30.0);
+                var (there, same) = other.At((firstThere + f) / 30.0);
+                Assert.Equal((1, scene), (here, there));
+                Assert.Equal(local, same); // to the last digit
+            }
+            Assert.Equal(0, t.At((first - 1) / 30.0).Scene);
+            Assert.Equal(scene - 1, other.At((firstThere - 1) / 30.0).Scene);
+        }
+    }
+
+    [Fact]
+    public void The_progress_is_measured_between_the_opening_and_the_closing()
+    {
+        static CompositionTimeline Of(params (string? Role, double Seconds)[] scenes)
+        {
+            var c = new VideoComposition { Canvas = new CanvasLayer { Resolution = "VGA", Fps = 15 } };
+            foreach (var (role, seconds) in scenes) c.Scenes.Add(new Scene { Kind = SceneKind.Card, Role = role, Title = "A card", Seconds = seconds });
+            return new CompositionTimeline(c);
+        }
+        var t = Of(("intro", 3), (null, 10), (null, 10), ("outro", 5));
+        Assert.Equal((3, 23), t.Told);
+        Assert.Equal(new[] { 0, 0, 0.5, 1, 1 }, new[] { 1.0, 3, 13, 23, 27 }.Select(t.Progress));
+        Assert.Equal((0, 20), Of((null, 10), (null, 10)).Told);
+        Assert.Equal((0, 8), Of(("intro", 3), ("outro", 5)).Told); // nothing between them: measured whole
+        // Cut where the opening ends, and where each later scene has come in full.
+        Assert.Equal(new[] { 45, 53, 203, 353 }, t.PieceCuts());
     }
 
     // ------------------------------------------------------------------ fingerprints
@@ -227,7 +296,8 @@ public sealed class RenderPiecesTests : IDisposable
         var whole = Render(Cards("VGA", 15, "One", "Two", "Three, changed"), "whole", null);
         _output.WriteLine($"first {first.Seconds:0.0} s, again unchanged {same.Seconds:0.0} s, with the last card changed {changed.Seconds:0.0} s " +
                           $"({changed.Made.ReusedSeconds:0} s used again), made whole {whole.Seconds:0.0} s");
-        Assert.Equal(12, changed.Made.ReusedSeconds, 1);
+        // The first card's piece is used again. The last card is drawn, and so is the piece before it: it ends with the change into the last.
+        Assert.Equal(6, changed.Made.ReusedSeconds, 1);
         Assert.Null(Mp4Pieces.SyncProblem(changed.File, changed.Made.Timeline.FrameCount, 15, changed.Made.SoundSeconds));
         // The video made from kept pieces matches one made whole, frame for frame (the coder may differ by a level or two).
         foreach (var t in new[] { 3.0, 9.0, 15.5 })
@@ -237,6 +307,72 @@ public sealed class RenderPiecesTests : IDisposable
             Assert.True(Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= 12, $"at {t} s: {a} and {b}");
         }
         Assert.Equal(new FileInfo(whole.File).Length, new FileInfo(changed.File).Length, (double)new FileInfo(whole.File).Length * 0.05);
+    }
+
+    /// <summary>One video of a playlist: the opening and the closing they all share, and scenes of its own.</summary>
+    private static VideoComposition Lesson(LookLayer? look, params (string Title, double Seconds)[] scenes)
+    {
+        var c = new VideoComposition { Canvas = new CanvasLayer { Resolution = "VGA", Fps = 15 }, Look = look };
+        c.Scenes.Add(new Scene { Kind = SceneKind.Card, Role = "intro", Title = "A course in five parts", Subtitle = "For beginners", Seconds = 3 });
+        foreach (var (title, seconds) in scenes) c.Scenes.Add(new Scene { Kind = SceneKind.Card, Title = title, Subtitle = "A short card", Seconds = seconds });
+        c.Scenes.Add(new Scene { Kind = SceneKind.Card, Role = "outro", Title = "Thank you for watching", Seconds = 4 });
+        return c;
+    }
+
+    [Fact]
+    public async Task The_opening_and_the_closing_of_a_playlist_are_drawn_once()
+    {
+        // Grain moves with every frame, and the progress bar is on: neither may keep the videos apart.
+        var look = new LookLayer { Grain = 0.2 };
+        Assert.True(Lesson(look).Canvas.ProgressBar);
+        var first = Render(Lesson(look, ("Arrays", 5), ("Reading one", 4.3)), "part-1", Cache);
+        Assert.Equal(0, first.Made.ReusedSeconds);
+        var second = Lesson(look, ("Lists", 7.77), ("Adding one", 3), ("Taking one out", 6));
+        var shared = Render(second, "part-2", Cache);
+        var whole = Render(second, "part-2-whole", null);
+        // The opening whole, and the closing once it has come in full (its change from the scene before is the video's own).
+        _output.WriteLine($"the second video: {shared.Made.ReusedSeconds:0.00} s used again; {shared.Seconds:0.0} s, made whole {whole.Seconds:0.0} s");
+        Assert.Equal(3 + 4 - 8 / 15.0, shared.Made.ReusedSeconds, 2);
+        Assert.Null(Mp4Pieces.SyncProblem(shared.File, shared.Made.Timeline.FrameCount, 15, shared.Made.SoundSeconds));
+        double end = shared.Made.Timeline.Duration;
+        foreach (var t in new[] { 1.5, 2.9, 3.1, 8.0, end - 3.4, end - 2, end - 0.2 })
+        {
+            var a = await ColourAt(shared.File, t);
+            var b = await ColourAt(whole.File, t);
+            Assert.True(Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= 12, $"at {t} s: {a} and {b}");
+        }
+    }
+
+    [Fact]
+    public void Scenes_after_one_that_became_longer_are_used_again()
+    {
+        VideoComposition Of(double third)
+        {
+            var c = Lesson(null, ("One", 5), ("Two", third), ("Three", 7), ("Four", 5));
+            c.Canvas.ProgressBar = false; // the bar shows how far the whole video is, so with it every later frame changes
+            return c;
+        }
+        Render(Of(4), "short", Cache);
+        var longer = Render(Of(6.4), "long", Cache);
+        _output.WriteLine($"{longer.Made.ReusedSeconds:0.00} of {longer.Made.Timeline.Duration:0.00} s used again");
+        // Only the scene that changed is drawn again, with the change into the next one.
+        Assert.True(longer.Made.Timeline.Duration - longer.Made.ReusedSeconds <= 6.4 + 0.6, $"{longer.Made.ReusedSeconds}");
+        Assert.Null(Mp4Pieces.SyncProblem(longer.File, longer.Made.Timeline.FrameCount, 15, longer.Made.SoundSeconds));
+    }
+
+    [Fact]
+    public async Task A_still_picture_repeats_though_the_progress_bar_is_on()
+    {
+        // Ten minutes at 30 frames a second over 640 pixels: the bar moves a pixel every 28 frames.
+        var c = new VideoComposition { Canvas = new CanvasLayer { Resolution = "VGA", Fps = 30 } };
+        for (int i = 0; i < 20; i++) c.Scenes.Add(new Scene { Kind = SceneKind.Card, Title = "Card " + i, Seconds = 30 });
+        var timeline = new CompositionTimeline(c);
+        using var r = new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+        var ids = new List<string>();
+        for (int f = 300; f < 600; f++) ids.Add(Convert.ToHexString((await r.DescribeAsync(f))!));
+        int different = ids.Zip(ids.Skip(1)).Count(p => p.First != p.Second);
+        _output.WriteLine($"{different} of 299 frames differ from the one before");
+        Assert.InRange(different, 9, 12);
     }
 
     [Fact]
@@ -308,11 +444,12 @@ public sealed class RenderPiecesTests : IDisposable
         // A piece cut short (a full disk, say) is drawn again.
         File.WriteAllBytes(record[1], File.ReadAllBytes(record[1])[..1000]);
         var mended = Render(c, "mended", Cache);
-        Assert.Equal(12, mended.Made.ReusedSeconds, 1);
+        var pieces = VideoPieces.Ranges(270, 15, mended.Made.Timeline.PieceCuts());
+        Assert.Equal((270 - (pieces[1].End - pieces[1].Start)) / 15.0, mended.Made.ReusedSeconds, 3);
         Assert.Null(Mp4Pieces.SyncProblem(mended.File, mended.Made.Timeline.FrameCount, 15, mended.Made.SoundSeconds));
 
         // A piece coded differently (as after a system update to the encoder): the video is made again whole.
-        await Piece(record[2], 320, 240, 15, 90, 200, 0, 0);
+        await Piece(record[2], 320, 240, 15, pieces[2].End - pieces[2].Start, 200, 0, 0);
         var again = Render(c, "again", Cache);
         Assert.Equal(0, again.Made.ReusedSeconds);
         var video = Mp4Pieces.Read(again.File).Single(t => t.Handler == "vide");
@@ -380,7 +517,7 @@ public sealed class RenderPiecesTests : IDisposable
         using var drawers = new FrameWorkers(3, () => new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>()));
         var pieces = new VideoPieces(drawers, 15, timeline.FrameCount, Cache, null, null);
         using var video = new MemoryStream();
-        await pieces.WriteAsync(video, null, 1, null, CancellationToken.None);
+        await pieces.WriteAsync(video, null, null, CancellationToken.None);
         _output.WriteLine($"at most {pieces.MostWaiting} frames waiting; one encoder alone asks for {drawers.Ahead}");
         Assert.InRange(pieces.MostWaiting, 1, drawers.Ahead + 1);
         Assert.True(video.Length > 10_000);

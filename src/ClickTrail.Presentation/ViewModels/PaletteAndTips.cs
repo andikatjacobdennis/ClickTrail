@@ -1,21 +1,20 @@
+using ClickTrail.Presentation.Services;
 using System.Windows.Input;
 using ClickTrail.Core.Model;
+using ClickTrail.Core.Text;
 
 namespace ClickTrail.Presentation.ViewModels;
 
-/// <summary>One command in the Ctrl+K palette.</summary>
+/// <summary>One command in the palette.</summary>
 public sealed record PaletteEntry(string Group, string Title, string Keys, ICommand Command, object? Parameter = null)
 {
     public bool CanRun => Command.CanExecute(Parameter);
-    public string Text => Group + ": " + Title;
+    public string Text => T($"{Group}: {Title}");
+    /// <summary>What a screen reader says.</summary>
+    public override string ToString() => Keys.Length > 0 ? Text + ", " + Keys : Text;
 
     /// <summary>True when every word of the query appears in the title, the group or the keys.</summary>
-    public bool Matches(string query)
-    {
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var haystack = Group + " " + Title + " " + Keys;
-        return words.All(w => haystack.Contains(w, StringComparison.CurrentCultureIgnoreCase));
-    }
+    public bool Matches(string query) => WordSearch.Has(WordSearch.Words(query), Title, Group, Keys);
 }
 
 /// <summary>A short tip shown above the review, chosen from what the recording looks like.</summary>
@@ -24,20 +23,23 @@ public sealed record ReviewTip(string Id, string Text);
 /// <summary>Picks the most useful tip for a recording; the user can dismiss each tip for good.</summary>
 public static class ReviewTips
 {
-    public static ReviewTip? Choose(RecordingSession session, bool privacyChecked, bool checkBeforeSaving, IReadOnlyCollection<string> dismissed)
+    /// <summary>Tells what was hidden without asking when a guide was saved. It is news, not advice: it is told each time.</summary>
+    public const string Hidden = "hidden";
+
+    public static ReviewTip? Choose(RecordingSession session, bool privacyChecked, bool checkBeforeSaving, IReadOnlyCollection<string> dismissed, string paletteKeys = "Ctrl+K")
     {
         IEnumerable<ReviewTip> Candidates()
         {
             if (session.Steps.Count == 0)
-                yield return new ReviewTip("empty", "Nothing was recorded. Select New Recording, then click and type in other programs; each action becomes a step.");
+                yield return new ReviewTip("empty", T("Nothing was recorded. Select New Recording, then click and type in other programs; each action becomes a step."));
             if (!privacyChecked && !checkBeforeSaving)
-                yield return new ReviewTip("privacy", "Privacy → Check for private information looks for e-mail addresses, numbers and keys in the texts and screenshots before you share.");
+                yield return new ReviewTip("privacy", T("Tools → Check for private information looks for e-mail addresses, numbers and keys in the texts and screenshots before you share."));
             if (session.Steps.Count > 25)
-                yield return new ReviewTip("long", "Long guide? Untick steps you do not need, or merge steps that belong together with More... next to a step.");
+                yield return new ReviewTip("long", T("Long guide? Untick steps you do not need, or merge steps that belong together with More... next to a step."));
             if (session.Steps.Any(s => s.HasScreenshot) && !session.Steps.Any(s => s.RedactedAreas > 0))
-                yield return new ReviewTip("annotate", "Edit image... next to a step adds arrows, numbers, text and a close-up of the click.");
-            yield return new ReviewTip("ai", "Copy for AI turns this guide into an SOP, test cases or a bug report with an AI assistant.");
-            yield return new ReviewTip("palette", "Press Ctrl+K to find any command by name.");
+                yield return new ReviewTip("annotate", T("Edit image... next to a step adds arrows, numbers, text and a close-up of the click."));
+            yield return new ReviewTip("ai", T("Copy for AI turns this guide into an SOP, test cases or a bug report with an AI assistant."));
+            yield return new ReviewTip("palette", paletteKeys.Length > 0 ? T($"Press {paletteKeys} to find any command by name.") : T("Help → Find a command finds any command by name."));
         }
         return Candidates().FirstOrDefault(t => !dismissed.Contains(t.Id));
     }
@@ -46,15 +48,15 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public const string Version = "2.0.2";
+    public static string Version => "2.0.2";
 
-    public static IReadOnlyList<string> Items { get; } = new[]
+    public static IReadOnlyList<string> Items => new[]
     {
-        "Videos are made faster, most of all lessons with code and text: only what changes on the screen is drawn again.",
-        "Playlists are made faster: the narration of the next video is spoken while the one before it is drawn.",
-        "While a video is saved, the title bar shows the frames done, how many there are, and about how long is left.",
-        "Narration is kept after an update of ClickTrail, so the same words are not spoken again.",
-        "Video files of lessons are a little smaller.",
+        T("Videos are made faster, most of all lessons with code and text: only what changes on the screen is drawn again."),
+        T("Playlists are made faster: the narration of the next video is spoken while the one before it is drawn."),
+        T("While a video is saved, the title bar shows the frames done, how many there are, and about how long is left."),
+        T("Narration is kept after an update of ClickTrail, so the same words are not spoken again."),
+        T("Video files of lessons are a little smaller."),
     };
 }
 
@@ -63,21 +65,35 @@ public static class Tour
 {
     public sealed record Page(string Title, string Text);
 
-    public static IReadOnlyList<Page> Pages { get; } = new[]
+    public static IReadOnlyList<Page> Pages => With(new KeyMap(KeyMap.Main, MainActions.All));
+
+    /// <summary>The pages with the keys as the user has them.</summary>
+    public static IReadOnlyList<Page> With(KeyMap keys)
     {
-        new Page("Welcome to ClickTrail",
-            "ClickTrail turns what you do on screen into a step-by-step guide with screenshots. Everything stays on this computer."),
-        new Page("Record",
-            "Select Start Record (Alt+A) and do the task in any program. Each click and keyboard shortcut becomes a step. " +
-            "Add Comment highlights an area and adds a note. From another program use Ctrl+Alt+F9 to F12, or make the recorder a small pill."),
-        new Page("Review and edit",
-            "After Stop Record you see every step. Edit the text, add notes, move, merge or split steps, and draw arrows, numbers and " +
-            "close-ups on screenshots. Undo (Ctrl+Z) works for every text and order change."),
-        new Page("Hide private information",
-            "Tools → Check for private information finds e-mail addresses, phone and card numbers, keys and your own words, in the texts " +
-            "and in the screenshots, and hides what you tick. It also runs before you save, unless you turn that off in Settings."),
-        new Page("Save and share",
-            "Save as a PDF or DOCX document, a web page, Markdown, text, a video or a project to edit later. Copy puts the guide on the clipboard, and " +
-            "Copy for AI prepares it for an AI assistant. Press Ctrl+K any time to find a command, and F1 for the user guide."),
-    };
+        string start = keys["start"], palette = keys["palette"], help = keys["help"];
+        string find = (palette.Length > 0, help.Length > 0) switch
+        {
+            (true, true) => T($" Press {palette} any time to find a command, and {help} for the user guide."),
+            (true, false) => T($" Press {palette} any time to find a command."),
+            (false, true) => T($" Press {help} for the user guide."),
+            _ => "",
+        };
+        return new[]
+        {
+            new Page(T("Welcome to ClickTrail"),
+                T("ClickTrail turns what you do on screen into a step-by-step guide with screenshots. Everything stays on this computer.")),
+            new Page(T("Record"),
+                T($"Select Start Record{(start.Length > 0 ? " (" + start + ")" : "")} and do the task in any program. Each click and keyboard shortcut becomes a step. ") +
+                T("Add Comment highlights an area and adds a note. The keys that work from any program are on the Keyboard shortcuts page, and Pill makes the recorder small.")),
+            new Page(T("Review and edit"),
+                T("After Stop Record you see every step. Edit the text, add notes, move, merge or split steps, and draw arrows, numbers and " +
+                "close-ups on screenshots. Undo (Ctrl+Z) works for every text and order change.")),
+            new Page(T("Hide private information"),
+                T("Tools → Check for private information finds e-mail addresses, phone and card numbers, keys and your own words, in the texts " +
+                "and in the screenshots, and hides what you tick. It also runs before you save, unless you turn that off in Settings.")),
+            new Page(T("Save and share"),
+                T("Save as a PDF or DOCX document, a web page, Markdown, text, a video or a project to edit later. Copy puts the guide on the clipboard, and " +
+                "Copy for AI prepares it for an AI assistant.") + find),
+        };
+    }
 }

@@ -27,7 +27,7 @@ public sealed class CompileList
                 AllowTrailingCommas = true,
             });
         }
-        catch (JsonException ex) { throw new InvalidDataException("The compilation is not valid JSON: " + ex.Message, ex); }
+        catch (JsonException ex) { throw JsonFault.Of("The compilation", ex, json); }
         catch (InvalidOperationException ex) { throw new InvalidDataException("The compilation has a value of the wrong kind: " + ex.Message, ex); }
         if (list is null) throw new InvalidDataException("The compilation is empty.");
         list.Sources ??= new();
@@ -68,6 +68,7 @@ public static class Compiler
         var credits = new List<string>();
         string? recording = null;
         bool stepsSeen = false;
+        var screens = new List<ScreenRecording>();
         for (int n = 0; n < list.Sources.Count; n++)
         {
             var src = list.Sources[n];
@@ -112,6 +113,7 @@ public static class Compiler
                 if (s.Chapter is { Length: > 0 } chapter) s.Chapter = prefix + chapter;
                 part.Add(s);
             }
+            Footages.Carry(c, screens, part, prefix);
             // A part is cut from its video: a voice running on past its last scene or starting before its first would
             // run into another video's scenes.
             part[0].VoiceEarly = null;
@@ -137,6 +139,7 @@ public static class Compiler
         joined.Title = list.Title is { Length: > 0 } name ? name : first!.Title;
         joined.Scenes = scenes;
         joined.Recording = recording;
+        joined.ScreenRecordings = screens.Count > 0 ? screens : null;
         // Recordings were named scene by scene above; scene numbers in the joined video are not theirs.
         joined.Voice.Recordings = null;
         joined.ColdOpen = null;
@@ -150,7 +153,7 @@ public static class Compiler
     }
 
     /// <summary>The scenes taken from a video (indexes), in order.</summary>
-    private static List<int> Pick(VideoComposition c, CompileSource src, string which)
+    internal static List<int> Pick(VideoComposition c, CompileSource src, string which)
     {
         if (src.Chapters is { Count: > 0 } && src.Scenes is { Length: > 0 }) throw new InvalidDataException($"{which}: give \"chapters\" or \"scenes\", not both.");
         if (src.Chapters is { Count: > 0 } names)
@@ -199,7 +202,7 @@ public static class Compiler
         return null;
     }
 
-    private static Scene Copy(Scene s) =>
+    internal static Scene Copy(Scene s) =>
         JsonSerializer.Deserialize<Scene>(JsonSerializer.Serialize(s, VideoComposition.Json), VideoComposition.Json)
         ?? throw new InvalidDataException("A scene could not be copied.");
 }

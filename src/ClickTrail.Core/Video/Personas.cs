@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClickTrail.Core.Model;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Video;
 
@@ -12,6 +14,8 @@ public sealed record Persona
 {
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
+    /// <summary>The name in the language of ClickTrail's windows.</summary>
+    [JsonIgnore] public string Title => T(Name);
     public string Summary { get; init; } = "";
     /// <summary>The natural voice that suits the persona (used when the composition names none and it is installed).</summary>
     public string? Voice { get; init; }
@@ -43,7 +47,7 @@ public static class Personas
         new Persona
         {
             Id = "friendly-teacher",
-            Name = "Friendly teacher (Indian English)",
+            Name = N("Friendly teacher (Indian English)"),
             Summary = "Warm, energetic classroom teacher who explains the why before the how, with everyday examples and real code.",
             Voice = "Omega (natural, Indian, male)",
             Greeting = "Hello friends, and welcome! Today we will learn something really useful, step by step.",
@@ -70,7 +74,7 @@ public static class Personas
         new Persona
         {
             Id = "clear-professional",
-            Name = "Clear professional",
+            Name = N("Clear professional"),
             Summary = "Calm, concise corporate trainer: exact names, no filler, every sentence earns its place.",
             Voice = "Heart (natural, American, female)",
             Greeting = "In this video, you will learn how to complete this task from start to finish.",
@@ -85,7 +89,7 @@ public static class Personas
         new Persona
         {
             Id = "patient-guide",
-            Name = "Patient guide for beginners",
+            Name = N("Patient guide for beginners"),
             Summary = "Gentle and slow, no jargon; explains every term and reassures at each step.",
             Voice = "Emma (natural, British, female)",
             Greeting = "Welcome. Don't worry if you have never done this before; we will go slowly, one step at a time.",
@@ -101,7 +105,7 @@ public static class Personas
         new Persona
         {
             Id = "senior-engineer",
-            Name = "Senior engineer deep dive",
+            Name = N("Senior engineer deep dive"),
             Summary = "Precise, opinionated engineer: trade-offs, internals, performance and production pitfalls.",
             Voice = "Michael (natural, American, male)",
             Greeting = "Let's look at how this really works, and what to watch out for in production.",
@@ -116,7 +120,7 @@ public static class Personas
         new Persona
         {
             Id = "quick-tips",
-            Name = "Quick tips (short video)",
+            Name = N("Quick tips (short video)"),
             Summary = "Punchy, upbeat short-form presenter: under a minute, one tip, straight to the point.",
             Voice = "Nova (natural, American, female)",
             Greeting = "Here's a quick tip that saves you time.",
@@ -161,8 +165,7 @@ public static class Personas
         return list;
     }
 
-    public static string DefaultFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClickTrail", "Personas");
+    public static string DefaultFolder => Path.Combine(Storage.AppPaths.Collected, "Personas");
 }
 
 /// <summary>
@@ -179,17 +182,23 @@ public static class Composer
     {
         persona ??= Personas.Default;
         options ??= VideoOptions.Defaults;
+        // The presenter's own words are English. A guide in another language is told in its own words, by a voice that speaks it.
+        var words = Text.LanguageWords.Of(session.Language);
+        bool english = session.Language is null || LanguageCodes.Same(session.Language, "en");
         var c = new VideoComposition
         {
             Title = session.DisplayTitle,
+            Language = english ? null : session.Language,
             Canvas = new CanvasLayer { Resolution = options.Resolution, Fps = options.FramesPerSecond },
-            Voice = new VoiceLayer { Name = voice ?? options.Voice, Persona = persona.Id, ClickSounds = true },
+            Voice = new VoiceLayer { Name = voice ?? (english ? options.Voice : null), Persona = persona.Id, ClickSounds = true },
             Presenter = options.Presenter ? new PresenterLayer { Style = "mascot", Corner = Corner.BottomLeft, Size = 0.14, OnCards = true } : null,
+            Encoding = options.Quality == VideoQuality.Balanced && options.Megabytes is null ? null
+                : new EncodingLayer { Quality = options.Quality == VideoQuality.Balanced ? null : options.Quality.Level(), Megabytes = options.Megabytes },
         };
         c.Scenes.Add(new Scene
         {
-            Kind = SceneKind.Card, Role = "intro", Title = session.DisplayTitle, Subtitle = "Step-by-step", Seconds = 3,
-            Narration = persona.Greeting, Transition = TransitionKind.Fade,
+            Kind = SceneKind.Card, Role = "intro", Title = session.DisplayTitle, Subtitle = words.T("Step-by-step"), Seconds = 3,
+            Narration = english ? persona.Greeting : session.DisplayTitle, Transition = TransitionKind.Fade,
         });
         int lead = 0;
         var steps = session.Steps.Where(s => !s.ExcludeFromExport).ToList();
@@ -199,13 +208,13 @@ public static class Composer
             var size = step.HasScreenshot ? imageSize(step) : null;
             var heading = Text.StepText.Heading(step);
             var spoken = VideoText.Narration(step);
-            var leadWord = persona.StepLeads.Count == 0 ? "" : persona.StepLeads[Math.Min(lead, persona.StepLeads.Count - 1)];
-            if (lead > 0 && persona.StepLeads.Count > 1) leadWord = persona.StepLeads[1 + (lead - 1) % (persona.StepLeads.Count - 1)];
+            var leadWord = !english || persona.StepLeads.Count == 0 ? "" : persona.StepLeads[Math.Min(lead, persona.StepLeads.Count - 1)];
+            if (english && lead > 0 && persona.StepLeads.Count > 1) leadWord = persona.StepLeads[1 + (lead - 1) % (persona.StepLeads.Count - 1)];
             lead++;
             string narration = leadWord.Length == 0 ? spoken : leadWord + " " + LowerFirst(spoken);
             if (size is null)
             {
-                c.Scenes.Add(new Scene { Kind = SceneKind.Card, Title = heading, Subtitle = "Step " + step.Number, Seconds = 2.5, Narration = narration });
+                c.Scenes.Add(new Scene { Kind = SceneKind.Card, Title = heading, Subtitle = words.T($"Step {step.Number}"), Seconds = 2.5, Narration = narration });
                 continue;
             }
             var scene = new Scene
@@ -243,13 +252,26 @@ public static class Composer
                     Type = OverlayType.Pointer, Start = 0.3, ToX = pt.X, ToY = pt.Y, Click = kind, Step = kind is null ? null : after,
                 });
             }
+            // Typing shows in its field, which is marked. One that fills most of the window needs no mark.
+            if (step.Action == ActionKind.TypeText && Editing.ImageOps.ElementInImage(step, size.Value.Width, size.Value.Height) is { } field
+                && field.Width * (double)field.Height < size.Value.Width * (double)size.Value.Height * 0.3)
+            {
+                double w = size.Value.Width / 1.8, h = size.Value.Height / 1.8;
+                if (field.Width < w && field.Height < h)
+                    scene.Zooms.Add(new Zoom
+                    {
+                        Target = ZoomTarget.Region, Start = 0.5, End = Math.Max(1.6, scene.Seconds - 0.9), Width = Math.Round(w), Height = Math.Round(h),
+                        X = Math.Round(Math.Clamp(field.X + field.Width / 2.0 - w / 2, 0, size.Value.Width - w)), Y = Math.Round(Math.Clamp(field.Y + field.Height / 2.0 - h / 2, 0, size.Value.Height - h)),
+                    });
+                scene.Overlays.Add(new Overlay { Type = OverlayType.Box, Start = 0.4, X = field.X, Y = field.Y, Width = field.Width, Height = field.Height });
+            }
             if (step.Action == ActionKind.KeyPress && step.KeyChord is { Length: > 0 } keys)
-                scene.Overlays.Add(new Overlay { Type = OverlayType.Keys, Start = 0.3, Text = keys });
+                scene.Overlays.Add(new Overlay { Type = OverlayType.Keys, Start = 0.3, Text = keys, Command = Text.ShortcutNames.Caption(english ? step.Command : Text.StepText.Does(step)) });
             if (!string.IsNullOrWhiteSpace(step.Comment) && step.Action != ActionKind.Comment)
                 scene.Overlays.Add(new Overlay { Type = OverlayType.Text, Start = 0.6, Place = TextPlace.Top, Text = Text.UntrustedText.SingleLine(step.Comment, 120) });
             c.Scenes.Add(scene);
         }
-        c.Scenes.Add(new Scene { Kind = SceneKind.Card, Role = "outro", Title = "That's it!", Subtitle = session.DisplayTitle, Seconds = 3, Narration = persona.Closing });
+        c.Scenes.Add(new Scene { Kind = SceneKind.Card, Role = "outro", Title = words.T("That's it!"), Subtitle = session.DisplayTitle, Seconds = 3, Narration = english ? persona.Closing : words.T("That's it!") });
         return c;
     }
 

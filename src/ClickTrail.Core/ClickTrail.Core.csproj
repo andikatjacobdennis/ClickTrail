@@ -2,8 +2,15 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>ClickTrail.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ClickTrail.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The editor's forms are made from the same schema that other programs read. -->
+    <EmbeddedResource Include="..\..\docs\schema\clicktrail.video.v1.json" LogicalName="clicktrail.video.v1.json" />
+    <!-- The words of the windows: en.json lists all of them, the others are the translations. -->
+    <EmbeddedResource Include="Words\*.json" LogicalName="words.%(Filename).json" />
   </ItemGroup>
 </Project>

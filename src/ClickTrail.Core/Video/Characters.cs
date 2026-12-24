@@ -56,6 +56,8 @@ public sealed class StageCharacter
     public string? Feel { get; set; }
     /// <summary>A prop it holds from the start, in its right hand.</summary>
     public string? Holding { get; set; }
+    /// <summary>A film of a person's face that moves this character's: "me.mp4", or { "clip": "me.mp4", "from": 12 }.</summary>
+    public FaceFilm? Face { get; set; }
 }
 
 /// <summary>A part of the author's character: a picture (or a layer of <see cref="StageCharacter.Art"/>) turning about its pivot.</summary>

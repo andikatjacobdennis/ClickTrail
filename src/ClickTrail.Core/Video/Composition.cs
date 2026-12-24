@@ -13,7 +13,7 @@ namespace ClickTrail.Core.Video;
 /// <para>It is plain JSON (schema <see cref="SchemaId"/>), so any program or AI assistant can write one and ClickTrail
 /// renders it. Times are seconds from the start of the scene; positions are screenshot pixels for step scenes.</para>
 /// </summary>
-public sealed class VideoComposition
+public sealed partial class VideoComposition
 {
     public const string SchemaId = "clicktrail.video.v1";
 
@@ -22,7 +22,9 @@ public sealed class VideoComposition
     /// diagram before (zooming into or out of a box, or a new version), whose first moment carries on from that one.
     /// </summary>
     public TransitionKind TransitionInto(int scene) =>
-        scene > 0 && scene < Scenes.Count && Diagrams.FollowsOn(Scenes[scene], Scenes[scene - 1]) ? TransitionKind.Cut : Scenes[scene].Transition;
+        scene > 0 && scene < Scenes.Count && Diagrams.FollowsOn(Scenes[scene], Scenes[scene - 1]) ? TransitionKind.Cut
+        : Boards.GoesOn(this, scene) && Scenes[scene].Transition != TransitionKind.Cut ? TransitionKind.Fade   // the board stands still
+        : Scenes[scene].Transition;
 
     [JsonPropertyName("schema")] public string Schema { get; set; } = SchemaId;
     public string? Title { get; set; }
@@ -57,6 +59,8 @@ public sealed class VideoComposition
     public List<ThumbnailSpec>? Thumbnails { get; set; }
     /// <summary>The language the narration is written in ("en" unless given): for the caption files and the sound track's label.</summary>
     public string? Language { get; set; }
+    /// <summary>The feel of the whole video: "calm", "lively" or "plain" (see <see cref="VideoStyles"/>). What the composition sets itself wins.</summary>
+    public string? Style { get; set; }
     /// <summary>The voices of a video with more than one: each scene's "speaker" names one; captions name who speaks.</summary>
     public List<SpeakerLayer>? Speakers { get; set; }
     /// <summary>Other languages the narration is spoken in, each as its own sound track (the words from each scene's "translations").</summary>
@@ -77,7 +81,15 @@ public sealed class VideoComposition
     public bool CheatSheet { get; set; }
     /// <summary>Also practice files beside the video (the name.practice folder): a start and a solution for each gap, bug and task.</summary>
     public bool Practice { get; set; }
+    /// <summary>Also a small copy of the video beside it (name.review.mp4), for a quick look on a phone.</summary>
+    public bool ReviewCopy { get; set; }
+    /// <summary>Also one picture with a frame of every scene (name.contact.png), to see the look of the whole video at a glance.</summary>
+    public bool ContactSheet { get; set; }
+    /// <summary>Secrets of the whole video: names, or names with their values. Only the names are ever shown (see <see cref="Secret"/>).</summary>
+    [JsonConverter(typeof(SecretListConverter))] public List<Secret>? Secrets { get; set; }
     public List<Scene> Scenes { get; set; } = new();
+    /// <summary>Names in the JSON it was read from that mean nothing here (a spelling slip, say), a sentence each.</summary>
+    [JsonIgnore] public IReadOnlyList<string> Unknown { get; private set; } = Array.Empty<string>();
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -92,6 +104,9 @@ public sealed class VideoComposition
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
+    private static System.Text.Json.Nodes.JsonNode? Named(System.Text.Json.Nodes.JsonNode? node, string name) =>
+        (node as System.Text.Json.Nodes.JsonObject)?.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+
     /// <summary>
     /// Reads a composition and applies its template (built-in, or saved in the user's template folder; see
     /// <see cref="VideoTemplates"/>). Throws <see cref="InvalidDataException"/> with a readable reason when it is not one.
@@ -99,9 +114,16 @@ public sealed class VideoComposition
     public static VideoComposition FromJson(string json, TemplateContext? context = null, IEnumerable<VideoTemplate>? templates = null)
     {
         VideoComposition? c;
+        string written = json;
+        var node = JsonFault.Nodes(json, "The video composition");
         try
         {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            // Before the template: what the composition says wins, then its style, then its template.
+            if (node is System.Text.Json.Nodes.JsonObject styled && styled["style"] is { } feel)
+            {
+                VideoStyles.Apply(styled, feel is System.Text.Json.Nodes.JsonValue fv && fv.TryGetValue<string>(out var word) ? word : throw new InvalidDataException("\"style\" must be a word: " + string.Join(", ", VideoStyles.Names) + "."));
+                json = styled.ToJsonString();
+            }
             if (node is System.Text.Json.Nodes.JsonObject obj && obj["template"] is { } named
                 && (named is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var id) ? id : throw new InvalidDataException("\"template\" must be a template id (text).")) is { Length: > 0 })
             {
@@ -112,8 +134,14 @@ public sealed class VideoComposition
                 json = obj.ToJsonString();
             }
             c = JsonSerializer.Deserialize<VideoComposition>(json, Json);
+            if (c is not null) c.Unknown = UnknownNames.Find(node, typeof(VideoComposition));
+            // A light background given alone goes to a slightly darker shade of itself, never to the usual dark one.
+            if (c is { Canvas.Background: { Length: > 0 } paper } && Colour.Parse(paper) is not null && Named(node, "canvas") is System.Text.Json.Nodes.JsonObject canvas
+                && canvas.Any(p => p.Key.Equals("background", StringComparison.OrdinalIgnoreCase)) && !canvas.Any(p => p.Key.Equals("background2", StringComparison.OrdinalIgnoreCase))
+                && FigureInks.Contrast(paper, "#000000") > FigureInks.Contrast(paper, "#FFFFFF"))
+                c.Canvas.Background2 = FigureInks.Mix(paper, "#000000", 0.06);
         }
-        catch (JsonException ex) { throw new InvalidDataException("The video composition is not valid JSON: " + ex.Message, ex); }
+        catch (JsonException ex) { throw JsonFault.Of("The video composition", ex, written, ReferenceEquals(json, written) ? null : typeof(VideoComposition)); }
         // A value of the wrong kind where a template reads it ("title": 3): a readable reason, not a crash.
         catch (InvalidOperationException ex) { throw new InvalidDataException("The video composition has a value of the wrong kind: " + ex.Message, ex); }
         if (c is null) throw new InvalidDataException("The video composition is empty.");
@@ -146,8 +174,19 @@ public sealed class VideoComposition
         foreach (var l in c.Languages ?? new()) l.Code ??= "";
         c.Scenes ??= new();
         c.Scenes.RemoveAll(s => s is null);
+        Courses.Clean(c);
+        AccessCopies.Clean(c);
+        Boards.Clean(c);
+        Footages.Clean(c);
+        foreach (var s in c.Scenes) { s.VoiceCuts?.RemoveAll(x => x is null); s.WordTimes?.RemoveAll(x => x is null); }
+        foreach (var s in c.Scenes) { s.Hotspots?.RemoveAll(h => h is null); foreach (var h in s.Hotspots ?? new()) h.Text ??= ""; }
+        var formulae = SpokenChemistry.ShownIn(c);
         foreach (var s in c.Scenes)
         {
+            SceneFamilies.Clean(s);
+            // A formula between dollar signs is said in words, and its caption reads right ("a² + b²").
+            s.Narration = SpokenMath.InNarration(s.Narration, c.Voice);
+            if (formulae is not null) s.Narration = SpokenChemistry.InNarration(s.Narration, formulae);
             s.Zooms ??= new();
             s.Overlays ??= new();
             s.Nodes ??= new();
@@ -206,7 +245,28 @@ public sealed class VideoComposition
                 e.From ??= "";
                 e.To ??= "";
             }
+            s.Elements?.RemoveAll(e => e is null);
+            foreach (var e in s.Elements ?? new())
+            {
+                e.Items?.RemoveAll(x => x is null);
+                e.Labels?.RemoveAll(x => x is null);
+                e.Moves?.RemoveAll(x => x is null);
+                e.Follow?.RemoveAll(x => x is null);
+                e.Phrases?.RemoveAll(x => x is null);
+            }
+            s.Markers?.RemoveAll(m => m is null);
+            s.HitStops?.RemoveAll(h => h is null);
+            s.Camera?.Moves?.RemoveAll(m => m is null);
+            s.Camera?.Jolts?.RemoveAll(j => j is null);
+            if (s.Shot is { } shot)
+            {
+                shot.Name ??= "";
+                shot.Items?.RemoveAll(x => x is null);
+                shot.Items2?.RemoveAll(x => x is null);
+                shot.Labels?.RemoveAll(x => x is null);
+            }
         }
+        SecretText.Hide(c);
         return c;
     }
 
@@ -214,9 +274,10 @@ public sealed class VideoComposition
     public IEnumerable<string> Validate(Func<int, bool>? stepHasScreenshot = null)
     {
         if (Schema != SchemaId) yield return $"\"schema\" must be \"{SchemaId}\".";
+        foreach (var problem in SecretText.Problems(this)) yield return problem;
         if (Canvas.Width is not null || Canvas.Height is not null)
         {
-            if (Canvas.Width is not (>= 320 and <= 7680) || Canvas.Height is not (>= 240 and <= 4320))
+            if (!Canvas.ForPreview && (Canvas.Width is not (>= 320 and <= 7680) || Canvas.Height is not (>= 240 and <= 4320)))
                 yield return "A custom canvas needs \"width\" 320 to 7680 and \"height\" 240 to 4320.";
             else if (Canvas.Width % 2 != 0 || Canvas.Height % 2 != 0)
                 yield return "The canvas width and height must be even numbers.";
@@ -225,6 +286,8 @@ public sealed class VideoComposition
             yield return "\"canvas.resolution\" must be one of: " + string.Join(", ", VideoResolution.Presets.Select(p => p.Name)) + ".";
         if (!VideoOptions.FrameRates.Contains(Canvas.Fps)) yield return "\"canvas.fps\" must be 15, 24, 30 or 60.";
         if (Encoding?.Quality is < 1 or > 100) yield return "\"encoding.quality\" must be 1 to 100.";
+        if (Encoding?.Megabytes is { } megabytes && !(megabytes is >= SizeLimit.Least and <= SizeLimit.Most))
+            yield return "\"encoding.megabytes\" is the most the video's file may take, in megabytes: 0.5 or more, such as 25.";
         if (Thumbnails is { Count: > 3 }) yield return "Give at most three \"thumbnails\" to compare.";
         foreach (var (thumb, n) in (Thumbnails ?? new List<ThumbnailSpec>()).Select((x, i) => (x, i + 1)))
         {
@@ -250,12 +313,37 @@ public sealed class VideoComposition
         if (Voice.Pace is < 0.5 or > 2) yield return "\"voice.pace\" must be between 0.5 and 2.";
         foreach (var problem in CaptionProblems()) yield return problem;
         foreach (var problem in CuttingProblems()) yield return problem;
+        foreach (var problem in Courses.Problems(this)) yield return problem;
+        foreach (var problem in PlayerPage.Problems(this)) yield return problem;
+        foreach (var problem in AccessCopies.Problems(this)) yield return problem;
+        foreach (var problem in Boards.Problems(this)) yield return problem;
+        foreach (var problem in Footages.Problems(this)) yield return problem;
+        foreach (var problem in RecordingEdits.Problems(this)) yield return problem;
         foreach (var problem in LessonProblems()) yield return problem;
+        for (int i = 0; i < Scenes.Count; i++)
+            foreach (var problem in Elements.Problems(this, Scenes[i], $"Scene {i + 1}", stepHasScreenshot)) yield return problem;
+        foreach (var problem in MarkerProblems()) yield return problem;
+        if (Canvas.Light is < 0 or > 180) yield return "\"canvas.light\" must be 0 to 180 degrees: the way shadows fall (90 is straight down).";
+        foreach (var (name, file) in Canvas.Fonts ?? new())
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(file) || Path.GetExtension(file).ToLowerInvariant() is not (".ttf" or ".otf" or ".ttc"))
+                yield return $"\"canvas.fonts\": \"{name}\" needs a font file (TTF or OTF), not \"{file}\".";
+        if (NumberStyle.Read(Canvas.Numbers) is null) yield return $"\"canvas.numbers\" must be one of: {string.Join(", ", NumberStyle.Names)}.";
+        if (Scenes.Sum(s => s.HitStops?.Count ?? 0) > HitStops.Most) yield return $"A hit-stop is for the strongest moments: use at most {HitStops.Most} in a video.";
         if (Voice.Pause is < 0 or > 10) yield return "\"voice.pause\" must be 0 to 10 seconds.";
+        if (Voice.CodePace is < 0.75 or > 1) yield return "\"voice.codePace\" must be between 0.75 and 1.";
+        foreach (var problem in ChapterMusic.Problems(this)) yield return problem;
         if (Voice.ClickVolume is < 0 or > 1) yield return "\"voice.clickVolume\" must be between 0 and 1.";
         if (Canvas.CornerRadius is < 0 or > 60) yield return "\"canvas.cornerRadius\" must be 0 to 60 pixels.";
         if (Canvas.CardLayout == CardLayout.EndScreen)
             yield return "\"canvas.cardLayout\" cannot be \"end-screen\": give \"layout\": \"end-screen\" to the closing card only.";
+        foreach (var problem in PictureWork.Problems(this)) yield return problem;
+        if (Canvas.CardLayout == CardLayout.Behind) yield return "\"canvas.cardLayout\" cannot be \"behind\": give \"layout\": \"behind\" to the card whose title stands in a picture.";
+        if (Canvas.CardLayout == CardLayout.Chapter) yield return "\"canvas.cardLayout\" cannot be \"chapter\": give \"layout\": \"chapter\" to the card that opens each chapter.";
+        if (Canvas.Ease?.Problem() is { } easing) yield return "\"canvas.ease\": " + easing + ".";
+        if (Canvas.AccentGlow is not (>= 0 and <= 1)) yield return "\"canvas.accentGlow\" must be 0 to 1.";
+        for (int i = 0; i < Scenes.Count; i++) if (Scenes[i].AccentGlow is not (null or (>= 0 and <= 1))) yield return $"Scene {i + 1}: \"accentGlow\" must be 0 to 1.";
+        foreach (var (where, two) in Scenes.Select((s, i) => ($"Scene {i + 1}: \"titleColors\"", s.TitleColors)).Prepend(("\"canvas.titleColors\"", Canvas.TitleColors)))
+            if (two is not null && (two.Count != 2 || two.Any(x => Colour.Parse(x) is null))) yield return $"{where} must be two colours like [\"#38BDF8\", \"#EC4899\"].";
         if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
             yield return "\"presenter\" needs \"style\": \"mascot\" (the built-in 3D character) or an \"image\" (a PNG).";
         if (Presenter?.Shirt is { } shirt && Colour.Parse(shirt) is null) yield return "\"presenter.shirt\" must be a colour like \"#2563EB\".";
@@ -270,6 +358,12 @@ public sealed class VideoComposition
             var s = Scenes[i];
             string at = $"Scene {i + 1}";
             if (s.Seconds is < 0.5 or > 600) yield return $"{at}: \"seconds\" must be 0.5 to 600.";
+            foreach (var problem in SceneChanges.Problems(s)) yield return $"{at}: {problem}";
+            foreach (var problem in VoiceMarks.Problems(s.Narration)) yield return $"{at}: narration: {problem}";
+            foreach (var problem in SpokenMath.Problems(s.Narration)) yield return $"{at}: {problem}";
+            foreach (var problem in MathInText.Problems(s)) yield return $"{at}: {problem}.";
+            foreach (var problem in SceneExtras.Problems(s, at)) yield return problem;
+            foreach (var problem in PictureWork.Problems(this, s, at)) yield return problem;
             // Times inside a scene: none before its start, none past the longest a scene may last.
             if (s.NarrationStart is < 0 or > 60) yield return $"{at}: \"narrationStart\" must be 0 to 60 seconds.";
             if (s.PauseAfter is < 0 or > 30) yield return $"{at}: \"pauseAfter\" must be 0 to 30 seconds.";
@@ -297,6 +391,7 @@ public sealed class VideoComposition
                 if (sound.Volume is < 0 or > 2) yield return $"{at}: a sound's \"volume\" must be 0 to 2 (1 is its normal level).";
                 if (sound.Pan is < -1 or > 1) yield return $"{at}: a sound's \"pan\" must be -1 (left) to 1 (right).";
             }
+            foreach (var problem in SceneFamilies.Problems(s, at)) yield return problem;
             switch (s.Kind)
             {
                 case SceneKind.Step when s.Step is null:
@@ -305,6 +400,7 @@ public sealed class VideoComposition
                 case SceneKind.Step when stepHasScreenshot is not null && !stepHasScreenshot(s.Step!.Value):
                     yield return $"{at}: step {s.Step} has no screenshot (use a card scene instead).";
                     break;
+                case SceneKind.Footage: break;   // see Footages.Problems
                 case SceneKind.Image when string.IsNullOrWhiteSpace(s.Image):
                     yield return $"{at}: an image scene needs \"image\" (a PNG or JPEG path).";
                     break;
@@ -312,7 +408,7 @@ public sealed class VideoComposition
                     yield return $"{at}: a code scene needs \"code\".";
                     break;
                 case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title):
-                    yield return $"{at}: a card scene needs \"title\".";
+                    if (Video.Elements.Of(s).Count == 0) yield return $"{at}: a card scene needs \"title\" (or \"elements\" of its own).";
                     break;
                 case SceneKind.Diagram when s.Nodes.Count == 0 && s.Diagram?.Text is not { Count: > 0 } && s.Diagram?.Type != DiagramType.Sequence:
                     yield return $"{at}: a diagram scene needs \"nodes\", or its lines in \"diagram\": {{ \"text\": [\"Order -> Payment: pays\"] }}.";
@@ -391,7 +487,7 @@ public sealed class VideoComposition
             }
             foreach (var z in s.Zooms)
             {
-                if (z.End is { } e && e <= Math.Max(0, z.Start)) yield return $"{at}: a zoom must end after it starts.";
+                if (z.End is { } e && (e <= z.Start || e <= -z.Ease)) yield return $"{at}: a zoom must end after it starts.";
                 if (z.Target != ZoomTarget.Click && (z.Width is not > 0 || z.Height is not > 0))
                     yield return $"{at}: a zoom needs \"target\": \"click\" or a region (x, y, width, height).";
                 if (z.Scale is < 1 or > 6) yield return $"{at}: a zoom's \"scale\" must be 1 to 6.";
@@ -407,12 +503,14 @@ public sealed class VideoComposition
                 {
                     if (KeyStrokes.Problem(o.Text) is { } keysProblem) yield return $"{at}: a keys overlay {keysProblem}.";
                     if (o.Command is { Length: > 40 }) yield return $"{at}: a keys overlay's \"command\" must be up to 40 characters.";
+                    if (o.Program is { Length: > 60 }) yield return $"{at}: a keys overlay's \"program\" must be up to 60 characters: a kind of program ({string.Join(", ", Text.ShortcutNames.Named.Keys)}) or a program's file name.";
                     if (o.Theme is { } keysTheme && keysTheme is not ("light" or "dark")) yield return $"{at}: a keys overlay's \"theme\" must be \"light\" or \"dark\".";
                     if (o.Size is not (null or (>= 0.5 and <= 2))) yield return $"{at}: a keys overlay's \"size\" must be 0.5 to 2 (1 is the usual size).";
                 }
                 if (MomentProblem(o.At, $"{at}: an overlay's \"at\"") is { } overlayMoment) yield return overlayMoment;
-                if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur && (o.Width is not > 0 || o.Height is not > 0))
+                if (o.Type is OverlayType.Box or OverlayType.Highlight or OverlayType.Spotlight or OverlayType.Blur or OverlayType.Cover && (o.Width is not > 0 || o.Height is not > 0))
                     yield return $"{at}: a {o.Type.ToString().ToLowerInvariant()} overlay needs x, y, width and height.";
+                foreach (var problem in ScreenMarks.Problems(o)) yield return $"{at}: {problem}";
                 if (o.Type == OverlayType.Arrow && (o.ToX is null || o.ToY is null)) yield return $"{at}: an arrow needs x, y (its tail) and toX, toY (its point).";
                 if (o.Type == OverlayType.Typing && (o.Width is not > 0 || o.Height is not > 0 || string.IsNullOrEmpty(o.Text) || o.End is null))
                     yield return $"{at}: a typing overlay needs x, y, width, height, the \"text\" typed and an \"end\".";
@@ -522,15 +620,28 @@ public sealed class VideoComposition
     }
 
     /// <summary>What is wrong with a moment (seconds, or a word of the narration), or null.</summary>
-    private static string? MomentProblem(Moment? m, string what) => m switch
+    internal static string? MomentProblem(Moment? m, string what) => m switch
     {
         null => null,
         { Word: { } w } when string.IsNullOrWhiteSpace(w) => $"{what}: its \"word\" is empty.",
         { Occurrence: < 1 } => $"{what}: \"occurrence\" must be 1 or more.",
         { Seconds: { } sec } when !double.IsFinite(sec) || sec < 0 || sec > MaxSceneSeconds => $"{what} must be 0 to 600 seconds.",
-        { Word: null, Seconds: null } => $"{what} needs seconds or a word.",
+        { After: { } after } when !double.IsFinite(after) || Math.Abs(after) > MaxSceneSeconds => $"{what}: \"after\" must be up to 600 seconds.",
+        { Snap: not (null or "beat") } => $"{what}: \"snap\" can only be \"beat\".",
+        { Word: null, Seconds: null, Marker: null } => $"{what} needs seconds, a word or a marker.",
         _ => null,
     };
+
+    /// <summary>Moments set from a marker the scene does not have.</summary>
+    private IEnumerable<string> MarkerProblems()
+    {
+        for (int i = 0; i < Scenes.Count; i++)
+        {
+            var known = new HashSet<string>((Scenes[i].Markers ?? new()).Select(m => (m.Name ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+            foreach (var used in Moments.Of(Scenes[i]).Select(m => m.Marker?.Trim()).OfType<string>().Where(n => n.Length > 0 && !known.Contains(n)).Distinct())
+                yield return $"Scene {i + 1}: a moment is set from the marker \"{used}\", which is not one of the scene's \"markers\".";
+        }
+    }
 
     /// <summary>Terminal and memory scenes, code changes, countdowns and key terms.</summary>
     private IEnumerable<string> LessonProblems()
@@ -577,6 +688,10 @@ public sealed class VideoComposition
                     yield return $"{at}: \"wrong\" shows two windows side by side: leave out \"before\", \"gap\" and \"image\".";
                 if (string.IsNullOrWhiteSpace(s.Wrong)) yield return $"{at}: \"wrong\" needs the code written the wrong way.";
             }
+            if (s.Rule is { } rule && (s.Kind != SceneKind.Code || s.Wrong is null)) yield return $"{at}: \"rule\" goes on a code scene with \"wrong\" (the same thing done the wrong way), as a heading over both.";
+            else if (s.Rule is { Length: > 110 }) yield return $"{at}: \"rule\" is one short sentence (110 characters at most).";
+            if (s.CodeGlow is not null && s.Kind != SceneKind.Code) yield return $"{at}: \"codeGlow\" goes on a code scene: a soft light around its marked lines.";
+            if (s.FadeUnused && s.Kind != SceneKind.Memory) yield return $"{at}: \"fadeUnused\" goes on a memory scene: objects that nothing points to any more fade by themselves.";
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Countdown))
             {
                 if (o.Seconds is not (>= 1 and <= 60)) yield return $"{at}: a countdown overlay needs \"seconds\": 1 to 60.";
@@ -584,8 +699,9 @@ public sealed class VideoComposition
             }
             if (s.Steps.Count > 0 && s.Kind is not (SceneKind.Terminal or SceneKind.Memory))
                 yield return $"{at}: \"steps\" belong to terminal and memory scenes.";
-            if ((s.Math is not null || s.Parts is not null || s.Numbered || s.Write is not null || s.Board is not null || s.Wipes is not null) && s.Kind != SceneKind.Math)
-                yield return $"{at}: \"math\", \"parts\", \"numbered\", \"write\", \"board\" and \"wipes\" belong to maths scenes (\"kind\": \"math\").";
+            if ((s.Math is not null || s.Parts is not null || s.Numbered || s.Wipes is not null) && s.Kind != SceneKind.Math)
+                yield return $"{at}: \"math\", \"parts\", \"numbered\" and \"wipes\" belong to maths scenes (\"kind\": \"math\").";
+            foreach (var problem in HandProblems(s)) yield return $"{at}: {problem}";
             if (s.Write is { } write && write is not ("type" or "pen" or "chalk" or "brush" or "crayon"))
                 yield return $"{at}: \"write\" must be \"type\", \"pen\", \"chalk\", \"brush\" or \"crayon\".";
             if (s.Board is { } board && board is not ("chalkboard" or "whiteboard"))
@@ -695,8 +811,9 @@ public sealed class VideoComposition
                 if (MomentProblem(step.At, which + "'s \"at\"") is { } stepProblem) yield return stepProblem;
                 if (s.Kind == SceneKind.Terminal)
                 {
-                    if (string.IsNullOrEmpty(step.Command) && step.Output is null && string.IsNullOrWhiteSpace(step.OutputFile))
-                        yield return $"{which} needs a \"command\", \"output\" or \"outputFile\".";
+                    if (string.IsNullOrEmpty(step.Command) && step.Output is null && string.IsNullOrWhiteSpace(step.OutputFile) && step.Filter is null)
+                        yield return $"{which} needs a \"command\", \"output\" or \"outputFile\" (or a \"filter\").";
+                    foreach (var problem in SceneStep.LineProblems(s, k)) yield return $"{which}: {problem}";
                     if (step.Output is not null && !string.IsNullOrWhiteSpace(step.OutputFile))
                         yield return $"{which}: give \"output\" or \"outputFile\", not both.";
                     if (step.OutputFile is { Length: > 0 } file && !System.IO.File.Exists(file))
@@ -709,9 +826,11 @@ public sealed class VideoComposition
                 foreach (var f in s.Focus)
                 {
                     if (f.Step < 1 || f.Step > s.Steps.Count) { yield return $"{at}: a focus's \"step\" must be 1 to {s.Steps.Count}."; continue; }
+                    if (s.Steps[f.Step - 1].Filter is not null) { yield return $"{at}: a focus is on lines that a program printed: its \"step\" is the one that printed them, not the filter."; continue; }
                     int printed = s.Steps[f.Step - 1].OutputLines().Count;
                     if (f.Range(printed) is not var (from, to) || from < 0 || to > printed || (from == 0 && string.IsNullOrEmpty(s.Steps[f.Step - 1].Command)))
                         yield return $"{at}: a focus's \"lines\" must be like \"2\" or \"1-3\", within step {f.Step}'s {printed} lines (0 is the command).";
+                    else if (s.Steps[f.Step - 1].HiddenFrom(from, to) is { } hidden) yield return $"{at}: {hidden}";
                     if (MomentProblem(f.At, $"{at}: a focus's \"at\"") is { } focusProblem) yield return focusProblem;
                     if (f.End is { } end && end is < 0 or > MaxSceneSeconds) yield return $"{at}: a focus's \"end\" must be 0 to 600 seconds.";
                 }
@@ -729,7 +848,7 @@ public sealed class VideoComposition
                         if (string.IsNullOrWhiteSpace(o.Id) || !ids.Add(o.Id)) yield return $"{which}: every heap object needs its own \"id\".";
                     var cells = states[k].Statics.Concat(states[k].Stack.SelectMany(f => f.Variables)).Concat(states[k].Heap.SelectMany(o => o.Fields));
                     foreach (var cell in cells.Where(x => x.IsReference && !x.IsNull && !ids.Contains(x.Ref!)))
-                        yield return $"{which}: \"{cell.Name}\" refers to \"{cell.Ref}\", which is not on the heap in this step.";
+                        yield return $"{which}: \"{cell.Name}\" refers to \"{cell.Ref}\", which is not on the heap in this step{MemoryLife.WhyGone(s, states, k, cell.Ref!)}.";
                     if (states[k].Stack.Sum(f => f.Variables.Count + 1) > 16) yield return $"{which}: the stack holds too much to read (up to 16 rows, frames included).";
                     if (states[k].Statics.Count > 6) yield return $"{which}: up to 6 static fields can be shown.";
                     if (states[k].Heap.Count > 12) yield return $"{which}: the heap holds too many objects to read (up to 12).";
@@ -758,6 +877,7 @@ public sealed class VideoComposition
                 if (value is not null && Colour.Parse(value) is null) yield return $"\"canvas.captionLook.{name}\" must be a colour like \"#FFD400\".";
         }
         if (Language is { } main && LanguageCodes.Culture(main) is null) yield return $"\"language\" \"{main}\" is not a language code (such as \"en\" or \"fr\").";
+        foreach (var lost in OwnPhrases.Problems(this)) yield return lost;
         var speakers = Speakers ?? new List<SpeakerLayer>();
         foreach (var s in speakers)
         {
@@ -807,69 +927,83 @@ public sealed class VideoComposition
         if (look.Preset is { } p && !Looks.Presets.Contains(p, StringComparer.OrdinalIgnoreCase))
             yield return $"\"{name}.preset\" must be one of: " + string.Join(", ", Looks.Presets) + ".";
         if (look.Exposure is < -2 or > 2) yield return $"\"{name}.exposure\" must be -2 to 2 (stops).";
-        foreach (var (what, value) in new[] { ("contrast", look.Contrast), ("saturation", look.Saturation), ("temperature", look.Temperature) })
+        foreach (var (what, value) in new[] { ("contrast", look.Contrast), ("saturation", look.Saturation), ("temperature", look.Temperature), ("tint", look.Tint), ("highlights", look.Highlights), ("shadows", look.Shadows) })
             if (value is < -1 or > 1) yield return $"\"{name}.{what}\" must be -1 to 1.";
         foreach (var (what, value) in new[] { ("cubeStrength", look.CubeStrength), ("grain", look.Grain), ("vignette", look.Vignette), ("lightLeaks", look.LightLeaks) })
             if (value is < 0 or > 1) yield return $"\"{name}.{what}\" must be 0 to 1.";
         if (look.Cube is { Length: > 0 } cube && !cube.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
             yield return $"\"{name}.cube\" must be a look file ending in .cube.";
+        foreach (var wrong in look.Curves?.Problems(name + ".curves") ?? Array.Empty<string>()) yield return wrong;
+        for (int i = 0; i < (look.Change?.Count ?? 0); i++)
+            foreach (var wrong in look.Change![i]?.Problems($"{name}.change {i + 1}") ?? Array.Empty<string>()) yield return wrong;
+        foreach (var wrong in look.Grey?.Problems(name + ".grey") ?? Array.Empty<string>()) yield return wrong;
     }
 
-    private static IEnumerable<string> FixProblems(string name, PictureFix? fix)
+    internal static IEnumerable<string> FixProblems(string name, PictureFix? fix)
     {
         if (fix is null) yield break;
         if (fix.Sharpen is < 0 or > 1) yield return $"\"{name}.sharpen\" must be 0 to 1.";
         if (fix.Denoise is < 0 or > 1) yield return $"\"{name}.denoise\" must be 0 to 1.";
-        if (fix.Key is { Length: > 0 } key && PictureFixer.KeyChannel(key) is null)
-            yield return $"\"{name}.key\" must be \"green\", \"blue\" or a strong red, green or blue colour like \"#00B140\".";
+        if (fix.Key is { Length: > 0 } key && PictureFixer.KeyChannel(key) is null && !PictureFixer.KeysLight(key))
+            yield return $"\"{name}.key\" must be \"green\", \"blue\", a strong red, green or blue colour like \"#00B140\", or \"dark\" or \"bright\" for the dark or bright parts.";
+        if (fix.KeyFrom is not (null or (>= 0 and <= 0.95))) yield return $"\"{name}.keyFrom\" must be 0 to 0.95.";
+        if (fix.KeySoft is not (null or (> 0 and <= 1))) yield return $"\"{name}.keySoft\" must be above 0 and up to 1.";
+        if ((fix.KeyFrom is not null || fix.KeySoft is not null) && !PictureFixer.KeysLight(fix.Key))
+            yield return $"\"{name}\": \"keyFrom\" and \"keySoft\" are for the key \"dark\" or \"bright\".";
+        if (fix.MatchStrength is not (>= 0 and <= 1)) yield return $"\"{name}.matchStrength\" must be 0 to 1.";
+        if (fix.Straighten is < -45 or > 45) yield return $"\"{name}.straighten\" must be -45 to 45 degrees.";
+        if (fix.Corners is { } corners)
+        {
+            if (corners.Count != 4 || corners.Any(c => c is not { Length: 2 })) yield return $"\"{name}.corners\" must be four [x, y] points in the picture's pixels: top left, top right, bottom right, bottom left.";
+            else if (Enumerable.Range(0, 4).Any(i => { var (a, b, c) = (corners[i], corners[(i + 1) % 4], corners[(i + 2) % 4]); return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) <= 0; }))
+                yield return $"\"{name}.corners\" must go round the part in order: top left, top right, bottom right, bottom left.";
+            if (fix.Straighten != 0) yield return $"\"{name}\": use \"corners\" or \"straighten\", not both.";
+        }
     }
 
-    /// <summary>Makes file paths in the composition (images, recordings, music, logo) relative to <paramref name="folder"/> absolute.</summary>
+    /// <summary>Reads a composition file: its paths are made whole and the blocks it uses are put in their places.</summary>
+    public static VideoComposition FromFile(string path)
+    {
+        var c = FromJson(System.IO.File.ReadAllText(path));
+        c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        return c;
+    }
+
+    /// <summary>Reads a composition given as text, whose blocks are named by their full paths.</summary>
+    public static VideoComposition FromText(string json)
+    {
+        var c = FromJson(json);
+        SceneBlocks.Open(c, null);
+        return c;
+    }
+
+    /// <summary>The same, with the files it names looked for from a folder, as if the text were a file in it.</summary>
+    public static VideoComposition FromText(string json, string folder)
+    {
+        var c = FromJson(json);
+        c.ResolvePaths(Path.GetFullPath(folder));
+        return c;
+    }
+
+    /// <summary>
+    /// Puts the blocks the composition uses in their places, and makes the paths of the files it names (pictures,
+    /// recordings, music, look files) whole: relative ones start at <paramref name="folder"/>.
+    /// </summary>
     public void ResolvePaths(string folder)
     {
-        string? Full(string? p) => string.IsNullOrWhiteSpace(p) || Path.IsPathFullyQualified(p) ? p : Path.GetFullPath(Path.Combine(folder, p));
-        Brand.Logo = Full(Brand.Logo);
-        if (Presenter is not null) Presenter.Image = Full(Presenter.Image) ?? "";
-        Voice.Recordings = Full(Voice.Recordings);
-        Recording = Full(Recording);
-        if (Look is { } look) look.Cube = Full(look.Cube);
-        if (Music is { File.Length: > 0 } m) m.File = Full(m.File)!;
-        foreach (var thumb in Thumbnails ?? new List<ThumbnailSpec>()) thumb.Image = Full(thumb.Image);
-        foreach (var s in Scenes)
-        {
-            s.Image = Full(s.Image);
-            if (s.Look is { } own) own.Cube = Full(own.Cube);
-            s.NarrationFile = Full(s.NarrationFile);
-            foreach (var step in s.Steps) step.OutputFile = Full(step.OutputFile);
-            foreach (var sound in s.Sounds) sound.File = Full(sound.File);
-            foreach (var o in s.Overlays) o.Image = Full(o.Image);
-            foreach (var n in s.Nodes) n.Image = Full(n.Image);
-            if (s.Chart is { } chart) chart.Table = Full(chart.Table);
-            if (s.Game is { } game)
-            {
-                // Samples ("sample:runner") are ClickTrail's own, not files.
-                string? Art(string? p) => GameSamples.NameOf(p) is null ? Full(p) : p;
-                game.Tiles = Art(game.Tiles);
-                foreach (var sprite in game.Sprites.Values) sprite.Sheet = Art(sprite.Sheet);
-                foreach (var layer in game.Layers ?? new()) layer.Image = Art(layer.Image);
-            }
-            if (s.Stage is { } stage)
-            {
-                string? Art(string? p) => p is null || p.StartsWith("sample:", StringComparison.OrdinalIgnoreCase) ? p : Full(p);
-                stage.Backdrop = Art(stage.Backdrop);
-                foreach (var c in stage.Characters.Values)
-                {
-                    c.Art = Full(c.Art);
-                    foreach (var part in c.Parts ?? new())
-                    {
-                        part.Image = Full(part.Image);
-                        if (part.Swaps is { } swaps) foreach (var key in swaps.Keys.ToList()) swaps[key] = Full(swaps[key])!;
-                    }
-                    if (c.Mouths is { } mouths) foreach (var key in mouths.Keys.ToList()) mouths[key] = Full(mouths[key])!;
-                }
-                foreach (var prop in stage.Props?.Values ?? Enumerable.Empty<StageProp>()) prop.Image = Full(prop.Image);
-            }
-        }
+        SceneBlocks.Open(this, folder);
+        CompositionFiles.MakeWhole(this, folder);
+        SecretText.Hide(this);
+    }
+
+    /// <summary>Which scene of its file a scene (0-based) is, from 1; null for one that comes from another file ("use").</summary>
+    public int? PlaceInFile(int index) => Scenes[index].InFile is not { } own ? index + 1 : own > 0 ? own : null;
+
+    /// <summary>The scene (0-based) that is the n-th in the file, from 1; -1 when there is none, or when scenes of another file stand there.</summary>
+    public int SceneInFile(int number)
+    {
+        for (int i = 0; i < Scenes.Count; i++) if (PlaceInFile(i) == number) return i;
+        return -1;
     }
 
     /// <summary>Your own recording for scene <paramref name="index"/> (0-based): its narrationFile, or scene-NN.wav in the recordings folder.</summary>
@@ -887,7 +1021,7 @@ public sealed class VideoComposition
         if (s.NoRecording) return Array.Empty<RecordedPart>();
         if (s.NarrationFile is { Length: > 0 } f && System.IO.File.Exists(f)) return new[] { new RecordedPart(0, new[] { new Take(f, 1, true) }) };
         if (Voice.Recordings is not { Length: > 0 } folder || !Directory.Exists(folder)) return Array.Empty<RecordedPart>();
-        return Retakes.Find(folder, s.Number ?? index + 1);
+        return Retakes.Find(folder, s.RecordedAs ?? s.Number ?? index + 1);
     }
 
     /// <summary>What to read for each recording when you narrate the video yourself.</summary>
@@ -903,7 +1037,7 @@ public sealed class VideoComposition
         for (int i = 0; i < Scenes.Count; i++)
         {
             if (string.IsNullOrWhiteSpace(Scenes[i].Narration)) continue;
-            var number = (i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            var number = (Scenes[i].RecordedAs ?? i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
             sb.Append("## scene-").Append(number).Append(".wav");
             if ((Scenes[i].Chapter ?? Scenes[i].Title) is { Length: > 0 } t) sb.Append(" — ").Append(t);
             sb.Append("\n\n").Append(Scenes[i].Narration!.Trim()).Append("\n\n");
@@ -920,17 +1054,25 @@ public sealed class VideoComposition
         Canvas.Width is { } w && Canvas.Height is { } h ? (w, h) : VideoResolution.Find(Canvas.Resolution) is var r ? (r.Width, r.Height) : (1920, 1080);
 }
 
-public sealed class CanvasLayer
+public sealed partial class CanvasLayer
 {
     /// <summary>A size preset ("Full HD", "4K UHD", …); ignored when width and height are given (e.g. 1080 × 1920 for vertical video).</summary>
     public string Resolution { get; set; } = "Full HD";
+    /// <summary>Set for the small pictures of the editor, which may be smaller than any video.</summary>
+    [JsonIgnore] public bool ForPreview { get; set; }
     public int? Width { get; set; }
     public int? Height { get; set; }
     public int Fps { get; set; } = 30;
     /// <summary>The background behind the screen (a colour, or the top of a gradient).</summary>
     public string Background { get; set; } = "#1E293B";
-    /// <summary>The bottom of the background gradient; null for a plain colour.</summary>
+    /// <summary>The bottom of the background gradient; null for a plain colour. (Written even when it is null: left out, it has a colour.)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Background2 { get; set; } = "#0F172A";
+    /// <summary>
+    /// No background at all: frames saved as pictures (<c>video frames</c>) are clear where nothing is drawn, to lay over
+    /// another video. An MP4 cannot be clear, so its background is then black.
+    /// </summary>
+    public bool Transparent { get; set; }
     /// <summary>How code windows look: "dark" (an editor with line numbers and colours) or "plain" (the light plain-text editor look).</summary>
     public CodeWindow CodeWindow { get; set; } = CodeWindow.Dark;
     /// <summary>The plain editor's menu and status bars; off gives their room to larger code.</summary>
@@ -946,7 +1088,8 @@ public sealed class CanvasLayer
     /// </summary>
     public KeyboardKind Keyboard { get; set; } = KeyboardKind.Pc;
     /// <summary>How long transitions between scenes take.</summary>
-    public double TransitionSeconds { get; set; } = 0.5;
+    public double TransitionSeconds { get; set; } = UsualTransitionSeconds;
+    internal const double UsualTransitionSeconds = 0.5;
     /// <summary>Space around the screen as a share of the frame (0 = edge to edge, 0.06 = a framed, "floating" screen).</summary>
     public double Padding { get; set; } = 0.06;
     /// <summary>
@@ -955,7 +1098,10 @@ public sealed class CanvasLayer
     /// </summary>
     public double CornerRadius { get; set; } = 6;
     public bool Shadow { get; set; } = true;
-    /// <summary>A thin progress bar along the bottom showing how far the video is.</summary>
+    /// <summary>
+    /// A thin progress bar along the bottom showing how far the video is: from the end of its opening (cards with the role
+    /// "intro") to the start of its closing (cards with the role "outro", an end screen).
+    /// </summary>
     public bool ProgressBar { get; set; } = true;
     /// <summary>
     /// The narration as captions in the picture, timed to the voice: large, plain, widely spaced text on a calm band,
@@ -974,6 +1120,21 @@ public sealed class CanvasLayer
     public bool SoundCues { get; set; }
     /// <summary>A plain, open typeface for captions, banners and signs (easier to read with dyslexia).</summary>
     public bool ReadableFont { get; set; }
+    /// <summary>
+    /// Your own font files (TTF or OTF) by name: "text", "title" and "code" are used for the whole video, and any other
+    /// name can be given as an element's "font". { "title": "fonts/Brand-Bold.ttf" }
+    /// </summary>
+    public Dictionary<string, string>? Fonts { get; set; }
+    /// <summary>
+    /// How numbers are written for the viewers, in charts, counters, plots, lesson scenes and formulae: "comma" (1,234.5), "indian"
+    /// (12,34,567.8), "dot" (1.234,5), "space" (1 234,5) or "none". The way of the video's "language" unless given, else "comma".
+    /// </summary>
+    public string? Numbers { get; set; }
+    /// <summary>
+    /// The one light of the video: the way shadows fall, in degrees (90 is straight down, the usual; 60 down and to the
+    /// right, 120 down and to the left). Every window, card and element then casts its shadow that way.
+    /// </summary>
+    public double? Light { get; set; }
     /// <summary>
     /// A person's hand on the mouse: the pointer stays on the screen and carries on from where it was, scene after
     /// scene; it glides on gentle curves at a human pace, presses when it clicks and draws strokes. Off: each pointer
@@ -1029,6 +1190,18 @@ public sealed class LookLayer
     public double Saturation { get; set; }
     /// <summary>-1 (cooler, bluer light) to 1 (warmer, more golden light). White stays as bright.</summary>
     public double Temperature { get; set; }
+    /// <summary>-1 (greener) to 1 (pinker): what warmer and cooler cannot put right, such as the green of a neon tube. White stays as bright.</summary>
+    public double Tint { get; set; }
+    /// <summary>The bright parts alone, -1 (brought down, so a pale sky shows its clouds again) to 1 (brighter). White, black and the dark parts stay.</summary>
+    public double Highlights { get; set; }
+    /// <summary>The dark parts alone, -1 (darker) to 1 (brought up, so what is in the shade can be seen). Black, white and the bright parts stay.</summary>
+    public double Shadows { get; set; }
+    /// <summary>Curves through points of your own, for the brightness and for red, green and blue.</summary>
+    public LookCurves? Curves { get; set; }
+    /// <summary>Single colour ranges changed on their own (a blue made teal), the rest left as it is.</summary>
+    public List<ColourChange>? Change { get; set; }
+    /// <summary>Black and white, with how bright each colour turns, and a tint. {} is plain black and white.</summary>
+    public GreyMix? Grey { get; set; }
     /// <summary>A colour look file (.cube, 3D or 1D) put over the adjustments.</summary>
     public string? Cube { get; set; }
     /// <summary>How much of the look file (0 to 1).</summary>
@@ -1051,23 +1224,79 @@ public sealed class PictureFix
     public double Sharpen { get; set; }
     /// <summary>Less noise (0 to 1) in a photo from a webcam or phone; edges are kept.</summary>
     public double Denoise { get; set; }
-    /// <summary>"green", "blue" or a colour like "#00B140": that background (a green or blue screen) becomes see-through.</summary>
+    /// <summary>
+    /// "green", "blue" or a colour like "#00B140": that background (a green or blue screen) becomes see-through. "dark" or
+    /// "bright": the dark or the bright parts do, so sparks filmed on black, or ink on white paper, lie over the scene.
+    /// </summary>
     public string? Key { get; set; }
+    /// <summary>With the key "dark" or "bright": what is clear altogether, from black (or white) to this far (0 to 1; 0.04 without one).</summary>
+    public double? KeyFrom { get; set; }
+    /// <summary>
+    /// With the key "dark" or "bright": how far it is from clear to solid. 1 (without one) keeps every glow as soft as it
+    /// was filmed; 0.1 cuts a nearly hard edge and keeps the rest solid.
+    /// </summary>
+    public double? KeySoft { get; set; }
+    /// <summary>
+    /// Another picture (a file) whose colours this one is given: its black, white and middle, the colour of its light and how
+    /// strong its colours are. For screenshots of two machines that sit side by side.
+    /// </summary>
+    public string? Match { get; set; }
+    /// <summary>How much of "match": 0 to 1.</summary>
+    public double MatchStrength { get; set; } = 1;
     /// <summary>Automatic exposure and white balance, for a picture from a webcam or phone.</summary>
     public bool Auto { get; set; }
+    /// <summary>A tilted photo set straight: turned this many degrees clockwise (-45 to 45), and cut so no empty corner shows.</summary>
+    public double Straighten { get; set; }
+    /// <summary>
+    /// A slide, a page or a screen photographed at an angle: its four corners in the picture's pixels (top left, top
+    /// right, bottom right, bottom left). That part is pulled square and becomes the picture.
+    /// </summary>
+    public List<double[]>? Corners { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Any => Sharpen > 0 || Denoise > 0 || !string.IsNullOrWhiteSpace(Key) || Auto;
+    public bool Any => Sharpen > 0 || Denoise > 0 || !string.IsNullOrWhiteSpace(Key) || Auto || Straighten != 0 || Corners is { Count: 4 } || Matches;
+
+    /// <summary>True when it is given the colours of another picture.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Matches => !string.IsNullOrWhiteSpace(Match) && MatchStrength > 0;
 
     /// <summary>What the fix does, as text: pictures loaded with the same fix are the same picture.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Signature => string.Create(CultureInfo.InvariantCulture, $"s{Sharpen}d{Denoise}k{Key}a{Auto}");
+    public string Signature => string.Create(CultureInfo.InvariantCulture, $"s{Sharpen}d{Denoise}k{Key}a{Auto}")
+        + (Straighten == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"t{Straighten}")) + (Corners is null ? "" : "c" + string.Join(";", Corners.Select(c => string.Join(",", c.Select(n => n.ToString("R", CultureInfo.InvariantCulture))))))
+        + (KeyFrom is null && KeySoft is null ? "" : string.Create(CultureInfo.InvariantCulture, $"f{KeyFrom}o{KeySoft}")) + (Matches ? string.Create(CultureInfo.InvariantCulture, $"m{MatchStrength}{Match}|{Changed(Match!)}") : "");
+
+    /// <summary>When a file last changed, so that a picture made with it is made again.</summary>
+    private static long Changed(string file)
+    {
+        try { return System.IO.File.Exists(file) ? System.IO.File.GetLastWriteTimeUtc(file).Ticks : 0; }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return 0; }
+    }
+
+    /// <summary>
+    /// The corners in a picture of a size (from its top left, round to its bottom left) that become the new picture, and
+    /// its size; null when the picture keeps its shape.
+    /// </summary>
+    public ((double X, double Y)[] Corners, int Width, int Height)? Squared(int width, int height)
+    {
+        if (Corners is { Count: 4 } c && c.All(p => p is { Length: 2 }))
+        {
+            double Far(int a, int b) => Math.Sqrt(Math.Pow(c[a][0] - c[b][0], 2) + Math.Pow(c[a][1] - c[b][1], 2));
+            return (c.Select(p => (p[0], p[1])).ToArray(), (int)Math.Clamp(Math.Round(Math.Max(Far(0, 1), Far(3, 2))), 2, 8000), (int)Math.Clamp(Math.Round(Math.Max(Far(0, 3), Far(1, 2))), 2, 8000));
+        }
+        if (Straighten == 0) return null;
+        // The largest part of the picture's own shape that fits inside it once it is turned.
+        double turn = Straighten * Math.PI / 180, cos = Math.Cos(turn), sin = Math.Abs(Math.Sin(turn));
+        double k = Math.Min(width / (width * cos + height * sin), height / (width * sin + height * cos)), w = width * k, h = height * k;
+        (double, double) From(double x, double y) => (width / 2.0 + x * cos + y * Math.Sin(turn), height / 2.0 - x * Math.Sin(turn) + y * cos);
+        return (new[] { From(-w / 2, -h / 2), From(w / 2, -h / 2), From(w / 2, h / 2), From(-w / 2, h / 2) }, Math.Max(2, (int)Math.Floor(w)), Math.Max(2, (int)Math.Floor(h)));
+    }
 }
 
 /// <summary>What lies behind the screen and the cards.</summary>
 public enum Backdrop { Gradient, Mesh, Dots, Stage }
 
-public sealed class VoiceLayer
+public sealed partial class VoiceLayer
 {
     /// <summary>The voice's name as listed by ClickTrail (list_voices); null for the default voice.</summary>
     public string? Name { get; set; }
@@ -1131,8 +1360,19 @@ public sealed class VoiceLayer
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Polished => Eq || Compressor || DeEsser;
 
-    /// <summary>The text with each word in <see cref="Pronounce"/> replaced by how it is said (whole words, any case).</summary>
-    public string Spoken(string text)
+    /// <summary>
+    /// The text with each word in <see cref="Pronounce"/> replaced by how it is said (whole words, any case), and the code
+    /// between backticks written as people say it.
+    /// </summary>
+    /// <param name="code">The language of the code the scene shows.</param>
+    public string Spoken(string text, string? code = null)
+    {
+        if (ReadCode) text = SpokenMath.InSpeech(text, Pronounce);
+        text = Said(text);
+        return ReadCode ? SpokenCode.InText(text, code) : text;
+    }
+
+    private string Said(string text)
     {
         if (Pronounce is null) return text;
         foreach (var (word, said) in Pronounce.Where(p => p.Key.Length > 0).OrderByDescending(p => p.Key.Length))
@@ -1154,7 +1394,7 @@ public sealed class BrandLayer
     public Corner WatermarkCorner { get; set; } = Corner.BottomRight;
 }
 
-public sealed class MusicLayer
+public sealed partial class MusicLayer
 {
     /// <summary>A WAV file (16-bit) played under the video, repeated as needed.</summary>
     public string File { get; set; } = "";
@@ -1203,6 +1443,8 @@ public sealed class PresenterLayer
     public PresenterAppearance Appears { get; set; } = PresenterAppearance.Always;
     /// <summary>Fixes for the presenter's picture: a green or blue screen keyed out, automatic exposure and white balance, less noise.</summary>
     public PictureFix? Fix { get; set; }
+    /// <summary>A film of a person's face that moves the mascot's: "me.mp4", or { "clip": "me.mp4", "from": 12 }. It starts with the video.</summary>
+    public FaceFilm? Face { get; set; }
 }
 
 public enum PresenterAppearance { Always, KeyMoments }
@@ -1223,7 +1465,14 @@ public sealed class CardPoint
 
 public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 public enum CodeWindow { Dark, Plain }
-public enum SceneKind { Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game, Stage, Layers, Flow }
+public enum SceneKind
+{
+    Step, Card, Image, Code, Diagram, Terminal, Memory, Math, Chart, Structure, Plot, Game, Stage, Layers, Flow,
+    // From here on each kind is kept whole in one place: see SceneFamilies.
+    Bits, Pipeline, Services, Dashboard, Editor, History, Table, Network, Lanes, Cache, Chemistry, Logic, Geometry, Automaton, Solid,
+    // A stretch of a recorded screen: drawn as step and image scenes are (see Footages).
+    Footage,
+}
 /// <summary>
 /// Box: a plain box with rounded corners, for flows and ideas that are not classes. State: a state of a state machine
 /// (well rounded). Start: the filled dot where a flow or a state machine starts; End: the ring with a dot where it ends.
@@ -1245,8 +1494,14 @@ public enum EdgeStyle { Uses, Inherits, Implements, Creates, Contains, Calls, De
 /// How a scene comes in: fade (mixed), cut, slide, zoom, wipe (an accent band), or focus (the old scene goes out of
 /// focus and the new one comes into it, like a camera pulling focus).
 /// </summary>
-/// <summary>How a scene comes in. Duster: the board before is wiped away by a duster, in sweeps, to show the new scene.</summary>
-public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe, Focus, Duster }
+/// <summary>
+/// How a scene comes in. Duster: the board before is wiped away by a duster, in sweeps, to show the new scene. Black,
+/// White: through that colour. SoftWipe: in any direction with a soft or shaped edge. Circle: a disc of the accent colour
+/// grows and the new scene grows inside it. Swing: the camera swings fast to the next scene. Pass: behind something dark
+/// that passes close to the camera. Dissolve: in patches that appear all over and grow together. Page: the scene before
+/// turns over like a page. Ripple: a ring of waves runs out from the last click, with the new scene inside it.
+/// </summary>
+public enum TransitionKind { Fade, Cut, Slide, Zoom, Wipe, Focus, Duster, Black, White, SoftWipe, Circle, Swing, Pass, Dissolve, Page, Ripple, Shader }
 public enum ZoomTarget { Region, Click }
 /// <summary>
 /// Typing: the text in x, y, width, height is typed in a letter at a time, from start to end, with key sounds. Until
@@ -1255,7 +1510,7 @@ public enum ZoomTarget { Region, Click }
 /// <para>Draw: the hand draws along <see cref="Overlay.Points"/> with the button held, and the drawing appears under
 /// the pen as it goes (see <see cref="RevealKind"/>).</para>
 /// </summary>
-public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw, Countdown, Smoke }
+public enum OverlayType { Box, Highlight, Arrow, Spotlight, Blur, Text, Callout, Ripple, Pointer, Keys, Image, Typing, Draw, Countdown, Smoke, Cover, Magnifier }
 
 /// <summary>
 /// How a drawn stroke appears. Stroke: the finished picture (<see cref="Overlay.Step"/> or <see cref="Overlay.Image"/>)
@@ -1274,9 +1529,11 @@ public enum PointerClick { Left, Double, Right }
 /// <summary>Where a text overlay or a countdown sits: a countdown at the top or bottom sits at the right.</summary>
 public enum TextPlace { Top, Center, Bottom, TopRight, BottomRight, Pointer }
 
-public sealed class Scene
+public sealed partial class Scene
 {
     public SceneKind Kind { get; set; } = SceneKind.Step;
+    /// <summary>A note for whoever writes the video ("record this again"): never shown or spoken; listed by the check.</summary>
+    public string? AuthorNote { get; set; }
     /// <summary>"intro", "outro" or "section": cards a template styles (and does not add twice).</summary>
     public string? Role { get; set; }
     /// <summary>The presenter's cues for this scene (walk, act, feel); without them it follows the scene and the narration.</summary>
@@ -1393,10 +1650,11 @@ public sealed class Scene
     public bool Numbered { get; set; }
     /// <summary>
     /// Maths scenes: how each line is written: "type" (symbol by symbol, with key sounds), "pen" (each symbol traced
-    /// by hand), or by hand in "chalk", "brush" or "crayon". Without it, each line fades in.
+    /// by hand), or by hand in "chalk", "brush" or "crayon". Without it, each line fades in. Diagrams, geometry and other
+    /// scenes that a hand can draw: what they are drawn with ("pen", "chalk", "brush" or "crayon").
     /// </summary>
     public string? Write { get; set; }
-    /// <summary>Maths scenes: a board behind the working: "chalkboard" or "whiteboard".</summary>
+    /// <summary>Scenes that are written or drawn by hand: a board behind them: "chalkboard" or "whiteboard".</summary>
     public string? Board { get; set; }
     /// <summary>
     /// Maths scenes: when a duster wipes the board, and which lines (1, 2…); without lines, all the working so far,
@@ -1506,6 +1764,8 @@ public sealed class Scene
     public double Seconds { get; set; } = 4;
     /// <summary>The scene's number in the composition as written (1 = first), kept when a cold open or recap moves it: your recording scene-NN and thumbnails find it by this.</summary>
     [JsonIgnore] public int? Number { get; set; }
+    /// <summary>The scene's place among those of its own file (1 = first), kept when scenes of other files ("use") stand between them; 0 for one of these. Null when there are none.</summary>
+    [JsonIgnore] public int? InFile { get; set; }
     /// <summary>Where the scene's action starts (seconds): a cold open or teaser shows a scene from its best moment.</summary>
     [JsonIgnore] public double? ActionFrom { get; set; }
     /// <summary>The scene ends here whatever else it holds (a cold open's or teaser's clip).</summary>
@@ -1535,7 +1795,7 @@ public sealed class Scene
 /// <summary>A sound effect placed by hand in a scene.</summary>
 public sealed class SceneSound
 {
-    /// <summary>One of the sounds made on this computer: click, pop, whoosh, swish, riser, hit, ding, chime, tick, tock.</summary>
+    /// <summary>One of the sounds made on this computer: click, pop, whoosh, swish, riser, hit, ding, chime, tick, tock, glitch, page.</summary>
     public string? Effect { get; set; }
     /// <summary>Your own sound file (WAV, M4A or MP3) instead of an effect.</summary>
     public string? File { get; set; }
@@ -1572,6 +1832,8 @@ public sealed class Zoom
 public sealed class Overlay
 {
     public OverlayType Type { get; set; }
+    /// <summary>Arrow, box, highlight, text, callout and draw: drawn and written by hand with this: "pen", "chalk", "brush" or "crayon".</summary>
+    public string? Write { get; set; }
     public double Start { get; set; }
     /// <summary>When it disappears; null for the end of the scene.</summary>
     public double? End { get; set; }
@@ -1579,7 +1841,7 @@ public sealed class Overlay
     public double? Y { get; set; }
     public double? Width { get; set; }
     public double? Height { get; set; }
-    /// <summary>The arrow's point (x, y is its tail); the pointer's destination.</summary>
+    /// <summary>The arrow's point (x, y is its tail); the pointer's destination; where a magnifier's glass is (over the place itself when left out).</summary>
     public double? ToX { get; set; }
     public double? ToY { get; set; }
     /// <summary>
@@ -1591,6 +1853,11 @@ public sealed class Overlay
     public Moment? At { get; set; }
     /// <summary>Keys: the command's name, shown under the keys ("Comment selection").</summary>
     public string? Command { get; set; }
+    /// <summary>
+    /// Keys: where they are pressed, so that a known shortcut's name comes under the keys by itself: browser, code-editor,
+    /// ide, files, terminal, writing, tables, slides or any, or the program's file name as the task manager shows it.
+    /// </summary>
+    public string? Program { get; set; }
     /// <summary>Keys: "light" caps (the usual) or "dark" ones.</summary>
     public string? Theme { get; set; }
     /// <summary>
@@ -1612,7 +1879,8 @@ public sealed class Overlay
     public string? Color { get; set; }
     /// <summary>
     /// Draw: the way the pen goes, in screenshot pixels: [x, y] pairs, or [x, y, seconds] to keep the rhythm it was
-    /// drawn with (a recording's drags have it).
+    /// drawn with (a recording's drags have it). Cover and blur: where its corner is at each moment, [x, y, seconds of the scene], so that it goes
+    /// with what it hides.
     /// </summary>
     public List<double[]>? Points { get; set; }
     /// <summary>Draw: a smooth curve through the points (a few points make a round shape) instead of straight lines.</summary>
@@ -1624,10 +1892,39 @@ public sealed class Overlay
     public int? Step { get; set; }
     /// <summary>Draw: how the drawing appears (default "stroke" with a finished picture, "ink" without one).</summary>
     public RevealKind? Reveal { get; set; }
-    /// <summary>Draw: the brush's width in screenshot pixels: how wide a path the finished picture shows through, or the ink's width.</summary>
+    /// <summary>
+    /// Draw: the brush's width in screenshot pixels: how wide a path the finished picture shows through, or the ink's width.
+    /// Magnifier: how much larger it shows the place (2 when left out).
+    /// </summary>
     public double? Size { get; set; }
     /// <summary>Pointer and draw: the pointer's look from this overlay on.</summary>
     public CursorShape? Cursor { get; set; }
+    /// <summary>
+    /// Movements to other places, sizes, turns or strengths, in the overlay's own units: a box that moves and reshapes
+    /// from one place to the next, a label that follows a curve.
+    /// </summary>
+    public List<ElementMove>? Moves { get; set; }
+
+    /// <summary>The overlay with its corner at another place.</summary>
+    internal Overlay Placed(double x, double y)
+    {
+        var o = (Overlay)MemberwiseClone();
+        (o.X, o.Y) = (x, y);
+        return o;
+    }
+
+    /// <summary>The overlay with the places and sizes of <paramref name="s"/>.</summary>
+    internal Overlay Placed(MotionState s)
+    {
+        var o = (Overlay)MemberwiseClone();
+        if (X is { } x) { o.X = s.X; if (ToX is { } tx) o.ToX = tx + s.X - x; }
+        if (Y is { } y) { o.Y = s.Y; if (ToY is { } ty) o.ToY = ty + s.Y - y; }
+        if (Width is not null) o.Width = Math.Max(1e-6, s.Width);
+        if (Height is not null) o.Height = Math.Max(1e-6, s.Height);
+        if (s.Colour is { } c) o.Color = string.Create(CultureInfo.InvariantCulture, $"#{(byte)Math.Round(c.A):X2}{(byte)Math.Round(c.R):X2}{(byte)Math.Round(c.G):X2}{(byte)Math.Round(c.B):X2}");
+        return o;
+    }
+
     /// <summary>
     /// Pointer: click when it arrives (a press, a ripple and a click sound). With a <see cref="Step"/> or
     /// <see cref="Image"/>, the screen changes to that picture as the button comes up, as a program answers a click.
@@ -1641,6 +1938,8 @@ public sealed class MathLine
     public string Tex { get; set; } = "";
     public Moment? At { get; set; }
     public string? Note { get; set; }
+    /// <summary>The line in words, for those who cannot see it, when the usual words are not yours.</summary>
+    public string? Say { get; set; }
 }
 
 /// <summary>A named part of a maths scene's formulae: hidden until "show", lit from "mark" to "markEnd", or circled.</summary>
@@ -1742,7 +2041,7 @@ public static class Colour
 }
 
 /// <summary>When each scene starts and how long it lasts, once the narration lengths are known.</summary>
-public sealed class CompositionTimeline
+public sealed partial class CompositionTimeline
 {
     public const double TransitionSeconds = 0.5;
     /// <summary>The shortest duster transition: time for a few sweeps across the board.</summary>
@@ -1751,9 +2050,11 @@ public sealed class CompositionTimeline
     public const double WipeSeconds = 1.6;
 
     /// <summary>How long the change into <paramref name="scene"/> takes: a duster takes longer than the video's other transitions.</summary>
-    public double TransitionLength(int scene) => Composition.TransitionInto(scene) == TransitionKind.Duster
-        ? Math.Max(DusterSeconds, Composition.Canvas.TransitionSeconds)
-        : Composition.Canvas.TransitionSeconds;
+    public double TransitionLength(int scene)
+    {
+        double asked = Composition.Scenes[scene].TransitionSeconds ?? SceneChanges.Usual(Composition.TransitionInto(scene), Composition.Canvas.TransitionSeconds);
+        return Composition.TransitionInto(scene) == TransitionKind.Duster ? Math.Max(DusterSeconds, asked) : asked;
+    }
     /// <summary>The shortest end screen: video sites show end-screen links over the last 5 to 20 seconds.</summary>
     public const double EndScreenSeconds = 8;
 
@@ -1777,12 +2078,19 @@ public sealed class CompositionTimeline
         var lengths = new List<double>();
         var voices = new double[composition.Scenes.Count];
         var lessons = new LessonSchedule?[composition.Scenes.Count];
+        var elements = new ElementPlan?[composition.Scenes.Count];
+        _heard = new HeardWords[composition.Scenes.Count];
+        _right = new double?[composition.Scenes.Count];
+        _hits = new IReadOnlyList<(double, double)>?[composition.Scenes.Count];
+        _beats = new (double, double)?[composition.Scenes.Count];
         double t = 0, carried = 0;
+        int fps = Fps;
         // Cuts on the beat: the music playing in each scene, and where its piece began (a scene's own style starts
         // its piece where the run of scenes sharing it starts; the video's own music starts with the video).
         string? playing = null;
         double pieceStart = 0;
         bool Speaks(int i) => narrationSeconds?.ContainsKey(i) == true && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration);
+        _footage = composition.Scenes.Select(s => Footages.Of(composition, s)).ToArray();
         for (int i = 0; i < composition.Scenes.Count; i++)
         {
             var s = composition.Scenes[i];
@@ -1794,11 +2102,15 @@ public sealed class CompositionTimeline
             // scene before (an L-cut) has finished and paused.
             double voice = i > 0 && s.VoiceEarly is > 0 and var early && Speaks(i) ? -early : s.NarrationStart;
             if (carried > 0) voice = Math.Max(voice, carried);
+            // The voice recorded with a screen stays in step with its picture, and lasts as long as it does.
+            var shown = _footage[i];
+            bool recorded = shown is not null && Footages.Speaks(composition, i);
+            if (recorded) voice = 0;
             voices[i] = voice;
             double nextEarly = i + 1 < composition.Scenes.Count && composition.Scenes[i + 1].VoiceEarly is > 0 and var e1 && Speaks(i + 1) ? e1 : 0;
             double carry = i + 1 < composition.Scenes.Count && s.VoiceCarry is > 0 and var c1 ? c1 : 0;
-            double length = s.Seconds, said = 0;
-            if (narrationSeconds?.TryGetValue(i, out var spoken) == true) said = spoken;
+            double length = shown is not null ? Seen(shown.Seconds) + shown.Hold : s.Seconds, said = 0;
+            if (!recorded && narrationSeconds?.TryGetValue(i, out var spoken) == true) said = spoken;
             // The narration in another language may take longer to say.
             if (Extra.Longest?.TryGetValue(i, out var other) == true) said = Math.Max(said, other);
             if (said > 0)
@@ -1822,12 +2134,19 @@ public sealed class CompositionTimeline
             // A question with choices, or a gap in code: the answer shows after the thinking time and stays a moment.
             if (s.Choices is { Count: > 0 } || s.Gap is not null)
                 length = Math.Max(length, CountdownAt(voice, i, narrationSeconds) + ThinkingSeconds(s) + 2.5 + pause);
+            double told = length;
             // Terminal, memory and code-change scenes: each step with its sentence; the scene waits for the last of it.
             // The words are heard on the viewer's clock; the steps run on the action's (a freeze holds them back too).
             double Act(double seen) => clock?.Action(seen) ?? seen;
-            var heard = narrationSeconds?.TryGetValue(i, out var narrated) == true && !string.IsNullOrWhiteSpace(s.Narration)
-                ? SpeechTiming.Words(s.Narration!, narrated, voiced?.GetValueOrDefault(i)).Select(w => w with { Start = Act(w.Start + voice), End = Act(w.End + voice) }).ToList()
-                : new List<TimedWord>();
+            var heard = new HeardWords(narrationSeconds?.TryGetValue(i, out var narrated) == true && !string.IsNullOrWhiteSpace(s.Narration)
+                ? SpeechTiming.Words(s.Narration!, narrated, voiced?.GetValueOrDefault(i), s.WordTimes).Select(w => w with { Start = Act(w.Start + voice), End = Act(w.End + voice) })
+                : Enumerable.Empty<TimedWord>());
+            string style = s.Music is { } sceneMusic && !string.IsNullOrWhiteSpace(sceneMusic) ? (MusicLayer.IsNone(sceneMusic) ? "none" : sceneMusic.Trim().ToLowerInvariant()) : "";
+            if (BeatOf(composition, style, i == 0 || style != playing ? t : pieceStart, musicBeat) is var (beatOrigin, beatSeconds)) _beats[i] = heard.Beat = (beatOrigin - t, beatSeconds);
+            // Markers first: other moments may be set from them (a marker from one listed before it, too).
+            foreach (var m in s.Markers ?? new())
+                if (LessonSchedule.Time(m.At, heard) is { } markedAt) heard.Markers[m.Name.Trim()] = markedAt;
+            _heard[i] = heard;
             // An overlay given a moment starts then; shortcuts are pressed in full before the scene ends.
             bool handMoved = false;
             foreach (var o in s.Overlays)
@@ -1840,10 +2159,20 @@ public sealed class CompositionTimeline
             if (handMoved) Hands = HandTrack.Build(composition, screenSize);
             foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Keys))
                 length = Math.Max(length, Seen(KeyStrokes.Done(o.Text, o.Start)) + 0.8);
-            var frame = VideoResolution.Find(composition.Canvas.Resolution);
-            var lesson = LessonSchedule.For(s, heard, Act(voice), i > 0 ? composition.Scenes[i - 1] : null, frame.Width / (double)frame.Height);
+            var (canvasWidth, canvasHeight) = composition.Size;
+            var lesson = LessonSchedule.For(s, heard, Act(voice), i > 0 ? composition.Scenes[i - 1] : null, canvasWidth / (double)canvasHeight, composition.NumbersShown());
             lessons[i] = lesson;
             if (lesson is not null) length = Math.Max(length, Seen(lesson.End) + 1.2);
+            elements[i] = Video.Elements.Plan(s, heard, canvasWidth / (double)canvasHeight, composition.Canvas.Ease, _right[i] = RanRight(s, lesson, heard, length), composition.Canvas.Fps);
+            if (elements[i] is { } drawn) length = Math.Max(length, Seen(drawn.End) + 0.4);
+            foreach (var o in s.Overlays)
+                if (o.Moves is { Count: > 0 })
+                {
+                    var moved = Video.Elements.OverlayMotion(o, heard);
+                    _overlayMoves[o] = moved;
+                    length = Math.Max(length, Seen(moved.End) + 0.4);
+                }
+            _hits[i] = HitStops.Plan(s, heard, clock);
             // Overlays and zooms that end later keep the scene going too.
             foreach (var o in s.Overlays) if (o.End is { } e) length = Math.Max(length, Seen(e));
             foreach (var z in s.Zooms) if (z.End is { } e) length = Math.Max(length, Seen(e + z.Ease));
@@ -1855,26 +2184,37 @@ public sealed class CompositionTimeline
             if (Hands[i] is { } hand) length = Math.Max(length, Seen(hand.Busy) + (hand.Strokes.Count > 0 ? 1.2 : 0.6));
             // Each freeze plays out whole, with a moment after it.
             if (clock is not null) foreach (var f in clock.Freezes) length = Math.Max(length, Seen(f.At) + f.Seconds + 0.4);
+            if (s.TimeCurve is { Count: > 1 } played) length = Math.Max(length, played[^1][0] + 0.3);
             if (s.Kind == SceneKind.Card && s.Layout == CardLayout.EndScreen) length = Math.Max(length, EndScreenSeconds);
+            // A recorded screen is as long as its stretch, whatever is laid over it: the next scene may go on from there.
+            if (shown is not null) length = told;
             // A clip of a scene (a cold open, a teaser) ends where it is cut.
             if (s.CutAt is > 0 and var cutAt) length = Math.Min(length, cutAt);
             string choice = s.Music is { } own && !string.IsNullOrWhiteSpace(own) ? (MusicLayer.IsNone(own) ? "none" : own.Trim().ToLowerInvariant()) : "";
             if (i == 0 || choice != playing) { playing = choice; pieceStart = t; }
+            // The next scene begins with a frame of its own. (Not where it goes on with the same recording: its sound
+            // may not wait, not even for part of a frame.) On the beat, that is the frame nearest to it.
+            bool goesOn = Footages.GoesOn(composition, i);
             if (composition.Canvas.CutsOnBeat && i + 1 < composition.Scenes.Count && BeatOf(composition, choice, pieceStart, musicBeat) is var (origin, beat))
-                length = Beats.Next(t + length, origin, beat) - t;
+            {
+                double least = length, on = Beats.Next(t + length, origin, beat);
+                length = goesOn ? on - t : Exact(Math.Max(NextFrame(t + least, fps), Math.Round(on * fps) / fps) - t, fps);
+            }
+            else if (!goesOn) length = Exact(NextFrame(t + length, fps) - t, fps);
             // The voice still to come after the picture changes, and its pause: the next voice waits for both. A
             // clip's voice stops at its cut; a voice carried over a scene with nothing to say carries on into the next.
             carried = said > 0 ? (s.CutAt is null ? Math.Max(0, voice + said + pause - length) : 0) : Math.Max(0, carried - length);
             starts.Add(t);
             lengths.Add(length);
-            t += length;
+            t = Exact(t + length, fps);
         }
         _voices = voices;
         _lessons = lessons;
+        _elements = elements;
         Starts = starts;
         Lengths = lengths;
         Duration = t;
-        FrameCount = (int)Math.Ceiling(Duration * composition.Canvas.Fps);
+        FrameCount = (int)Math.Ceiling(Duration * composition.Canvas.Fps - 1e-6);
     }
 
     public VideoComposition Composition { get; }
@@ -1935,6 +2275,35 @@ public sealed class CompositionTimeline
     /// <summary>When the parts of a terminal, memory or code-change scene happen; null for other scenes.</summary>
     public LessonSchedule? Lesson(int scene) => _lessons[scene];
 
+    private readonly ElementPlan?[] _elements;
+    private readonly IReadOnlyList<(double At, double Seconds)>?[] _hits;
+    private readonly Dictionary<Overlay, Motion> _overlayMoves = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>When a scene's elements come, move and go, and its camera's moves; null for a scene without them.</summary>
+    public ElementPlan? Elements(int scene) => _elements[scene];
+
+    private readonly double?[] _right;
+
+    /// <summary>When a scene that celebrates does so (seconds into its action); null for others.</summary>
+    public double? Celebration(int scene) => _right[scene];
+
+    /// <summary>When the program of a scene has run right: as asked, or once the last command has printed, or the lesson's last step is done.</summary>
+    private static double? RanRight(Scene s, LessonSchedule? lesson, IReadOnlyList<TimedWord> heard, double length)
+    {
+        if (s.Celebrate is not { Length: > 0 }) return null;
+        if (s.CelebrateAt is { } asked && LessonSchedule.Time(asked, heard) is { } at) return at;
+        if (lesson?.Rows.Where(r => r.Line > 0).Select(r => (double?)r.Appear).Max() is { } printed) return printed + 0.35;
+        return lesson is { Steps.Count: > 0 } ? lesson.Steps[^1] + 0.6 : Math.Max(0.5, length - 2.4);
+    }
+
+    /// <summary>An overlay as it stands at <paramref name="local"/>: itself, or moved by its "moves".</summary>
+    public (Overlay Overlay, MotionState? State) Moved(Overlay o, double local)
+    {
+        if (!_overlayMoves.TryGetValue(o, out var motion)) return (ScreenMarks.At(o, local), null);
+        var s = motion.At(local);
+        return (o.Placed(s), s);
+    }
+
     /// <summary>A countdown in a scene: when it starts (seconds into the scene), how long, its words and where it sits; Card for a question card's own ring.</summary>
     public sealed record CountdownMark(double Start, double Seconds, string? Label, TextPlace Place, bool Card);
 
@@ -1984,8 +2353,30 @@ public sealed class CompositionTimeline
     /// <summary>Each scene's own clock (null where the action plays as it is): freeze frames and speed-ups.</summary>
     public IReadOnlyList<SceneClock?> Clocks { get; }
 
+    /// <summary>The number its author's file gives a scene (from 1); null for a card that ClickTrail adds, and for a scene that comes from another file.</summary>
+    public int? NumberOf(int scene) => Composition.Scenes[scene].InFile is { } own ? own > 0 ? own : null
+        : Composition.Scenes[scene].Number ?? (Composition.Scenes.Any(s => s.Number is not null) ? null : scene + 1);
+
+    private readonly HeardWords[] _heard;
+    /// <summary>The words heard in a scene, on the action's clock, with its markers: what its moments are set from.</summary>
+    public HeardWords Heard(int scene) => _heard[scene];
+    /// <summary>When a moment of a scene is, in seconds of its action; null when its word is not said there.</summary>
+    public double? When(int scene, Moment? moment) => LessonSchedule.Time(moment, _heard[scene]);
+
     /// <summary>The time of the scene's action (overlays, zooms, the hand) at <paramref name="seen"/> seconds into the scene.</summary>
-    public double ActionTime(int scene, double seen) => Clocks[scene]?.Action(seen) ?? seen;
+    public double ActionTime(int scene, double seen)
+    {
+        if (_hits[scene] is { } hits) seen = HitStops.Held(hits, seen);
+        return Clocks[scene]?.Action(seen) ?? seen;
+    }
+
+    /// <summary>The beat of a scene's music, on the clock of its action: a beat in seconds into the scene, and the time from one to the next.</summary>
+    public (double Origin, double Seconds)? Beat(int scene) => _beats[scene];
+
+    private readonly (double Origin, double Seconds)?[] _beats;
+
+    /// <summary>The short holds of a scene, in the viewer's time.</summary>
+    public IReadOnlyList<(double At, double Seconds)> Hits(int scene) => _hits[scene] ?? Array.Empty<(double, double)>();
 
     /// <summary>When the viewer sees the scene's action at <paramref name="action"/> (seconds into the scene).</summary>
     public double SeenTime(int scene, double action) => Clocks[scene]?.Seen(action) ?? action;
@@ -2043,8 +2434,8 @@ public sealed class CompositionTimeline
     {
         var (scene, local) = At(time);
         yield return (scene, local);
-        if (scene + 1 < Starts.Count) yield return (scene + 1, time - Starts[scene + 1]);
-        if (scene > 0) yield return (scene - 1, time - Starts[scene - 1]);
+        if (scene + 1 < Starts.Count) yield return (scene + 1, Exact(time - Starts[scene + 1], Fps));
+        if (scene > 0) yield return (scene - 1, Exact(time - Starts[scene - 1], Fps));
     }
 
     private readonly Dictionary<int, List<(string Text, double Start, double End)>> _captionTimes = new();
@@ -2060,7 +2451,7 @@ public sealed class CompositionTimeline
             return new List<(string, double, double)>();
         // The voice's own timing counts only for the narration it was measured on.
         bool timed = _voiced?.ContainsKey(scene) == true && NarrationSeconds.TryGetValue(scene, out var measured) && measured == spoken;
-        return CaptionFiles.PieceTimes(s.Narration, _voices[scene], spoken, timed ? _voiced![scene] : null);
+        return CaptionFiles.PieceTimes(s.Narration, _voices[scene], spoken, timed ? _voiced![scene] : null, timed || narrationSeconds is null ? s.WordTimes : null);
     }
 
     private readonly IReadOnlyDictionary<int, IReadOnlyList<(double Start, double End)>>? _voiced;
@@ -2092,7 +2483,7 @@ public sealed class CompositionTimeline
             var s = Composition.Scenes[scene];
             IReadOnlyList<TimedWord> words = Array.Empty<TimedWord>();
             if (!string.IsNullOrWhiteSpace(s.Narration) && NarrationSeconds.TryGetValue(scene, out var spoken))
-                words = SpeechTiming.Words(s.Narration, spoken, _voiced?.GetValueOrDefault(scene))
+                words = SpeechTiming.Words(s.Narration, spoken, _voiced?.GetValueOrDefault(scene), s.WordTimes)
                     .Select(w => w with { Start = w.Start + _voices[scene], End = w.End + _voices[scene] }).ToList();
             return _words[scene] = words;
         }
@@ -2203,7 +2594,7 @@ public sealed class CompositionTimeline
             int mid = (lo + hi) / 2;
             if (time < reach[mid]) hi = mid; else lo = mid + 1;
         }
-        if (lo < Starts.Count) return (lo, time - Starts[lo]);
+        if (lo < Starts.Count) return (lo, Exact(time - Starts[lo], Fps));
         return (Starts.Count - 1, Lengths.Count == 0 ? 0 : Lengths[^1]);
     }
 
@@ -2213,7 +2604,8 @@ public sealed class CompositionTimeline
     {
         var reach = new double[Starts.Count];
         double latest = double.NegativeInfinity;
-        for (int i = 0; i < reach.Length; i++) reach[i] = latest = Math.Max(latest, Starts[i] + Lengths[i]);
+        // Each scene lasts until the next one begins, to the last digit: a frame belongs to exactly one of them.
+        for (int i = 0; i < reach.Length; i++) reach[i] = latest = Math.Max(latest, i + 1 < reach.Length ? Starts[i + 1] : Starts[i] + Lengths[i]);
         return reach;
     }
 
@@ -2256,6 +2648,42 @@ public sealed class CompositionTimeline
             }
         // Commands typed in a terminal, and the new lines of a code change.
         if (_lessons[scene] is { } lesson) times.AddRange(lesson.Keys);
+        times.AddRange(CodeKeys(scene).Where(k => k.Kind == KeyKind.Letter).Select(k => k.At));
+        return times;
+    }
+
+    /// <summary>
+    /// Every key heard while something is typed, in order: letters, the space bar between words and Enter at the end of a
+    /// line, with how fast the typing is there (the gap before the key).
+    /// </summary>
+    public IReadOnlyList<(double At, KeyKind Kind, double Gap)> KeyHits(int scene)
+    {
+        var s = Composition.Scenes[scene];
+        var hits = KeyTimes(scene).Select(t => (At: t, Kind: KeyKind.Letter)).ToList();
+        if (s.TypingSound)
+            foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Typing && o.End is not null && !string.IsNullOrEmpty(o.Text)))
+            {
+                var at = TypingTimes(o);
+                for (int c = 0; c < o.Text!.Length; c++)
+                    if (o.Text[c] is ' ' or '\n') hits.Add((at[c], o.Text[c] == ' ' ? KeyKind.Space : KeyKind.Enter));
+            }
+        if (_lessons[scene] is { } lesson) hits.AddRange(lesson.OtherKeys);
+        hits.AddRange(CodeKeys(scene).Where(k => k.Kind != KeyKind.Letter));
+        var list = new List<(double At, KeyKind Kind, double Gap)>();
+        // Two keys at once are one: Enter wins over the space bar, and the space bar over a letter.
+        foreach (var (at, kind) in hits.OrderBy(h => h.At))
+        {
+            double gap = list.Count > 0 ? at - list[^1].At : 1;
+            if (gap >= 0.045) list.Add((at, kind, gap));
+            else if (kind > list[^1].Kind) list[^1] = (list[^1].At, kind, list[^1].Gap);
+        }
+        return list;
+    }
+
+    private IEnumerable<(double At, KeyKind Kind)> CodeKeys(int scene)
+    {
+        var s = Composition.Scenes[scene];
+        var times = new List<(double At, KeyKind Kind)>();
         if (s.Kind != SceneKind.Code || !s.Reveal || !s.TypingSound || s.Before is not null) return times;
         var lines = CodeLines(s);
         double span = Math.Max(0.3, s.TypingSeconds ?? Lengths[scene] * 0.6);
@@ -2263,10 +2691,16 @@ public sealed class CompositionTimeline
         for (int i = 0; i < lines.Length; i++)
         for (int c = 0; c < lines[i].Length; c++)
         {
-            if (char.IsWhiteSpace(lines[i][c])) continue;
             double at = 0.3 + (i + (c + 1.0) / lines[i].Length) / lines.Length * span;
+            // Between words the space bar; at the end of a line, Enter. (Spaces at its start come by themselves.)
+            if (c == lines[i].Length - 1 && i < lines.Length - 1) times.Add((at + 0.06, KeyKind.Enter));
+            if (char.IsWhiteSpace(lines[i][c]))
+            {
+                if (lines[i][..c].Any(ch => !char.IsWhiteSpace(ch)) && !char.IsWhiteSpace(lines[i][c - 1]) && at - last >= 0.07) times.Add((at, KeyKind.Space));
+                continue;
+            }
             if (at - last < 0.07) continue;
-            times.Add(at);
+            times.Add((at, KeyKind.Letter));
             last = at;
         }
         return times;
@@ -2327,13 +2761,24 @@ public sealed class CompositionTimeline
     /// <see cref="KeyStrokes.KeepSeconds"/> after its keys come up.
     /// </summary>
     public double OverlayEnd(int scene, Overlay o) => o.End
-        ?? (o.Type == OverlayType.Keys ? Math.Min(Lengths[scene], KeyStrokes.Done(o.Text, o.Start) + KeyStrokes.KeepSeconds) : Lengths[scene]);
+        ?? (o.Type == OverlayType.Keys ? Math.Min(ActionEnd(scene), KeyStrokes.Done(o.Text, o.Start) + KeyStrokes.KeepSeconds) : ActionEnd(scene));
+
+    /// <summary>
+    /// When the action of a scene is over, for what stays until then: more than the scene's length when parts of it play faster or are cut out.
+    /// When the picture stands still at the end it is a little later, so that nothing leaves before the scene does.
+    /// </summary>
+    public double ActionEnd(int scene)
+    {
+        double seen = Lengths[scene], end = ActionTime(scene, seen);
+        if (end <= seen) return seen;
+        return end - ActionTime(scene, Math.Max(0, seen - 0.2)) < 0.15 ? end + 0.2 : end;
+    }
 
     public double OverlayOpacity(int scene, Overlay o, double local)
     {
         double end = OverlayEnd(scene, o);
         if (local < o.Start || local > end) return 0;
-        if (o.Type == OverlayType.Blur) return 1;
+        if (o.Type is OverlayType.Blur or OverlayType.Cover) return 1;
         return Math.Clamp((local - o.Start) / 0.2, 0, 1) * Math.Clamp((end - local) / 0.2, 0, 1);
     }
 
@@ -2356,14 +2801,14 @@ public sealed class CompositionTimeline
         foreach (var z in s.Zooms)
         {
             if (Region(z, full, click, aspect) is not { } target) continue;
-            double end = z.End ?? Lengths[scene] + z.Ease;
+            double end = z.End ?? ActionEnd(scene) + z.Ease;
             double ease = Math.Max(0.05, z.Ease);
             double amount = local < z.Start ? 0
                 : local < z.Start + ease ? VideoPlan.Ease((local - z.Start) / ease)
                 : local < end ? 1
                 : local < end + ease ? VideoPlan.Ease(1 - (local - end) / ease)
                 : 0;
-            if (amount > 0) view = ViewRect.Lerp(view, target, amount);
+            if (amount > 0) view = amount < 1 && Composition.Canvas.CurvedMoves ? Curved(view, target, amount, full) : ViewRect.Lerp(view, target, amount);
         }
         // A punch-in: on its moment the picture jumps closer, around its point (or the scene's focus), and stays there.
         if (s.PunchIn is { Scale: > 1 } punch && local >= punch.At)
@@ -2373,6 +2818,18 @@ public sealed class CompositionTimeline
             view = new ViewRect(Math.Clamp(focus.X - w / 2, view.X, view.X + view.Width - w), Math.Clamp(focus.Y - h / 2, view.Y, view.Y + view.Height - h), w, h);
         }
         return view;
+    }
+
+    /// <summary>Part of the way from one view to another along a gentle curve: the middle of the way lies a little to the side.</summary>
+    private static ViewRect Curved(ViewRect from, ViewRect to, double amount, ViewRect full)
+    {
+        var v = ViewRect.Lerp(from, to, amount);
+        double dx = to.X + to.Width / 2 - from.X - from.Width / 2, dy = to.Y + to.Height / 2 - from.Y - from.Height / 2;
+        double bow = 0.16 * Math.Sin(Math.PI * amount);
+        // Always to the side that is higher up, as a camera on a crane goes over and not under.
+        double sx = dy * bow, sy = -dx * bow;
+        if (sy > 0) (sx, sy) = (-sx, -sy);
+        return new ViewRect(Math.Clamp(v.X + sx, Math.Min(0, v.X), Math.Max(full.Width - v.Width, v.X)), Math.Clamp(v.Y + sy, Math.Min(0, v.Y), Math.Max(full.Height - v.Height, v.Y)), v.Width, v.Height);
     }
 
     /// <summary>The largest part of the image of the given shape, centred on <paramref name="focus"/> as far as the image allows.</summary>
@@ -2411,7 +2868,7 @@ public sealed class CompositionTimeline
         var first = Cropped(full, aspect, Focus(scene, full, click));
         var points = Interests(scene, click);
         if (points.Count <= 1) return first;
-        double w = first.Width, h = first.Height, mx = w * CutMargin, my = h * CutMargin;
+        double w = first.Width, h = first.Height, mx = w * RoomRound(scene), my = h * RoomRound(scene);
         double left = points.Min(p => p.X), right = points.Max(p => p.X), top = points.Min(p => p.Y), bottom = points.Max(p => p.Y);
         if (right - left <= w - 2 * mx && bottom - top <= h - 2 * my)
             return Placed(full, w, h, (left + right) / 2, (top + bottom) / 2);
@@ -2468,6 +2925,7 @@ public sealed class CompositionTimeline
         }
         // The hand's goals: its pointers' targets when it moves them, and its strokes' corners in any case.
         if (hand is not null) found.AddRange(hand.Goals);
+        found.AddRange(FollowedPlaces(scene));
         return found.OrderBy(p => p.At).ToList();
     }
 
@@ -2482,6 +2940,7 @@ public sealed class CompositionTimeline
         foreach (var z in s.Zooms)
             if (z.Target == ZoomTarget.Region && z.Width is > 0 && z.Height is > 0)
                 return new PixelPoint((int)Math.Round((z.X ?? 0) + z.Width.Value / 2), (int)Math.Round((z.Y ?? 0) + z.Height.Value / 2));
+        if (PointerFocus(scene) is { } pressed) return pressed;
         foreach (var o in s.Overlays)
         {
             switch (o.Type)
@@ -2637,6 +3096,8 @@ public sealed class CompositionTimeline
             var s = Composition.Scenes[i];
             var raw = named ? s.Chapter : s.Caption ?? TitleMarks.Plain(s.Title);
             var label = string.IsNullOrWhiteSpace(raw) ? null : Text.UntrustedText.SingleLine(raw, 100);
+            // How hard the chapter is goes with its name wherever chapters are listed, so viewers can skip what they know.
+            if (label is not null && named && s.ChapterLevel is { Length: > 0 } hard) label += $" ({Composition.Phrase(hard.Trim().ToLowerInvariant())})";
             double end = Starts[i] + Lengths[i];
             if (label is null || (list.Count > 0 && list[^1].Label == label))
             {

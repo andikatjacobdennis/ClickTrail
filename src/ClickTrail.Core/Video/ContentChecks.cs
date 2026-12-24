@@ -39,7 +39,7 @@ public static partial class ContentChecks
         "4111111111111111", "4242424242424242", "5555555555554444", "378282246310005", "4000056655665556", "6011111111111117", "5105105105105100",
     };
 
-    [GeneratedRegex(@"(?i)\b[a-z]:\\users\\([^\\/\s""'<>|:*?]+)|(?<![\w.])/(?:home|Users)/([^/\s""'<>|:*?]+)", RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"(?i)\b[a-z]:\\users\\([^\\/\s""'<>|:*?]+)|(?<![\w.])/(?:home|Users)/([^/\s""'<>|:*?]+)", RegexOptions.CultureInvariant, Text.PatternTime.Limit)]
     private static partial Regex HomeFolder();
 
     /// <summary>
@@ -55,7 +55,8 @@ public static partial class ContentChecks
         void Look(int? scene, string where, string? text, bool spoken = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            foreach (var f in SensitiveText.Find(text))
+            // Names in a lesson are made up, or meant to be there.
+            foreach (var f in SensitiveText.Find(text, accounts: AccountSearch.Off))
             {
                 string value = text.Substring(f.Start, f.Length);
                 if (!Private(f.Kind, value)) continue;
@@ -82,8 +83,9 @@ public static partial class ContentChecks
             var s = c.Scenes[i];
             Look(i, "title", s.Title);
             Look(i, "subtitle", s.Subtitle);
+            Look(i, "rule", s.Rule);
             Look(i, "caption", s.Caption);
-            Look(i, "narration", s.Narration, spoken: true);
+            Look(i, "narration", VoiceMarks.Words(s.Narration), spoken: true);
             Look(i, "description", s.Description, spoken: true);
             Look(i, "code", s.Code);
             Look(i, "code before the change", s.Before);
@@ -131,7 +133,7 @@ public static partial class ContentChecks
             case SensitiveKind.Identifier:
                 return value.Any(ch => ch is not ('0' or '-'));
             case SensitiveKind.ApiKey or SensitiveKind.ConnectionSecret or SensitiveKind.AccessToken or SensitiveKind.SignedLink:
-                return !placeholder && !Regex.IsMatch(value, @"(?i)[=:]\s*[""']?(?:password|secret|pass|pwd|test|demo|sample)\b", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+                return !placeholder && !Regex.IsMatch(value, @"(?i)[=:]\s*[""']?(?:password|secret|pass|pwd|test|demo|sample)\b", RegexOptions.CultureInvariant, Text.PatternTime.Span);
             default:
                 return !placeholder;
         }
@@ -156,6 +158,63 @@ public static partial class ContentChecks
     {
         value = value.Trim();
         return value.Length <= 6 ? new string('•', value.Length) : value[..Math.Min(6, value.Length / 3)] + "…";
+    }
+
+    // ------------------------------------------------------------------ what is laid over a scene
+
+    /// <summary>Overlays that cannot show where they are put: marks for a screenshot in a scene that has none, and texts placed by pixels there.</summary>
+    public static IReadOnlyList<ContentNote> Overlays(VideoComposition c)
+    {
+        var notes = new List<ContentNote>();
+        for (int i = 0; i < c.Scenes.Count; i++)
+        {
+            var s = c.Scenes[i];
+            if (s.Kind is SceneKind.Step or SceneKind.Image or SceneKind.Footage) continue;
+            foreach (var kind in s.Overlays.Where(o => NeedsScreen(o.Type)).Select(o => o.Type).Distinct())
+                notes.Add(new ContentNote(i, "overlay", $"Scene {i + 1}: a {kind.ToString().ToLowerInvariant()} overlay marks a place on a screenshot. This scene has none, so it does not show: use \"elements\" (a shape, an arrow, a text), which can stand on any scene."));
+            foreach (var o in s.Overlays.Where(o => o is { Type: OverlayType.Text, X: { } x, Y: { } y } && !(IsShare(x) && IsShare(y))))
+                notes.Add(new ContentNote(i, "overlay", $"Scene {i + 1}: \"{Text.UntrustedText.SingleLine(o.Text ?? "", 40)}\" is placed by pixels, but this scene has no screenshot: write shares of the frame (\"x\": 0.5, \"y\": 0.5 is its middle), or leave them out and use \"place\"."));
+        }
+        return notes;
+    }
+
+    /// <summary>Whether a number is a share of the frame: from its left or top edge (0) to the other (1).</summary>
+    public static bool IsShare(double place) => place is >= 0 and <= 1;
+
+    /// <summary>Overlays that mark something on a screenshot, and so need one.</summary>
+    private static bool NeedsScreen(OverlayType type) => type is OverlayType.Box or OverlayType.Highlight or OverlayType.Arrow or OverlayType.Spotlight or OverlayType.Blur or OverlayType.Callout
+        or OverlayType.Ripple or OverlayType.Pointer or OverlayType.Typing or OverlayType.Draw or OverlayType.Cover or OverlayType.Magnifier;
+
+    // ------------------------------------------------------------------ words that something waits for
+
+    /// <summary>
+    /// Words that something waits for, or that have a time of their own, and that the scene's narration does not say: it was changed since, or
+    /// has them in another form. A moment that has seconds too goes by those, so it is left alone.
+    /// </summary>
+    public static IReadOnlyList<ContentNote> Unsaid(CompositionTimeline t)
+    {
+        var notes = new List<ContentNote>();
+        for (int i = 0; i < t.Composition.Scenes.Count; i++)
+        {
+            var s = t.Composition.Scenes[i];
+            var heard = t.Heard(i);
+            foreach (var (word, which) in Moments.Of(s).Where(m => m.Seconds is null && !string.IsNullOrWhiteSpace(m.Word)).Select(m => (m.Word!.Trim(), Math.Max(1, m.Occurrence))).Distinct())
+                if (Times(word, which) is { } times)
+                    notes.Add(new(i, "unsaid", $"Scene {i + 1}: something waits for \"{word}\"{(times.Length > 0 ? $" number {which}" : "")}, but {(heard.Count == 0 ? "the scene has no narration" : $"the narration {(times.Length > 0 ? times : "does not say it")}")}: it comes at another time, or not at all. Name words as they stand in the narration, or give seconds."));
+            foreach (var (word, which) in (s.WordTimes ?? new()).Select(w => (w.Word.Trim(), Math.Max(1, w.Occurrence))).Distinct())
+                if (Times(word, which) is { } times)
+                    notes.Add(new(i, "unsaid", $"Scene {i + 1}: \"wordTimes\" has a time for \"{word}\"{(times.Length > 0 ? $" number {which}" : "")}, but the narration {(times.Length > 0 ? times : "does not say it")}: the time changes nothing. Write the word as it stands in the narration, or take its time out."));
+
+            // How often a word is said when that is not often enough: "" for never, null when it is said.
+            string? Times(string word, int which)
+            {
+                if (LessonSchedule.WordTime(heard, word, which) is not null) return null;
+                int said = 0;
+                while (said < which && LessonSchedule.WordTime(heard, word, said + 1) is not null) said++;
+                return said switch { 0 => "", 1 => "says it only once", _ => $"says it only {said} times" };
+            }
+        }
+        return notes;
     }
 
     // ------------------------------------------------------------------ the opening
@@ -475,6 +534,19 @@ public static partial class ContentChecks
             .ToList();
 
     /// <summary>
+    /// What scenes of the <see cref="SceneFamilies"/> say about themselves once they are worked out, and what a viewer would
+    /// trip over in how they are laid out (words too small, words over words).
+    /// </summary>
+    public static IReadOnlyList<ContentNote> PlanNotes(CompositionTimeline t)
+    {
+        bool tall = t.Composition.Canvas.Width < t.Composition.Canvas.Height;
+        return Enumerable.Range(0, t.Composition.Scenes.Count)
+            .SelectMany(i => (t.Lesson(i)?.Family is { } plan ? plan.Notes.Concat(plan is FigurePlan figures ? FigureChecks.Of(figures, tall) : Array.Empty<string>()) : Array.Empty<string>())
+                .Select(n => new ContentNote(i, SceneFamilies.Of(t.Composition.Scenes[i].Kind)?.Name ?? "scene", $"Scene {i + 1}: {char.ToUpperInvariant(n[0])}{n[1..]}")))
+            .ToList();
+    }
+
+    /// <summary>
     /// Plot scenes that will mislead or be hard to read: a curve that is on the plot for less than a quarter of its
     /// width (a "y" range that cuts it off), or two curves that lie on top of each other, so that only one is seen.
     /// </summary>
@@ -552,7 +624,15 @@ public static partial class ContentChecks
     /// pointer, typing, points, labels, countdowns, console lines, a code change): the eye cannot follow them all. The
     /// busiest few are listed, with what moves.
     /// </summary>
-    public static IReadOnlyList<ContentNote> Busy(CompositionTimeline t) => BusyMoments(t);
+    public static IReadOnlyList<ContentNote> Busy(CompositionTimeline t) => BusyMoments(t).Concat(Celebrations(t.Composition)).ToList();
+
+    /// <summary>A tick or sparkles for the best moments, in so many scenes that they no longer mean anything.</summary>
+    private static IEnumerable<ContentNote> Celebrations(VideoComposition c)
+    {
+        var scenes = Enumerable.Range(0, c.Scenes.Count).Where(i => c.Scenes[i].Celebrate is { Length: > 0 }).ToList();
+        if (scenes.Count <= Math.Max(3, c.Scenes.Count / 15)) yield break;
+        yield return new(scenes[0], "celebrate", $"{scenes.Count} scenes celebrate with a tick or sparkles ({string.Join(", ", scenes.Take(8).Select(i => i + 1))}{(scenes.Count > 8 ? " …" : "")}): keep it for the two or three best moments.");
+    }
 
     /// <summary>The most shortcuts shown at once in one place (the renderer leaves older ones out).</summary>
     public const int MostShortcuts = 3;
@@ -568,6 +648,9 @@ public static partial class ContentChecks
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var keys = c.Scenes[i].Overlays.Where(o => o.Type == OverlayType.Keys && !string.IsNullOrWhiteSpace(o.Text)).ToList();
+            foreach (var o in keys.Where(o => o.Command is null && o.Program is not null && Text.ShortcutNames.Under(o) is null))
+                notes.Add(new(i, "shortcuts", $"What \"{o.Text}\" does in \"{o.Program}\" is not known, so nothing stands under the keys: write its \"command\"."
+                                              + (Text.ShortcutNames.Known(o.Program) is null ? $" Of this program only the shortcuts of all programs are known; the kinds are {string.Join(", ", Text.ShortcutNames.Named.Keys)}." : ""), o.Start));
             foreach (var place in keys.GroupBy(o => o.Place is TextPlace.Bottom or TextPlace.BottomRight or TextPlace.Center or TextPlace.Pointer ? o.Place : TextPlace.TopRight))
             {
                 var list = place.OrderBy(o => o.Start).ToList();
@@ -622,6 +705,8 @@ public static partial class ContentChecks
             if (t.Lesson(i) is { } lesson)
             {
                 foreach (var row in lesson.Rows.Where(r => r.TypeEnd > r.TypeStart)) spans.Add((Seen(row.TypeStart), Seen(row.TypeEnd), "a command being typed"));
+                foreach (var filter in lesson.Filters) spans.Add((Seen(filter.TypeStart), Seen(filter.Fold + LessonSchedule.FoldSeconds), "a filter being typed"));
+                if (lesson.Family is FigurePlan sheet) foreach (var (from, to) in sheet.Sheet.Busy) spans.Add((Seen(from), Seen(to), $"a step of the {SceneFamilies.Of(s.Kind)?.Name} scene"));
                 if (s.Kind == SceneKind.Memory) foreach (var at in lesson.Steps.Skip(1)) spans.Add((Seen(at), Seen(at) + 0.6, "the memory diagram"));
                 if (lesson.Structure is { } structurePlan)
                     foreach (var move in structurePlan.Moves) spans.Add((Seen(move.Start), Seen(move.End), "the structure changing"));
@@ -708,7 +793,7 @@ public static partial class ContentChecks
         void Read(int? scene, string? text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            text = Regex.Replace(text, @"\[[^\]]*\]|`[^`]*`|" + Link, m => new string(' ', m.Length), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+            text = Regex.Replace(MathInText.Without(text), @"\[[^\]]*\]|`[^`]*`|" + Link, m => new string(' ', m.Length), RegexOptions.CultureInvariant, Text.PatternTime.Span);
             IReadOnlyList<Misspelling> slips;
             try { slips = check(text); }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return; }
@@ -730,7 +815,7 @@ public static partial class ContentChecks
         {
             var s = c.Scenes[i];
             if (s.Kind is not (SceneKind.Code or SceneKind.Terminal)) Read(i, s.Title);
-            Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
+            Read(i, s.Rule); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, VoiceMarks.Words(s.Narration)); Read(i, s.Description); Read(i, s.Chapter);
             foreach (var p in s.Points) Read(i, p.Text);
             foreach (var o in s.Overlays.Where(o => o.Type != OverlayType.Typing)) Read(i, o.Text);
             foreach (var step in s.Steps) Read(i, step.Note);
@@ -769,7 +854,7 @@ public static partial class ContentChecks
 
     // ------------------------------------------------------------------ terms written two ways
 
-    [GeneratedRegex(@"[\p{L}\p{N}][\p{L}\p{N}\-.#+]*[\p{L}\p{N}#+]|[\p{L}\p{N}]", RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"[\p{L}\p{N}][\p{L}\p{N}\-.#+]*[\p{L}\p{N}#+]|[\p{L}\p{N}]", RegexOptions.CultureInvariant, Text.PatternTime.Limit)]
     private static partial Regex Word();
 
     /// <summary>
@@ -804,7 +889,7 @@ public static partial class ContentChecks
         void Read(int? scene, string? text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            text = Regex.Replace(text, @"\[[^\]]*\]|" + Link, " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));   // [pause] and the like, and links
+            text = Regex.Replace(MathInText.Without(text), @"\[[^\]]*\]|" + Link, " ", RegexOptions.CultureInvariant, Text.PatternTime.Span);   // [pause] and the like, and links
             try
             {
                 foreach (Match m in Word().Matches(text))
@@ -824,13 +909,15 @@ public static partial class ContentChecks
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var s = c.Scenes[i];
-            Read(i, s.Title); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Source); Read(i, s.Narration); Read(i, s.Description); Read(i, s.Chapter);
+            Read(i, s.Title); Read(i, s.Rule); Read(i, s.Subtitle); Read(i, s.Caption); Read(i, s.Source); Read(i, VoiceMarks.Words(s.Narration)); Read(i, s.Description); Read(i, s.Chapter);
             foreach (var p in s.Points) Read(i, p.Text);
             foreach (var o in s.Overlays) Read(i, o.Text);
             foreach (var step in s.Steps) Read(i, step.Note);
             foreach (var layer in s.Layers?.Items ?? new()) { Read(i, layer.Name); Read(i, layer.Note); }
+            Read(i, s.Layers?.Request?.Text); Read(i, s.Layers?.Request?.Answer);
             foreach (var station in s.Flow?.Stations ?? new()) Read(i, station.Name);
             Read(i, s.Flow?.Unit);
+            foreach (var family in SceneFamilies.All) foreach (var words in family.Words(s)) Read(i, words);
         }
         foreach (var term in c.Terms ?? new()) { Read(null, term.Term); Read(null, term.Meaning); }
 

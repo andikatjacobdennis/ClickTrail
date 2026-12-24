@@ -113,10 +113,12 @@ public sealed class PrivacyFlowTests : IDisposable
     private sealed class FakeOcr : ITextRecognizer
     {
         public bool IsAvailable { get; set; } = true;
+        public bool Fails;
         public int Calls;
         public Task<IReadOnlyList<OcrLine>> RecognizeAsync(string imagePath, CancellationToken cancellationToken = default)
         {
             Calls++;
+            if (Fails) throw new System.Runtime.InteropServices.COMException("The picture cannot be read.");
             IReadOnlyList<OcrLine> lines = new[] { new OcrLine(new[] { new OcrWord("someone@example.com", new PixelRect(20, 20, 120, 14)) }) };
             return Task.FromResult(lines);
         }
@@ -127,10 +129,12 @@ public sealed class PrivacyFlowTests : IDisposable
         public PrivacyAction Action = PrivacyAction.HideSelected;
         public List<IReadOnlyList<PrivacyFinding>> Shown { get; } = new();
         public bool? LastBeforeSave;
-        public PrivacyDecision Review(IReadOnlyList<PrivacyFinding> findings, bool beforeSave, bool screenshotsRead)
+        public string? LastUnseen;
+        public PrivacyDecision Review(IReadOnlyList<PrivacyFinding> findings, bool beforeSave, string? unseen)
         {
             Shown.Add(findings);
             LastBeforeSave = beforeSave;
+            LastUnseen = unseen;
             return new PrivacyDecision(Action, Action == PrivacyAction.HideSelected ? findings : Array.Empty<PrivacyFinding>());
         }
     }
@@ -177,13 +181,13 @@ public sealed class PrivacyFlowTests : IDisposable
         Assert.DoesNotContain(await PrivacyScanner.ScanAsync(_session, _store, _ocr, PrivacyOptions.Defaults), f => f.Place == FindingPlace.Screenshot);
     }
 
-    private (RecorderViewModel Vm, FakeRecordingService Rec, FakePrivacyUi Ui, FakeExporter Exporter) ViewModel()
+    private (RecorderViewModel Vm, FakeRecordingService Rec, FakePrivacyUi Ui, FakeExporter Exporter) ViewModel(InMemorySettingsService? settings = null, FakeMessages? messages = null)
     {
         var rec = new FakeRecordingService();
         var ui = new FakePrivacyUi();
         var exporter = new FakeExporter();
         var png = new WicPngEncoder();
-        var vm = new RecorderViewModel(rec, new InMemorySettingsService(), exporter, _store, new FakeCapture(), new FakeCommentUi(), new FakeMessages(),
+        var vm = new RecorderViewModel(rec, settings ?? new InMemorySettingsService(), exporter, _store, new FakeCapture(), new FakeCommentUi(), messages ?? new FakeMessages(),
             new FakeFiles(), new FakeDialogs(), new NullShell(), new FakeClock(), new FakeOverlay(), new SessionEditor(_store, png, png, null),
             textRecognizer: _ocr, privacyUi: ui);
         return (vm, rec, ui, exporter);
@@ -235,6 +239,122 @@ public sealed class PrivacyFlowTests : IDisposable
 
         Assert.True(await vm.SaveAsync());
         Assert.Equal(2, ui.Shown.Count); // unchanged since the last check: not asked again
+    }
+
+    [Fact]
+    public async Task With_that_setting_what_is_found_is_hidden_without_a_question_and_told_after_the_save()
+    {
+        var settings = new InMemorySettingsService();
+        Assert.Empty(settings.TryUpdate(new RecorderSettings { Privacy = new PrivacyOptions { HideWithoutAsking = true } }));
+        var messages = new FakeMessages();
+        var (vm, rec, ui, exporter) = ViewModel(settings, messages);
+        await ToReview(vm, rec, _session);
+        Assert.True(await vm.SaveAsync());
+        Assert.Empty(ui.Shown);
+        Assert.Single(exporter.Requests);
+        Assert.Equal("Send it to [hidden]", _session.Steps[0].Comment);
+        Assert.Equal(1, _session.Steps[0].RedactedAreas);
+        Assert.StartsWith("Hidden before saving: ", vm.Tip!.Text);
+        Assert.Contains("e-mail address (step 1)", vm.Tip.Text);
+        Assert.DoesNotContain("someone", vm.Tip.Text);
+        vm.DismissTipCommand.Execute();
+        Assert.NotEqual(ReviewTips.Hidden, vm.Tip?.Id);
+
+        // The black box stays, the texts can be brought back; the next save hides them again.
+        Assert.True(vm.Undo());
+        Assert.Equal("Send it to someone@example.com", rec.Session!.Steps[0].Comment);
+        Assert.Equal(1, rec.Session.Steps[0].RedactedAreas);
+        Assert.True(await vm.SaveAsync());
+        Assert.Equal("Send it to [hidden]", rec.Session.Steps[0].Comment);
+        Assert.Equal(2, exporter.Requests.Count);
+        exporter.Requests.RemoveAt(1);
+
+        // Asked for by hand, the window comes as always.
+        _session.Steps[1].Comment = "Or to someone.else@example.com";
+        Assert.True(await vm.CheckPrivacyAsync(beforeSave: false));
+        Assert.Single(ui.Shown);
+
+        // A picture that cannot be changed stops the save.
+        _session.Steps[0].Comment = "Write to me@example.com";
+        File.WriteAllText(_store.ResolveScreenshot(_session.Id, _session.Steps[0].ScreenshotFile)!, "no picture");
+        vm.GetType().GetMethod("AfterEdit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(vm, new object?[] { _session, null });
+        Assert.False(await vm.SaveAsync());
+        Assert.Single(exporter.Requests);
+        Assert.Contains(messages.Errors, e => e.Contains("could not be changed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_screenshot_that_could_not_be_looked_at_is_told_and_never_called_clean()
+    {
+        const string unseen = "These screenshots could not be looked at: step 1. Look through them yourself before sharing.";
+        _ocr.Fails = true;
+        var settings = new InMemorySettingsService();
+        var messages = new FakeMessages();
+        var (vm, rec, ui, exporter) = ViewModel(settings, messages);
+        await ToReview(vm, rec, _session);
+        // Beside what was found.
+        ui.Action = PrivacyAction.Cancel;
+        await vm.CheckPrivacyAsync(beforeSave: false);
+        Assert.Equal(unseen, ui.LastUnseen);
+        Assert.DoesNotContain(ui.Shown[0], f => f.Place == FindingPlace.Screenshot);
+
+        // With nothing found in the texts.
+        _session.Steps[0].Comment = "Save it";
+        _session.Steps[2].WindowTitle = "Example Editor";
+        Assert.True(await vm.CheckPrivacyAsync(beforeSave: false));
+        Assert.Equal("No private information was found in what could be looked at.\n\n" + unseen, messages.Told[^1]);
+
+        // Before saving, the person decides.
+        Edited();
+        messages.YesNoAnswer = false;
+        Assert.False(await vm.SaveAsync());
+        Assert.Empty(exporter.Requests);
+        Assert.StartsWith(unseen, messages.Questions[^1]);
+        messages.YesNoAnswer = true;
+        Assert.True(await vm.SaveAsync());
+        Assert.Single(exporter.Requests);
+        int asked = messages.Questions.Count;
+        Assert.True(await vm.SaveAsync());   // nothing changed since: not asked again
+        Assert.Equal(asked, messages.Questions.Count);
+
+        // Who wants no questions is told after the save.
+        Assert.Empty(settings.TryUpdate(new RecorderSettings { Privacy = new PrivacyOptions { HideWithoutAsking = true } }));
+        Edited();
+        Assert.True(await vm.SaveAsync());
+        Assert.Equal(unseen, vm.Tip!.Text);
+        _session.Steps[0].Comment = "Send it to someone@example.com";
+        Edited();
+        Assert.True(await vm.SaveAsync());
+        Assert.Equal("Hidden before saving: e-mail address (step 1). " + unseen, vm.Tip!.Text);
+        Assert.Equal(asked, messages.Questions.Count);
+
+        // On a computer that cannot read text in pictures at all, that is what is told.
+        (_ocr.Fails, _ocr.IsAvailable) = (false, false);
+        await vm.CheckPrivacyAsync(beforeSave: false);
+        Assert.Contains("could not be read on this computer", messages.Told[^1]);
+        // Nothing is to be told of a guide without screenshots.
+        var none = new List<int>();
+        _session.Steps[0].ScreenshotFile = null;
+        await PrivacyScanner.ScanAsync(_session, _store, null, PrivacyOptions.Defaults, unseen: none);
+        Assert.Null(PrivacyHiding.Unseen(none, false));
+
+        void Edited() => vm.GetType().GetMethod("AfterEdit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(vm, new object?[] { _session, null });
+    }
+
+    [Fact]
+    public async Task Names_of_accounts_can_be_left_out_and_code_keeps_its_words()
+    {
+        _session.Steps[1].Description = "Click “Subscription: Contoso Production” in “Portal”";
+        _session.Steps[2].Kept = KeptText.Of(KeptTextKind.Code, "string account: owner\nvar name = Find(\"Subscription: None\");\n// Account: Contoso", "csharp");
+        _store.Save(_session);
+        var found = (await PrivacyScanner.ScanAsync(_session, _store, null, PrivacyOptions.Defaults)).Where(f => f.Kind == SensitiveKind.AccountName).ToList();
+        Assert.Equal((2, FindingPlace.Description, "Contoso Production"), (Assert.Single(found).StepNumber, found[0].Place, found[0].Match));
+        Assert.DoesNotContain(await PrivacyScanner.ScanAsync(_session, _store, null, new PrivacyOptions { FindAccountNames = false }), f => f.Kind == SensitiveKind.AccountName);
+        // A name is taken away where it stands alone.
+        _session.Steps[1].Comment = "Contoso Productions and Contoso Production";
+        PrivacyHiding.Hide(_session, found, new SessionEditor(_store, new WicPngEncoder(), new WicPngEncoder()), new ReviewEditor(_store).ReplaceText);
+        Assert.Equal("Contoso Productions and [hidden]", _session.Steps[1].Comment);
+        Assert.Equal("Click “Subscription: [hidden]” in “Portal”", _session.Steps[1].Description);
     }
 
     [Fact]

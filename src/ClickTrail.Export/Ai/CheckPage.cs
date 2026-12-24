@@ -7,6 +7,9 @@ namespace ClickTrail.Export.Ai;
 /// <summary>One group of check findings: its name, what it found, and what to say when it found nothing.</summary>
 public sealed record CheckSection(string Name, IReadOnlyList<ContentNote> Found, string None);
 
+/// <summary>Everything a check found: how long the video is, what must be fixed, notes, the groups of findings, and the timeline they speak of.</summary>
+public sealed record VideoCheck(string Length, IReadOnlyList<string> Problems, IReadOnlyList<string> Notes, IReadOnlyList<CheckSection> Sections, CompositionTimeline? Timeline);
+
 /// <summary>
 /// All the checks of a video on one page: each group with its findings, and for each finding with a scene or a time a
 /// still of that moment and its time, so a problem can be seen without opening the video. The page stands alone (the
@@ -33,8 +36,13 @@ public static class CheckPage
         return (Math.Round(at, 1), i);
     }
 
+    /// <summary>The most pictures of single layers and paths on one page.</summary>
+    public const int MostLayers = 24;
+
+    /// <param name="shapes">The same moments wide, square and vertical.</param>
+    /// <param name="layers">The way moving things take, and single layers.</param>
     public static string Html(string title, string length, IReadOnlyList<string> problems, IReadOnlyList<CheckSection> sections,
-        CompositionTimeline t, IReadOnlyDictionary<double, byte[]> stills)
+        CompositionTimeline t, IReadOnlyDictionary<double, byte[]> stills, IReadOnlyList<ShapeRow>? shapes = null, IReadOnlyList<LayerPicture>? layers = null)
     {
         // Only what must be escaped: the page is UTF-8, so ₹, · and every language stay as written.
         static string E(string s) => s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
@@ -54,6 +62,8 @@ public static class CheckPage
           .Append("li{display:flex;gap:16px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px}\n")
           .Append("figure{margin:0;flex:0 0 auto;width:240px}\nfigure img{width:240px;height:auto;display:block;border-radius:4px;border:1px solid var(--line)}\n")
           .Append("figcaption{font-size:13px;color:var(--soft);margin-top:4px;font-variant-numeric:tabular-nums}\nli p{margin:0}\n")
+          .Append(".row{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;margin-bottom:12px}\n.row figure,.row img{width:auto}\n.row img{height:190px}\n")
+          .Append(".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}\n.grid figure,.grid img{width:100%}\n")
           .Append("@media (max-width:640px){li{flex-direction:column}figure,figure img{width:100%}}\n</style>\n</head>\n<body>\n<main>\n")
           .Append("<h1>Checks before rendering</h1>\n<p class=\"sub\">").Append(E(title)).Append(" · ").Append(E(length)).Append(" · ")
           .Append(total == 0 ? "nothing to change" : total == 1 ? "1 thing to look at" : total.ToString(CultureInfo.InvariantCulture) + " things to look at").Append("</p>\n<nav>\n");
@@ -62,6 +72,9 @@ public static class CheckPage
         foreach (var s in sections)
             sb.Append("<a href=\"#s").Append(k++).Append('"').Append(s.Found.Count == 0 ? " class=\"ok\"" : "").Append('>').Append(E(s.Name)).Append(" <b>")
               .Append(s.Found.Count == 0 ? "✓" : s.Found.Count.ToString(CultureInfo.InvariantCulture)).Append("</b></a>\n");
+        if (shapes is { Count: > 0 }) sb.Append("<a href=\"#shapes\" class=\"ok\">Wide, square and vertical</a>\n");
+        if (layers?.Any(l => l.Kind == "way") == true) sb.Append("<a href=\"#ways\" class=\"ok\">Movement</a>\n");
+        if (layers?.Any(l => l.Kind == "layer") == true) sb.Append("<a href=\"#layers\" class=\"ok\">Layers</a>\n");
         sb.Append("</nav>\n");
         if (problems.Count > 0)
         {
@@ -91,7 +104,36 @@ public static class CheckPage
             }
             sb.Append("</ol>\n</section>\n");
         }
+        static string Picture(byte[] jpeg, string alt) => "<img src=\"data:image/jpeg;base64," + Convert.ToBase64String(jpeg) + "\" alt=\"" + alt + "\">";
+        if (shapes is { Count: > 0 })
+        {
+            sb.Append("<section id=\"shapes\">\n<h2>Wide, square and vertical</h2>\n");
+            foreach (var row in shapes)
+            {
+                sb.Append("<div class=\"row\">");
+                foreach (var (name, jpeg) in row.Frames)
+                    sb.Append("<figure>").Append(Picture(jpeg, $"Scene {row.Scene + 1}, {name.ToLowerInvariant()}")).Append("<figcaption>").Append(E($"{name} · {Clock(row.Time)} · scene {row.Scene + 1}")).Append("</figcaption></figure>");
+                sb.Append("</div>\n");
+            }
+            sb.Append("</section>\n");
+        }
+        foreach (var (kind, id, name, about) in new[]
+                 {
+                     ("way", "ways", "Movement", "The way each moving thing takes: a dot for each frame, from green (its start) to red (its end). Dots close together are slow, dots far apart are fast."),
+                     ("layer", "layers", "Layers", "Each element of a scene on its own."),
+                 })
+        {
+            var mine = layers?.Where(l => l.Kind == kind).ToList();
+            if (mine is not { Count: > 0 }) continue;
+            sb.Append("<section id=\"").Append(id).Append("\">\n<h2>").Append(name).Append("</h2>\n<p class=\"sub\">").Append(about).Append("</p>\n<div class=\"grid\">\n");
+            foreach (var l in mine)
+                sb.Append("<figure>").Append(Picture(l.Jpeg, E($"{l.Name} in scene {l.Scene + 1}"))).Append("<figcaption>").Append(E($"{l.Name} · {Clock(l.Time)} · scene {l.Scene + 1}")).Append("</figcaption></figure>\n");
+            sb.Append("</div>\n</section>\n");
+        }
         sb.Append("</main>\n</body>\n</html>\n");
         return sb.ToString();
     }
 }
+
+/// <summary>One moment of the video in its frame shapes, each a JPEG.</summary>
+public sealed record ShapeRow(int Scene, double Time, List<(string Name, byte[] Jpeg)> Frames);

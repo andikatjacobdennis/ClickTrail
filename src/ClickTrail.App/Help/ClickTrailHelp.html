@@ -54,6 +54,7 @@ click and keyboard shortcut, so you can show someone else exactly what happened.
 <li><a href="#making-a-video">Making a video</a></li>
 <li><a href="#narration-and-sound">Narration and sound</a></li>
 <li><a href="#tutorial-videos-templates-and-playlists">Tutorial videos, templates and playlists</a></li>
+<li><a href="#the-video-editor">The video editor</a></li>
 <li><a href="#recording-a-screen-video">Recording a screen video</a></li>
 <li><a href="#copy-and-paste">Copy and paste</a></li>
 <li><a href="#recordings-from-the-old-step-recorder">Recordings from the old step recorder</a></li>
@@ -66,7 +67,9 @@ click and keyboard shortcut, so you can show someone else exactly what happened.
 <li><a href="#removing-steps-and-hiding-information">Removing steps and hiding information</a></li>
 <li><a href="#finding-private-information-automatically">Finding private information automatically</a></li>
 <li><a href="#using-a-guide-with-an-ai-assistant">Using a guide with an AI assistant</a></li>
+<li><a href="#writing-and-translating-with-a-language-model">Writing and translating with a language model</a></li>
 <li><a href="#finding-your-way">Finding your way</a></li>
+<li><a href="#keyboard-screen-reader-and-large-text">Keyboard, screen reader and large text</a></li>
 <li><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
 <li><a href="#opening-projects-and-scripting">Opening projects and scripting</a></li>
 <li><a href="#support">Support</a></li>
@@ -107,13 +110,15 @@ name with solid black.</li>
 <ul>
 <li><b>Global shortcuts</b> work wherever you are: Ctrl+Alt+F9 starts or resumes, Ctrl+Alt+F10 pauses,
 Ctrl+Alt+F11 stops, Ctrl+Alt+F12 adds a comment and Ctrl+Alt+F8 adds a step with a screenshot right now.
-Turn them off on the Recording page of Settings if another program needs these keys.</li>
+Turn them off on the Recording page of Settings if another program needs these keys, or give them other keys with
+<b>Their keys...</b> there.</li>
 <li>While recording, a red dot in the notification area shows that ClickTrail is recording (amber when paused).
 Click it to bring the recorder back; right-click it for Pause, Resume, Comment, Screenshot now and Stop.</li>
 <li><b>Pill</b> on the toolbar turns the recorder into a small floating bar with the step count and the same
 buttons. It stays on top, can be dragged anywhere and never appears in screenshots. <b>Comment</b> keeps the pill;
 <b>Expand</b> brings back the full toolbar.</li>
-<li>When the computer is locked, recording pauses by itself; resume it when you are back.</li>
+<li>When the computer is locked, recording pauses by itself; resume it when you are back. While the system asks for
+permission to make changes, recording waits and then goes on by itself, and a step says that a prompt was answered.</li>
 </ul>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
@@ -130,11 +135,25 @@ buttons. It stays on top, can be dragged anywhere and never appears in screensho
 <li><b>Web page, single file</b>: one page that opens offline in any web browser.</li>
 <li><b>Web page with screenshots folder in ZIP File</b>: the page and its screenshots folder in a ZIP archive.</li>
 <li><b>Plain text</b>: just the words, for knowledge bases, tickets and chat.</li>
+<li><b>Wiki text with its pictures in a folder</b>: text to paste into a page of your wiki, and the pictures to upload with it.
+The <b>Saving</b> page of Settings says which kind of text your wiki reads.</li>
+<li><b>Automation draft</b>: a PowerShell script that does the steps by itself, for you to finish. It does nothing until it is started with <code>-Run</code>.</li>
 <li><b>ClickTrail project</b> (.ctrail): everything, including the screenshots, so you can open it later and keep editing.</li>
 </ul>
+<p>The <b>Saving</b> page of Settings chooses a <b>document template</b> for DOCX, PDF and web pages: a work instruction with a cover,
+a handout with pictures beside the words, a checklist with boxes to tick, or a report. You can change each choice, add your
+brand's colours, and keep the result as a template of your own.</p>
+<p>The same page makes files smaller: pictures no wider than a width you choose, pictures as <b>JPEG</b>, or pictures as
+<b>WebP</b> in web pages, web archives, Markdown and wiki pages. WebP keeps every point exactly as it was, in well under half
+the room.</p>
 <p>Existing files are only replaced after you confirm. An existing folder is never replaced.
 After saving, <b>Open file</b> opens the result, <b>E-mail</b> opens a new message in your mail program with the
 file attached (you check and send it yourself), and <b>Show in folder</b> shows where it is.</p>
+<p>To save many guides at once, or one guide as several kinds of file, choose <b>Tools &gt; Save several guides...</b>: add
+saved projects (or drop their files on the window) and the guide that is open, tick the kinds of file, choose the folder,
+and select <b>Save</b>. The files are made one after another in the background while you go on working. When something
+private is found in a guide, it waits until you have looked and select <b>Save anyway</b>. The work rests while you record,
+and what is not finished is kept on the list when you close ClickTrail.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -151,6 +170,11 @@ per second, seconds per step and the effects.</p>
 is read, and the step lasts until the voice has finished. <b>Click sounds</b> adds a soft click with each click. For
 natural-sounding voices (American, British and Indian English), select <b>Download</b> once (about 330 MB); after that
 they speak on this computer with no connection. Save as <b>Narration sound track (*.wav)</b> for the sound alone.</p>
+<p>The other way round, <b>Speech to text</b> on the same page writes down what you say in your recordings. Select
+<b>Download</b> once (466 MB); after that it works on this computer with no connection. It understands 25 languages of
+Europe.</p>
+<p>To send a video by e-mail, write under <b>Largest file</b> how many megabytes it may take, such as 25. A video that
+would be larger is made once more, as well as fits, and ClickTrail says what it came to.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -169,11 +193,45 @@ patterns; it reads ClickTrail's guide, writes the scripts and ClickTrail renders
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
+<h2 id="the-video-editor">The video editor</h2>
+<p>Select <b>Videos</b> on the toolbar (<kbd>Ctrl+E</kbd>) to make a video from scenes, words and pictures, or to change
+one that you saved from a guide in the tutorial style (its <code>.video.json</code> file is beside the video).</p>
+<ol>
+<li><b>Start</b> with a look, a ready-made scene, a script in a text file, or a video you worked on before.</li>
+<li><b>Write.</b> Select a scene and change its title and what is said. <b>Gallery</b> has more scenes to add. Drag
+scenes into another order, split them (<kbd>S</kbd>) or join them (<kbd>Ctrl+J</kbd>).</li>
+<li><b>Speak</b>, if you like: <kbd>R</kbd> shows the words and records your voice. Otherwise the computer's voice reads
+them. On the <b>Words</b> page you can take out words, long pauses and every "um" from the text and your recording at once.</li>
+<li><b>Look.</b> <kbd>Space</kbd> plays the video. On the timeline, drag anything to another moment; it stays tied to the word
+it lands on. <b>Check</b> (<kbd>F7</kbd>) lists what to put right, each with a click to its place.</li>
+<li><b>Make video</b> (<kbd>Ctrl+M</kbd>). You can go on working meanwhile, and put more videos on the list.</li>
+</ol>
+<p><b>Draw an animation</b> (<kbd>Ctrl+Shift+D</kbd>) opens a drawing board over the scene. Draw one drawing after another; the
+ones before and after are seen faintly, to draw against. <kbd>D</kbd> copies a drawing to change it a little, <kbd>Space</kbd>
+plays them, and <kbd>Ctrl+Enter</kbd> puts them into the video. Point at a button to see what it does and its key.</p>
+<p>What you type is kept every few seconds. If the computer stops, the start page offers it again. In the editor,
+<kbd>Ctrl+/</kbd> shows all its keys and <kbd>Ctrl+K</kbd> finds any command.</p>
+
+<p class="top"><a href="#contents">Back to contents</a></p>
+
 <h2 id="recording-a-screen-video">Recording a screen video</h2>
-<p>On the <b>Video</b> page of Settings, tick <b>Also record a screen video while recording steps</b>. While you record,
-ClickTrail also films the screen (or the area chosen on the Recording page), with the pointer. Pausing leaves no gap
-in the video, and ClickTrail's own windows do not appear in it. In the review, select <b>Save video</b>; chapters and
-captions are saved next to it, each starting where its step happened.</p>
+<p>On the <b>Screen video</b> page of Settings, tick <b>Also record a screen video while recording steps</b>. While you
+record, ClickTrail also films the screen, or what is chosen on the Recording page: an area, another screen, or one program
+only. Pausing leaves no gap in the video, and ClickTrail's own windows do not appear in it. In the review, select <b>Save
+video</b>; chapters and captions are saved next to it, each starting where its step happened.</p>
+<p>The same page lets you record your microphone, the computer's sound and a camera with it, each in a file of its own.
+They are off until you tick them, and the recording bar shows what is being recorded. In the review, select <b>Save
+sound</b> to save them.</p>
+<p><b>Edit video</b> makes a video you can change, and opens it in the video editor: a scene for each step, zooms to what
+you pressed, long waits left out, long typing played faster, and e-mail addresses, passwords and keys covered. Always
+look through the whole video before you give it to others: not everything private is found. While ClickTrail works, the
+button shows how far it is; select it again to stop.</p>
+<p>When you talked while you recorded and speech to text is on this computer, the video also gets what you said as its text
+and captions. Read it through: names and rare words are often heard wrongly. For a video that is there, the Voice menu of
+the video editor has <b>Write down what is said</b>.</p>
+<p>In the video editor, <b>From a video...</b> (File) does the same with any .mp4. For a scene with a recorded screen, the
+Edit menu has <b>Put a new recording in the scene...</b>, <b>Work out zooms and cuts for the scene</b> and <b>Cover
+private places in recorded screens</b>. Each can be undone.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -214,8 +272,23 @@ window), an area of the screen only (<b>Choose area...</b>, then drag), or one s
 <li><b>Countdown</b>: 3, 5 or 10 seconds before recording starts (Esc cancels).</li>
 <li><b>Stop after</b>: a number of steps or minutes after which recording stops by itself.</li>
 <li><b>Never record</b>: programs whose clicks and keys are never recorded, for example a password manager.</li>
-<li><b>Black out</b>: programs whose windows are blacked out in every screenshot, for example mail or chat.</li>
+<li><b>Black out</b>: programs whose windows are blacked out in every screenshot and in the screen video, for example mail or chat.</li>
+<li><b>Say what shortcuts do</b>: a step says "Ctrl+S to save" and not only "Ctrl+S", for shortcuts that ClickTrail knows
+or that you have named.</li>
+<li><b>Names for programs...</b> (also in the <b>Tools</b> menu): say what the shortcuts of your own programs do and what
+their controls are called. ClickTrail can also name the cells of a program's tables by row and column.</li>
+<li><b>Keep as text in the steps</b>: off unless you tick it. <b>What you type into fields</b> makes steps such as
+"Type 'Contoso' in Name"; <b>What terminals and code editors show</b> puts the text on the screen under the step, to copy it from
+the guide. Password fields and programs that are blacked out or not recorded are always left out. While it is on, the toolbar says
+<b>Text is kept</b>. Read these texts in the review before you share a guide; <b>Edit</b> changes them or takes them out.</li>
 </ul>
+<p>Programs made with <b>Java</b> tell the names of their buttons and menus only through the Java Access Bridge, which comes with Java and is
+off at first. Run <code>jabswitch -enable</code> once (it is in Java's <code>bin</code> folder) and start the program again. The details of a
+step say when the bridge is off.</p>
+<p>The desktop clients of some large business systems tell only a script what is on their screens. Tick
+<b>Ask business programs for names</b> on the Recording page: steps then name their buttons and fields, and the details note the
+<b>transaction</b>. Scripts must be allowed in the client's own settings and by its server, and the client may ask you when a
+recording begins. What stands in a field is never asked for.</p>
 <p>ClickTrail also remembers where you put the toolbar, and offers the folder and file type you saved to last time.</p>
 <p>Settings are saved and used again the next time you start ClickTrail.</p>
 
@@ -223,7 +296,14 @@ window), an area of the screen only (<b>Choose area...</b>, then drag), or one s
 
 <h2 id="appearance">Appearance</h2>
 <p>In <b>Settings</b>, under <b>Appearance</b>, choose the <b>Modern</b> style (Windows 11 look) with the <b>System</b>
-theme (follows the light or dark setting of Windows), <b>Light</b> or <b>Dark</b>, or the compact <b>Classic</b> style.</p>
+theme (follows the light or dark setting of Windows), <b>Light</b> or <b>Dark</b>, or the compact <b>Classic</b> style. The size of
+the text follows the Accessibility settings of Windows: see
+<a href="#keyboard-screen-reader-and-large-text">Keyboard, screen reader and large text</a>.</p>
+<p>On the same page, <b>Language</b> chooses the language of ClickTrail's windows, menus and messages: English, German, Spanish,
+French, Portuguese (Brazil) or Hindi. ClickTrail takes the language of Windows until you choose another one, and uses a new choice
+from its next start. New guides are written in the same language, unless you choose another one under <b>New guides</b>. Guides that
+you have already keep theirs, and this help page stays English. A computer translated the words. When one is wrong, you can change
+it, and you can add a language: <code>ClickTrail language</code> in a terminal shows how.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -250,6 +330,14 @@ with <b>Thumbnails</b> on the toolbar.</li>
 <li><b>More...</b> next to a step: move it up or down, add a note after it, <b>merge</b> it with the next step (one
 step with both texts), <b>split</b> it into two copies to edit separately, or replace its screenshot with a picture
 file or a picture copied to the clipboard.</li>
+<li><b>More... &rarr; Keep in the step library</b>: steps that come back in many guides, such as signing in, are kept
+once under a name, with their screenshots. In another guide, <b>More... &rarr; Put in steps from the library</b> (also in
+the <b>Tools</b> menu) shows what is kept. Tick the steps you need, choose where they go, and put them in. Steps can also
+come from any other guide. <b>Other folder...</b> uses a library that your team shares.</li>
+<li><b>More... &rarr; Open the screenshot in another program</b>: change it in your own image editor (chosen under
+Settings, General). When you save it there, it comes back into the review.</li>
+<li>When you replace a screenshot, ClickTrail asks whether the marks and hidden areas of the old one go onto the new one
+too. This works for pictures of the same shape.</li>
 <li><b>Find</b> (Ctrl+F): show only the steps that contain a word. Press Esc to show all steps again.</li>
 <li><b>Undo</b> (Ctrl+Z) and <b>Redo</b> (Ctrl+Y) work for every edit, including removing a step, until you leave the
 review. Hiding information (below) cannot be undone.</li>
@@ -286,23 +374,35 @@ deleted so nothing hidden survives. Save again afterwards so the saved file cont
 <p class="top"><a href="#contents">Back to contents</a></p>
 
 <h2 id="finding-private-information-automatically">Finding private information automatically</h2>
-<p><b>Tools</b> on the review toolbar has four commands. <b>Guide statistics</b> shows how many steps and notes the
-guide has, how long it took and its slowest step. <b>Compare with another recording...</b> shows which steps were added,
-removed or changed. The other two find private information:</p>
+<p>On the review toolbar, <b>Tools</b> has two commands that find private information. (It also has <b>Guide
+statistics</b>: how many steps and notes the guide has, how long it took and its slowest step; and <b>Compare with another
+recording...</b>: which steps were added, removed or changed.)</p>
 <ul>
 <li><b>Check for private information...</b> looks in the step texts and, with the text recognition built into
 Windows, in the text of every screenshot. It finds e-mail addresses, phone numbers, IP addresses, identifiers,
 bank account and card numbers (checked with their check digits), API keys, access tokens, passwords in connection
-strings, signed links and the words you add in Settings. Tick what to hide and select <b>Hide ticked</b>: screenshots
-get a black box over the words, texts get "[hidden]".</li>
+strings, signed links, names of accounts and the words you add in Settings. Tick what to hide and select <b>Hide
+ticked</b>: screenshots get a black box over the words, texts get "[hidden]".</li>
 <li><b>Replace my user name, computer name and user folder in the texts</b> puts [user], [computer] and
 %USERPROFILE% in their place. Undo brings them back.</li>
 </ul>
 <p>By default the check also runs when you save, and offers <b>Hide ticked and save</b>, <b>Save without hiding</b>
-or <b>Cancel saving</b>. It does not ask again until you change something. While recording, clicked password fields
-are blacked out in the screenshot. Each step's details list what kind of thing was hidden, never the content.
+or <b>Cancel saving</b>. It does not ask again until you change something. When a screenshot cannot be read, it names the
+step, so that you can look there yourself.
 Everything runs on this computer; nothing is sent anywhere. The <b>Privacy</b> page of Settings turns these on or
 off and holds your own words to find (one per line, or a /pattern/).</p>
+<p>Names of accounts are found by the words around them: after "Signed in as", "Subscription" or "Account name", above
+an e-mail address, and your own user name and computer name. Other names belong in your own words.</p>
+<p>With <b>Hide what is found without asking me</b> on that page, saving hides everything that is found at once and tells
+you afterwards what it was. Look through the guide before you share it: the check can miss something.</p>
+<p>Some places are blacked out while you record, before a screenshot is kept:</p>
+<ul>
+<li>every <b>password field</b> that can be seen;</li>
+<li>the <b>fields of your list</b> on the <b>Privacy</b> page. Write the name that stands beside the field, one per line:
+<b>Card number</b>, or <b>orders: Card number</b> to look only in the program orders, or <b>Account *</b> for every name
+that begins with Account. When a window cannot be checked in time, the whole window is blacked out and the step says so.</li>
+</ul>
+<p>Each step's details list what kind of thing was hidden, never the content.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -326,6 +426,21 @@ corner of the screen to stop it.</b> It never types into password fields; it ask
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
+<h2 id="writing-and-translating-with-a-language-model">Writing and translating with a language model</h2>
+<p>The <b>text helper</b> is off until you turn it on in <b>Settings</b>, under <b>Text helper</b>. You choose the model: one
+that runs on this computer, or one at an address that you have a key for. Then the <b>Tools</b> menu of the review can:</p>
+<ul>
+<li><b>Write the steps as instructions...</b>: one clear sentence for each step.</li>
+<li><b>Write a title and an introduction...</b></li>
+<li><b>Put the guide into another language...</b>: into this guide, or as a guide of its own. This works without a model
+too: write the texts yourself, or save them to a file for a translator and read it back.</li>
+</ul>
+<p>A window shows every text before and after. Change it, untick it, or use it; Undo brings the old texts back. Only the
+texts you ask about are sent, never a screenshot, and private details are taken out first. In the video editor,
+<b>File</b> → <b>In another language...</b> does the same for a video.</p>
+
+<p class="top"><a href="#contents">Back to contents</a></p>
+
 <h2 id="finding-your-way">Finding your way</h2>
 <ul>
 <li>Rest the pointer on any button or setting to see what it does and its keyboard shortcut. The tips also show on
@@ -338,14 +453,42 @@ It also opens the first time ClickTrail starts.</li>
 <li>In Settings, type in <b>Find a setting</b> to jump to the page that has it.</li>
 <li><b>Presets</b> on the General page of Settings fill in every page for a kind of work: step-by-step guide, bug report,
 coding tutorial, training material or privacy first. Save your own, export them to share with your team, and import
-theirs. A preset never changes your output folder.</li>
-<li>The keys of the global shortcuts can be changed on the Recording page of Settings, for example to Ctrl+Shift+F9.</li>
+theirs. A preset never changes your output folder, the command that runs after saving, or the text helper.</li>
+<li>Every key can be changed: see <a href="#keyboard-shortcuts">Keyboard shortcuts</a>.</li>
+</ul>
+
+<p class="top"><a href="#contents">Back to contents</a></p>
+
+<h2 id="keyboard-screen-reader-and-large-text">Keyboard, screen reader and large text</h2>
+<p>ClickTrail can be used without a mouse, with a screen reader, with large text and in a contrast theme.</p>
+<ul>
+<li><b>Tab</b> goes to the next thing, <b>Alt</b> with an underlined letter goes straight to it, and <b>Ctrl+K</b> finds any
+command by its name. In Settings, <b>Ctrl+Tab</b> goes to the next page.</li>
+<li><b>An area without a mouse</b>: in the screenshot editor, for the area to record and for a comment, the arrow keys move a cross.
+<b>Ctrl</b> makes it go far, <b>Shift</b> one point at a time, and <b>Home</b>, <b>End</b>, <b>Page Up</b> and <b>Page Down</b> go to the
+edges. <b>Enter</b> or the space bar begins the area, and the same key ends it. <b>Esc</b> gives it up. While you write a comment,
+<b>F6</b> goes to the screen.</li>
+<li><b>In the list of private information</b>, the space bar ticks the row that you are in.</li>
+<li><b>In the video editor</b>, the arrow keys go from word to word in the narration, with <b>Shift</b> they choose several, and
+<b>Delete</b> takes them out of the recording.</li>
+<li><b>Screen reader</b>: messages that change by themselves are read out, for example how far a video is.</li>
+<li><b>Large text</b>: ClickTrail follows <b>Text size</b> in the Accessibility settings of Windows. When something has no room any
+more, it scrolls or takes a second line.</li>
+<li><b>Contrast themes</b>: while one is on, ClickTrail uses only its colours.</li>
 </ul>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
 <h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
-<p>The same list is in ClickTrail: press <kbd>Ctrl+/</kbd>, or select <b>Keyboard shortcuts</b> on the <b>Help</b> menu.</p>
+<p>The same list is in ClickTrail: press <kbd>Ctrl+/</kbd>, or select <b>Keyboard shortcuts</b> on the <b>Help</b> menu.
+There it has the keys as you have them now, with the signs that are on your keyboard.</p>
+<p><b>To change a key</b>, select it in that list and press the new one. <b>Esc</b> leaves it as it is, <b>Backspace</b>
+takes it away, and <b>Put back</b> brings the usual key again. When the new key belongs to another command, ClickTrail says
+which one: press it once more to take it from there. Tick <b>Also commands without keys</b> to give a key to a command that has
+none, such as Guide statistics. Undo and Redo stay as they are, and so do the keys that every text box needs. The video editor
+has a list of its own, opened with <kbd>Ctrl+/</kbd> there; in it a letter alone can be a key.</p>
+<p>When another program already uses one of the keys that work from any program, the list says so below the command. Give that
+command another key.</p>
 <table>
 <tr><th>Where</th><th>What it does</th><th>Keys</th></tr>
 <tr><td>Recording</td><td>Start recording</td><td><kbd>Alt+A</kbd></td></tr>
@@ -369,12 +512,14 @@ theirs. A preset never changes your output folder.</li>
 <tr><td>Image editor</td><td>Remove the last mark</td><td><kbd>Ctrl+Z</kbd></td></tr>
 <tr><td>Image editor</td><td>Leave without changes</td><td><kbd>Esc</kbd></td></tr>
 <tr><td>Anywhere</td><td>Open a project or a recent file</td><td><kbd>Ctrl+O</kbd></td></tr>
+<tr><td>Anywhere</td><td>Video editor (press <kbd>Ctrl+/</kbd> there for its own keys)</td><td><kbd>Ctrl+E</kbd></td></tr>
 <tr><td>Anywhere</td><td>Find any command by name</td><td><kbd>Ctrl+K</kbd></td></tr>
 <tr><td>Anywhere</td><td>Settings</td><td><kbd>Ctrl+,</kbd></td></tr>
 <tr><td>Anywhere</td><td>Keyboard shortcuts</td><td><kbd>Ctrl+/</kbd></td></tr>
 <tr><td>Anywhere</td><td>This user guide</td><td><kbd>F1</kbd></td></tr>
 </table>
-<p>The keys that work from any program can be changed, or turned off, on the <b>Recording</b> page of Settings.</p>
+<p>The keys that work from any program are changed in the same list. <b>Global shortcuts</b> on the <b>Recording</b> page of
+Settings turns them all off.</p>
 
 <p class="top"><a href="#contents">Back to contents</a></p>
 
@@ -395,6 +540,9 @@ after saving).</li>
 <li><b>Help</b> (the <b>?</b> button at the top right) → <b>Save diagnostics for support...</b> saves a ZIP to send to whoever helps you. It contains versions, your
 settings without personal values, and the types of errors that happened. It never contains recordings, screenshots,
 texts, window titles or file names.</li>
+<li>When a video does not come out right, use <b>Help</b> → <b>Save a problem report...</b> in the video editor. The ZIP holds a copy of the video in which
+every text is changed into made-up words, with blank pictures in the place of yours. Its times, sizes and other numbers are the real ones. Look
+through it before you send it.</li>
 <li>For bug reports, turn on <b>Program versions</b> on the Recording page of Settings.</li>
 <li>Some settings may be set by your organisation; Settings says which.</li>
 </ul>
@@ -410,7 +558,9 @@ and save, delete it, or keep it for later. Edits made in the review are kept too
 <h2 id="privacy">Privacy</h2>
 <ul>
 <li>Recordings stay on this computer. Nothing is uploaded, and recording never starts automatically.</li>
-<li>Text you type is not recorded. Only keyboard shortcuts and navigation keys (such as Ctrl+S, Enter or Tab) are recorded.</li>
+<li>ClickTrail looks for a new version only when you select <b>Check for a new version</b> in the Help menu. It then reads the project's page of versions, sends nothing about you, and downloads and installs nothing by itself.</li>
+<li>Text you type is not recorded unless you turn that on (<b>Settings</b>, <b>Recording</b>, <b>Keep as text in the steps</b>), and passwords
+never are. Otherwise only keyboard shortcuts and navigation keys (such as Ctrl+S, Enter or Tab) are recorded.</li>
 <li>Screenshots show everything that was visible on the screen, which can include private information. Review a recording before sharing it.</li>
 <li>Windows running as administrator, User Account Control prompts and the lock screen cannot be recorded or captured from a normal ClickTrail window. Such steps are missing or are shown without a screenshot, with an explanation.</li>
 </ul>

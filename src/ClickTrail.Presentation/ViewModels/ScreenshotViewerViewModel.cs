@@ -110,7 +110,7 @@ public sealed class ScreenshotViewerViewModel : BindableBase
     }
 
     public StepViewModel? Current => _steps.Count == 0 ? null : _steps[_index];
-    public string Title => Current is null ? "ClickTrail" : $"Step {Current.Number} of {_steps.Count} - ClickTrail";
+    public string Title => Current is null ? "ClickTrail" : T($"Step {Current.Number} of {_steps.Count} - ClickTrail");
     public ImageSource? Image => _image;
     public int ImagePixelWidth => _image?.PixelWidth ?? 0;
     public int ImagePixelHeight => _image?.PixelHeight ?? 0;
@@ -171,15 +171,15 @@ public sealed class ScreenshotViewerViewModel : BindableBase
 
     public string Hint => !_isEditing ? "" : _tool switch
     {
-        EditTool.Hide => "Drag over the areas to hide, then select Apply. Hidden areas are permanently replaced with black: the safe choice for passwords, names and numbers.",
-        EditTool.Pixelate => "Drag over the areas to pixelate. Short text can sometimes be guessed from pixelation: use Hide for anything secret.",
-        EditTool.Blur => "Drag over the areas to blur. Blur is the weakest way to hide: use it for faces and backgrounds, never for secrets.",
-        EditTool.Arrow => "Drag from the tail of the arrow to its point.",
-        EditTool.Text => "Type the text in the box on the toolbar, then click where it should go.",
-        EditTool.Number => $"Click to place numbered circles; the next one is {NextNumber}.",
-        EditTool.Crop => "Drag over the part of the screenshot to keep. Everything outside it is removed.",
-        EditTool.CloseUp => "Drag over a small area to magnify; the close-up is placed in the opposite corner.",
-        _ => "Drag to draw.",
+        EditTool.Hide => T("Drag over the areas to hide, then select Apply. Hidden areas are permanently replaced with black: the safe choice for passwords, names and numbers."),
+        EditTool.Pixelate => T("Drag over the areas to pixelate. Short text can sometimes be guessed from pixelation: use Hide for anything secret."),
+        EditTool.Blur => T("Drag over the areas to blur. Blur is the weakest way to hide: use it for faces and backgrounds, never for secrets."),
+        EditTool.Arrow => T("Drag from the tail of the arrow to its point."),
+        EditTool.Text => T("Type the text in the box on the toolbar, then click where it should go."),
+        EditTool.Number => T($"Click to place numbered circles; the next one is {NextNumber}."),
+        EditTool.Crop => T("Drag over the part of the screenshot to keep. Everything outside it is removed."),
+        EditTool.CloseUp => T("Drag over a small area to magnify; the close-up is placed in the opposite corner."),
+        _ => T("Drag to draw."),
     };
 
     public string RedactionHint => Hint;

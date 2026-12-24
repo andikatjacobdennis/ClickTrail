@@ -321,7 +321,7 @@ public sealed class LectureFeaturesTests : IDisposable
         var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 2 });
         double start = t.CountdownStart(0);
         Assert.Equal(c.Scenes[0].NarrationStart + 2.3, start, 3);
-        Assert.Equal(start + 5 + 0.5, t.Lengths[0], 3);
+        Assert.Equal(t.From(start + 5 + 0.5), t.Lengths[0], 3);
         Assert.Null(t.CountdownAt(start - 0.1));
         Assert.Equal(5, t.CountdownAt(start + 0.2)!.Value.Left);
         Assert.Equal(1, t.CountdownAt(start + 4.5)!.Value.Left);

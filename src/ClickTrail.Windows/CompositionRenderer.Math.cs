@@ -35,7 +35,7 @@ public sealed partial class CompositionRenderer
     {
         if (_mathScenes.TryGetValue(index, out var known)) return known;
         double em = 64 * U * Math.Clamp(s.Scale ?? 1, 0.5, 2);
-        var lines = (s.Math ?? new List<MathLine>()).Select(l => MathLayout.Build(MathNotation.Parse(l.Tex), em)).ToList();
+        var lines = (s.Math ?? new List<MathLine>()).Select(l => MathLayout.Build(NumbersWritten.In(MathNotation.Parse(l.Tex), Numbers), em)).ToList();
         var changed = new List<IReadOnlyList<Rect>> { Array.Empty<Rect>() };
         for (int k = 1; k < lines.Count; k++) changed.Add(ChangedRuns(lines[k - 1], lines[k]));
         var order = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -291,7 +291,8 @@ public sealed partial class CompositionRenderer
         dc.Pop();
     }
 
-    private void DrawMath(DrawingContext dc, int index, Scene s, double local)
+    /// <param name="kept">The working of an earlier scene that is still on the board: only its lines, as they were when it ended.</param>
+    private void DrawMath(DrawingContext dc, int index, Scene s, double local, bool kept = false)
     {
         var area = LessonArea(index);
         string? board = s.Board;
@@ -305,20 +306,17 @@ public sealed partial class CompositionRenderer
             "whiteboard" => Color.FromRgb(0x1E, 0x29, 0x3B),
             _ => ((SolidColorBrush)CardText).Color,
         };
-        if (board is not null) DrawBoard(dc, board);
-        var inkBrush = Frozen(new SolidColorBrush(ink));
-        if (s.Title is { Length: > 0 } heading)
-        {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, inkBrush, Bold, _width * 0.8, 1);
-            dc.DrawText(t, new Point((_width - t.Width) / 2, (board is null ? 40 : 60) * U));
-            double below = (board is null ? 40 : 60) * U + t.Height + 30 * U;
-            if (area.Top < below) area = new Rect(area.X, below, area.Width, Math.Max(10, area.Bottom - below));
-        }
+        if (board is not null && !kept) DrawBoard(dc, board);
+        double under = MathTitle(kept ? null : dc, index, s, ink);
+        if (area.Top < under) area = new Rect(area.X, under, area.Width, Math.Max(10, area.Bottom - under));
+        // A board that several scenes fill: every line has its place on it from the start.
+        var shared = BoardFor(index);
         var m = MathFor(index, s);
         if (m.Lines.Count == 0) return;
         var lesson = _timeline.Lesson(index);
         var times = lesson?.Steps ?? Enumerable.Repeat(0.0, m.Lines.Count).ToList();
         var writing = lesson?.Writing ?? Array.Empty<(double Start, double Length)>();
+        var noted = lesson?.NoteWriting ?? new Dictionary<int, (double Start, double Length)>();
         var parts = (lesson?.Parts ?? Array.Empty<PartTimes>()).ToDictionary(p => p.Name, StringComparer.Ordinal);
         double em = m.Em;
 
@@ -327,10 +325,8 @@ public sealed partial class CompositionRenderer
         double align = related.Select(l => l.RelationX!.Value).DefaultIfEmpty(0).Max();
         double rightOf = related.Select(l => l.Width - l.RelationX!.Value).DefaultIfEmpty(0).Max();
         double block = Math.Max(align + rightOf, m.Lines.Where(l => l.RelationX is null).Select(l => l.Width).DefaultIfEmpty(0).Max());
-        var dim = Frozen(new SolidColorBrush(Color.FromArgb(0xC0, ink.R, ink.G, ink.B)));
-        var numbers = s.Numbered ? m.Lines.Select((_, k) => Text($"{k + 1}.", 0.5 * em, dim, Regular, em * 4, 1)).ToList() : null;
+        var (numbers, notes) = MathSides(index, s, m, ink, shared is not null ? em * 6 : Math.Max(em * 4, area.Width * 0.3 / Math.Max(0.3, Math.Min(1, area.Width / Math.Max(1, block)))));
         double numberWidth = numbers is null ? 0 : numbers.Max(n => n.Width) + 0.6 * em;
-        var notes = (s.Math ?? new List<MathLine>()).Select(l => l.Note is { Length: > 0 } note ? Text(note, 0.42 * em, dim, Regular, Math.Max(em * 4, area.Width * 0.3 / Math.Max(0.3, Math.Min(1, area.Width / Math.Max(1, block)))), 2) : null).ToList();
         double noteWidth = notes.Any(n => n is not null) ? notes.Where(n => n is not null).Max(n => n!.Width) + 1.0 * em : 0;
         double gap = 0.6 * em;
         double width = numberWidth + block + noteWidth;
@@ -356,7 +352,22 @@ public sealed partial class CompositionRenderer
         }
         double scale = Math.Min(1, Math.Min(area.Width * 0.94 / Math.Max(1, width), area.Height * 0.92 / Math.Max(1, height)));
         double x0 = area.X + (area.Width - width * scale) / 2, y0 = area.Y + (area.Height - height * scale) / 2;
+        var numberAt = Enumerable.Repeat(numberWidth - 0.5 * em, m.Lines.Count).ToArray();
+        var noteAt = Enumerable.Repeat(numberWidth + block + 1.0 * em, m.Lines.Count).ToArray();
+        var spans = Enumerable.Repeat((From: 0.0, Wide: width), m.Lines.Count).ToArray();
+        if (shared is not null)
+        {
+            (scale, x0, y0) = (shared.Scale, shared.Area.X, shared.Area.Y);
+            for (int k = 0; k < m.Lines.Count; k++)
+            {
+                var spot = shared.Spots[(index, k)];
+                (xs[k], bases[k], numberAt[k], noteAt[k], spans[k]) = (spot.X, spot.Base, spot.NumberAt, spot.NoteAt, (spot.From, spot.Wide));
+            }
+        }
+        _mathSizes[index] = em * scale;
+        _linesAt[(index, kept)] = m.Lines.Select((l, k) => new Rect(x0 + xs[k] * scale, y0 + (bases[k] - l.Ascent) * scale, l.Width * scale, (l.Ascent + l.Descent) * scale)).ToList();
         dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, x0, y0));
+        if (shared is not null && !kept) Stays();
 
         Color Fit(Color c) => Readable(c, 3, surface, ink);
         var accent = Fit(Accent);
@@ -532,7 +543,7 @@ public sealed partial class CompositionRenderer
                 var (start, length) = writing[k];
                 double lift = Math.Clamp((start + length + 0.35 - local) / 0.35, 0, 1);
                 var at = tip ?? new Point(lastMark.Right, lastMark.Y + lastMark.Height * 0.6);
-                if (lift > 0 && local >= start) DrawWritingTool(dc, how!, at, em, ink, lift);
+                if (lift > 0 && local >= start && !(noted.TryGetValue(k, out var then) && local >= then.Start)) DrawWritingTool(dc, how!, at, em, ink, lift);
             }
             // The typing caret just after the last mark typed, while the line is being typed.
             if (typedTo is { } last && !last.IsEmpty)
@@ -585,13 +596,14 @@ public sealed partial class CompositionRenderer
                 dc.Pop();
                 dc.Pop();
             }
-            if (numbers is not null) dc.DrawText(numbers[k], new Point(-xs[k] + numberWidth - 0.5 * em - numbers[k].Width, -numbers[k].Baseline));
+            if (numbers is not null) DrawSide(dc, numbers[k], numberAt[k] - xs[k] - numbers[k].Width, 0);
             if (notes[k] is { } noteText)
             {
-                double noteIn = written ? Math.Clamp((local - writing[k].Start - writing[k].Length) / 0.4, 0, 1) : 1;
-                dc.PushOpacity(noteIn);
-                dc.DrawText(noteText, new Point(-xs[k] + numberWidth + block + 1.0 * em, -noteText.Baseline));
-                dc.Pop();
+                bool byHand = noted.TryGetValue(k, out var writes);
+                double noteIn = !written ? 1 : byHand ? Math.Clamp((local - writes.Start) / writes.Length, 0, 1) : Math.Clamp((local - writing[k].Start - writing[k].Length) / 0.4, 0, 1);
+                DrawSide(dc, noteText, noteAt[k] - xs[k], 0, noteIn);
+                double held = byHand && local >= writes.Start ? Math.Clamp((writes.Start + writes.Length + 0.35 - local) / 0.35, 0, 1) : 0;
+                if (held > 0 && noteText.Hand is not null) DrawWritingTool(dc, how!, SideTip(noteText, noteAt[k] - xs[k], 0, noteIn), em, ink, held);
             }
             dc.Pop();
             if (wiping is not null) dc.Pop();
@@ -611,6 +623,7 @@ public sealed partial class CompositionRenderer
                 }
             }
         }
+        if (how == "chalk" && !kept) DrawFallingDust(dc, TipOf, local, ink, em, index * 17 + 3);
         // The duster and its dust over the working while it wipes.
         foreach (var w in wipes)
         {
@@ -636,8 +649,55 @@ public sealed partial class CompositionRenderer
             var r = Rect.Empty;
             for (int k = 0; k < m.Lines.Count; k++)
                 if (Covers(w, k) && !ErasedAt(k, w.At))
-                    r.Union(new Rect(-0.3 * em, bases[k] - m.Lines[k].Ascent - 0.25 * em, width + 0.6 * em, m.Lines[k].Ascent + m.Lines[k].Descent + 0.5 * em));
+                    r.Union(new Rect(spans[k].From - 0.3 * em, bases[k] - m.Lines[k].Ascent - 0.25 * em, spans[k].Wide + 0.6 * em, m.Lines[k].Ascent + m.Lines[k].Descent + 0.5 * em));
+            // The first time the whole board is wiped, what stayed from the scenes before goes too.
+            if (w.Lines is null && shared is not null && !wipes.Any(o => o.Lines is null && o.At < w.At)) r.Union(shared.Kept(index, em));
             return r;
+        }
+
+        // The working of the scenes before, quieter than what is written now, until the duster has been over it.
+        void Stays()
+        {
+            double? cleared = wipes.Where(w => w.Lines is null && local >= w.At).Select(w => (double?)w.At).FirstOrDefault();
+            bool gone = cleared is { } at && local - at >= CompositionTimeline.WipeSeconds * 0.9, going = cleared is not null && !gone;
+            if (going) dc.PushClip(Unwiped((cleared!.Value, null)));
+            dc.PushTransform(new MatrixTransform(1 / scale, 0, 0, 1 / scale, -x0 / scale, -y0 / scale));
+            foreach (int j in shared!.Scenes.TakeWhile(j => j != index))
+            {
+                dc.PushOpacity(gone || shared.LastPage[j] != shared.FirstPage[index] ? 0.05 : 0.66);
+                DrawMath(dc, j, C.Scenes[j], 1e6, kept: true);
+                dc.Pop();
+            }
+            dc.Pop();
+            if (going) dc.Pop();
+        }
+
+        // Everything but what the duster has been over so far.
+        Geometry Unwiped((double At, int[]? Lines) w)
+        {
+            var wa = WipeArea(w);
+            var keep = Geometry.Combine(new RectangleGeometry(new Rect(-1e5, -1e5, 2e5, 2e5)), Wiped(wa, DusterSize(wa), (local - w.At) / (CompositionTimeline.WipeSeconds * 0.9)), GeometryCombineMode.Exclude, null);
+            keep.Freeze();
+            return keep;
+        }
+
+        // Where the tool's point is at a moment, on the board; null when it does not write.
+        Point? TipOf(double t)
+        {
+            for (int k = Math.Min(writing.Count, m.Lines.Count) - 1; k >= 0; k--)
+            {
+                var (start, length) = writing[k];
+                if (t < start) continue;
+                if (noted.TryGetValue(k, out var n) && notes[k] is { Hand: not null } side && t >= n.Start && t < n.Start + n.Length) return SideTip(side, noteAt[k], bases[k], (t - n.Start) / n.Length);
+                if (t >= start + length || m.Lines[k].Ink.Count == 0) return null;
+                double step = length / m.Lines[k].Ink.Count;
+                int i = Math.Clamp((int)((t - start) / step), 0, m.Lines[k].Ink.Count - 1);
+                var b = m.Lines[k].Ink[i].Shape.Bounds;
+                if (b.IsEmpty) return null;
+                double far = Math.Clamp((t - start - i * step) / (step * 1.5), 0, 1);
+                return b.Height > b.Width * 1.5 ? new Point(xs[k] + b.X + b.Width / 2, bases[k] + b.Y + b.Height * far) : new Point(xs[k] + b.X + b.Width * far, bases[k] + b.Y + b.Height * 0.6);
+            }
+            return null;
         }
         (bool Erased, Geometry? Wiping) Erasure(int k)
         {
@@ -646,10 +706,7 @@ public sealed partial class CompositionRenderer
                 if (!Covers(w, k) || local < w.At) continue;
                 double since = local - w.At, span = CompositionTimeline.WipeSeconds * 0.9;
                 if (since >= span) return (true, null);
-                var wa = WipeArea(w);
-                var keep = Geometry.Combine(new RectangleGeometry(new Rect(-1e5, -1e5, 2e5, 2e5)), Wiped(wa, DusterSize(wa), since / span), GeometryCombineMode.Exclude, null);
-                keep.Freeze();
-                return (false, keep);
+                return (false, Unwiped(w));
             }
             return (false, null);
         }

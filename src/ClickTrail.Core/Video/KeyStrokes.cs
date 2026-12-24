@@ -37,8 +37,8 @@ public static class KeyStrokes
         var groups = new List<IReadOnlyList<string>>();
         foreach (var part in Normal(text).Split(',', StringSplitOptions.TrimEntries))
         {
-            // "Ctrl++" and "Ctrl+Plus" both mean the plus key.
-            string group = part.EndsWith("++", StringComparison.Ordinal) ? part[..^2] + "+Plus" : part;
+            // "Ctrl++" and "Ctrl+Plus" both mean the plus key, and "Num +" the one beside the numbers.
+            string group = part.EndsWith("++", StringComparison.Ordinal) ? part[..^2] + "+Plus" : part.EndsWith("Num +", StringComparison.OrdinalIgnoreCase) ? part[..^1] + "Plus" : part;
             var keys = group.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             if (keys.Length > 0) groups.Add(keys);
         }
@@ -112,10 +112,16 @@ public static class KeyStrokes
             case "pageup" or "pgup": return "Page Up";
             case "pagedown" or "pgdn": return "Page Down";
             case "plus": return "+";
+            case "num plus": return "Num +";
             case "minus": return "−";
             case "comma": return ",";
             case "capslock": return "⇪ Caps Lock";
         }
-        return name.Length == 1 ? name.ToUpper(CultureInfo.InvariantCulture) : name;
+        // A key named as on a keyboard elsewhere ("Umschalt") has its sign too, beside the name as it was written.
+        return Text.KeysElsewhere.Known(name) switch
+        {
+            "SHIFT" => "⇧ " + name, "ENTER" => name + " ↵", "BACKSPACE" => "⌫ " + name, "LEFT" => "←", "RIGHT" => "→", "UP" => "↑", "DOWN" => "↓",
+            _ => name.Length == 1 ? name.ToUpper(CultureInfo.InvariantCulture) : name,
+        };
     }
 }

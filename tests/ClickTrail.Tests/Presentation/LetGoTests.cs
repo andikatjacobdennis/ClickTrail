@@ -113,7 +113,7 @@ public sealed class LetGoTests : IDisposable
         var voices = new SlowVoices();
         var said = new Said();
         var page = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), said, voiceModel: voices);
-        var download = page.DownloadVoicesAsync();
+        var download = page.VoicesDownload.DownloadAsync();
         Assert.False(download.IsCompleted);
         page.OnDialogClosed();
         await download.WaitAsync(TimeSpan.FromSeconds(5));
@@ -127,8 +127,8 @@ public sealed class LetGoTests : IDisposable
         var voices = new SlowVoices();
         var said = new Said();
         var page = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), said, voiceModel: voices);
-        var download = page.DownloadVoicesAsync();
-        page.CancelVoicesDownloadCommand.Execute();
+        var download = page.VoicesDownload.DownloadAsync();
+        page.VoicesDownload.StopCommand.Execute();
         await download.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Single(said.All);
     }

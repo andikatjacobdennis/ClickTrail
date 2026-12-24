@@ -424,7 +424,7 @@ public sealed class CaptionsAndLanguagesTests : IDisposable
         var voices = new TestVoices();
         var writer = new VideoWriter(voices) { CacheFolder = null };
         using var mp4 = new MemoryStream();
-        var made = writer.WriteComposition(mp4, c, null, new Dictionary<int, string>(), soundOnly: false, null, CancellationToken.None);
+        using var made = writer.WriteComposition(mp4, c, null, new Dictionary<int, string>(), soundOnly: false, null, CancellationToken.None);
         var t = made.Timeline;
         // The French words take five seconds, the English two: the scene lasts for the French.
         Assert.True(t.Lengths[0] >= c.Scenes[0].NarrationStart + 5 + c.Voice.Pause - 0.01, $"scene 1 lasts {t.Lengths[0]:0.00} s");
@@ -437,11 +437,15 @@ public sealed class CaptionsAndLanguagesTests : IDisposable
         Assert.Contains("No voice on this computer speaks Deutsch (de)", made.Note);
         Assert.NotNull(made.Extras);
         Assert.Equal(new[] { ("fr", ExtraSoundKind.Language), ("en", ExtraSoundKind.Description) }, made.Extras!.Select(x => (x.Code, x.Kind)));
-        Assert.All(made.Extras!, x => Assert.Equal("ftyp", System.Text.Encoding.ASCII.GetString(x.M4a, 4, 4)));
+        Assert.All(made.Extras!, x => Assert.Equal("ftyp", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(x.File), 4, 4)));
         var french = made.Extras![0].Cues!;
         Assert.Equal("Cliquez sur le bouton vert pour continuer maintenant.", french[0].Text);
         Assert.Equal(t.Starts[1] + c.Scenes[1].NarrationStart, french[1].Start, 3);
         Assert.Equal("Français", made.Extras![0].Name);
+        // Its files go with it.
+        var files = made.Extras!.Select(x => x.File).ToList();
+        made.Dispose();
+        Assert.All(files, f => Assert.False(File.Exists(f), f));
     }
 
     [Fact]
@@ -523,6 +527,36 @@ public sealed class CaptionsAndLanguagesTests : IDisposable
             }
         }
         finally { Mp4Captions.RewriteUpTo = rewriteUpTo; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_video_that_another_program_reads_for_a_moment_still_gets_its_captions_and_details(bool inPlace)
+    {
+        var path = Path.Combine(_dir.Path, "held.mp4");
+        using (var fs = File.Create(path))
+            await VideoWriter.EncodeMp4Async(fs, 160, 120, 15, 15, _ => Task.FromResult(new byte[160 * 120 * 4]), null, null, CancellationToken.None);
+        long was = Mp4Captions.RewriteUpTo;
+        try
+        {
+            Mp4Captions.RewriteUpTo = inPlace ? 0 : was;
+            foreach (var change in new Action[]
+            {
+                () => Mp4Captions.Embed(path, Mp4Captions.ParseSrt("1\n00:00:00,000 --> 00:00:00,800\nHello\n"), showByDefault: true),
+                () => Mp4Details.Write(path, new Mp4Info { Title = "Held" }),
+            })
+            {
+                var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var letGo = Task.Run(async () => { await Task.Delay(600); await held.DisposeAsync(); });
+                change();
+                await letGo;
+            }
+        }
+        finally { Mp4Captions.RewriteUpTo = was; }
+        Assert.Contains(Mp4Pieces.Read(path), t => t.Handler == "sbtl");
+        Assert.Equal("Held", Mp4Details.Read(path).Title);
+        Assert.Single(Directory.EnumerateFiles(_dir.Path, "*held*"));
     }
 
     // ------------------------------------------------------------------ speed and reliability

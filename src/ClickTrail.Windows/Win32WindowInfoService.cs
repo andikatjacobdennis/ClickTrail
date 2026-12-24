@@ -28,14 +28,15 @@ public sealed class Win32WindowInfoService : IWindowInfoService
     private WindowTarget? Describe(IntPtr root)
     {
         if (root == IntPtr.Zero) return null;
-        GetWindowThreadProcessId(root, out int pid);
+        int pid = RunningPrograms.OwnerOf(root);
         PixelRect? bounds = null;
         if (DwmGetWindowAttribute(root, DWMWA_EXTENDED_FRAME_BOUNDS, out var r, System.Runtime.InteropServices.Marshal.SizeOf<RECT>()) == 0
             || GetWindowRect(root, out r))
         {
             bounds = new PixelRect(r.Left, r.Top, r.Width, r.Height);
         }
-        return new WindowTarget(root.ToInt64(), pid, pid == _ownProcessId, bounds);
+        var kind = new StringBuilder(64);
+        return new WindowTarget(root.ToInt64(), pid, pid == _ownProcessId, bounds) { IsConsole = GetClassName(root, kind, kind.Capacity) > 0 && kind.ToString() == "ConsoleWindowClass" };
     }
 
     public WindowContext Describe(WindowTarget target)
@@ -123,11 +124,38 @@ public sealed class Win32WindowInfoService : IWindowInfoService
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
             if (DwmGetCloaked(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
             if (Describe(hwnd) is not { Bounds: { IsEmpty: false } b } target || target.IsRecorderOwned) return true;
-            result.Add(new VisibleWindow(b, ProcessInfo(target.ProcessId).Exe));
+            result.Add(new VisibleWindow(b, ProcessInfo(target.ProcessId).Exe) { Handle = target.Handle, Covers = Covers(hwnd), Corner = CornerOf(hwnd) });
             return true;
         }, IntPtr.Zero);
         return result;
     }
+
+    /// <summary>
+    /// Nothing can be seen through the window, as far as the system tells: it is not see-through as a whole or in places, has
+    /// no shape of its own, and no background that lets things shine through.
+    /// </summary>
+    internal static bool Covers(IntPtr hwnd)
+    {
+        const long PassesClicks = 0x20, Layered = 0x80000, DrawsItself = 0x200000, Caption = 0xC00000;
+        const int ColourKey = 1, Alpha = 2, Backdrop = 38, ShinesThrough = 3;
+        long style = GetWindowLongPtr(hwnd, -16).ToInt64(), more = GetWindowLongPtr(hwnd, -20).ToInt64();
+        if ((more & PassesClicks) != 0) return false;
+        if ((more & Layered) != 0
+            && !(GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) && (flags & ColourKey) == 0 && ((flags & Alpha) == 0 || alpha == 255))) return false;
+        // A window that draws itself may leave places open. One with a title bar is an ordinary window, but for those that are made to be see-through.
+        if ((more & DrawsItself) != 0)
+        {
+            if ((style & Caption) != Caption) return false;
+            var kind = new StringBuilder(64);
+            if (GetClassName(hwnd, kind, kind.Capacity) == 0 || kind.ToString() == "CASCADIA_HOSTING_WINDOW_CLASS") return false;
+        }
+        if (GetWindowRgnBox(hwnd, out _) != 0) return false;
+        return DwmGetCloaked(hwnd, Backdrop, out int backdrop, sizeof(int)) != 0 || backdrop != ShinesThrough;
+    }
+
+    /// <summary>How far the system rounds the window's corners.</summary>
+    private static int CornerOf(IntPtr hwnd) =>
+        Environment.OSVersion.Version.Build < 22000 || IsZoomed(hwnd) ? 0 : (int)Math.Ceiling(8 * Math.Max(96, GetDpiForWindow(hwnd)) / 96.0) + 1;
 
     private const int DWMWA_CLOAKED = 14;
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr data);
@@ -137,6 +165,12 @@ public sealed class Win32WindowInfoService : IWindowInfoService
     private static extern bool IsWindowVisible(IntPtr hwnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
     [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
     private static extern int DwmGetCloaked(IntPtr hwnd, int attr, out int value, int size);
 

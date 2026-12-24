@@ -206,6 +206,7 @@ public class ExportNamingTests
     [InlineData("", "Recording")]
     [InlineData("  trailing. ", "trailing")]
     [InlineData("Ünïcödé 録画", "Ünïcödé 録画")]
+    [InlineData("«\u00A0Menu\u00A0»\u202F: ouvrir", "« Menu » _ ouvrir")]
     public void Produces_safe_names(string input, string expected) => Assert.Equal(expected, ExportNaming.SafeName(input));
 
     [Fact]

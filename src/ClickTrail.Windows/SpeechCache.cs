@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ClickTrail.Core.Storage;
 using ClickTrail.Core.Video;
 
 namespace ClickTrail.Windows;
@@ -16,8 +17,9 @@ internal static class SpeechCache
     private static int _tidied;
 
     /// <summary>Where clips are kept; tests point it at a folder of their own, or null to turn the cache off.</summary>
-    internal static string? Folder { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClickTrail", "Cache", "Speech");
+    internal static string? Folder { get => _chosen ? _own : Path.Combine(ClickTrail.Core.Storage.AppPaths.Local, "Cache", "Speech"); set => (_own, _chosen) = (value, true); }
+    private static string? _own;
+    private static bool _chosen;
 
     /// <summary>Tests: keep clips from any narrator, not just this computer's voices.</summary>
     internal static bool AnyNarrator { get; set; }
@@ -26,7 +28,19 @@ internal static class SpeechCache
     /// Whether this narrator's speech is kept. Only this computer's own voices are: other narrators (such as test ones)
     /// may not say the same words the same way.
     /// </summary>
-    public static bool Keeps(INarrator narrator) => Folder is not null && (narrator.GetType().Assembly == typeof(SpeechCache).Assembly || AnyNarrator);
+    public static bool Keeps(INarrator narrator) => Folder is not null && narrator is not QuietNarrator && (narrator.GetType().Assembly == typeof(SpeechCache).Assembly || AnyNarrator);
+
+    /// <summary>Words this narrator has read before in this voice and pace, when they are still kept.</summary>
+    public static PcmAudio? Kept(INarrator narrator, string text, string? voice, double pace)
+    {
+        if (!Keeps(narrator) || Folder is not { } folder) return null;
+        try
+        {
+            var file = Path.Combine(folder, Key(narrator, text, voice, pace) + ".wav");
+            return File.Exists(file) ? PcmAudio.FromWav(File.ReadAllBytes(file)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
 
     /// <summary>One lock for each clip being spoken or read.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Busy = new(StringComparer.OrdinalIgnoreCase);
@@ -63,7 +77,7 @@ internal static class SpeechCache
                 Directory.CreateDirectory(folder);
                 var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllBytes(temp, speech.ToWav());
-                File.Move(temp, file, overwrite: true);
+                ResilientIO.Run(() => File.Move(temp, file, overwrite: true));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // only a cache
         }

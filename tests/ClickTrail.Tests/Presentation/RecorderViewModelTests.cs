@@ -17,6 +17,7 @@ internal sealed class FakeRecordingService : IRecordingService
     public bool IsObserving { get; private set; }
     public int Starts, Pauses, Resumes, Stops;
     public List<CommentInput> Comments { get; } = new();
+    public bool MayKeepTexts { get; set; } = true;
     public bool? ClosedWithDelete;
     public TaskCompletionSource? StartGate;
     public Exception? StartError;
@@ -89,9 +90,11 @@ internal sealed class FakeMessages : IMessageService
     public bool YesNoAnswer = true;
     public int Prompts;
     public void ShowError(string message) => Errors.Add(message);
-    public void ShowInformation(string message) { }
-    public PromptResult AskYesNoCancel(string message) { Prompts++; return Answers.Count > 0 ? Answers.Dequeue() : PromptResult.Cancel; }
-    public bool AskYesNo(string message) { Prompts++; return YesNoAnswer; }
+    public List<string> Told { get; } = new();
+    public void ShowInformation(string message) => Told.Add(message);
+    public PromptResult AskYesNoCancel(string message) { Prompts++; Questions.Add(message); return Answers.Count > 0 ? Answers.Dequeue() : PromptResult.Cancel; }
+    public List<string> Questions { get; } = new();
+    public bool AskYesNo(string message) { Prompts++; Questions.Add(message); return YesNoAnswer; }
 }
 
 internal sealed class FakeFiles : IFileDialogService
@@ -103,8 +106,12 @@ internal sealed class FakeFiles : IFileDialogService
     public string? BrowseOutputLocation(string? current) => null;
     public string? OpenPath;
     public string? ShowOpenDialog(string filter) => OpenPath;
+    public string[]? OpenPaths;
+    public IReadOnlyList<string> ShowOpenSeveral(string filter) => OpenPaths ?? Array.Empty<string>();
     public string? SaveFilePath;
     public string? ShowSaveFileDialog(string filter, string defaultFileName) => SaveFilePath;
+    public string? FolderPath;
+    public string? ShowFolderDialog(string title, string? initial) => FolderPath;
 }
 
 internal sealed class FakeCommentUi : ICommentUi
@@ -123,7 +130,15 @@ internal sealed class FakeDialogs : IDialogService
     public List<string> Shown { get; } = new();
     public void Show(string name, IDialogParameters parameters, Action<IDialogResult> callback) => Shown.Add(name);
     public void Show(string name, IDialogParameters parameters, Action<IDialogResult> callback, string windowName) => Shown.Add(name);
-    public void ShowDialog(string name, IDialogParameters parameters, Action<IDialogResult> callback) => Shown.Add(name);
+    /// <summary>What is done while a window is open; it is closed afterwards.</summary>
+    public Action? WhileShown { get; set; }
+    public void ShowDialog(string name, IDialogParameters parameters, Action<IDialogResult> callback)
+    {
+        Shown.Add(name);
+        if (WhileShown is null) return;
+        WhileShown();
+        callback(new DialogResult());
+    }
     public void ShowDialog(string name, IDialogParameters parameters, Action<IDialogResult> callback, string windowName) => Shown.Add(name);
 }
 
@@ -172,6 +187,9 @@ internal sealed class NullShell : IShellService
     public List<(string Program, string Arguments)> Runs { get; } = new();
     public List<(string Subject, string Attachment)> Mails { get; } = new();
     public bool Run(string program, string arguments) { Runs.Add((program, arguments)); return true; }
+    public List<(string Path, string? Program)> Pictures { get; } = new();
+    public bool PicturesOpen { get; set; } = true;
+    public bool EditPicture(string path, string? program) { Pictures.Add((path, program)); return PicturesOpen; }
     /// <summary>Set to keep the message "open" until the test completes it.</summary>
     public TaskCompletionSource<bool>? MailWindow { get; set; }
     public Task<bool> ComposeMailAsync(string subject, string body, string attachment)

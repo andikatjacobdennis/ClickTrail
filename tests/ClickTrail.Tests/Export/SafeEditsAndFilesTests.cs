@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO.Compression;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -610,20 +609,7 @@ public sealed class DocumentFixesTests : IDisposable
         encoder.Save(s);
     }
 
-    private static async Task<byte[]> FirstPage(string pdf)
-    {
-        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(pdf));
-        var doc = await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
-        using var page = doc.GetPage(0);
-        using var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-        await page.RenderToStreamAsync(stream);
-        var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
-        using var bitmap = await decoder.GetSoftwareBitmapAsync(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
-            global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
-        var pixels = new byte[4 * bitmap.PixelWidth * bitmap.PixelHeight];
-        bitmap.CopyToBuffer(pixels.AsBuffer());
-        return pixels;
-    }
+    private static async Task<byte[]> FirstPage(string pdf) => await PdfPages.PixelsAsync(await PdfPages.OpenAsync(pdf));
 
     [Fact]
     public async Task Screenshots_kept_packed_in_a_PDF_look_the_same_as_unpacked_ones()
@@ -860,6 +846,52 @@ public sealed class AssistantServerTests
             ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "tools/call",
             ["params"] = new JsonObject { ["name"] = "render_video", ["arguments"] = args },
         }.ToJsonString();
+    }
+
+    /// <summary>A voice that notes how the program stands among the others while it speaks.</summary>
+    private sealed class NotingVoice : INarrator
+    {
+        public System.Diagnostics.ProcessPriorityClass? Seen { get; private set; }
+        public bool IsAvailable => true;
+        public IReadOnlyList<string> Voices => new[] { "Test voice" };
+        public Task<PcmAudio?> SpeakAsync(string text, string? voice, CancellationToken ct = default)
+        {
+            Seen = Standing();
+            return Task.FromResult<PcmAudio?>(new PcmAudio(22_050, new short[22_050]));
+        }
+    }
+
+    private static System.Diagnostics.ProcessPriorityClass Standing()
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        return me.PriorityClass;
+    }
+
+    [Fact]
+    public async Task While_an_assistants_video_is_made_other_programs_go_first()
+    {
+        var (voice, before) = (new NotingVoice(), Standing());
+        var server = new McpServer(null, () => Array.Empty<string>(), studio: new VideoStudio(new ClickTrail.Windows.VideoWriter(voice) { CacheFolder = null }));
+        var call = new JsonObject
+        {
+            ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call",
+            ["params"] = new JsonObject
+            {
+                ["name"] = "check_video",
+                ["arguments"] = new JsonObject { ["measure"] = true, ["composition"] = """{ "schema": "clicktrail.video.v1", "title": "T", "scenes": [ { "kind": "card", "title": "A", "narration": "Words that are said to see who goes first." } ] }""" },
+            },
+        };
+        Assert.Null((await server.HandleLineAsync(call.ToJsonString()))!["error"]);
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, voice.Seen);
+        Assert.Equal(before, Standing());
+
+        // Held twice, it lasts until the last one is let go, and letting go twice counts once.
+        var (one, two) = (new LowPriority(), new LowPriority());
+        one.Dispose();
+        one.Dispose();
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, Standing());
+        two.Dispose();
+        Assert.Equal(before, Standing());
     }
 
     [Fact]

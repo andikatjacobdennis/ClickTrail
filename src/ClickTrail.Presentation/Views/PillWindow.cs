@@ -39,24 +39,33 @@ public sealed class PillWindow : Window
         var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Foreground = Brushes.White, FontSize = 13 };
         status.SetBinding(TextBlock.TextProperty, new Binding(nameof(RecorderViewModel.StatusLine)));
 
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 6, 4) };
+        // It takes a second row when the screen is not wide enough.
+        var panel = new WrapPanel { Margin = new Thickness(8, 4, 6, 4) };
         panel.Children.Add(dot);
         panel.Children.Add(status);
-        // The keys shown are the user's own global shortcuts (Settings > Recording), when those are switched on.
-        var keys = vm.GlobalHotkeysEnabled ? vm.GlobalShortcuts : null;
-        panel.Children.Add(PillButton("Pause", vm.PauseCommand, "Pause recording", keys?.Pause,
-            "Stop adding steps for a moment, for example while you type a password."));
-        panel.Children.Add(PillButton("Resume", vm.ResumeCommand, "Resume recording", keys?.StartOrResume,
-            "Carry on adding steps to the same recording."));
-        panel.Children.Add(PillButton("Comment", vm.AddCommentCommand, "Add a comment", keys?.Comment,
-            "Drag over part of the screen to highlight it, then type a note. The pill stays."));
-        panel.Children.Add(PillButton("Shot", vm.CaptureNowCommand, "Take a screenshot step", keys?.CaptureNow,
-            "Add a step with a screenshot of the screen as it is now, without clicking anything."));
-        panel.Children.Add(PillButton("Stop", vm.StopCommand, "Stop recording", keys?.Stop,
-            "Finish the recording and review the steps."));
-        var expand = PillButton("Expand", null, "Show the toolbar", null, "Swap the pill for the full ClickTrail toolbar.");
+        // What is recorded beside the steps, with how loud a sound is.
+        var lights = new TrackLightsView { Foreground = Brushes.White, Margin = new Thickness(0, 0, 8, 0) };
+        lights.SetBinding(VisibilityProperty, new Binding(nameof(RecorderViewModel.HasTrackLights)) { Converter = new BooleanToVisibilityConverter() });
+        panel.Children.Add(lights);
+        // The keys shown are the user's own global shortcuts (the Keyboard shortcuts page), as far as they work now.
+        var keys = vm.WorkingShortcuts;
+        panel.Children.Add(PillButton(T("Pause"), vm.PauseCommand, T("Pause recording"), keys?.Pause,
+            T("Stop adding steps for a moment, for example while you type a password.")));
+        panel.Children.Add(PillButton(T("Resume"), vm.ResumeCommand, T("Resume recording"), keys?.StartOrResume,
+            T("Carry on adding steps to the same recording.")));
+        panel.Children.Add(PillButton(T("Comment"), vm.AddCommentCommand, T("Add a comment"), keys?.Comment,
+            T("Drag over part of the screen to highlight it, then type a note. The pill stays.")));
+        panel.Children.Add(PillButton(T("Shot"), vm.CaptureNowCommand, T("Take a screenshot step"), keys?.CaptureNow,
+            T("Add a step with a screenshot of the screen as it is now, without clicking anything.")));
+        panel.Children.Add(PillButton(T("Stop"), vm.StopCommand, T("Stop recording"), keys?.Stop,
+            T("Finish the recording and review the steps.")));
+        var expand = PillButton(T("Expand"), null, T("Show the toolbar"), null, T("Swap the pill for the full ClickTrail toolbar."));
         expand.Click += (_, _) => ExpandRequested?.Invoke(this, EventArgs.Empty);
         panel.Children.Add(expand);
+
+        var note = new TextBlock { Foreground = Brushes.White, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, Margin = new Thickness(14, 0, 14, 6), HorizontalAlignment = HorizontalAlignment.Left };
+        note.SetBinding(TextBlock.TextProperty, new Binding(nameof(RecorderViewModel.VideoNote)));
+        note.Style = new Style(typeof(TextBlock)) { Triggers = { new DataTrigger { Binding = new Binding(nameof(RecorderViewModel.VideoNote)), Value = null, Setters = { new Setter(VisibilityProperty, Visibility.Collapsed) } } } };
 
         Content = new Border
         {
@@ -64,8 +73,9 @@ public sealed class PillWindow : Window
             Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x20, 0x20, 0x20)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
-            Child = panel,
+            Child = new StackPanel { Children = { panel, note } },
         };
+        ClickTrail.Presentation.Controls.TextSize.Grow(this);
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is not ButtonBase) DragMove(); };
         SourceInitialized += (_, _) => OverlayInterop.ExcludeFromCapture(new WindowInteropHelper(this).Handle);
         Loaded += (_, _) =>

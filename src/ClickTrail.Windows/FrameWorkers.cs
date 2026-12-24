@@ -61,6 +61,14 @@ internal sealed class FrameWorkers : IDisposable
 
     public int Reused => _drawers.Sum(d => d.Reused);
 
+    /// <summary>Adds the time each scene took to draw, and its frames, over every drawer.</summary>
+    public void AddSceneTimes((double Seconds, int Frames)[] scenes)
+    {
+        foreach (var d in _drawers)
+            for (int i = 0; i < scenes.Length; i++)
+                scenes[i] = (scenes[i].Seconds + d.SceneTicks[i] / (double)System.Diagnostics.Stopwatch.Frequency, scenes[i].Frames + d.SceneFrames[i]);
+    }
+
     /// <summary>Every drawer stops taking frames: those waiting are given up at once (a stopped render ends quickly).</summary>
     public void BeginStop()
     {

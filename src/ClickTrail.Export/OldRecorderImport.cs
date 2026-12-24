@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Text;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Export;
 
@@ -16,7 +17,7 @@ public static class OldRecorderImport
 {
     public const long MaxArchiveBytes = 512L * 1024 * 1024;
     public const int MaxSteps = 20_000;
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Limit = PatternTime.Span;
 
     public sealed record Result(RecordingSession Session, IReadOnlyDictionary<int, byte[]> Images);
 
@@ -41,7 +42,7 @@ public static class OldRecorderImport
         {
             using var zip = ZipFile.OpenRead(path);
             var entry = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".mht", StringComparison.OrdinalIgnoreCase))
-                        ?? throw new InvalidDataException("This ZIP file does not contain a recording.");
+                        ?? throw new InvalidDataException(T("This ZIP file does not contain a recording."));
             using var s = entry.Open();
             mht = ReadLatin1(s, entry.Length);
         }
@@ -50,7 +51,8 @@ public static class OldRecorderImport
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             mht = ReadLatin1(s, s.Length);
         }
-        return Parse(mht);
+        try { return Parse(mht); }
+        catch (RegexMatchTimeoutException ex) { throw new InvalidDataException(T("This file is not a recording from the step recorder."), ex); }
     }
 
     /// <summary>
@@ -59,10 +61,10 @@ public static class OldRecorderImport
     /// </summary>
     internal static string ReadLatin1(Stream stream, long claimed)
     {
-        if (claimed > MaxArchiveBytes || claimed < 0) throw new InvalidDataException("The recording is too large.");
+        if (claimed > MaxArchiveBytes || claimed < 0) throw new InvalidDataException(T("The recording is too large."));
         var bytes = new byte[claimed];
         int read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-        if (stream.ReadByte() >= 0) throw new InvalidDataException("The recording is damaged: it holds more than its archive says.");
+        if (stream.ReadByte() >= 0) throw new InvalidDataException(T("The recording is damaged: it holds more than its archive says."));
         return Encoding.Latin1.GetString(bytes, 0, read);
     }
 
@@ -70,7 +72,7 @@ public static class OldRecorderImport
     public static Result Parse(string mht)
     {
         var boundary = Regex.Match(mht, @"boundary=""?([^""\r\n;]+)""?", RegexOptions.IgnoreCase, Limit);
-        if (!boundary.Success) throw new InvalidDataException("This file is not a recording from the step recorder.");
+        if (!boundary.Success) throw new InvalidDataException(T("This file is not a recording from the step recorder."));
         var marker = "--" + boundary.Groups[1].Value;
         string? html = null;
         var images = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -110,14 +112,14 @@ public static class OldRecorderImport
                 images[Path.GetFileName(location.Replace('\\', '/'))] = bytes;
             }
         }
-        if (html is null) throw new InvalidDataException("This file is not a recording from the step recorder.");
+        if (html is null) throw new InvalidDataException(T("This file is not a recording from the step recorder."));
         return Build(html, images);
     }
 
     private static Result Build(string html, IReadOnlyDictionary<string, byte[]> images)
     {
         var actions = Regex.Matches(html, @"<EachAction\b([^>]*)>(.*?)</EachAction>", RegexOptions.Singleline | RegexOptions.IgnoreCase, Limit);
-        if (actions.Count == 0) throw new InvalidDataException("No steps were found in this recording.");
+        if (actions.Count == 0) throw new InvalidDataException(T("No steps were found in this recording."));
         var session = new RecordingSession { Id = Guid.NewGuid(), IsSaved = false };
         var stepImages = new Dictionary<int, byte[]>();
         DateTimeOffset? first = null;

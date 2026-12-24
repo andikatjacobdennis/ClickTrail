@@ -141,9 +141,12 @@ internal sealed class Mascot3D
     /// scene-change hop (0 to 1); <paramref name="mouth"/>, when known, is the shape of the sound being said (rest, mbp,
     /// a, e, o, u, fv, l), which the mouth takes instead of opening with the loudness.
     /// </summary>
-    public BitmapSource Render(int size, double time, double speaking, double hop, PresenterPose pose, string? mouth = null)
+    public BitmapSource Render(int size, double time, double speaking, double hop, PresenterPose pose, string? mouth = null, FaceMove? filmed = null, FaceFilm? film = null)
     {
         var f = pose.Face;
+        // Moved by a film of a face, it does nothing of its own accord with what follows the film.
+        double own = filmed is { } seen ? Math.Clamp(seen.Seen, 0, 1) : 0, still = film?.Follows("head") == true ? 1 - own : 1;
+        var face = filmed is { } move && film is not null ? move.For(film) : FaceMove.None;
         double e = 0.5 + f.Energy;                      // how big movements are
         double beat = Math.Abs(Math.Sin(time * 9.5));   // syllable rhythm
         double t = pose.ActionTime;
@@ -255,14 +258,14 @@ internal sealed class Mascot3D
                 break;
         }
 
-        // Body.
+        // Body. A pen is all head: it is turned, tilted and nodded as a whole, as the filmed head is.
         _squash.ScaleY = stretch;
         _squash.ScaleX = _squash.ScaleZ = 1 / Math.Sqrt(stretch);
-        _pitch.Angle = pitch;
-        _sway.Angle = sway;
-        _turn.Angle = turn;
-        _move.OffsetX = shiftX;
-        _move.OffsetY = lift;
+        _pitch.Angle = pitch + own * Math.Clamp(face.Nod, -30, 30) * 0.7;
+        _sway.Angle = sway * still - own * Math.Clamp(face.Tilt, -35, 35) * 0.8;
+        _turn.Angle = turn * still + own * Math.Clamp(face.Turn, -60, 60);
+        _move.OffsetX = shiftX + own * Math.Clamp(face.X * 0.5, -0.35, 0.35);
+        _move.OffsetY = lift - own * Math.Clamp(face.Y * 0.4, -0.25, 0.25);
 
         // Face: emotion, blinking, winking, talking.
         // Each sound has its shape: wide for "a" and "e", round for "o" and "u", the lips shut for m, b and p.
@@ -272,9 +275,11 @@ internal sealed class Mascot3D
             "mbp" or "rest" => (0.0, 0.0), _ => null,
         };
         double open = shape is { } said ? Math.Max(f.MouthO, said.Open) : Math.Max(f.MouthO, speaking * (0.45 + 0.55 * beat));
-        double blink = (time + 0.7) % 3.4 < 0.12 ? 0.1 : 1;
+        double blink = (time + 0.7) % 3.4 < 0.12 ? 0.1 : 1, blinkR = blink;
+        if (own >= 0.5 && film!.Follows("mouth")) (shape, open) = (null, face.Mouth * own);
+        if (own > 0 && film!.Follows("eyes")) (blink, blinkR) = (blink + (face.EyeL - blink) * own, blinkR + (face.EyeR - blinkR) * own);
         _leftEye.ScaleY = Math.Max(0.08, f.EyeOpen * blink);
-        _rightEye.ScaleY = f.Wink ? 0.08 : Math.Max(0.08, f.EyeOpen * blink);
+        _rightEye.ScaleY = f.Wink ? 0.08 : Math.Max(0.08, f.EyeOpen * blinkR);
         _leftEye.ScaleX = _rightEye.ScaleX = 1 + (f.EyeOpen - 1) * 0.3;
         _pupils.ScaleX = _pupils.ScaleY = f.Pupil;
         _look.OffsetX = lookX;
@@ -282,6 +287,9 @@ internal sealed class Mascot3D
         _browsUp.OffsetY = 0.02 + f.BrowY * 0.07 + speaking * 0.04 * Math.Max(0, Math.Sin(time * 2.6)) * e;
         _leftBrow.Angle = 6 - f.BrowTilt * 22;
         _rightBrow.Angle = -6 + f.BrowTilt * 22;
+        // Both brows are one piece: raised by how high the filmed ones are together, and slanted by how they differ.
+        _browsUp.OffsetY += own * Math.Clamp((face.BrowL + face.BrowR) / 2, -0.8, 1.3) * 0.1;
+        (_leftBrow.Angle, _rightBrow.Angle) = (_leftBrow.Angle - own * (face.BrowL - face.BrowR) * 9, _rightBrow.Angle - own * (face.BrowL - face.BrowR) * 9);
         _mouthOpen.ScaleX = open < 0.05 ? 0.001 : shape is { Open: > 0 } wide && f.MouthO < wide.Open ? wide.Wide : 0.75 + 0.35 * open;
         _mouthOpen.ScaleY = Math.Max(0.001, open);
         double curve = Math.Abs(f.Smile) < 0.15 ? 0.15 * Math.Sign(f.Smile == 0 ? 1 : f.Smile) : f.Smile;

@@ -3,6 +3,15 @@ using static ClickTrail.Core.Input.KeyNames;
 
 namespace ClickTrail.Core.Input;
 
+/// <summary>A program's shortcuts of several keys, one after the other ("Ctrl+K, Ctrl+C").</summary>
+public interface IKeySequences
+{
+    /// <summary>Whether these keys begin such a shortcut.</summary>
+    bool Begin(string keys);
+    /// <summary>Whether these keys are a whole shortcut.</summary>
+    bool Are(string keys);
+}
+
 /// <summary>
 /// Turns raw low-level input into meaningful steps. Pure logic, single-threaded, fully unit-tested.
 /// <para>Rules:</para>
@@ -17,6 +26,8 @@ namespace ClickTrail.Core.Input;
 /// is typing and is discarded without being stored.</item>
 /// <item>Identical consecutive chords within <see cref="GroupingOptions.KeyGroupWindowMs"/> (including
 /// auto-repeat) are one step with a repeat count; wheel notches in one direction likewise.</item>
+/// <item>Keys pressed one after the other that are one shortcut of the program in front ("Ctrl+K, Ctrl+C") are one
+/// step. A letter that ends such a shortcut is kept only when the shortcut is known: any other letter is typing.</item>
 /// <item>Emission order always equals the order in which actions started.</item>
 /// </list>
 /// </summary>
@@ -28,8 +39,10 @@ public sealed class InputGrouper
     private readonly HashSet<MouseButton> _excludedButtons = new();
     private readonly HashSet<MouseButton> _swallowUp = new();
     private bool _winAlone;
+    private readonly Func<int, string?>? _sign;
 
-    public InputGrouper(GroupingOptions options) => _o = options;
+    /// <param name="sign">What is printed on a key here, where that is another sign than on a US keyboard; it is asked for keys of steps only.</param>
+    public InputGrouper(GroupingOptions options, Func<int, string?>? sign = null) => (_o, _sign) = (options, sign);
 
     /// <summary>The most points kept of one drag's path; a longer path keeps every other point, and so on.</summary>
     public const int MaxPathPoints = 5000;
@@ -45,6 +58,10 @@ public sealed class InputGrouper
         public MouseButton Button;
         public bool ButtonUp;
         public string? Chord;
+        /// <summary>The same keys with what is printed on them here.</summary>
+        public string? Printed;
+        /// <summary>More keys may follow: the chord begins a shortcut of several keys.</summary>
+        public bool Open;
         public int Count = 1;
         public bool WheelDown;
         /// <summary>Where the pointer went while the button was held (kept a couple of pixels apart).</summary>
@@ -53,7 +70,7 @@ public sealed class InputGrouper
         public int Reach;
 
         public GroupedAction ToAction() => new(Kind, Origin, Start,
-            Kind is ActionKind.KeyPress ? null : Point, EndPoint, Chord, Count, WheelDown, Kind == ActionKind.Drag ? Path : null);
+            Kind is ActionKind.KeyPress ? null : Point, EndPoint, Chord, Count, WheelDown, Kind == ActionKind.Drag ? Path : null, Printed == Chord ? null : Printed);
     }
 
     /// <summary>When something is pending, the Stopwatch timestamp at which it must be emitted.</summary>
@@ -62,7 +79,7 @@ public sealed class InputGrouper
         null => null,
         { Kind: ActionKind.LeftClick, ButtonUp: true } p => p.Start + _o.Ms(_o.DoubleClickTimeMs),
         { Kind: ActionKind.LeftClick } => null, // button still held: wait for release
-        { Kind: ActionKind.KeyPress } p => p.Last + _o.Ms(_o.KeyGroupWindowMs),
+        { Kind: ActionKind.KeyPress } p => p.Last + _o.Ms(p.Open ? Math.Max(_o.SequenceWindowMs, _o.KeyGroupWindowMs) : _o.KeyGroupWindowMs),
         { Kind: ActionKind.MouseWheel } p => p.Last + _o.Ms(_o.WheelGroupWindowMs),
         _ => null,
     };
@@ -70,14 +87,15 @@ public sealed class InputGrouper
     public bool HasPending => _pending is not null;
 
     /// <summary>Processes one event. <paramref name="excluded"/> marks input aimed at the recorder's own windows.</summary>
-    public GroupingResult Process(in RawInputEvent e, bool excluded = false)
+    /// <param name="sequences">The shortcuts of several keys of the program in front, when it has any.</param>
+    public GroupingResult Process(in RawInputEvent e, bool excluded = false, IKeySequences? sequences = null)
     {
         return e.Kind switch
         {
             RawInputKind.MouseDown => MouseDown(e, excluded),
             RawInputKind.MouseUp => MouseUp(e),
             RawInputKind.MouseWheel => Wheel(e, excluded),
-            RawInputKind.KeyDown => KeyDown(e, excluded),
+            RawInputKind.KeyDown => KeyDown(e, excluded, sequences),
             RawInputKind.KeyUp => KeyUp(e, excluded),
             RawInputKind.MouseMove => MouseMove(e),
             _ => new GroupingResult(InputDisposition.Ignore, GroupingResult.None),
@@ -250,7 +268,7 @@ public sealed class InputGrouper
 
     private bool Down(int vk) => _keysDown.Contains(vk);
 
-    private GroupingResult KeyDown(in RawInputEvent e, bool excluded)
+    private GroupingResult KeyDown(in RawInputEvent e, bool excluded, IKeySequences? sequences)
     {
         int vk = e.VirtualKey;
         bool isRepeat = !_keysDown.Add(vk);
@@ -266,11 +284,26 @@ public sealed class InputGrouper
         if (excluded || IsLockKey(vk)) return Result(InputDisposition.Ignore, GroupingResult.None);
 
         string? chord = BuildChord(vk);
+        if (!isRepeat && sequences is not null && _pending is { Kind: ActionKind.KeyPress, Open: true, Count: 1 } begun
+            && e.Timestamp - begun.Last <= _o.Ms(_o.SequenceWindowMs))
+        {
+            var next = chord ?? (Down(VK_LSHIFT) || Down(VK_RSHIFT) || Down(VK_SHIFT) ? "Shift+" : "") + Name(vk);
+            string all = begun.Chord + ", " + next, printed = begun.Printed + ", " + Here(next, vk);
+            bool more = sequences.Begin(printed) || sequences.Begin(all);
+            if (more || sequences.Are(printed) || sequences.Are(all))
+            {
+                begun.Chord = all;
+                begun.Printed = printed;
+                begun.Open = more;
+                begun.Last = e.Timestamp;
+                return Result(InputDisposition.ContinuesAction, GroupingResult.None);
+            }
+        }
         if (chord is null)
         {
             // Typing: nothing is stored, but it ends any key group so grouping never spans text entry.
             var flushedKeys = _pending is { Kind: ActionKind.KeyPress } ? TakePending() : GroupingResult.None;
-            return Result(InputDisposition.Ignore, flushedKeys);
+            return new(InputDisposition.Ignore, flushedKeys, Typed: true);
         }
 
         if (_pending is { Kind: ActionKind.KeyPress } p && p.Chord == chord
@@ -288,12 +321,17 @@ public sealed class InputGrouper
         }
 
         var flushed = TakePending();
+        var here = Here(chord, vk);
         _pending = new Pending
         {
-            Kind = ActionKind.KeyPress, Origin = e.Id, Start = e.Timestamp, Last = e.Timestamp, Chord = chord,
+            Kind = ActionKind.KeyPress, Origin = e.Id, Start = e.Timestamp, Last = e.Timestamp, Chord = chord, Printed = here,
+            Open = sequences is not null && (sequences.Begin(here) || sequences.Begin(chord)),
         };
         return Result(InputDisposition.StartsAction, flushed);
     }
+
+    /// <summary>Keys that end with <paramref name="vk"/>, with the sign that is printed on it here: "Ctrl+Ü" for "Ctrl+;".</summary>
+    private string Here(string keys, int vk) => _sign?.Invoke(vk) is { Length: > 0 } sign ? keys[..^Name(vk).Length] + sign : keys;
 
     private GroupingResult KeyUp(in RawInputEvent e, bool excluded)
     {
@@ -312,6 +350,9 @@ public sealed class InputGrouper
         if (vk is VK_LWIN or VK_RWIN) _winAlone = false;
         return Result(InputDisposition.Ignore, GroupingResult.None);
     }
+
+    /// <summary>The keys that this press would be a step of ("Ctrl+Left"); null for typing and for keys like Ctrl alone.</summary>
+    public string? KeysOf(in RawInputEvent e) => e.Kind == RawInputKind.KeyDown && !IsModifier(e.VirtualKey) && !IsLockKey(e.VirtualKey) ? BuildChord(e.VirtualKey) : null;
 
     private bool AnyOtherModifierDown() =>
         Down(VK_LCONTROL) || Down(VK_RCONTROL) || Down(VK_CONTROL) || Down(VK_LMENU) || Down(VK_RMENU) || Down(VK_MENU)

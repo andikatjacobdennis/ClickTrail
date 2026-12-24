@@ -91,7 +91,7 @@ public sealed partial class VideoTests
     {
         var c = Lesson();
         var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 4.0, [1] = 1.0 });
-        Assert.Equal(0.35 + 4 + 0.6, t.Lengths[0], 3);   // longer than its 2 seconds
+        Assert.Equal(t.From(0.35 + 4 + 0.6), t.Lengths[0], 3);   // longer than its 2 seconds
         Assert.Equal(3, t.Lengths[1], 3);                // narration fits already
         Assert.Equal(t.Lengths[0], t.Starts[1], 3);
         Assert.Equal(t.Starts[3] + t.Lengths[3], t.Duration, 3);

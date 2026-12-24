@@ -191,7 +191,10 @@ public sealed class FinishingTouchesTests : IDisposable
         var tmp = Path.Combine(_dir.Path, "p.png");
         File.WriteAllBytes(tmp, bytes);
         Assert.Equal((2000, 1000), RecordingExporter.PngSize(tmp)); // projects keep the originals for editing
-        Assert.DoesNotContain(Directory.GetDirectories(Path.GetTempPath(), "ClickTrail-export-*"), d => Directory.GetCreationTimeUtc(d) > DateTime.UtcNow.AddMinutes(-1));
+        // Tests that run beside this one have working folders too, which go away when they are done; one that was left behind would stay.
+        var folders = Directory.GetDirectories(Path.GetTempPath(), "ClickTrail-export-*").Where(d => Directory.GetCreationTimeUtc(d) > DateTime.UtcNow.AddMinutes(-1)).ToList();
+        for (int i = 0; i < 100 && folders.Any(Directory.Exists); i++) await Task.Delay(100);
+        Assert.DoesNotContain(folders, Directory.Exists);
     }
 
     [Fact]

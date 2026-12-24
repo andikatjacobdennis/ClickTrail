@@ -1,4 +1,5 @@
 using ClickTrail.Core.Model;
+using ClickTrail.Core.Text;
 using ClickTrail.Core.Video;
 using ClickTrail.Windows;
 using Xunit;
@@ -52,6 +53,9 @@ public sealed class KeysTests
         Assert.Equal("Enter ↵", KeyStrokes.Cap("Enter", KeyboardKind.Pc));
         Assert.Equal("S", KeyStrokes.Cap("s", KeyboardKind.Pc));
         Assert.Equal("F5", KeyStrokes.Cap("F5", KeyboardKind.Pc));
+        // Named as on a keyboard elsewhere: the sign beside the name that was written.
+        Assert.Equal(("⇧ Umschalt", "Entrée ↵", "←", "Entf"), (KeyStrokes.Cap("Umschalt", KeyboardKind.Pc), KeyStrokes.Cap("Entrée", KeyboardKind.Pc),
+            KeyStrokes.Cap("Links", KeyboardKind.Pc), KeyStrokes.Cap("Entf", KeyboardKind.Pc)));
     }
 
     [Fact]
@@ -138,6 +142,32 @@ public sealed class KeysTests
         int bars = Count(r2.Render(4.5), 0x22, 0xC5, 0x5E);
         Assert.True(bars > bar * 1.7, $"{bar} → {bars}");
         Assert.Empty(ContentChecks.Shortcuts(both));
+        return 0;
+    });
+
+    [Fact]
+    public void The_program_gives_the_words_under_well_known_keys() => Sta(() =>
+    {
+        // The same picture as with the words written out.
+        static byte[] Frame(Overlay keys)
+        {
+            var c = Video(keys);
+            using var r = new CompositionRenderer(new CompositionTimeline(c, new Dictionary<int, double> { [0] = 4.0 }), new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>()) { ReuseRepeats = false };
+            return r.Render(2.5);
+        }
+        var named = Frame(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+K, Ctrl+C", Program = "code-editor", Start = 1, End = 5 });
+        Assert.Equal(Frame(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+K, Ctrl+C", Command = ShortcutNames.Caption(ShortcutNames.Of("code-editor", "Ctrl+K, Ctrl+C")!), Start = 1, End = 5 }), named);
+        Assert.NotEqual(Frame(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+K, Ctrl+C", Start = 1, End = 5 }), named);
+        // The author's own words come first.
+        Assert.Equal(Frame(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+S", Command = "Keep it", Start = 1, End = 5 }), Frame(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+S", Command = "Keep it", Program = "any", Start = 1, End = 5 }));
+
+        IReadOnlyList<ContentNote> Notes(string keys, string program) =>
+            ContentChecks.Shortcuts(new CompositionTimeline(Video(new Overlay { Type = OverlayType.Keys, Text = keys, Program = program, Start = 1 }), new Dictionary<int, double> { [0] = 4.0 }));
+        Assert.Empty(Notes("Ctrl+S", "any"));
+        Assert.Contains("write its \"command\"", Assert.Single(Notes("Ctrl+Alt+F7", "code-editor")).Text);
+        var unknown = Assert.Single(Notes("Ctrl+Alt+F7", "orders")).Text;
+        Assert.Contains("code-editor", unknown); // the kinds that can be named
+        Assert.Contains(Video(new Overlay { Type = OverlayType.Keys, Text = "Ctrl+S", Program = new string('x', 61) }).Validate(), p => p.Contains("\"program\" must be up to 60 characters", StringComparison.Ordinal));
         return 0;
     });
 

@@ -22,10 +22,10 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, _width * 0.8, 1);
-            dc.DrawText(t, new Point((_width - t.Width) / 2, 40 * U));
+            var t = Text(TitleWords(heading), 40 * U, CardText, Bold, _width * 0.8, 1);
+            Put(dc, t, new Point((_width - t.Width) / 2, s.Board is null ? 40 * U : UnderFrame));
             // Below the title.
-            double below = 40 * U + t.Height + 24 * U;
+            double below = (s.Board is null ? 40 * U : UnderFrame) + t.Height + 24 * U;
             if (area.Y < below) area = new Rect(area.X, below, area.Width, Math.Max(100 * U, area.Bottom - below));
         }
         bool actors = plan.Participants.Any(p => p.Actor);
@@ -96,11 +96,11 @@ public sealed partial class CompositionRenderer
             }
             dc.PushOpacity(Math.Clamp(g * 2, 0, 1));
             dc.DrawGeometry(tabBack, new Pen(framePen, 2 * U), tab);
-            dc.DrawText(kind, new Point(box.X + 10 * U, box.Y + 4 * U));
+            Put(dc, kind, new Point(box.X + 10 * U, box.Y + 4 * U));
             if (f.Guard.Length > 0)
             {
                 var guard = Text($"[{f.Guard}]", 22 * U, CardText, SemiBold, area.Width * 0.6, 1);
-                dc.DrawText(guard, new Point(box.X + tabW + 12 * U, box.Y + 4 * U));
+                Put(dc, guard, new Point(box.X + tabW + 12 * U, box.Y + 4 * U));
             }
             dc.Pop();
             foreach (int e in f.Elses)
@@ -113,7 +113,7 @@ public sealed partial class CompositionRenderer
                 {
                     var guard = Text($"[{plan.Rows[e].Text}]", 22 * U, CardText, SemiBold, area.Width * 0.6, 1);
                     dc.PushOpacity(ge);
-                    dc.DrawText(guard, new Point(box.X + 12 * U, y + 4 * U));
+                    Put(dc, guard, new Point(box.X + 12 * U, y + 4 * U));
                     dc.Pop();
                 }
             }
@@ -231,6 +231,7 @@ public sealed partial class CompositionRenderer
                 }
                 dc.DrawGeometry(null, pen, geo);
                 if (g >= 1) MessageHead(dc, lineBrush, path[^1], new Vector(-1, 0), head, row.Kind);
+                else if (_tips is { } tipsHere) tipsHere.Add(shown[^1]);
                 else if (!_poster) dc.DrawEllipse(lineBrush, null, shown[^1], 4.5 * U, 4.5 * U);
                 Tagged(dc, label, new Point(x1 + 16 * U, (y + y1) / 2 - label.Height / 2), Math.Clamp((g - 0.3) / 0.7, 0, 1), tagBack);
                 continue;
@@ -241,6 +242,7 @@ public sealed partial class CompositionRenderer
             double end = from + (to - from) * g;
             dc.DrawLine(pen, new Point(from, y), new Point(g >= 1 && row.Kind == SequenceRowKind.Call ? to - dir * head * 0.8 : end, y));
             if (g >= 1) MessageHead(dc, lineBrush, new Point(to, y), new Vector(dir, 0), head, row.Kind);
+            else if (_tips is { } tipsThere) tipsThere.Add(new Point(end, y));
             else if (!_poster) dc.DrawEllipse(lineBrush, null, new Point(end, y), 4.5 * U, 4.5 * U);
             if (row.Text.Length > 0)
                 Tagged(dc, label, new Point((from + to) / 2 - label.Width / 2, y - label.Height - 7 * U), Math.Clamp((g - 0.3) / 0.7, 0, 1), tagBack);
@@ -280,11 +282,12 @@ public sealed partial class CompositionRenderer
         if (share <= 0) return;
         if (share >= 1 || _poster)
         {
-            dc.DrawText(t, at);
+            Put(dc, t, at);
             return;
         }
+        _tips?.Add(new Point(at.X + t.Width * share, at.Y + t.Height * (0.6 + 0.12 * Math.Sin(t.Width * share / (7 * U)))));
         dc.PushClip(new RectangleGeometry(new Rect(at.X - 2 * U, at.Y - 6 * U, t.Width * share + 2 * U, t.Height + 12 * U)));
-        dc.DrawText(t, at);
+        Put(dc, t, at);
         dc.Pop();
     }
 }

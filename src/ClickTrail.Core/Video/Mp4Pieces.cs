@@ -333,6 +333,18 @@ public static class Mp4Pieces
         tracks.SingleOrDefault(t => t.Handler == handler)
         ?? throw new InvalidDataException($"\"{Path.GetFileName(path)}\" has no {(handler == "vide" ? "picture" : "sound")} track.");
 
+    /// <summary>The bytes the picture of a file takes: its samples, and their places in the tables of the file.</summary>
+    public static long PictureBytes(string path)
+    {
+        var video = Only(Read(path), "vide", path);
+        return video.Sizes.Sum(s => (long)s) + 5L * video.Count;
+    }
+
+    /// <summary>Whether the pictures of two files are coded in one way, so that they can be joined.</summary>
+    public static bool CodedAlike(string path, string other) => Alike(Only(Read(path), "vide", path), Only(Read(other), "vide", other));
+
+    private static bool Alike(Mp4Track a, Mp4Track b) => a.Timescale == b.Timescale && a.Stsd.AsSpan().SequenceEqual(b.Stsd);
+
     // ------------------------------------------------------------------ joining
 
     /// <summary>
@@ -346,7 +358,7 @@ public static class Mp4Pieces
         var videos = pieces.Select(p => Only(Read(p), "vide", p)).ToList();
         var first = videos[0];
         for (int i = 1; i < videos.Count; i++)
-            if (videos[i].Timescale != first.Timescale || !videos[i].Stsd.AsSpan().SequenceEqual(first.Stsd))
+            if (!Alike(videos[i], first))
                 throw new Mp4MismatchException($"Piece {i + 1} of the video was coded differently from the first.");
         var audio = sound is null ? null : Only(Read(sound), "soun", sound);
 

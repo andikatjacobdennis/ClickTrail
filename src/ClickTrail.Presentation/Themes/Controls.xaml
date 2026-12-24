@@ -117,7 +117,7 @@
         <Style.Triggers>
             <!-- A link that cannot be used now (Previous on the first step) must not look clickable. -->
             <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource ReviewDisabledTextBrush}" />
                 <Setter Property="TextDecorations" Value="{x:Null}" />
             </Trigger>
         </Style.Triggers>
@@ -138,6 +138,7 @@
         <Setter Property="Foreground" Value="{DynamicResource ToolTipTextBrush}" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
         <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="LayoutTransform" Value="{DynamicResource TextScale}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">

@@ -75,10 +75,10 @@ internal static class MathLayout
         }
     }
 
-    /// <summary>Lays out <paramref name="row"/> with letters <paramref name="em"/> pixels high, as a formula on its own line.</summary>
-    public static MathPicture Build(MathRow row, double em)
+    /// <summary>Lays out <paramref name="row"/> with letters <paramref name="em"/> pixels high, as a formula on its own line, or smaller for one in a line of words.</summary>
+    public static MathPicture Build(MathRow row, double em, bool inLine = false)
     {
-        var c = new Ctx(em, Style.Display, null, false, Array.Empty<string>(), 0);
+        var c = new Ctx(em, inLine ? Style.Text : Style.Display, null, false, Array.Empty<string>(), 0);
         var items = new List<(Box Box, MathNode Node)>();
         for (int k = 0; k < row.Items.Count; k++) items.Add((Node(row.Items[k], c with { Item = k }), row.Items[k]));
         var (box, places) = Row(items.Select(i => i.Box).ToList(), c);

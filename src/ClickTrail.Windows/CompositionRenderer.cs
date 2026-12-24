@@ -27,7 +27,9 @@ public sealed partial class CompositionRenderer : IDisposable
     private readonly bool _poster;
     /// <summary>How loud the voice is at each frame (0 to 1), so the presenter moves with it.</summary>
     private readonly float[]? _speech;
-    private readonly int _width, _height;
+    /// <summary>How loud the music is at each frame (0 to 1), for elements that follow it.</summary>
+    private readonly float[]? _music;
+    private int _width, _height;
 
     private static readonly FontFamily Ui = new("Segoe UI");
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
@@ -41,20 +43,31 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <param name="poster">Draw cards larger, for a thumbnail.</param>
     /// <param name="looks">The composition's looks made ready once for every drawer (made here when not given).</param>
     public CompositionRenderer(CompositionTimeline timeline, IReadOnlyDictionary<int, string> screenshots, IReadOnlyDictionary<int, PixelPoint?> clicks,
-        bool poster = false, float[]? speech = null, LookBook? looks = null)
+        bool poster = false, float[]? speech = null, LookBook? looks = null, float[]? music = null)
     {
         _poster = poster;
         _speech = speech;
+        _music = music;
         _timeline = timeline;
         _looks = looks ?? LookBook.Prepare(timeline.Composition);
         _screenshots = screenshots;
         _clicks = clicks;
-        (_width, _height) = timeline.Composition.Size;
+        (_frameWidth, _frameHeight) = timeline.Composition.Size;
+        // With a signer beside it, the picture is drawn at a smaller size of its own, then put in its place on the frame.
+        _signer = poster ? null : SignerLayer.Of(timeline.Composition);
+        _place = _signer?.Layout(_frameWidth, _frameHeight, 1).Picture ?? new FrameCell(0, 0, _frameWidth, _frameHeight);
+        (_width, _height) = (_place.Width, _place.Height);
+        SceneTicks = new long[timeline.Composition.Scenes.Count];
+        SceneFrames = new int[timeline.Composition.Scenes.Count];
         _thread = StaThreads.Start(_work, "ClickTrail composition renderer");
     }
 
-    public int Width => _width;
-    public int Height => _height;
+    /// <summary>Time spent on each scene's frames (stopwatch ticks), and how many of its frames were painted.</summary>
+    internal readonly long[] SceneTicks;
+    internal readonly int[] SceneFrames;
+
+    public int Width => _frameWidth;
+    public int Height => _frameHeight;
 
     /// <summary>
     /// The frame's pixels (premultiplied BGRA, top row first). Read them only: a frame that repeats the one before
@@ -151,10 +164,11 @@ public sealed partial class CompositionRenderer : IDisposable
         if (built.Key?.Fingerprint(ref fresh) is { } drawing)
         {
             var look = LookAt(time);
-            bool moving = FrameFinish.Moves(look.Grain, look.Leaks);
+
             using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
             hash.AppendData(drawing);
-            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(look.Id + "|" + (moving ? frame.ToString(System.Globalization.CultureInfo.InvariantCulture) : "still")));
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(look.Id + "|" + Moving(look, time)));
+            if (_signer is not null) hash.AppendData(System.Text.Encoding.UTF8.GetBytes("|" + SignerAt(time)?.Name));
             id = hash.GetHashAndReset();
         }
         // A drawing with a stand-in for the presenter cannot be painted: that frame is drawn again when it is painted.
@@ -165,6 +179,32 @@ public sealed partial class CompositionRenderer : IDisposable
             _keptBytes += fresh;
         }
         return id;
+    }
+
+    /// <summary>
+    /// For the tests: a frame's drawing as it is described and as it is painted. The two must be the same, or pieces kept
+    /// from an earlier render would show the wrong picture.
+    /// </summary>
+    internal Task<(byte[]? Described, byte[]? Drawn)> BothAsync(int frame)
+    {
+        var tcs = new TaskCompletionSource<(byte[]?, byte[]?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!TryQueue(() =>
+        {
+            try
+            {
+                double time = frame / (double)C.Canvas.Fps;
+                byte[]? Id(bool describing)
+                {
+                    (_describing, _standIn) = (describing, false);
+                    long fresh = 0;
+                    try { return Build(time, wantKey: true).Key?.Fingerprint(ref fresh); }
+                    finally { _describing = false; }
+                }
+                tcs.SetResult((Id(true), Id(false)));
+            }
+            catch (Exception ex) { tcs.SetException(ex); }
+        })) tcs.TrySetCanceled();
+        return tcs.Task;
     }
 
     /// <summary>A frame's drawing, and its key when one was wanted (null when it cannot be compared exactly).</summary>
@@ -192,6 +232,7 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         BeginStop();
         _thread.Join(TimeSpan.FromSeconds(5));
+        _ownClips?.Dispose();
     }
 
     // ------------------------------------------------------------------ frame
@@ -206,6 +247,9 @@ public sealed partial class CompositionRenderer : IDisposable
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         _shadowDrawn = null;
         _base = null;
+        if (!_fontsRead) (_videoFonts, _fontsRead) = (VideoFonts.Load(C.Canvas.Fonts), true);
+        _fonts = _videoFonts;
+        _numbersNow = Numbers;
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
@@ -220,14 +264,18 @@ public sealed partial class CompositionRenderer : IDisposable
             var into = C.TransitionInto(scene);
             bool changing = scene > 0 && into != TransitionKind.Cut && t < 1;
             // A fade or a slide is made from the two scenes each drawn whole on the background, as pictures.
-            bool layered = changing && GridPictures && !shaking && into is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus;
+            bool layered = changing && !shaking && (GridPictures && into is TransitionKind.Fade or TransitionKind.Slide or TransitionKind.Focus || SceneChanges.OfPixels(into));
             // Pictures line up with the frame's pixels only while nothing moves or scales the whole scene.
             _offGrid = !layered && (shaking || changing && into is TransitionKind.Slide or TransitionKind.Zoom) ? 1 : 0;
             if (layered)
             {
                 int prev = scene - 1;
                 double e = VideoPlan.Ease(t);
-                if (into == TransitionKind.Fade)
+                if (SceneChanges.OfPixels(into))
+                {
+                    DrawExact(dc, Changed(prev, _timeline.Lengths[prev], scene, local, t), new Int32Rect(0, 0, _width, _height));
+                }
+                else if (into == TransitionKind.Fade)
                 {
                     // Mixed pixel by pixel.
                     DrawExact(dc, Mixed(prev, _timeline.Lengths[prev], scene, local, e), new Int32Rect(0, 0, _width, _height));
@@ -324,29 +372,25 @@ public sealed partial class CompositionRenderer : IDisposable
                 if (pose is { } effects) DrawEffects(dc, effects, time);
             }
             DrawBrand(dc);
-            if (C.Canvas.Signpost && !OpeningOrClosing(scene)) DrawSignpost(dc, time);
+            if (C.Canvas.ShowsSign && !OpeningOrClosing(scene)) DrawSignpost(dc, time);
             if (C.Terms is { Count: > 0 }) DrawTerms(dc, time, scene);
-            if (C.Canvas.Captions && C.Canvas.CaptionWords)
+            if (C.Canvas.Captions && C.Canvas.CaptionWords && !C.Canvas.EasyCaptions)
             {
                 // With a J-cut or L-cut the words may be the next or the scene before's: their speaker is that scene's.
                 if (_timeline.CaptionWordsAndSceneAt(time) is { } words) DrawWordCaption(dc, (words.Words, words.Spoken, words.SpokenFor), PresenterSpan(scene), scene, words.Scene);
             }
             else if (C.Canvas.Captions && _timeline.CaptionPieceAt(time) is { } caption) DrawSubtitle(dc, caption.Text, PresenterSpan(scene), scene, caption.Scene);
             // A vertical video gets none: video sites draw their own over the bottom of it.
-            if (C.Canvas.ProgressBar && _timeline.Duration > 0 && !Vertical)
-            {
-                double bar = 6 * U;
-                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), null, new Rect(0, _height - bar, _width, bar));
-                dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(0, _height - bar, _width * Math.Clamp(time / _timeline.Duration, 0, 1), bar));
-            }
+            if (C.Canvas.ProgressBar && C.Canvas.Progress != ProgressStyle.Ring && _timeline.Duration > 0 && !Vertical) DrawProgress(dc, time);
             if (C.Canvas.SafeAreas && Guides) DrawSafeAreas(dc);
         }
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Stages[0] += t0 - start;
+        SceneTicks[_timeline.At(time).Scene] += t0 - start;
         if (KeepDrawing && VisualTreeHelper.GetDrawing(visual) is { } kept)
         {
             if (kept.CanFreeze) kept.Freeze();
-            LastDrawing = kept;
+            LastDrawing = _signer is null ? kept : OnFrame(kept);
         }
         var key = wantKey ? DrawingKey.Of(VisualTreeHelper.GetDrawing(visual)) : null;
         Stages[1] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
@@ -384,13 +428,26 @@ public sealed partial class CompositionRenderer : IDisposable
         if (FrameFinish.Moves(look.Grain, look.Leaks))
         {
             long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
-            pixels = Finish.Moving(pixels, time, (int)Math.Round(time * C.Canvas.Fps), look.Grain, look.Leaks);
+            pixels = Finish.Moving(pixels, time, GrainAt(time), look.Grain, look.Leaks);
             Stages[3] += System.Diagnostics.Stopwatch.GetTimestamp() - t3;
         }
+        if (_signer is not null) pixels = Beside(pixels, time);
+        int scene = _timeline.At(time).Scene;
+        SceneTicks[scene] += System.Diagnostics.Stopwatch.GetTimestamp() - t1;
+        SceneFrames[scene]++;
         return pixels;
     }
 
     // ------------------------------------------------------------------ the look
+
+    /// <summary>Which of the grain's pictures a frame gets: counted from its scene's start, so a scene looks the same wherever it stands.</summary>
+    private int GrainAt(double time) => (int)Math.Round(_timeline.At(time).Local * C.Canvas.Fps);
+
+    /// <summary>What a frame's grain and light leaks depend on: light leaks wander through the whole video, grain starts again with each scene.</summary>
+    private string Moving(FrameLook look, double time) =>
+        !FrameFinish.Moves(look.Grain, look.Leaks) ? "still"
+        : look.Leaks > 0 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{time:R}|{GrainAt(time)}")
+        : GrainAt(time).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private readonly LookBook _looks;
     private readonly FrameGrader _grader = new();
@@ -506,6 +563,7 @@ public sealed partial class CompositionRenderer : IDisposable
 
     private void DrawBackground(DrawingContext dc)
     {
+        if (C.Canvas.Transparent) return;
         var top = ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
         Brush brush = C.Canvas.Background2 is { } b2 && Colour.Parse(b2) is not null
             ? new LinearGradientBrush(top, ColourOf(b2, top), 90)
@@ -526,12 +584,37 @@ public sealed partial class CompositionRenderer : IDisposable
         LastCodeScale = 1;
         _drawingFix = FixOf(s);
         // The scene's action runs on its own clock when it is frozen or sped up; the scene's caption keeps the viewer's time.
-        double seen = local;
+        double seen = _seenNow = local;
         local = _timeline.ActionTime(index, seen);
         _actionRate = _timeline.Clocks[index]?.Rate(seen) ?? 1;
         _screenMap = null;
+        _sceneView = Matrix.Identity;
+        if (_timeline.Elements(index) is { } plan) DrawLayeredScene(dc, index, s, local, seen, plan);
+        else DrawContent(dc, index, s, local);
+        DrawShortcuts(dc, index, s, local);
+        DrawCountdowns(dc, index, s, seen);
+        if (s.Source is { Length: > 0 } source) DrawSource(dc, index, s, source, seen);
+        if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
+        {
+            double a = Math.Clamp(seen / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.3, 0, 1);
+            dc.PushOpacity(a);
+            DrawCaption(dc, caption);
+            dc.Pop();
+        }
+        if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, clock, seen);
+        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, label, seen, _timeline.Lengths[index]);
+    }
+
+    private VideoFonts? _videoFonts;
+    private bool _fontsRead;
+
+    /// <summary>What the scene's kind shows, with the pictures, smoke and text laid over it.</summary>
+    private void DrawContent(DrawingContext dc, int index, Scene s, double local)
+    {
         switch (s.Kind)
         {
+            case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title) && string.IsNullOrWhiteSpace(s.Subtitle) && s.Points.Count == 0 && s.Choices is not { Count: > 0 } && s.Asked is null && !s.Try && s.Layout is not (CardLayout.EndScreen or CardLayout.Picture):
+                break;   // its elements are all it shows
             case SceneKind.Card when s.Asked is not null:
                 DrawViewerQuestion(dc, s, local);
                 break;
@@ -540,6 +623,12 @@ public sealed partial class CompositionRenderer : IDisposable
                 break;
             case SceneKind.Card when s.Choices is { Count: > 0 }:
                 DrawQuiz(dc, index, s, local);
+                break;
+            case SceneKind.Card when s.Layout == CardLayout.Behind:
+                DrawBehindCard(dc, s, local);
+                break;
+            case SceneKind.Card when s.Layout == CardLayout.Chapter && s.Points.Count == 0:
+                DrawChapterCard(dc, index, s, local);
                 break;
             // Points need a column of their own: a card with points is drawn that way on any layout but the end screen
             // (the recap card is one), with the full width when it has no picture.
@@ -598,6 +687,15 @@ public sealed partial class CompositionRenderer : IDisposable
             case SceneKind.Math:
                 DrawMath(dc, index, s, local);
                 break;
+            case SceneKind.Footage when FootageAt(index, local) is { } film:
+                DrawScreen(dc, index, s, film.Picture, local, film);
+                break;
+            case SceneKind.Footage:
+                DrawCard(dc, new Scene { Title = s.Caption ?? s.Title ?? "", Subtitle = s.Subtitle }, local);
+                break;
+            case var kind when SceneFamilies.Of(kind) is not null:
+                DrawFamily(dc, index, s, local);
+                break;
             default:
                 var image = s.Kind == SceneKind.Step
                     ? (s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null)
@@ -606,28 +704,48 @@ public sealed partial class CompositionRenderer : IDisposable
                 else DrawScreen(dc, index, s, image, local);
                 break;
         }
-        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Image)) DrawPicture(dc, index, o, local);
-        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Smoke)) DrawSmokeOverlay(dc, index, o, local);
+        if (_part == 1) return;   // what stands behind the subject comes next
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Image))
+        {
+            var (moved, state) = _timeline.Moved(o, local);
+            Turned(dc, state, new Point(_width * (moved.X ?? 0.5), _height * (moved.Y ?? 0.5)), () => DrawPicture(dc, index, moved, local));
+        }
+        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Smoke)) DrawSmokeOverlay(dc, index, _timeline.Moved(o, local).Overlay, local);
         foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Text))
         {
             double a = _timeline.OverlayOpacity(index, o, local);
             if (a <= 0) continue;
+            var (moved, state) = _timeline.Moved(o, local);
+            var at = TextPoint(moved);
             dc.PushOpacity(a);
-            DrawBanner(dc, o, null);
+            Turned(dc, state, at ?? new Point(_width / 2.0, _height / 2.0), () => DrawBanner(dc, moved, at, local));
             dc.Pop();
         }
-        DrawShortcuts(dc, index, s, local);
-        DrawCountdowns(dc, index, s, seen);
-        if (s.Source is { Length: > 0 } source) DrawSource(dc, index, s, source, seen);
-        if (s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card)
-        {
-            double a = Math.Clamp(seen / 0.3, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.3, 0, 1);
-            dc.PushOpacity(a);
-            DrawCaption(dc, caption);
-            dc.Pop();
-        }
-        if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, clock, seen);
-        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, label, seen, _timeline.Lengths[index]);
+    }
+
+    /// <summary>
+    /// Where the middle of a text overlay is: a pixel of the screenshot, which follows the camera, or a share of the frame
+    /// in a scene that has none. Null when it sits at its "place".
+    /// </summary>
+    private Point? TextPoint(Overlay o)
+    {
+        if (o is not { X: { } x, Y: { } y }) return null;
+        if (_screenMap is { } map) return map(x, y);
+        return ContentChecks.IsShare(x) && ContentChecks.IsShare(y) ? new Point(_width * x, _height * y) : null;
+    }
+
+    /// <summary>Draws an overlay with the size, turn and strength its moves give it, about a point.</summary>
+    private static void Turned(DrawingContext dc, MotionState? state, Point about, Action draw)
+    {
+        if (state is not { } s || s.Scale == 1 && s.ScaleX == 1 && s.ScaleY == 1 && s.Rotation == 0 && s.Opacity >= 1) { draw(); return; }
+        var m = Matrix.Identity;
+        m.ScaleAt(Math.Max(1e-3, s.Scale * s.ScaleX), Math.Max(1e-3, s.Scale * s.ScaleY), about.X, about.Y);
+        m.RotateAt(s.Rotation, about.X, about.Y);
+        dc.PushTransform(new MatrixTransform(m));
+        dc.PushOpacity(Math.Clamp(s.Opacity, 0, 1));
+        draw();
+        dc.Pop();
+        dc.Pop();
     }
 
     /// <summary>A small tag at the top left while a clip plays: "Coming up" on a cold open, the chapter in a teaser.</summary>
@@ -641,12 +759,14 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.PushOpacity(a);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
         dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(box.X + pad + dot / 2, box.Y + box.Height / 2), dot / 2, dot / 2);
-        dc.DrawText(t, new Point(box.X + pad + dot + 10 * U, box.Y + pad / 2));
+        Put(dc, t, new Point(box.X + pad + dot + 10 * U, box.Y + pad / 2));
         dc.Pop();
     }
 
     /// <summary>Where a screenshot pixel is in the frame, for the screen scene being drawn (null for other scenes).</summary>
     private Func<double, double, Point>? _screenMap;
+    /// <summary>The scene's own camera at the moment drawn last: from a place in the scene to its place in the frame.</summary>
+    private Matrix _sceneView = Matrix.Identity;
     /// <summary>How fast the scene being drawn plays its action (0 frozen, 4 four times faster): a moving hand blurs by as much.</summary>
     private double _actionRate = 1;
 
@@ -687,7 +807,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var box = new Rect(SafeRight - w - 40 * U, TopMargin(36 * U), w, h);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, h / 2, h / 2);
-            dc.DrawText(t, new Point(box.X + pad, box.Y + pad / 2));
+            Put(dc, t, new Point(box.X + pad, box.Y + pad / 2));
             // Two arrowheads: fast forward.
             double ax = box.X + pad + t.Width + 10 * U, cy = box.Y + h / 2;
             var arrows = new StreamGeometry();
@@ -846,6 +966,7 @@ public sealed partial class CompositionRenderer : IDisposable
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
         double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
+        var filmed = p.Face is { } film ? FaceAt(film, time, _timeline.Duration) : (FaceMove?)null;
         BitmapSource frame;
         if (_describing)
         {
@@ -854,10 +975,10 @@ public sealed partial class CompositionRenderer : IDisposable
             frame = PictureFingerprint.StandIn(FormattableString.Invariant(
                 $"presenter 3d|{ColourOf(p.Shirt, Accent)}|{Accent}|{p.Label}|{pixels}|{time:R}|{speaking:R}|{hop:R}|{mouth}|") +
                 FormattableString.Invariant($"{pose.X:R}|{pose.Walking}|{pose.WalkPhase:R}|{pose.Facing}|{pose.Action}|{pose.ActionTime:R}|{pose.Emotion}|") +
-                FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}"));
+                FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}|{filmed}"));
             _standIn = true;
         }
-        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth);
+        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth, filmed, p.Face);
         double w = h;
         double margin = 18 * U;
         var corner = PresenterCorner(p);
@@ -938,15 +1059,16 @@ public sealed partial class CompositionRenderer : IDisposable
     /// Whether the scene is the video's opening or closing card. These stand for the whole video, so no chapter's name
     /// is shown on them.
     /// </summary>
-    private bool OpeningOrClosing(int scene) =>
-        C.Scenes[scene].Role is { } role && (role.Equals("intro", StringComparison.OrdinalIgnoreCase) || role.Equals("outro", StringComparison.OrdinalIgnoreCase));
+    private bool OpeningOrClosing(int scene) => _timeline.Opens(scene) || _timeline.Closes(scene);
 
     /// <summary>The chapter's name at the top left, large and calm, with a short accent bar before it.</summary>
     private void DrawSignpost(DrawingContext dc, double time)
     {
-        if (_timeline.ChapterAt(time) is not { } chapter || _codeZoom >= 0.999) return;
+        // The ring shows also in a video without chapters.
+        bool ring = C.Canvas.ProgressBar && C.Canvas.Progress == ProgressStyle.Ring;
+        if ((_timeline.ChapterAt(time) ?? (ring ? ("", 1, 1) : null)) is not { } chapter || _codeZoom >= 0.999) return;
         dc.PushOpacity(1 - _codeZoom);
-        DrawSign(dc, chapter);
+        DrawSign(dc, chapter, ring ? time : null);
         dc.Pop();
     }
 
@@ -956,14 +1078,23 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>How much the code is enlarged by a close-up in the frame last drawn (1: not at all). For the look check.</summary>
     internal double LastCodeScale { get; private set; } = 1;
 
-    private void DrawSign(DrawingContext dc, (string Label, int Number, int Count) chapter)
+    private void DrawSign(DrawingContext dc, (string Label, int Number, int Count) chapter, double? ringAt = null)
     {
         var text = Text(chapter.Label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
         double pad = 16 * U, bar = 6 * U;
+        if (ringAt is { } at)
+        {
+            double round = 13 * U, tall = 26 * U * 1.36;
+            var sign = new Rect(24 * U, TopMargin(22 * U), pad * 2 + round * 2.34 + (chapter.Label.Length > 0 ? text.Width + 14 * U : 0), Math.Max(text.Height, tall) + pad);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, sign, 10 * U, 10 * U);
+            DrawProgressRing(dc, new Point(sign.X + pad + round * 1.17, sign.Y + sign.Height / 2), round, at);
+            if (chapter.Label.Length > 0) Put(dc, text, new Point(sign.X + pad + round * 2.34 + 14 * U, sign.Y + (sign.Height - text.Height) / 2));
+            return;
+        }
         var box = new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
         dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X + pad, box.Y + pad * 0.6, bar, box.Height - pad * 1.2), bar / 2, bar / 2);
-        dc.DrawText(text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
+        Put(dc, text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
     }
 
 
@@ -977,7 +1108,7 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             // Below the chapter sign and above the captions (and, on a vertical video, clear of the covered bands and
             // above a presenter standing at the bottom), so the larger text on these shapes covers none of the screen.
-            double top = SafeTop + (C.Canvas.Signpost ? 90 * U : Vertical ? 30 * U : _height * pad);
+            double top = SafeTop + (C.Canvas.ShowsSign ? 90 * U : Vertical ? 30 * U : _height * pad);
             double bottom = SafeBottom - (C.Canvas.Captions && !CaptionsAllOnTop && !CaptionsFloat ? CaptionRoom : Vertical ? 40 * U : _height * pad);
             // Captions at the top in every scene take their room there instead.
             if (CaptionsAllOnTop) top = CaptionTopY + CaptionRoom - 26 * U;
@@ -1120,22 +1251,23 @@ public sealed partial class CompositionRenderer : IDisposable
     public const double MaxEnlarge = 1.25;
 
     /// <summary>Where a screenshot sits in the frame.</summary>
-    private Rect ScreenRect(BitmapSource image)
+    private Rect ScreenRect(int width, int height, Rect area, bool recorded = false)
     {
-        var area = ContentArea();
-        if (CutShape(image, area) is { } cut)
+        // A recorded screen is never made smaller than its own pixels for this: as large as it was, it is sharp.
+        double largest = recorded ? Math.Max(1, MaxEnlarge * U) : MaxEnlarge * U;
+        if (CutShape(width, height, area) is { } cut)
         {
             // Cut to the room's shape (no narrower than the screenshot allows): the camera shows the part around the focus.
             double cw = area.Width, ch = area.Height;
             if (cw / ch > cut) cw = ch * cut; else ch = cw / cut;
-            double tallest = Math.Min(image.PixelHeight, image.PixelWidth / cut) * MaxEnlarge * U;
+            double tallest = Math.Min(height, width / cut) * largest;
             if (ch > tallest) (cw, ch) = (cw * tallest / ch, tallest);
             return new Rect(Math.Round(area.X + (area.Width - cw) / 2), Math.Round(area.Y + (area.Height - ch) / 2), Math.Round(cw), Math.Round(ch));
         }
-        var (x, y, w, h) = VideoPlan.Letterbox(image.PixelWidth, image.PixelHeight, (int)area.Width, (int)area.Height);
+        var (x, y, w, h) = VideoPlan.Letterbox(width, height, (int)area.Width, (int)area.Height);
         // A small screenshot (a console window cropped to its text) is not blown up to fill the frame: stretched to
         // more than MaxEnlarge times its own pixels (at 1080p) its text turns soft, so it sits smaller and stays sharp.
-        double most = image.PixelWidth * MaxEnlarge * U;
+        double most = width * largest;
         if (w > most)
         {
             double k = most / w;
@@ -1154,7 +1286,8 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             var r = screen;
             r.Inflate(i * 3 * U, i * 3 * U);
-            r.Offset(0, i * 1.5 * U);
+            var (dx, dy) = LightFall(i * 1.5 * U);
+            r.Offset(dx, dy);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)), null, r, radius + i * 3 * U, radius + i * 3 * U);
         }
     }
@@ -1189,6 +1322,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var reach = panel;
             reach.Inflate(24 * U + 2, 24 * U + 2);
             reach.Union(new Rect(reach.X, reach.Y, reach.Width, reach.Height + 12 * U));
+            if (C.Canvas.Light is not null) reach.Inflate(12 * U, 0);
             reach.Intersect(new Rect(0, 0, _width, _height));
             int x0 = (int)Math.Floor(reach.Left), y0 = (int)Math.Floor(reach.Top);
             var at = new Int32Rect(x0, y0, Math.Min(_width, (int)Math.Ceiling(reach.Right)) - x0, Math.Min(_height, (int)Math.Ceiling(reach.Bottom)) - y0);
@@ -1232,7 +1366,8 @@ public sealed partial class CompositionRenderer : IDisposable
         {
             var r = panel;
             r.Inflate(i * 3 * U, i * 3 * U);
-            r.Offset(0, i * 1.5 * U);
+            var (dx, dy) = LightFall(i * 1.5 * U);
+            r.Offset(dx, dy);
             var ring = new GeometryGroup { FillRule = FillRule.EvenOdd };
             ring.Children.Add(new RectangleGeometry(r, corner + i * 3 * U, corner + i * 3 * U));
             ring.Children.Add(under);
@@ -1246,6 +1381,7 @@ public sealed partial class CompositionRenderer : IDisposable
     {
         SceneKind.Card or SceneKind.Code or SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Game or SceneKind.Stage or SceneKind.Layers or SceneKind.Flow => null,
         SceneKind.Step => s.Step is { } n && _screenshots.TryGetValue(n, out var path) ? Image(path, fix: FixOf(s)) : null,
+        _ when SceneFamilies.Of(s.Kind) is not null => null,
         _ => Image(s.Image, fix: FixOf(s)),
     };
 
@@ -1274,7 +1410,7 @@ public sealed partial class CompositionRenderer : IDisposable
             return;
         }
         // Rect.Empty stands for the background alone.
-        var screen = C.Canvas.Shadow && C.Canvas.Padding > 0 && ScreenImage(C.Scenes[index]) is { } image ? ScreenRect(image) : Rect.Empty;
+        var screen = C.Canvas.Shadow && C.Canvas.Padding > 0 && ScreenSize(index) is { } size && ScreenStays(index) ? ScreenRect(size.Width, size.Height, ContentArea(), C.Scenes[index].Kind == SceneKind.Footage) : Rect.Empty;
         int found = _backdrops.FindIndex(b => b.Screen == screen && b.Drift == _drift);
         BitmapSource picture;
         if (found >= 0) picture = _backdrops[found].Picture;
@@ -1474,28 +1610,46 @@ public sealed partial class CompositionRenderer : IDisposable
         return picture;
     }
 
-    private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local)
+    /// <summary>Where a pointer overlay is on its way (screenshot pixels), and whether it presses.</summary>
+    private (double X, double Y, bool Pressed) PointerWay(Overlay o, int index, double local)
     {
-        var screen = ScreenRect(image);
+        double moveEnd = Math.Max(o.Start + 0.1, _timeline.OverlayEnd(index, o) - 0.3), p = VideoPlan.Ease(Math.Clamp((local - o.Start) / (moveEnd - o.Start), 0, 1));
+        return ((o.X ?? 0) + ((o.ToX ?? o.X ?? 0) - (o.X ?? 0)) * p, (o.Y ?? 0) + ((o.ToY ?? o.Y ?? 0) - (o.Y ?? 0)) * p, local > moveEnd && local < moveEnd + 0.15);
+    }
+
+    /// <param name="moving">The recording's picture when the screen is a recorded one; <paramref name="image"/> is its picture then, and may be a stand-in without a size of its own.</param>
+    private void DrawScreen(DrawingContext dc, int index, Scene s, BitmapSource image, double local, FootageNow? moving = null)
+    {
+        int wide = moving?.Width ?? image.PixelWidth, high = moving?.Height ?? image.PixelHeight;
+        var room = moving is null ? ContentArea() : RoomBeside(index, _seenNow);
+        var screen = ScreenRect(wide, high, room, moving is not null);
         double radius = ScreenRadius;
-        if (C.Canvas.Shadow && C.Canvas.Padding > 0 && _shadowDrawn != screen) DrawShadow(dc, screen, radius);
+        if (C.Canvas.Shadow && C.Canvas.Padding > 0 && _shadowDrawn != screen && _part != 2) DrawShadow(dc, screen, radius);
         PixelPoint? click = s.Step is { } n && _clicks.TryGetValue(n, out var c) ? c : null;
-        double? shape = CutShape(image, ContentArea()) is null ? null : screen.Width / screen.Height;
-        var view = _timeline.Camera(index, local, image.PixelWidth, image.PixelHeight, click, shape);
+        double? shape = CutShape(wide, high, room) is null ? null : screen.Width / screen.Height;
+        var view = _timeline.Camera(index, local, wide, high, click, shape);
         double scale = screen.Width / view.Width;
         Point Map(double px, double py) => new(screen.X + (px - view.X) * scale, screen.Y + (py - view.Y) * scale);
         _screenMap = Map;
 
         dc.PushClip(new RectangleGeometry(screen, radius, radius));
-        var placed = new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, image.PixelWidth * scale, image.PixelHeight * scale);
+        var placed = new Rect(screen.X - view.X * scale, screen.Y - view.Y * scale, wide * scale, high * scale);
         // The screen as the clicks so far left it, with what the hand has drawn so far.
         var hand = _timeline.Hands.Count > index ? _timeline.Hands[index] : null;
-        DrawScreenPicture(dc, ScreenNow(hand, image, local), placed, screen, scale);
-        if (hand is { Strokes.Count: > 0 }) DrawStrokes(dc, hand, image, placed, screen, scale, local);
+        var shownNow = ScreenNow(hand, image, local);
+        if (_part != 2)
+        {
+            if (moving is { } film) DrawFootage(dc, film, placed, screen);
+            else DrawScreenPicture(dc, shownNow, placed, screen, scale);
+            // On a recorded screen a drawing is ink: there is no finished picture to bring out.
+            if (hand is { Strokes.Count: > 0 } && (moving is null || hand.Strokes.All(x => x.Overlay is { Image: null, Step: null }))) DrawStrokes(dc, hand, image, placed, screen, scale, local);
+        }
+        if (_part != 0 && moving is null && DrawPart(dc, s, shownNow, image, placed, screen, radius)) { dc.Pop(); return; }
 
         // Image overlays, in the order given, following the camera.
-        foreach (var o in s.Overlays)
+        foreach (var given in s.Overlays)
         {
+            var (o, moved) = _timeline.Moved(given, OnPicture(given, moving, local));
             if (o.Type == OverlayType.Typing)
             {
                 // The letters not yet typed, and the output under them until the typing ends, are covered.
@@ -1507,7 +1661,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 double tx = o.X ?? 0, ty = o.Y ?? 0, tw = o.Width ?? 0, th = o.Height ?? 0, from = tx + tw * shown / letters;
                 dc.DrawRectangle(cover, null, new Rect(Map(from, ty), Map(tx + tw, ty + th)));
                 if (o.ToY is { } below && below > ty + th)
-                    dc.DrawRectangle(cover, null, new Rect(Map(0, ty + th), Map(image.PixelWidth, below)));
+                    dc.DrawRectangle(cover, null, new Rect(Map(0, ty + th), Map(wide, below)));
                 // A cursor after the last letter typed.
                 if ((int)(local * 2.5) % 2 == 0 || shown > 0)
                     dc.DrawRectangle(new SolidColorBrush(ink), null,
@@ -1519,6 +1673,22 @@ public sealed partial class CompositionRenderer : IDisposable
             var accent = ColourOf(o.Color, Accent);
             double ox = o.X ?? 0, oy = o.Y ?? 0;
             var rect = new Rect(Map(ox, oy), Map(ox + (o.Width ?? 0), oy + (o.Height ?? 0)));
+            var stands = moved ?? new MotionState { Scale = 1, ScaleX = 1, ScaleY = 1, Opacity = 1 };
+            bool turned = stands.Scale != 1 || stands.ScaleX != 1 || stands.ScaleY != 1 || stands.Rotation != 0;
+            if (stands.Opacity < 1) a *= Math.Max(0, stands.Opacity);
+            if (turned)
+            {
+                var m = Matrix.Identity;
+                double mx = rect.X + rect.Width / 2, my = rect.Y + rect.Height / 2;
+                m.ScaleAt(Math.Max(1e-3, stands.Scale * stands.ScaleX), Math.Max(1e-3, stands.Scale * stands.ScaleY), mx, my);
+                m.RotateAt(stands.Rotation, mx, my);
+                dc.PushTransform(new MatrixTransform(m));
+            }
+            if (ByHand.Is(o.Write) && DrawOverlayByHand(dc, o, rect, Map, accent, a, local))
+            {
+                if (turned) dc.Pop();
+                continue;
+            }
             switch (o.Type)
             {
                 case OverlayType.Box:
@@ -1542,7 +1712,7 @@ public sealed partial class CompositionRenderer : IDisposable
                     dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(150 * a), 0, 0, 0)), null, shade);
                     break;
                 case OverlayType.Blur:
-                    if (Pixelated(image, ox, oy, o.Width ?? 0, o.Height ?? 0) is { } pix)
+                    if ((moving is { } live ? PixelatedFootage(live, ox, oy, o.Width ?? 0, o.Height ?? 0) : Pixelated(image, ox, oy, o.Width ?? 0, o.Height ?? 0)) is { } pix)
                     {
                         var group = new DrawingGroup();
                         RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.NearestNeighbor);
@@ -1551,6 +1721,9 @@ public sealed partial class CompositionRenderer : IDisposable
                         dc.DrawDrawing(group);
                         dc.Pop();
                     }
+                    break;
+                case OverlayType.Cover:
+                    DrawCover(dc, o, rect);
                     break;
                 case OverlayType.Arrow when o.ToX is { } tx && o.ToY is { } ty:
                     double grow = Math.Clamp((local - o.Start) / 0.35, 0, 1);
@@ -1562,7 +1735,7 @@ public sealed partial class CompositionRenderer : IDisposable
                     dc.Pop();
                     break;
                 case OverlayType.Ripple:
-                    double span = Math.Max(0.2, (o.End ?? _timeline.Lengths[index]) - o.Start);
+                    double span = Math.Max(0.2, _timeline.OverlayEnd(index, o) - o.Start);
                     double r = Math.Clamp((local - o.Start) / span, 0, 1);
                     if (r is > 0 and < 1)
                     {
@@ -1572,8 +1745,10 @@ public sealed partial class CompositionRenderer : IDisposable
                     }
                     break;
             }
+            if (turned) dc.Pop();
         }
         bool hands = hand is { Visible: true };
+        if (moving is { } seenFilm) DrawRecordedPointer(dc, seenFilm.Plan, Map, scale, local);
         if (hands) DrawHandClicks(dc, hand!, Map, local);
         dc.Pop();
         double frame = 1.5 * U;
@@ -1581,18 +1756,15 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), frame), screen, radius, radius);
 
         // The pointer and call-outs sit above the screen (call-outs may reach past its edge); the hand's pointer is on top.
-        foreach (var o in s.Overlays.Where(o => o.Type is OverlayType.Pointer or OverlayType.Callout))
+        foreach (var given in s.Overlays.Where(o => o.Type is OverlayType.Pointer or OverlayType.Callout))
         {
-            double a = _timeline.OverlayOpacity(index, o, local);
+            var (o, moved) = _timeline.Moved(given, local);
+            double a = _timeline.OverlayOpacity(index, o, local) * Math.Clamp(moved?.Opacity ?? 1, 0, 1);
             if (a <= 0) continue;
             if (o.Type == OverlayType.Pointer)
             {
                 if (hands) continue;
-                double moveEnd = Math.Max(o.Start + 0.1, (o.End ?? _timeline.Lengths[index]) - 0.3);
-                double p = VideoPlan.Ease(Math.Clamp((local - o.Start) / (moveEnd - o.Start), 0, 1));
-                double px = (o.X ?? 0) + ((o.ToX ?? o.X ?? 0) - (o.X ?? 0)) * p;
-                double py = (o.Y ?? 0) + ((o.ToY ?? o.Y ?? 0) - (o.Y ?? 0)) * p;
-                bool pressed = local > moveEnd && local < moveEnd + 0.15;
+                var (px, py, pressed) = PointerWay(o, index, local);
                 dc.PushOpacity(a);
                 _pointerTip = Map(px, py);
                 DrawPointer(dc, _pointerTip.Value, pressed ? 0.85 : 1);
@@ -1601,7 +1773,7 @@ public sealed partial class CompositionRenderer : IDisposable
             else
             {
                 dc.PushOpacity(a);
-                DrawCallout(dc, Map(o.X ?? 0, o.Y ?? 0), o.Text ?? "", ColourOf(o.Color, Accent));
+                DrawCallout(dc, Map(o.X ?? 0, o.Y ?? 0), o.Text ?? "", ColourOf(o.Color, Accent), o, local);
                 dc.Pop();
             }
         }
@@ -1611,6 +1783,9 @@ public sealed partial class CompositionRenderer : IDisposable
             _pointerTip = Map(state.X, state.Y);
             DrawHand(dc, state, _pointerTip.Value);
         }
+        foreach (var o in s.Overlays.Where(o => o.Type == OverlayType.Magnifier))
+            if (_timeline.OverlayOpacity(index, o, local) is > 0 and var strength) DrawMagnifier(dc, index, s, _timeline.Moved(o, local).Overlay, moving, moving is null ? ScreenNow(hand, image, local) : image, placed, screen, Map, scale, local, strength);
+        if (moving is { } beside) DrawWebcam(dc, index, beside.Plan, local, _seenNow);
     }
 
     /// <summary>
@@ -1678,25 +1853,28 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawGeometry(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)), 1.6 * U) { LineJoin = PenLineJoin.Round }, geometry);
     }
 
-    private void DrawCallout(DrawingContext dc, Point at, string text, Color colour)
+    private void DrawCallout(DrawingContext dc, Point at, string text, Color colour, Overlay? o = null, double local = 1e6)
     {
         var t = Text(text, 30 * U, Brushes.White, SemiBold, _width * 0.35, 3);
-        double pad = 16 * U;
-        var box = new Rect(at.X + 36 * U, at.Y - t.Height - pad * 2 - 30 * U, t.Width + pad * 2, t.Height + pad * 1.6);
+        var hand = ByHand.Is(o?.Write) && !PrintHands ? LabelWords(o!, 34 * U, _width * 0.35) : null;
+        double pad = 16 * U, wide = hand?.Width ?? t.Width, high = hand?.Height ?? t.Height;
+        var box = new Rect(at.X + 36 * U, at.Y - high - pad * 2 - 30 * U, wide + pad * 2, high + pad * 1.6);
         if (box.Right > _width - 20 * U) box.X = at.X - 36 * U - box.Width;
         if (box.Top < 20 * U) box.Y = at.Y + 30 * U;
         var anchor = new Point(box.X < at.X ? box.Right : box.X, box.Y + box.Height / 2);
+        if (hand is not null) { DrawLabelByHand(dc, box, hand, colour, o!, local, (at, anchor)); return; }
         dc.DrawLine(new Pen(new SolidColorBrush(colour), 3 * U), at, anchor);
         dc.DrawEllipse(new SolidColorBrush(colour), new Pen(Brushes.White, 2.5 * U), at, 8 * U, 8 * U);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xEE, 0x11, 0x18, 0x27)), new Pen(new SolidColorBrush(colour), 2.5 * U), box, 12 * U, 12 * U);
-        dc.DrawText(t, new Point(box.X + pad, box.Y + pad * 0.8));
+        Put(dc, t, new Point(box.X + pad, box.Y + pad * 0.8));
     }
 
-    private void DrawBanner(DrawingContext dc, Overlay o, Point? at)
+    private void DrawBanner(DrawingContext dc, Overlay o, Point? at, double local = 1e6)
     {
         var t = Text(o.Text ?? "", 40 * U, Brushes.White, Bold, _width * 0.7, 3);
+        var hand = ByHand.Is(o.Write) && !PrintHands ? LabelWords(o, 44 * U, _width * 0.7) : null;
         double pad = 22 * U;
-        double w = t.Width + pad * 2 + 8 * U, h = t.Height + pad * 1.4;
+        double w = (hand?.Width ?? t.Width) + pad * 2 + 8 * U, h = (hand?.Height ?? t.Height) + pad * 1.4;
         double x = (_width - w) / 2;
         double y = o.Place switch
         {
@@ -1704,11 +1882,13 @@ public sealed partial class CompositionRenderer : IDisposable
             TextPlace.Bottom => SafeBottom - h - (C.Canvas.Captions ? CaptionRoom : 140 * U), // above two lines of captions
             _ => TopMargin(48 * U),
         };
-        if (at is { } p) (x, y) = (p.X, p.Y);
+        // Beside the edge it stays whole.
+        if (at is { } p) (x, y) = (Math.Clamp(p.X - w / 2, 12 * U, Math.Max(12 * U, _width - w - 12 * U)), Math.Clamp(p.Y - h / 2, 12 * U, Math.Max(12 * U, _height - h - 12 * U)));
         var box = new Rect(x, y, w, h);
+        if (hand is not null) { DrawLabelByHand(dc, box, hand, ColourOf(o.Color, Accent), o, local); return; }
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, box, 14 * U, 14 * U);
         dc.DrawRectangle(new SolidColorBrush(ColourOf(o.Color, Accent)), null, new Rect(box.X, box.Y + 10 * U, 6 * U, box.Height - 20 * U));
-        dc.DrawText(t, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
+        Put(dc, t, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
     }
 
     /// <summary>Where a scene's caption bar starts (its top edge) in the caption style chosen: content is kept above it.</summary>
@@ -1728,7 +1908,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, SafeBottom - p.Height - padY * 2 - (C.Canvas.Captions ? CaptionRoom : 50 * U), p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), new Pen(new SolidColorBrush(Accent), 2 * U), pill, pill.Height / 2, pill.Height / 2);
             dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(pill.X + padX * 0.7, pill.Y + pill.Height / 2), 6 * U, 6 * U);
-            dc.DrawText(p, new Point(pill.X + padX + 12 * U, pill.Y + padY));
+            Put(dc, p, new Point(pill.X + padX + 12 * U, pill.Y + padY));
             return;
         }
         if (C.Canvas.CaptionStyle == CaptionStyle.Minimal)
@@ -1736,8 +1916,8 @@ public sealed partial class CompositionRenderer : IDisposable
             var m = Text(caption, 36 * U, Brushes.White, Bold, CaptionWidest, 2);
             var at = new Point(_width * 0.06, SafeBottom - m.Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U));
             var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, CaptionWidest, 2);
-            dc.DrawText(shade, new Point(at.X + 2 * U, at.Y + 3 * U));
-            dc.DrawText(m, at);
+            Put(dc, shade, new Point(at.X + 2 * U, at.Y + 3 * U));
+            Put(dc, m, at);
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(at.X, at.Y + m.Height + 8 * U, Math.Min(m.Width, 120 * U), 5 * U));
             return;
         }
@@ -1747,13 +1927,13 @@ public sealed partial class CompositionRenderer : IDisposable
         var bar = new Rect(_width * 0.06, SafeBottom - t.Height - pad * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE0, 0x0B, 0x11, 0x1C)), null, bar, 12 * U, 12 * U);
         dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(bar.X, bar.Y, 7 * U, bar.Height));
-        dc.DrawText(t, new Point(bar.X + pad + 10 * U, bar.Y + pad * 0.7));
+        Put(dc, t, new Point(bar.X + pad + 10 * U, bar.Y + pad * 0.7));
     }
 
     private void DrawBrand(DrawingContext dc)
     {
         double logoBelow = 0;
-        if (Image(C.Brand.Logo, LogoSize) is { } logo)
+        if (Image(C.Brand.Logo, LogoSize, standIn: false) is { } logo)
         {
             double h = 64 * U, w = h * logo.PixelWidth / Math.Max(1, logo.PixelHeight);
             var p = CornerPoint(C.Brand.LogoCorner, w, h, 30 * U);
@@ -1768,7 +1948,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var p = CornerPoint(WatermarkCorner, t.Width, t.Height, 26 * U);
             // Moved to the top of a vertical video, under a logo already there.
             if (WatermarkCorner != C.Brand.WatermarkCorner && logoBelow > 0) p.Y = Math.Max(p.Y, logoBelow + 10 * U);
-            dc.DrawText(t, p);
+            Put(dc, t, p);
         }
     }
 
@@ -1808,8 +1988,10 @@ public sealed partial class CompositionRenderer : IDisposable
     /// The ink for text on <paramref name="c"/>: white or near-black, whichever has the higher contrast ratio with it
     /// (a mid blue takes dark text: white on it would be 3.5 : 1, too faint for small numbers and labels).
     /// </summary>
-    private static Brush ContrastOn(Color c) =>
-        LookCheck.Contrast(c, Ink) > LookCheck.Contrast(c, Colors.White) ? InkBrush : Brushes.White;
+    private static Brush ContrastOn(Color c) => InkOn(c) == Ink ? InkBrush : Brushes.White;
+
+    /// <summary>The colour of text on a background: dark on a light one, white on a dark one.</summary>
+    public static Color InkOn(Color background) => LookCheck.Contrast(background, Ink) > LookCheck.Contrast(background, Colors.White) ? Ink : Colors.White;
 
     private static readonly Color Ink = Color.FromRgb(0x0F, 0x17, 0x2A);
     private static readonly Brush InkBrush = Frozen(new SolidColorBrush(Ink));
@@ -1820,7 +2002,7 @@ public sealed partial class CompositionRenderer : IDisposable
         var layout = s.Layout ?? C.Canvas.CardLayout;
         var animation = s.Animation ?? C.Canvas.CardAnimation;
         double appear = VideoPlan.Ease(Math.Clamp(local / 0.6, 0, 1));
-        var (full, marks) = TitleMarks.Parse(s.Title);
+        var (full, marks) = MarkedTitle(s.Title);
         var shownTitle = animation == CardAnimation.Typewriter && !_poster
             ? full[..(int)Math.Round(full.Length * Math.Clamp((local - 0.15) / Math.Min(1.2, 0.05 * full.Length + 0.3), 0, 1))]
             : full;
@@ -1829,9 +2011,22 @@ public sealed partial class CompositionRenderer : IDisposable
         var onPanel = ContrastOn(Accent);
         // The accent word: in the accent colour, or on the accent panel in the panel's text colour.
         var accentText = split ? onPanel : new SolidColorBrush(Accent);
-        var title = Marked(Text(shownTitle.Length == 0 ? " " : shownTitle, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth, 3), marks, accentText);
-        var measure = Marked(Text(full.Length == 0 ? " " : full, (_poster ? 120 : 72) * U, Brushes.White, Bold, textWidth, 3), marks, accentText);
-        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(TitleMarks.Plain(sub), (_poster ? 44 : 34) * U, split ? onPanel : AccentOnBackground, SemiBold, textWidth, 2) : null;
+        // A title with a picture in its letters is as large as its words allow.
+        bool filled = TitleFillOf(s) is not null;
+        var titleFace = filled ? HeavyFace : Bold;
+        double titleSize = (_poster ? 120 : 72) * U;
+        if (filled) titleSize = FilledSize(full, marks, textWidth, (SafeBottom - SafeTop) * (s.Subtitle is { Length: > 0 } ? 0.54 : 0.64), titleSize);
+        var measure = Marked(Text(full.Length == 0 ? " " : full, titleSize, Brushes.White, titleFace, textWidth, 3), marks, accentText);
+        var titleInk = split ? onPanel : TitleInk(s, CardText, layout == CardLayout.Centered ? (_width - measure.Width) / 2 : _width * 0.08, measure.Width);
+        var title = Marked(Text(shownTitle.Length == 0 ? " " : shownTitle, titleSize, titleInk, titleFace, textWidth, 3), marks, accentText);
+        var subtitle = s.Subtitle is { Length: > 0 } sub ? Text(TitleWords(sub), (_poster ? 44 : 34) * U, split ? onPanel : AccentOnBackground, SemiBold, textWidth, 2) : null;
+        // Centred words that need more than one line: each line in the middle, and the lines about as long as each other.
+        // (Typed words grow from the left, so theirs stay lined up at the left.)
+        if (layout == CardLayout.Centered)
+        {
+            if (animation != CardAnimation.Typewriter || _poster) { InTheMiddle(measure, full); InTheMiddle(title, full); }
+            if (subtitle is not null) InTheMiddle(subtitle, s.Subtitle!);
+        }
         double gap = 28 * U;
         double total = measure.Height + (subtitle is null ? 0 : subtitle.Height + gap) + 40 * U;
 
@@ -1856,7 +2051,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         bool words = animation == CardAnimation.Words && !_poster;
         if (_poster) (opacity, dy, scale) = (1, 0, 1);
-        double X(FormattedText t) => layout == CardLayout.Centered ? (_width - t.Width) / 2 : x0;
+        double X(FormattedText t) => layout == CardLayout.Centered ? (_width - (t.TextAlignment == TextAlignment.Center ? t.MaxTextWidth : t.Width)) / 2 : x0;
 
         dc.PushOpacity(opacity);
         dc.PushTransform(new ScaleTransform(scale, scale, _width / 2.0, _height / 2.0));
@@ -1871,28 +2066,65 @@ public sealed partial class CompositionRenderer : IDisposable
             // Words: the small line above the title fades up first.
             double first = words ? VideoPlan.Ease(Math.Clamp(local / 0.45, 0, 1)) : 1;
             if (words) dc.PushOpacity(first);
-            dc.DrawText(subtitle, new Point(X(subtitle), y + (1 - first) * 14 * U));
+            Put(dc, subtitle, new Point(X(subtitle), y + (1 - first) * 14 * U));
             if (words) dc.Pop();
             y += subtitle.Height + gap;
         }
-        if (words) DrawRisingWords(dc, full, (_poster ? 120 : 72) * U, split ? onPanel : CardText, Bold, textWidth,
+        int wordCount = full.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        double landed = words ? 0.35 + 0.075 * wordCount : animation == CardAnimation.Typewriter ? 0.3 + Math.Min(1.2, 0.05 * full.Length + 0.3) : 0.6;
+        titleInk = FillTitle(s, measure, new Point(X(measure), y), titleSize, local, title, marks, accentText) ?? titleInk;
+        DrawTitleLight(dc, s, measure, new Point(X(measure), y), local - landed);
+        if (words) DrawRisingWords(dc, full, titleSize, titleInk, titleFace, textWidth,
             layout == CardLayout.Centered, layout == CardLayout.Centered ? (_width - textWidth) / 2 : x0, y, local - 0.15, 3, marks, accentText);
         else
         {
             // Highlighter strokes wipe in once the title has arrived (typed: once the marked words are typed).
             DrawHighlights(dc, title, new Point(X(measure), y), marks, HighlightIn(local, 3));
-            dc.DrawText(title, new Point(X(measure), y));
+            Put(dc, title, new Point(X(measure), y));
         }
         if (animation == CardAnimation.Typewriter && shownTitle.Length < full.Length && !_poster && (int)(local * 3) % 2 == 0)
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(X(measure) + title.WidthIncludingTrailingWhitespace + 4 * U, y + 10 * U, 6 * U, title.Height - 20 * U));
+        // The letters stand where the whole title does, however they arrived.
+        DrawTitleSweep(dc, s, measure, new Point(X(measure), y), local - landed);
         y += measure.Height + gap;
-        int wordCount = full.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         double line = 160 * U * (_poster ? 1 : words ? VideoPlan.Ease(Math.Clamp((local - 0.3 - 0.075 * wordCount) / 0.5, 0, 1)) : appear);
         double lineX = layout == CardLayout.Centered ? (_width - line) / 2 : x0;
         dc.DrawRoundedRectangle(split ? onPanel : new SolidColorBrush(Accent), null, new Rect(lineX, y, line, 7 * U), 3.5 * U, 3.5 * U);
         if (animation == CardAnimation.Wipe && !_poster) dc.Pop();
         dc.Pop();
         dc.Pop();
+    }
+
+    private readonly Dictionary<(string Text, double Width, double Height), double> _balanced = new();
+
+    /// <summary>
+    /// Puts each line of wrapped words in the middle, and makes the room narrower until just before one more line would
+    /// be needed, so no line holds a lonely word. Words on one line are left as they are.
+    /// </summary>
+    private void InTheMiddle(FormattedText t, string words)
+    {
+        double widest = t.MaxTextWidth, height = t.Height;
+        var key = (words, widest, height);
+        if (!_balanced.TryGetValue(key, out double room))
+        {
+            // Tried without a limit to the lines: a narrower room must never cost the last words.
+            int most = t.MaxLineCount;
+            (t.MaxLineCount, t.MaxTextWidth) = (int.MaxValue, 100_000);
+            bool wraps = t.Height < height * 0.9;
+            double whole = t.Width;
+            room = widest;
+            if (wraps)
+                for (double tried = Math.Max(widest * 0.3, whole / Math.Max(2, Math.Round(height / t.Height)) * 0.96); tried < widest; tried += widest * 0.02)
+                {
+                    t.MaxTextWidth = tried;
+                    if (t.Height <= height * 1.02 && t.MinWidth <= tried) { room = tried; break; }
+                }
+            t.MaxLineCount = most;
+            if (_balanced.Count > 200) _balanced.Clear();
+            _balanced[key] = wraps ? room : room = 0;
+        }
+        t.MaxTextWidth = room > 0 ? room : widest;
+        if (room > 0) t.TextAlignment = TextAlignment.Center;
     }
 
     /// <summary>
@@ -1908,8 +2140,9 @@ public sealed partial class CompositionRenderer : IDisposable
         double left = _width * 0.07, column = _width * (picture is null && !countdown ? 0.78 : 0.43);
         var accent = new SolidColorBrush(Accent);
         var eyebrow = s.Subtitle is { Length: > 0 } sub ? Text(sub.ToUpperInvariant(), 26 * U, AccentOn(4.5), Bold, column, 2) : null;   // small: it needs 4.5 : 1
-        var (titleText, titleMarks) = TitleMarks.Parse(s.Title);
-        var title = Marked(Text(titleText.Length > 0 ? titleText : " ", 62 * U, CardText, Bold, column, 3), titleMarks, new SolidColorBrush(Accent));
+        var (titleText, titleMarks) = MarkedTitle(s.Title);
+        var title = Marked(Text(titleText.Length > 0 ? titleText : " ", 62 * U, CardText, TitleFillOf(s) is null ? Bold : HeavyFace, column, 3), titleMarks, new SolidColorBrush(Accent));
+        if ((s.TitleColors ?? C.Canvas.TitleColors) is { Count: 2 }) title = Marked(Text(titleText.Length > 0 ? titleText : " ", 62 * U, TitleInk(s, CardText, left, title.Width), Bold, column, 3), titleMarks, new SolidColorBrush(Accent));
         var points = s.Points.Select(p => Text(p.Text, 34 * U, CardText, SemiBold, column - 64 * U, 3)).ToList();
 
         double gap = 20 * U, pointGap = 26 * U;
@@ -1931,11 +2164,14 @@ public sealed partial class CompositionRenderer : IDisposable
             if (eyebrow is not null)
             {
                 dc.DrawRoundedRectangle(accent, null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
-                dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+                Put(dc, eyebrow, new Point(left + 20 * U, y));
                 y += eyebrow.Height + gap;
             }
+            FillTitle(s, title, new Point(left, y), 62 * U, local, title, titleMarks, accent);
+            DrawTitleLight(dc, s, title, new Point(left, y), local - 0.6);
             DrawHighlights(dc, title, new Point(left, y), titleMarks, HighlightIn(local, 3));
-            dc.DrawText(title, new Point(left, y));
+            Put(dc, title, new Point(left, y));
+            DrawTitleSweep(dc, s, title, new Point(left, y), local - 0.6);
             y += title.Height + 18 * U;
             dc.DrawRoundedRectangle(accent, null, new Rect(left, y, 120 * U * appear, 6 * U), 3 * U, 3 * U);
             y += 40 * U;
@@ -1961,8 +2197,8 @@ public sealed partial class CompositionRenderer : IDisposable
                     if (past) dc.DrawEllipse(null, new Pen(new SolidColorBrush(badge), 2.5 * U), new Point(x + r, cy), r - 1.25 * U, r - 1.25 * U);
                     else dc.DrawEllipse(s.Ticks ? new SolidColorBrush(badge) : accent, null, new Point(x + r, cy), r, r);
                     var number = Text(s.Ticks ? "✓" : (i + (s.FirstLineNumber ?? 1)).ToString(CultureInfo.InvariantCulture), 22 * U, past ? CardText : ContrastOn(badge), Bold, 60 * U, 1);
-                    dc.DrawText(number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
-                    dc.DrawText(points[i], new Point(x + 64 * U, y));
+                    Put(dc, number, new Point(x + r - number.Width / 2, cy - number.Height / 2));
+                    Put(dc, points[i], new Point(x + 64 * U, y));
                     dc.Pop();
                 }
                 y += points[i].Height + pointGap;
@@ -2154,6 +2390,8 @@ public sealed partial class CompositionRenderer : IDisposable
         if (zoomed) dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, moveX, moveY));
 
         DrawWindowShadow(dc, panel, corner, still: !zoomed && area is null && LessonAreaAt(index, local) == LessonArea(index));
+        var light = LitLines(s, spans, shares, diff is null ? lines.Length : 0, panel, top, size, lineHeight);
+        DrawLineLight(dc, light, lineHeight, plain, inside: false);
         var frameColour = plain ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1F, 0x1F, 0x1F);
         var editorColour = plain ? Colors.White : CodeBack;
         var chromeText = plain ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xE8, 0xE8, 0xE8);
@@ -2161,6 +2399,12 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawRectangle(new SolidColorBrush(frameColour), null, panel);
         var editor = new Rect(panel.X, panel.Y + chrome, panel.Width, panel.Height - chrome - statusBar);
         dc.DrawRectangle(new SolidColorBrush(editorColour), null, editor);
+        if (light.Count > 0)
+        {
+            dc.PushClip(new RectangleGeometry(editor));
+            DrawLineLight(dc, light, lineHeight, plain, inside: true);
+            dc.Pop();
+        }
 
         // Title bar: a document icon and the file name on the left, window buttons on the right.
         double iconX = panel.X + 18 * U, iconY = panel.Y + (titleBar - 20 * U) / 2;
@@ -2176,8 +2420,8 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), null, page);
         for (int i = 0; i < 3; i++)
             dc.DrawRectangle(Brushes.White, null, new Rect(iconX + 3 * U, iconY + 8 * U + i * 4 * U, 10 * U, 1.6 * U));
-        var title = Text(s.Title is { Length: > 0 } n ? TitleMarks.Plain(n) : console ? "Terminal" : "Untitled", 20 * U, new SolidColorBrush(chromeText), Regular, panel.Width * 0.6, 1);
-        dc.DrawText(title, new Point(iconX + 28 * U, panel.Y + (titleBar - title.Height) / 2));
+        var title = Text(s.Title is { Length: > 0 } n ? TitleWords(n) : console ? "Terminal" : "Untitled", 20 * U, new SolidColorBrush(chromeText), Regular, panel.Width * 0.6, 1);
+        Put(dc, title, new Point(iconX + 28 * U, panel.Y + (titleBar - title.Height) / 2));
         var glyph = new Pen(new SolidColorBrush(chromeText), 1.4 * U);
         double bw = 46 * U, cy = panel.Y + titleBar / 2, right = panel.Right;
         double bx = right - bw * 3 + bw / 2;
@@ -2194,7 +2438,7 @@ public sealed partial class CompositionRenderer : IDisposable
             foreach (var item in new[] { "File", "Edit", "View" })
             {
                 var m = Text(item, 18 * U, new SolidColorBrush(chromeText), Regular, 200 * U, 1);
-                dc.DrawText(m, new Point(mx, panel.Y + titleBar + (menuBar - m.Height) / 2));
+                Put(dc, m, new Point(mx, panel.Y + titleBar + (menuBar - m.Height) / 2));
                 mx += m.Width + 26 * U;
             }
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), new Point(panel.X, editor.Y), new Point(panel.Right, editor.Y));
@@ -2228,7 +2472,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, LineNumberInk, Code, 200, 1), 0)]);
                 DrawLaid(dc, number, new Point(codeX - number.Width - size, y));
             }
-            var line = lines[i];
+            var line = WithMathsInComment(lines[i], keywords);
             // A gap to fill: its text is drawn as spaces (the code font keeps every letter the same width), with a box over them.
             int gapAt = s.Gap is { } gap && gap.Line == i + 1 ? line.IndexOf(gap.Text, StringComparison.Ordinal) : -1;
             if (gapAt >= 0) line = line[..gapAt] + new string(' ', s.Gap!.Text.Length) + line[(gapAt + s.Gap.Text.Length)..];
@@ -2253,7 +2497,7 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)), 1 * U), bar.TopLeft, bar.TopRight);
             var status = Text($"Ln {caretLine}, Col {caretCol}        100%        CRLF        UTF-8", 16 * U,
                 new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A)), Regular, panel.Width, 1);
-            dc.DrawText(status, new Point(bar.Right - status.Width - 20 * U, bar.Y + (statusBar - status.Height) / 2));
+            Put(dc, status, new Point(bar.Right - status.Width - 20 * U, bar.Y + (statusBar - status.Height) / 2));
         }
         dc.Pop();
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(plain ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
@@ -2305,7 +2549,7 @@ public sealed partial class CompositionRenderer : IDisposable
         double width = pieces.Count == 0 ? 0 : pieces[^1].X + pieces[^1].Text.WidthIncludingTrailingWhitespace;
         var group = new DrawingGroup();
         using (var g = group.Open())
-            foreach (var (text, x) in pieces) g.DrawText(text, new Point(x, 0));
+            foreach (var (text, x) in pieces) Put(g, text, new Point(x, 0));
         group.Freeze();
         if (_laid.Count >= 2000) _laid.Clear();   // more lines than any scene shows: start again
         return _laid[key] = (group, width);
@@ -2399,7 +2643,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (text.Length > 0)
         {
             var t = Text(text, 19 * U, new SolidColorBrush(colour), SemiBold, 300 * U, 1);
-            dc.DrawText(t, new Point(box.Right + reach * 0.75 + 6 * U, box.Y + box.Height / 2 - t.Height / 2));
+            Put(dc, t, new Point(box.Right + reach * 0.75 + 6 * U, box.Y + box.Height / 2 - t.Height / 2));
         }
     }
 
@@ -2499,6 +2743,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>Splits a line into coloured pieces: comments, strings, numbers, keywords, types (capitalised names), method calls.</summary>
     internal static IEnumerable<(string Text, Color Colour)> Tokens(string line, HashSet<string> keywords)
     {
+        if (SystemTokens(keywords, line) is { } pieces) { foreach (var piece in pieces) yield return piece; yield break; }
         var matches = TokenPattern().Matches(line);
         for (int i = 0; i < matches.Count; i++)
         {
@@ -2552,6 +2797,8 @@ public sealed partial class CompositionRenderer : IDisposable
         "console" or "output" or "terminal" or "shell" or "text" => ConsoleWords,
         "python" or "py" => PythonWords,
         "sql" => SqlWords,
+        "yaml" or "yml" => IndentedWords,
+        "containerfile" or "dockerfile" => ImageFileWords,
         _ => CStyle,
     };
 
@@ -2570,7 +2817,8 @@ public sealed partial class CompositionRenderer : IDisposable
     /// A picture from a file, decoded once and kept. An SVG is drawn into pixels at <paramref name="longestSide"/> (the
     /// size it is shown at; the frame's size when not given), not larger: a small icon does not cost a frame of memory.
     /// </summary>
-    private BitmapSource? Image(string? path, double? longestSide = null, PictureFix? fix = null)
+    /// <param name="standIn">A picture that is missing or broken is drawn as a placeholder with its name (null when false).</param>
+    private BitmapSource? Image(string? path, double? longestSide = null, PictureFix? fix = null, bool standIn = true)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         bool svg = path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
@@ -2601,6 +2849,7 @@ public sealed partial class CompositionRenderer : IDisposable
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException
                                        or System.Xml.XmlException or FormatException) { }
         if (bmp is not null && fix is { Any: true }) bmp = Fixed(bmp, fix);
+        if (bmp is null && standIn) bmp = Placeholder(path, side);
         // Too many: the one used longest ago goes. (Emptying the whole store would decode every picture again on
         // every frame of a scene that shows more pictures than it holds.)
         while (_images.Count >= ImagesKept)
@@ -2613,14 +2862,83 @@ public sealed partial class CompositionRenderer : IDisposable
         return bmp;
     }
 
-    /// <summary>The picture with its fixes made: its pixels changed once, here, and kept with the picture.</summary>
-    private static BitmapSource Fixed(BitmapSource picture, PictureFix fix)
+    /// <summary>
+    /// Stands in for a picture that is missing or cannot be read, so the rest of the video can still be made and the gap
+    /// is easy to see: a dashed frame, a crossed-out picture, and the file's name.
+    /// </summary>
+    private static BitmapSource Placeholder(string path, int side)
+    {
+        // As a screen when it is drawn large, as a small square beside a label.
+        int w = side < 400 ? Math.Max(16, side) : 1280, h = side < 400 ? w : 720;
+        double u = Math.Min(w, h) / 720.0;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x27, 0x30, 0x40)), null, new Rect(0, 0, w, h));
+            var grey = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            double line = Math.Max(1, 6 * u);
+            dc.DrawRectangle(null, new Pen(grey, line) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) }, new Rect(line * 2, line * 2, Math.Max(1, w - line * 4), Math.Max(1, h - line * 4)));
+            double iw = w == h ? w * 0.6 : 220 * u, ih = iw * 0.72, x = (w - iw) / 2, y = w == h ? (h - ih) / 2 : 170 * u;
+            var pen = new Pen(grey, Math.Max(1, iw / 26)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            dc.DrawRoundedRectangle(null, pen, new Rect(x, y, iw, ih), iw / 14, iw / 14);
+            dc.DrawEllipse(grey, null, new Point(x + iw * 0.3, y + ih * 0.32), iw * 0.07, iw * 0.07);
+            dc.DrawLine(pen, new Point(x + iw * 0.12, y + ih * 0.86), new Point(x + iw * 0.44, y + ih * 0.52));
+            dc.DrawLine(pen, new Point(x + iw * 0.44, y + ih * 0.52), new Point(x + iw * 0.6, y + ih * 0.7));
+            dc.DrawLine(pen, new Point(x + iw * 0.6, y + ih * 0.7), new Point(x + iw * 0.72, y + ih * 0.56));
+            dc.DrawLine(pen, new Point(x + iw * 0.72, y + ih * 0.56), new Point(x + iw * 0.88, y + ih * 0.76));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71)), pen.Thickness * 1.3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+                new Point(x - iw * 0.06, y + ih * 1.06), new Point(x + iw * 1.06, y - ih * 0.06));
+            if (w != h)
+            {
+                var title = Text("Picture not found", 54 * u, Brushes.White, SemiBold, w - 160 * u, 1);
+                Put(dc, title, new Point((w - title.Width) / 2, 390 * u));
+                var name = Text(Path.GetFileName(path), 38 * u, grey, Code, w - 160 * u, 2);
+                name.TextAlignment = TextAlignment.Center;
+                Put(dc, name, new Point(80 * u, 478 * u));
+            }
+        }
+        var made = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        made.Render(visual);
+        made.Freeze();
+        return made;
+    }
+
+    /// <summary>A picture's pixels, not multiplied by how solid they are.</summary>
+    private static (byte[] Pixels, int Width, int Height) StraightPixels(BitmapSource picture)
     {
         BitmapSource source = picture.Format == PixelFormats.Bgra32 ? picture : new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
         int w = source.PixelWidth, h = source.PixelHeight;
         var pixels = new byte[w * h * 4];
         source.CopyPixels(pixels, w * 4, 0);
-        PictureFixer.Apply(pixels, w, h, fix);
+        return (pixels, w, h);
+    }
+
+    /// <summary>What the pictures that others are matched to are like, by their files.</summary>
+    private readonly Dictionary<string, PictureColours?> _colours = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What brings a picture's pixels to the colours of the picture its fix names (null when that one is not there).</summary>
+    private PictureMatch? MatchFor(PictureFix fix, byte[] pixels, int width, int height)
+    {
+        if (!_colours.TryGetValue(fix.Match!, out var like))
+        {
+            like = null;
+            if (Image(fix.Match, standIn: false) is { } other)
+            {
+                var (p, w, h) = StraightPixels(other);
+                like = PictureColours.Of(p, w, h);
+            }
+            _colours[fix.Match!] = like;
+        }
+        return like is null ? null : PictureMatch.Make(pixels, width, height, like, fix.MatchStrength);
+    }
+
+    /// <summary>The picture with its fixes made: its pixels changed once, here, and kept with the picture.</summary>
+    /// <param name="match">For a picture of a clip: what brings the clip's pictures to the colours of another, the same for all of them.</param>
+    private BitmapSource Fixed(BitmapSource picture, PictureFix fix, Func<PictureMatch?>? match = null)
+    {
+        var (pixels, w, h) = StraightPixels(picture);
+        if (fix.Squared(w, h) is var (corners, width, height)) (pixels, w, h) = (PerspectiveWarp.Square(pixels, w, h, corners, width, height), width, height);
+        PictureFixer.Apply(pixels, w, h, fix, (p, pw, ph) => match is null ? MatchFor(fix, p, pw, ph) : match());
         var made = BitmapSource.Create(w, h, picture.DpiX > 0 ? picture.DpiX : 96, picture.DpiY > 0 ? picture.DpiY : 96, PixelFormats.Bgra32, null, pixels, w * 4);
         made.Freeze();
         return made;
@@ -2632,8 +2950,12 @@ public sealed partial class CompositionRenderer : IDisposable
     private static Color ColourOf(string? value, Color fallback) => Colour.Parse(value) is { } c ? Color.FromArgb(c.A, c.R, c.G, c.B) : fallback;
 
     private static FormattedText Text(string text, double size, Brush brush, Typeface face, double maxWidth, int lines) =>
-        new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, Math.Max(6, size), brush, 1.0)
-        {
-            MaxTextWidth = Math.Max(50, maxWidth), MaxLineCount = lines, Trimming = TextTrimming.CharacterEllipsis,
-        };
+        Within(Lettered(text, Math.Max(6, size), face, brush), maxWidth, lines);
+
+    internal static FormattedText Within(FormattedText t, double maxWidth, int lines)
+    {
+        (t.MaxTextWidth, t.MaxLineCount, t.Trimming) = (Math.Max(50, maxWidth), lines, TextTrimming.CharacterEllipsis);
+        Narrowed(t, t.MaxTextWidth);
+        return t;
+    }
 }

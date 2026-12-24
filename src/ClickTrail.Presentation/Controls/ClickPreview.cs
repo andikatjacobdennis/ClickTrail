@@ -26,8 +26,8 @@ public sealed class ClickPreview : Border
         BorderThickness = new Thickness(1);
         Height = 96;
         Cursor = Cursors.Hand;
-        ToolTip = "Click here to preview the live effect (try double, right and middle clicks).";
-        System.Windows.Automation.AutomationProperties.SetName(this, "Click highlight preview");
+        ToolTip = T("Click here to preview the live effect (try double, right and middle clicks).");
+        System.Windows.Automation.AutomationProperties.SetName(this, T("Click highlight preview"));
         SizeChanged += (_, _) => Rebuild();
         _canvas.MouseDown += OnMouseDown;
     }

@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using ClickTrail.Core.Text;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Privacy;
 
@@ -17,6 +19,17 @@ public enum SensitiveKind
     SignedLink,
     CustomTerm,
     PasswordField,
+    AccountName,
+}
+
+/// <summary>Whether names of accounts are looked for in a text.</summary>
+public enum AccountSearch
+{
+    Off,
+    /// <summary>Only the names of this computer's own account: in a program's code, words such as "account" name something else.</summary>
+    OwnNames,
+    /// <summary>Also what stands after words such as "Signed in as" and "Subscription:".</summary>
+    All,
 }
 
 /// <summary>A match in a piece of text: where it is and what it looks like.</summary>
@@ -25,11 +38,11 @@ public readonly record struct TextFinding(SensitiveKind Kind, int Start, int Len
 /// <summary>
 /// Offline pattern checks for private information in text (step text or text read from screenshots). Patterns with
 /// a checksum (card numbers, bank accounts) are verified, so ordinary numbers are not reported. Every expression has
-/// a time limit, so a hostile or huge text cannot hang the app.
+/// a time limit, so a hostile text cannot hang the app. A text that cannot be looked through in that time counts as private as a whole.
 /// </summary>
 public static class SensitiveText
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Limit = PatternTime.Span;
     private const RegexOptions Opts = RegexOptions.CultureInvariant | RegexOptions.Compiled;
 
     private static (SensitiveKind, Regex, bool)[] Build() => Raw.Select(r => (r.Kind, r.Pattern, ReferenceEquals(r.Pattern, GenericKey))).ToArray();
@@ -60,55 +73,79 @@ public static class SensitiveText
 
     public static string Describe(SensitiveKind kind) => kind switch
     {
-        SensitiveKind.Email => "e-mail address",
-        SensitiveKind.Phone => "phone number",
-        SensitiveKind.IpAddress => "IP address",
-        SensitiveKind.Identifier => "identifier (GUID)",
-        SensitiveKind.BankAccount => "bank account number",
-        SensitiveKind.CardNumber => "card number",
-        SensitiveKind.ApiKey => "API key or secret",
-        SensitiveKind.AccessToken => "access token",
-        SensitiveKind.ConnectionSecret => "password in a connection string",
-        SensitiveKind.SignedLink => "signed link",
-        SensitiveKind.CustomTerm => "word from your list",
-        SensitiveKind.PasswordField => "password field",
-        _ => "private information",
+        SensitiveKind.Email => N("e-mail address"),
+        SensitiveKind.Phone => N("phone number"),
+        SensitiveKind.IpAddress => N("IP address"),
+        SensitiveKind.Identifier => N("identifier (GUID)"),
+        SensitiveKind.BankAccount => N("bank account number"),
+        SensitiveKind.CardNumber => N("card number"),
+        SensitiveKind.ApiKey => N("API key or secret"),
+        SensitiveKind.AccessToken => N("access token"),
+        SensitiveKind.ConnectionSecret => N("password in a connection string"),
+        SensitiveKind.SignedLink => N("signed link"),
+        SensitiveKind.CustomTerm => N("word from your list"),
+        SensitiveKind.PasswordField => N("password field"),
+        SensitiveKind.AccountName => N("account name"),
+        _ => N("private information"),
     };
 
     /// <summary>All findings in <paramref name="text"/>, longest first where they overlap, without duplicates.</summary>
-    public static IReadOnlyList<TextFinding> Find(string? text, IReadOnlyList<string>? customTerms = null)
+    public static IReadOnlyList<TextFinding> Find(string? text, IReadOnlyList<string>? customTerms = null, AccountSearch accounts = AccountSearch.All)
     {
         if (string.IsNullOrEmpty(text)) return Array.Empty<TextFinding>();
-        if (text.Length > 200_000) text = text[..200_000];
-        var found = new List<(TextFinding F, bool Generic)>();
-        foreach (var (kind, pattern, generic) in Patterns)
-        {
-            try
-            {
-                foreach (Match m in pattern.Matches(text))
-                    // A keyword and a value: the value alone is weighed, so the letters of "token" do not make
-                    // "Token: 0000000002000003" (a number a debugger prints) look like a key.
-                    if (Accept(kind, m.Groups["secret"] is { Success: true } secret ? secret.Value : m.Value, generic))
-                        found.Add((new TextFinding(kind, m.Index, m.Length), generic));
-            }
-            catch (RegexMatchTimeoutException) { /* skip this pattern for this text */ }
-        }
-        foreach (var term in customTerms ?? Array.Empty<string>())
-        {
-            if (CustomPattern(term) is not { } re) continue;
-            try
-            {
-                foreach (Match m in re.Matches(text))
-                    if (m.Length > 0) found.Add((new TextFinding(SensitiveKind.CustomTerm, m.Index, m.Length), false));
-            }
-            catch (RegexMatchTimeoutException) { }
-        }
+        var found = Within(text.Length <= Most ? text : text[..Most], customTerms, accounts);
+        // The rest of a very long text comes in parts that reach into each other, so that nothing is cut in two.
+        for (int from = Most - Shared; from + Shared < text.Length; from += Most - Shared)
+            foreach (var (f, generic) in Within(text.Substring(from, Math.Min(Most, text.Length - from)), customTerms, accounts))
+                found.Add((f with { Start = f.Start + from }, generic));
         // Keep the longest of overlapping findings (an e-mail inside a connection string is reported once).
         var result = new List<TextFinding>();
         foreach (var f in found.OrderBy(x => x.Generic).ThenByDescending(x => x.F.Length).ThenBy(x => x.F.Start).Select(x => x.F))
             if (!result.Any(r => f.Start < r.Start + r.Length && r.Start < f.Start + f.Length)) result.Add(f);
         return result.OrderBy(f => f.Start).ToList();
     }
+
+    /// <summary>The longest text that is looked through at once, and what two parts of a longer one have in common.</summary>
+    private const int Most = 200_000, Shared = 2_000;
+
+    private static List<(TextFinding F, bool Generic)> Within(string text, IReadOnlyList<string>? customTerms, AccountSearch accounts)
+    {
+        var found = new List<(TextFinding F, bool Generic)>();
+        foreach (var (kind, pattern, generic) in Patterns)
+        {
+            if (Matches(pattern, text) is not { } matches) return Whole(kind);
+            foreach (Match m in matches)
+                // A keyword and a value: the value alone is weighed, so the letters of "token" do not make
+                // "Token: 0000000002000003" (a number a debugger prints) look like a key.
+                if (Accept(kind, m.Groups["secret"] is { Success: true } secret ? secret.Value : m.Value, generic))
+                    found.Add((new TextFinding(kind, m.Index, m.Length), generic));
+        }
+        foreach (var term in customTerms ?? Array.Empty<string>())
+        {
+            if (CustomPattern(term) is not { } re) continue;
+            if (Matches(re, text) is not { } matches) return Whole(SensitiveKind.CustomTerm);
+            foreach (Match m in matches)
+                if (m.Length > 0) found.Add((new TextFinding(SensitiveKind.CustomTerm, m.Index, m.Length), false));
+        }
+        if (accounts != AccountSearch.Off && AccountNames.In(text, labels: accounts == AccountSearch.All) is { Count: > 0 } names)
+        {
+            // The number of an account looks like a phone's.
+            found.RemoveAll(f => f.F.Kind == SensitiveKind.Phone && names.Any(n => n.Start <= f.F.Start && f.F.Start + f.F.Length <= n.Start + n.Length));
+            foreach (var (start, length) in names) found.Add((new TextFinding(SensitiveKind.AccountName, start, length), false));
+        }
+        return found;
+
+        // Nobody knows what is in a text that cannot be looked through.
+        List<(TextFinding, bool)> Whole(SensitiveKind kind) => new() { (new TextFinding(kind, 0, text.Length), false) };
+    }
+
+    /// <summary>All places of a pattern in a text; null when the time is not enough for them.</summary>
+    private static MatchCollection? Matches(Regex pattern, string text) => PatternTime.Twice<MatchCollection?>(() =>
+    {
+        var all = pattern.Matches(text);
+        _ = all.Count;   // looks for all of them now
+        return all;
+    }, () => null);
 
     /// <summary>
     /// Patterns made from custom entries, kept: every piece of text is checked against every entry (up to 200), and
@@ -131,7 +168,12 @@ public static class SensitiveText
         try
         {
             if (t.Length > 2 && t[0] == '/' && t[^1] == '/')
-                return new Regex(t[1..^1], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Limit);
+            {
+                const RegexOptions own = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+                // Some patterns take for ever on an ordinary sentence. This way of looking never does, but it cannot do all that a pattern may ask.
+                try { return new Regex(t[1..^1], own | RegexOptions.NonBacktracking, Limit); }
+                catch (NotSupportedException) { return new Regex(t[1..^1], own, TimeSpan.FromSeconds(1)); }
+            }
             if (t.Length < 2) return null;
             return new Regex(@"(?<!\w)" + Regex.Escape(t) + @"(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Limit);
         }

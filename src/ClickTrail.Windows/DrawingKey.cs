@@ -428,6 +428,28 @@ internal static class PictureFingerprint
         return stand;
     }
 
+    /// <summary>Gives a real picture the fingerprint its stand-in has, so it is known the same whichever a frame was described with.</summary>
+    public static void NameAs(BitmapSource picture, string madeFrom) =>
+        Known.AddOrUpdate(picture, SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("stand-in|" + madeFrom)));
+
+    /// <summary>
+    /// The picture known by what it is made from; a copy of it when it is already known as something else (a clip's last
+    /// picture, asked for by a later number).
+    /// </summary>
+    public static BitmapSource Named(BitmapSource picture, string madeFrom)
+    {
+        var name = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("stand-in|" + madeFrom));
+        var has = Known.GetValue(picture, _ => name);
+        if (has.AsSpan().SequenceEqual(name)) return picture;
+        var copy = new WriteableBitmap(picture);
+        copy.Freeze();
+        Known.AddOrUpdate(copy, name);
+        return copy;
+    }
+
+    /// <summary>A picture's fingerprint in letters when it is already known; null otherwise.</summary>
+    public static string? NameOf(ImageSource source) => Known.TryGetValue(source, out var known) ? Convert.ToHexString(known) : null;
+
     public static byte[]? Of(ImageSource source, ref long fresh)
     {
         if (Known.TryGetValue(source, out var known)) return known;

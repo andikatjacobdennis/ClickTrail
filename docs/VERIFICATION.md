@@ -2,8 +2,105 @@
 
 For developers and testers: what was tested, when, and on what computer; newest first. Using ClickTrail? Start with the [tutorial](TUTORIAL.md) and the [user guide](USER-GUIDE.md).
 
-Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401, **one monitor**
-1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
+Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
+11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
+
+## New since 2.0.2 (2026-12-24)
+
+On the laptop described under [Making videos](#making-videos-2026-12-23). The tests use material made by code: drawn pictures and
+film, a voice of tones, made-up programs. The last column says what that leaves open.
+
+| Part | Result | Not tried |
+|---|---|---|
+| All of `tests/ClickTrail.Tests` | **5,606 passed, 0 failed**, in one run of 20 minutes on the final code | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| Windows and guides in German, Spanish, French, Portuguese and Hindi | Every text has its translation, with the same places for names and numbers. In every window no letter stands for two things with Alt, and no word is cut off | The texts were translated by a computer. Nobody who grew up with these languages has read them |
+| Speech to text | Finding the pauses, the times of words, scenes, captions, the editor and the command line, with a tiny made-up model; also with the real program as the helper that does the work. A damaged model ends only the helper | The real model (466 MB) was not downloaded. How well it hears, how fast it is and how much memory it takes are its makers' numbers, not ours |
+| Names of controls in Java programs | 20 of 20 checks, with a window written in Java for the test | Real business programs, 32-bit Java |
+| Names in business programs that answer scripts | 18 of 18 checks, with a made-up client in a program of its own. Reading a window took 29 questions of 6 ms each; what a field holds was never asked for | A real client and its server |
+| Shortcuts with a sign key | German, French, British and Hindi keyboards as tables: the sign that is printed is recorded, and the shortcut is known by it | Real keyboards other than the one of this computer |
+| WebP pictures in guides | About 480 made-up pictures came back to the last bit through the system's own reader. Ten real screenshots take 38 % of the space they need as PNG | |
+| Filmed clips | Cutting a person out matches the true outline to 98.2 to 99.98 %. Shake went from 3.9 to 0.01 pixels, flicker from 6 to 0.6 %, a bent lens from 22 to 0.5 pixels. A thing is followed to 0.05 to 0.18 pixels on average | Real film |
+| A drawn face that follows a filmed one | Five drawn heads: tilt within 2.5°, nod within 1.5°, turning mostly within 4.7° and once 11.6° off; every blink was seen | Real faces, a live camera |
+| 3D in Full HD | With the graphics chip 0.10 seconds a picture for 50,000 triangles, 0.19 for 500,000, 0.03 to 0.05 for one or two figures; with blur, mirror, metal and glass together 0.31, which misses the aim of 0.1. With the processor alone 0.8 to 9 seconds a picture | Models and movements from other people's files |
+| Recording windows, pointer, sound and camera | A made-up hour with clocks that drift apart stays within 6 ms | A real microphone or camera, the sound of the computer |
+| Every window with names, keys, contrast and cut-off words checked | 184 of 184 checks, nothing found | See [Not tested](#not-tested-do-not-treat-as-passed) |
+| Mistakes in files written by hand | Eleven broken files given to the real program: every mistake was told with its line and what to write instead | |
+
+Found and fixed on the way:
+
+* The natural voice crashed the program when the system's finder of faces had run before: the system had loaded an older
+  library of the same name, which the voice then used. ClickTrail now loads its own by its full path first.
+* Ctrl with a sign key was recorded with the sign of an American keyboard, whatever was printed on the key.
+* On computers without a graphics encoder every frame was shown one frame late.
+* A video whose scenes all choose the same music had none.
+* The search for private details had a quarter of a second for each of its patterns. On a very busy computer that could run out, and
+  a detail was then missed without a word. It now has ten seconds and a second try, and a text that still cannot be looked through
+  counts as private as a whole. One pattern took longer and longer the longer a text was; it is quick now. 100,000 characters of any
+  kind take less than a second.
+* When a screenshot could not be read, the check said that nothing private was in the texts or the screenshots. It now names the
+  steps that it could not look at.
+* A downloaded voice could not be removed while a virus scanner was reading its files. ClickTrail now waits for about four seconds.
+* Damage in the last part of a downloaded voice could go unnoticed, because that part's checksum was not looked at. Now it is found
+  wherever it is (tried in 17 places of a made-up download).
+
+## Making videos (2026-12-23)
+
+Measured on a laptop with 4 cores and 16 GB of memory, with graphics built into the processor, while other programs were
+at work.
+
+**Memory of long videos.** A made-up lesson of half-minute scenes (cards, typed code, a console and pictures in turn, with
+a voice, music and sound effects), 640 × 480 at 15 frames a second. "At most" is the memory of the whole program.
+
+| Length | Scenes | Made in | At most, mixing the sound | At most, drawing and coding |
+|---|---|---|---|---|
+| 10 minutes | 20 | 1.0 minute | 437 MB | 1,353 MB |
+| 1 hour | 120 | 6.3 minutes | 532 MB | 1,567 MB |
+| 3 hours | 360 | 21.6 minutes | 579 MB | 1,710 MB |
+
+Larger pictures take more, also in a short video. Before the sound of long videos was kept in files, the sound of 40
+minutes alone took 1,150 MB. A sound mixed in files is the same to the last bit as one mixed in memory
+(`LongSoundTests`). To measure again: `LongRenderTests` with `CT_LONG` set to the lengths in hours ("0.17;1;3").
+
+**The graphics card's encoder against the system's own.** Full HD at 30 frames a second, quality 90. PSNR (in dB) and SSIM
+of the brightness say how near the finished video is to the drawn pictures; more is better.
+
+| Picture | Graphics card: size, PSNR, SSIM | The system's own: size, PSNR, SSIM |
+|---|---|---|
+| A lesson's card | 68 KB, 47.2, 0.9970 | 158 KB, 47.2, 0.9970 |
+| A scene full of movement | 200 KB, 42.0, 0.9938 | 270 KB, 42.0, 0.9936 |
+| A picture moving slowly | 57 KB, 49.4, 0.9948 | 109 KB, 49.6, 0.9951 |
+| Code being typed | 77 KB, 45.4, 0.9951 | 171 KB, 45.1, 0.9951 |
+| Strong film grain | 1,471 KB, 44.1, 0.9636 | 1,203 KB, 44.0, 0.9638 |
+| A whole lesson of 100 seconds | 4,182 KB in about 30 seconds | 5,377 KB in about 30 seconds |
+
+The pictures are as good, and the graphics card's files are 22 % smaller over a whole lesson, so it is used when there is
+one. Tried on one computer only; a graphics card whose encoder does not start was only made up in a test (the system's own
+encoder is then used by itself).
+
+**Size against quality.** Three seconds of Full HD at 30 frames a second, coded by the graphics card, in KB. The system's own
+encoder behaves alike.
+
+| Picture | Quality 100 | 90 (usual) | 80 | 70 | 60 | 50 | 40 | 30 | 20 |
+|---|---|---|---|---|---|---|---|---|---|
+| A slow zoom over a screenshot | 8,475 | 2,195 | 115 | 39 | 30 | 24 | 23 | 22 | 34 |
+| Code being typed | 141 | 80 | 69 | 63 | 57 | 53 | 50 | 43 | 39 |
+| A lesson, from second 1 | 379 | 263 | 208 | 174 | 147 | 116 | 100 | 78 | 63 |
+| A lesson, from second 20 | 702 | 462 | 336 | 264 | 225 | 179 | 144 | 117 | 98 |
+
+SSIM is 0.964 to 0.997 at 90, 0.954 to 0.991 at 50, 0.924 to 0.975 at 30 and 0.891 to 0.964 at 20. Seen in full size, small text
+is still clean at 30 and smears a little at 20, so no part of a video that must fit a size goes below 25.
+
+**Videos that must fit a size** (`SizeLimitRenderTests`, real files of 640 × 480). A trial reads finished pieces back and codes
+them again, which takes about a second for 120 frames. For a lesson it came to 0.86 to 1.19 of the size the drawn piece then
+had with the graphics card's encoder (mostly 0.90 to 1.02), and to 0.96 to 1.04 with the system's. A video of 13 seconds and
+5.9 MB, made in 6.1 seconds, was allowed 3.56 MB: it came to 3.47 MB at quality 75 after 9.2 seconds in all, and after 1.0
+second when it was made again. A stop takes 0.1 seconds, and going on afterwards ends with the same file.
+
+The program itself was tried with a lesson of 37 seconds in Full HD (1,112 frames), which takes 2.40 MB and 39 seconds without a
+limit. With 1.6 MB allowed it came to 1.44 MB at quality 67 instead of 90 after 59 more seconds, and after 8 seconds when it was
+made again. With HEVC and 1.2 MB allowed it came to 1.05 MB at quality 35 in 48 seconds. Six frames were read back with a small
+program of its own: they are 40 to 45 dB from those of the first file, and 37 to 41 dB with HEVC. The words stay sharp; plain dark
+areas get slightly blotchy.
 
 ## Fault tolerance (2026-11-27)
 
@@ -59,7 +156,14 @@ Release build: 0 warnings, 0 errors.
 | Cursor halo smoothness | Visual; covered only by the hit-testing and lifecycle tests | M15 |
 | Windows 10 before 2004 (no capture exclusion) | Not available; live effects are designed to switch off there | M16 |
 | Elevated target windows, UAC prompt, lock screen | Requires interactive elevation | M8–M9 |
-| Long recordings, screen reader pass, opening the `.mht` in a browser | Time / manual | M4, M10, M11 |
+| Long recordings, opening the `.mht` in a browser | Time / manual | M4, M10 |
+| A real screen reader, a real contrast theme, a real change of the system's text size | These are settings of the whole computer that I did not change. The tests check names, keys, contrast and cut-off words in every window ([ACCESSIBILITY.md](ACCESSIBILITY.md)) | M11 |
+| `tests/ClickTrail.IntegrationTests` since 2.0 | They use the real mouse and keyboard for a while. They are built with every change | Run them when the machine is free |
+| A microphone, a camera, the sound of the computer | Opening them records what is in the room | M19 |
+| The scripts made from a guide (web pages and desktop programs) | The part for web pages drove a made-up browser, the part for desktop programs a window of the test itself | M20 |
+| Drawing with a pen, and how hard it is pressed | No pen on this computer | Draw on the board with one |
+| Opening a screenshot in an image editor, a guide in a word processor | Would take over the user's own programs | M4, and **More… → Open the screenshot in another program** |
+| Real models and movements for 3D, real film and faces | Nothing was downloaded for tests | Give a video a file of your own and look at `video check` |
 
 ## Manual checklist
 
@@ -83,6 +187,8 @@ Release build: 0 warnings, 0 errors.
 | M16 | Windows 10 1809/1909 | No live effects (unsupported), saved markers still present |
 | M17 | In the review, select Redact... on a step, drag two areas (one partly outside the image), Undo one, Apply, confirm; Save as Markdown | Only the remaining area is black in the review, viewer and exported PNG; "Parts of this screenshot were redacted." shown; recording marked unsaved until saved |
 | M18 | Select Remove on a step, answer No, then Yes; Save | No change after No; after Yes the step is gone and steps are renumbered in review and export |
+| M19 | Settings, Screen video: switch on the microphone, the sound of the computer and the camera; record a minute in which you clap once in view of the camera; Stop, then Edit video | Lights for all three while recording; the clap is seen and heard at the same moment; nothing is recorded after Stop |
+| M20 | Record a few clicks on a test web page, with page addresses; save as an automation draft; start a WebDriver server; run the draft with `-Run` | It does the same clicks; what it cannot know is marked `TODO` in it |
 
 ## Known limitations
 
@@ -93,18 +199,17 @@ Release build: 0 warnings, 0 errors.
    effects are switched off there.
 3. **Text-field names are not recorded.** Clicks in text boxes are described as "in <application>" unless the field
    has a separate accessible label; this protects typed text exposed as a name, at some cost in description detail.
+   (What was typed can be kept as text of its own; that is off unless the user turns it on.)
 4. **Saved markers are drawn when the step is recorded.** Changing marker settings later does not change existing
    screenshots.
 5. **Elevated applications and secure desktop** cannot be observed or captured from a non-elevated recorder.
 6. **Application names** come from the executable description (script-hosted apps report the host, e.g. "PowerShell 7").
-7. **Key names** follow a US layout; Ctrl+Right Alt is treated as AltGr.
+7. **Keys:** letters are those of the Latin alphabet, and signs are the ones printed on the keyboard in use (on a keyboard with
+   other letters, those of an American one). Ctrl+Right Alt is treated as AltGr.
 8. **Comment highlights** cover one monitor.
 9. **Screenshot timing:** captured when the observer dequeues the action (normally a few milliseconds after input).
-10. **Settings are per run** (as in the reference, assumed), including click highlight settings.
-11. **MHT output** is valid MHTML with PNG images, not byte-identical to the original application's file.
-12. **Review edits are permanent.** Removed steps and redacted pixels cannot be restored (there is no undo after
-    confirming). Redaction is solid black only; it hides pixels but cannot hide information that also appears in
-    step descriptions or window titles. Steps are renumbered after a removal, so step numbers in an earlier saved
-    copy no longer match.
-13. **Review edits are an intentional departure from the reference**, which has no editing tools; they were added at
-    the owner's request.
+10. **MHT output** is valid MHTML with PNG images, not byte-identical to the original application's file.
+11. **Blacking out a part of a screenshot is final:** it asks first, and the earlier versions of the picture are deleted.
+    Every other edit can be undone until you leave the review. Blacking out hides what is on the picture; words that also
+    stand in descriptions or window titles are found by the privacy check, not by drawing on the picture. Steps are
+    renumbered after a removal, so step numbers in an earlier saved copy no longer match.

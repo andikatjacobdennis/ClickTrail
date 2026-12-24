@@ -8,8 +8,9 @@ using ClickTrail.Core.Text;
 
 namespace ClickTrail.Core.Recording;
 
+/// <param name="Notes">What was on the screen when the picture was taken; null when it was taken just now.</param>
 public sealed record CommentInput(string Text, PixelRect? Region, CapturedFrame? Frame, string? CaptureFailure, long Timestamp,
-    string? Description = null);
+    string? Description = null, ScreenNotes? Notes = null);
 
 public interface IRecordingService
 {
@@ -30,6 +31,10 @@ public interface IRecordingService
     Task ResumeAsync();
     Task<RecordingSession> StopAsync();
     Task AddCommentAsync(CommentInput comment);
+    /// <summary>Blacks out what Settings hides, for pictures of the screen that are taken elsewhere; null when that cannot be done.</summary>
+    ScreenHiding? Hiding => null;
+    /// <summary>Whether texts are kept when Settings asks for it. A recording that nobody can see keeps none.</summary>
+    bool MayKeepTexts { get => true; set { } }
     /// <summary>Opens a previously stored, finished session (crash recovery) for review and saving.</summary>
     void OpenForReview(RecordingSession session);
     /// <summary>Ends the finished session. Deletes its stored data when <paramref name="deleteData"/> is true.</summary>
@@ -69,6 +74,19 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     private readonly IClickAnnotationRenderer? _annotations;
     private readonly IResourceMonitor? _resources;
     private readonly Privacy.ITextRecognizer? _ocr;
+    private readonly Func<StepNaming>? _makeNaming;
+    private readonly ScreenHiding _hiding;
+    private readonly IShownTextReader? _texts;
+    private readonly IKeySigns? _signs;
+    /// <summary>Follows typing while a run observes; null when typed text is not kept.</summary>
+    private volatile TypingNotes? _typing;
+    /// <summary>The text of each program that the last step with its text shows.</summary>
+    private readonly Dictionary<string, string> _lastShown = new();
+    /// <summary>Finished as soon as something else is done.</summary>
+    private TaskCompletionSource _nextInput = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource? _watching;
+    /// <summary>The names of shortcuts and controls, as they were when the recording started.</summary>
+    private StepNaming _naming = StepNaming.Known;
     private int _resourceLevel; // ResourceLevel, read and written atomically
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -93,9 +111,17 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         IClock clock,
         IClickAnnotationRenderer? annotations = null,
         IResourceMonitor? resources = null,
-        Privacy.ITextRecognizer? textRecognizer = null)
+        Privacy.ITextRecognizer? textRecognizer = null,
+        Func<StepNaming>? naming = null,
+        IFieldFinder? fieldFinder = null,
+        IShownTextReader? texts = null,
+        IKeySigns? signs = null)
     {
+        _texts = texts;
+        _signs = signs;
+        _hiding = new ScreenHiding(windows, settings, fieldFinder);
         _ocr = textRecognizer;
+        _makeNaming = naming;
         _resources = resources;
         _input = input;
         _windows = windows;
@@ -111,6 +137,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     public int MaxFramesInFlight { get; init; } = 4;
     public TimeSpan InspectionTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
+    public ScreenHiding Hiding => _hiding;
     public RecordingSession? Session { get; private set; }
     public bool IsObserving => _run is not null;
     internal int FramesInFlight => Volatile.Read(ref _framesInFlight);
@@ -143,6 +170,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     {
         var opts = _settings.Current.Recording ?? Settings.RecordingOptions.Defaults;
         _inspector.ConfigureAddresses(opts.PageAddresses, opts.FullAddresses);
+        _inspector.AskBusinessPrograms(opts.AskBusinessPrograms);
+        _naming = NamesFor();
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -151,11 +180,15 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             {
                 StartedAt = _clock.Now,
                 OperatingSystem = DescribeOperatingSystem(),
+                Language = _settings.Current.LanguageOfGuides,
             };
+            // Words that did not come with ClickTrail go along with the guide, for a computer that does not have them.
+            if (session.Language is { } language && !WordFile.Shipped.Contains(language)) session.FixedWords = GuideWords.InItself(language);
             _startTimestamp = _clock.Timestamp;
             _store.Create(session);
             _ownership = _store.AcquireLock(session.Id);
             _nextNumber = 0;
+            _lastShown.Clear();
             _drafts = Channel.CreateBounded<StepDraft>(new BoundedChannelOptions(256)
             {
                 SingleReader = true,
@@ -184,6 +217,13 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>The names a recording that starts now would use.</summary>
+    internal StepNaming NamesFor()
+    {
+        try { return _makeNaming?.Invoke() ?? StepNaming.Known; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return StepNaming.Known; }
     }
 
     public async Task PauseAsync()
@@ -229,6 +269,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 _committer = null;
                 session.EndedAt ??= _clock.Now;
                 SaveSnapshot(session);
+                _inspector.AskBusinessPrograms(false);
             }
             return session;
         }
@@ -249,15 +290,20 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 comment.Frame?.Dispose();
                 throw new InvalidOperationException("No recording is active.");
             }
+            var notes = comment.Notes;
+            if (notes is null && comment.Frame is not null) _hiding.Taken(notes = _hiding.Begin(), comment.Frame.Bounds);
             // Only the part of the screen that is being recorded, as for a click's screenshot.
             var (frame, failure) = comment.Frame is { } taken ? KeepInScope(taken) : (null, comment.CaptureFailure);
             var ctx = new ActionContext
             {
                 Frame = frame,
+                Notes = notes,
                 CaptureFailure = failure,
                 CaptureDisabled = frame is null && failure is null,
             };
-            if (frame is { } f) ctx.Masked = MaskWindows(f);
+            if (frame is { } f && notes is not null) ctx.Masked = MaskWindows(f, notes);
+            // Text that is being typed stands before what is said about it.
+            if (_typing is { } typing && TypedStep(typing, comment.Timestamp, ctx) is { } typed) await writer.WriteAsync(typed).ConfigureAwait(false);
             await writer.WriteAsync(new StepDraft(ActionKind.Comment, comment.Timestamp, null, ctx, comment)).ConfigureAwait(false);
         }
         finally
@@ -306,8 +352,16 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         var options = _windows.GetGroupingOptions(Math.Max(1, _clock.Frequency / 1000));
         var run = _input.Start();
         _run = run;
-        var grouper = new InputGrouper(options);
+        var grouper = new InputGrouper(options, _signs is null ? null : _signs.On);
+        _programs.Clear();
+        _typing = _texts is not null && MayKeepTexts && Recording.KeepTypedText
+            ? new TypingNotes(_texts, () => _clock.Timestamp, _clock.Frequency / 1000.0, (field, window) => _hiding.Lists(field, ProgramOf(window))) : null;
         _observer = Task.Run(() => ObserveLoopAsync(run, grouper, writer));
+        if (_hiding.Watches)
+        {
+            var watching = _watching = new CancellationTokenSource();
+            _ = Task.Run(() => _hiding.WatchAsync(watching.Token));
+        }
     }
 
     private async Task StopRunCoreAsync()
@@ -315,6 +369,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         var run = _run;
         if (run is null) return;
         run.Stop();
+        _watching?.Cancel();
+        _watching = null;
         if (_observer is not null) await _observer.ConfigureAwait(false);
         if (Session is { } s)
         {
@@ -323,6 +379,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         run.Dispose();
         _run = null;
         _observer = null;
+        _typing = null;
         // A paused recording is a natural checkpoint: compact the journal into a snapshot.
         if (Session is { } session && _drafts is not null)
         {
@@ -358,7 +415,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     private async Task ObserveLoopAsync(IInputObservationRun run, InputGrouper grouper, ChannelWriter<StepDraft> writer)
     {
         var contexts = new Dictionary<long, ActionContext>();
-        var processNames = new Dictionary<int, string?>();
+        var typing = _typing;
         IReadOnlyList<PixelRect> monitors;
         try { monitors = _capture.GetMonitorBounds(); }
         catch { monitors = Array.Empty<PixelRect>(); }
@@ -382,6 +439,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
 
         try
         {
+            if (typing is not null && SafeForeground() is { } first && MayKeepText(first)) typing.Calm(first);
             while (true)
             {
                 long? deadline = grouper.NextDeadline;
@@ -420,10 +478,15 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
 
                     await EmitAsync(grouper.FlushDue(e.Timestamp)).ConfigureAwait(false);
                     var target = ResolveTarget(e);
-                    bool excluded = target?.IsRecorderOwned == true || !InScope(e, target, processNames, monitors);
-                    var result = grouper.Process(e, excluded);
+                    bool excluded = target?.IsRecorderOwned == true || !InScope(e, target, monitors);
+                    var sequences = e.Kind == RawInputKind.KeyDown && !excluded && target is not null ? _naming.SequencesIn(ProgramOf(target)) : null;
+                    // Keys that move and delete in a text that is being typed are part of the typing.
+                    bool inText = typing is not null && !excluded && typing.Takes(grouper.KeysOf(e), target, IsTerminal(target));
+                    var result = grouper.Process(e, excluded || inText, sequences);
+                    ActionContext? begun = null;
                     if (result.Disposition == InputDisposition.StartsAction)
-                        contexts[e.Id] = BeginAction(e, target);
+                        contexts[e.Id] = begun = BeginAction(e, target);
+                    var typed = NoteTyping(typing, e, target, begun, result.Typed || inText, inText ? null : e.VirtualKey == KeyNames.VK_BACK ? -1 : 1);
 
                     // Live click feedback is raised only after the screenshot for the action was taken.
                     if (e.Kind == RawInputKind.MouseDown)
@@ -443,7 +506,12 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                             RaiseClick(new LiveClick(LiveClickKind.Double, e.Point));
                         }
                     }
-                    await EmitAsync(result.Emitted).ConfigureAwait(false);
+                    if (typed is null) { await EmitAsync(result.Emitted).ConfigureAwait(false); continue; }
+                    // What was done before the text was typed comes first, and what ended the typing after it.
+                    long id = e.Id;
+                    await EmitAsync(result.Emitted.Where(a => a.OriginEventId != id).ToList()).ConfigureAwait(false);
+                    await writer.WriteAsync(typed).ConfigureAwait(false);
+                    await EmitAsync(result.Emitted.Where(a => a.OriginEventId == id).ToList()).ConfigureAwait(false);
                 }
             }
         }
@@ -454,28 +522,177 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         }
         finally
         {
-            try { await EmitAsync(grouper.FlushAll()).ConfigureAwait(false); }
+            _nextInput.TrySetResult();
+            try
+            {
+                await EmitAsync(grouper.FlushAll()).ConfigureAwait(false);
+                if (typing is not null && TypedStep(typing, _clock.Timestamp, null) is { } typed) await writer.WriteAsync(typed).ConfigureAwait(false);
+            }
             catch (Exception ex) { PipelineFaulted?.Invoke(this, ex); }
             foreach (var c in contexts.Values) c.Dispose();
         }
     }
 
     /// <summary>Scope and ignore list: input outside them is treated like input in ClickTrail's own windows.</summary>
-    private bool InScope(in RawInputEvent e, WindowTarget? target, Dictionary<int, string?> processNames, IReadOnlyList<PixelRect> monitors)
+    private bool InScope(in RawInputEvent e, WindowTarget? target, IReadOnlyList<PixelRect> monitors)
     {
         var options = _settings.Current.Recording ?? RecordingOptions.Defaults;
         if (!RecordingScope.Filters(options)) return true;
         if (e.Kind is not (RawInputKind.MouseDown or RawInputKind.MouseWheel or RawInputKind.KeyDown)) return true;
-        string? process = null;
-        if (target is not null && !processNames.TryGetValue(target.ProcessId, out process))
-        {
-            try { process = _windows.Describe(target).ProcessName; }
-            catch { process = null; }
-            if (processNames.Count > 512) processNames.Clear();
-            processNames[target.ProcessId] = process;
-        }
+        string? process = target is null ? null : ProgramOf(target);
         bool isMouse = e.Kind is RawInputKind.MouseDown or RawInputKind.MouseWheel;
         return RecordingScope.Accepts(options, process, isMouse ? e.Point : null, target?.Bounds, monitors);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string?> _programs = new();
+
+    /// <summary>The program a window belongs to; asked once for each process.</summary>
+    private string? ProgramOf(WindowTarget target)
+    {
+        if (_programs.TryGetValue(target.ProcessId, out var process)) return process;
+        try { process = _windows.Describe(target).ProcessName; }
+        catch { process = null; }
+        if (_programs.Count > 512) _programs.Clear();
+        return _programs[target.ProcessId] = process;
+    }
+
+    private RecordingOptions Recording => _settings.Current.Recording ?? RecordingOptions.Defaults;
+
+    private WindowTarget? SafeForeground()
+    {
+        try { return _windows.ForegroundTarget(); }
+        catch { return null; }
+    }
+
+    // ------------------------------------------------------------------ typed and shown text
+
+    public bool MayKeepTexts { get; set; } = true;
+
+    /// <summary>Text is never taken out of ClickTrail's own windows, nor out of programs that are ignored or blacked out.</summary>
+    private bool MayKeepText(WindowTarget target)
+    {
+        if (target.IsRecorderOwned) return false;
+        var program = ProgramOf(target);
+        return !ProgramNames.Contains(Recording.MaskedApps, program) && !ProgramNames.Contains(Recording.IgnoredApps, program);
+    }
+
+    /// <summary>What kind of text a window shows; null when that is not known.</summary>
+    private KeptTextKind? KindOf(WindowTarget? target) =>
+        target is null ? null : target.IsConsole ? KeptTextKind.Terminal : TextPrograms.KindOf(ProgramOf(target), Recording.ShownTextApps);
+
+    private bool IsTerminal(WindowTarget? target) => KindOf(target) == KeptTextKind.Terminal;
+
+    /// <summary>Follows typing with every key and click. When something else begins, what was typed until then is given as a step.</summary>
+    /// <param name="begun">The action that this input began.</param>
+    /// <param name="types">The key belongs to a text.</param>
+    /// <param name="letters">How many letters the text has more after it; null when that cannot be said.</param>
+    private StepDraft? NoteTyping(TypingNotes? typing, in RawInputEvent e, WindowTarget? target, ActionContext? begun, bool types, int? letters)
+    {
+        if (begun is not null || types || e.Kind == RawInputKind.MouseDown) Interlocked.Exchange(ref _nextInput, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+        if (begun is not null) KeepShown(begun, afterwards: e is { Kind: RawInputKind.KeyDown, VirtualKey: KeyNames.VK_RETURN } && IsTerminal(target));
+        if (typing is null) return null;
+        bool may = target is not null && MayKeepText(target);
+        types &= may;
+        StepDraft? typed = null;
+        if (begun is not null || e.Kind == RawInputKind.MouseDown || types && !typing.IsIn(target!)) typed = TypedStep(typing, e.Timestamp, begun);
+        if (types) typing.Key(e.Timestamp, target!, letters);
+        else if (begun is not null && may) typing.Calm(target!);
+        return typed;
+    }
+
+    /// <summary>What was typed, as a step of its own; null when nothing was being typed.</summary>
+    /// <param name="next">What was done after it. Its picture was taken before that changed anything, so it shows the finished text.</param>
+    private StepDraft? TypedStep(TypingNotes typing, long at, ActionContext? next)
+    {
+        if (typing.End(at) is not var (target, start, field)) return null;
+        var ctx = new ActionContext { Target = target };
+        try { ctx.Window = next?.Window is { } same && next.Target?.Handle == target.Handle ? same : _windows.Describe(target); }
+        catch { ctx.Window = null; }
+        var middle = target.Bounds is { IsEmpty: false } b ? new PixelPoint(b.X + b.Width / 2, b.Y + b.Height / 2) : default;
+        if (next?.Frame is not { } frame || !frame.Bounds.Contains(middle)) TakePicture(ctx, middle, target);
+        else if (Interlocked.Increment(ref _framesInFlight) > ResourcePolicy.MaxFramesInFlight(SampleResources(), MaxFramesInFlight))
+        {
+            Interlocked.Decrement(ref _framesInFlight);
+            ctx.CaptureDropped = true;
+        }
+        else
+        {
+            var copy = frame.Crop(new PixelRect(0, 0, frame.Width, frame.Height));
+            copy.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
+            (ctx.Frame, ctx.Notes, ctx.Masked) = (copy, next.Notes, next.Masked);
+        }
+        return new StepDraft(ActionKind.TypeText, start, new GroupedAction(ActionKind.TypeText, 0, start), ctx, null, field);
+    }
+
+    /// <summary>Begins to read what a terminal or code editor shows, when that is wanted.</summary>
+    /// <param name="afterwards">What the window shows a moment later is wanted: the answer to a command.</param>
+    private void KeepShown(ActionContext ctx, bool afterwards)
+    {
+        if (_texts is null || !MayKeepTexts || ctx.Target is not { } target || !Recording.KeepShownText || !MayKeepText(target)) return;
+        if (KindOf(target) is not { } kind) return;
+        var program = ProgramOf(target);
+        // The program's own text would show what is black on the picture, so there the picture is read.
+        bool text = !_hiding.NamesFieldsIn(program);
+        ctx.ShownKind = kind;
+        ctx.ReadsPicture = kind == KeptTextKind.Terminal || ProgramNames.Contains(Recording.ShownTextApps, program);
+        if (text || ctx.ReadsPicture) ctx.Shown = ShownAsync(target.Handle, text, afterwards ? _nextInput.Task : null);
+    }
+
+    private async Task<ShownScreen?> ShownAsync(long window, bool text, Task? next)
+    {
+        try
+        {
+            string? before = null;
+            for (int i = 0; next is not null && i < 5; i++)
+            {
+                // Until it stands still, or until something else is done.
+                if (await Task.WhenAny(next, Task.Delay(300)).ConfigureAwait(false) == next) break;
+                var shown = await _texts!.ReadShownAsync(window, text).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                if (shown?.Text is null || i > 0 && shown.Text == before) return shown;
+                before = shown.Text;
+            }
+            return await _texts!.ReadShownAsync(window, text).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    private static string Joined(string? note, string more) => note is null ? more : note + "; " + more;
+
+    /// <summary>Puts what the terminal or code editor showed under the step, unless the step before shows the same.</summary>
+    private async Task AddShownAsync(RecordedStep step, ActionContext? ctx)
+    {
+        if (ctx?.Shown is not { } reading) return;
+        ShownScreen? shown;
+        try { shown = await reading.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (TimeoutException) { shown = null; }
+        string? text = shown?.Text, how = "text read from the window";
+        if (string.IsNullOrWhiteSpace(text) && ctx.ReadsPicture)
+        {
+            text = await TextOnPictureAsync(step, shown?.Place ?? ctx.Target?.Bounds).ConfigureAwait(false);
+            how = "text read from the picture, so it can have mistakes";
+        }
+        if (KeptText.Of(ctx.ShownKind, text, ctx.ShownKind == KeptTextKind.Code ? TextPrograms.LanguageOf(step.WindowTitle) : null) is not { } kept) return;
+        var program = ProgramNames.Normalize(step.ProcessName);
+        if (_lastShown.GetValueOrDefault(program) == kept.Text) return;
+        _lastShown[program] = kept.Text;
+        step.Kept = kept;
+        step.InspectionNote = Joined(step.InspectionNote, how);
+    }
+
+    /// <summary>The words on a part of the step's saved picture, in their rows and columns. What is black on it is not among them.</summary>
+    private async Task<string?> TextOnPictureAsync(RecordedStep step, PixelRect? place)
+    {
+        if (_ocr is not { IsAvailable: true } || place is not { } on || step.ScreenshotBounds is not { Width: > 0, Height: > 0 } b || !step.HasScreenshot) return null;
+        if (_store.ResolveScreenshot(Session?.Id ?? Guid.Empty, step.ScreenshotFile) is not { } path || ImageSize(path) is not var (width, height)) return null;
+        var area = RecordingScope.OnPicture(on.Intersect(b), b, width, height);
+        if (area.IsEmpty) return null;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            return TextGrid.Of(await _ocr.RecognizeAsync(path, area, cts.Token).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or UnauthorizedAccessException
+                                       or System.Runtime.InteropServices.COMException or ArgumentException) { return null; }
     }
 
     /// <summary>
@@ -505,11 +722,9 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     }
 
     /// <summary>Blacks out the windows of programs chosen in Settings; never fails the step.</summary>
-    private int MaskWindows(CapturedFrame frame)
+    private int MaskWindows(CapturedFrame frame, ScreenNotes notes)
     {
-        var options = _settings.Current.Recording ?? RecordingOptions.Defaults;
-        if (options.MaskedApps.Count == 0) return 0;
-        try { return RecordingScope.Mask(frame, options, _windows.VisibleWindows()); }
+        try { return _hiding.HidePrograms(frame, notes); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return 0; }
     }
 
@@ -550,8 +765,28 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             ? e.Point
             : target?.Bounds is { IsEmpty: false } b ? new PixelPoint(b.X + b.Width / 2, b.Y + b.Height / 2) : default;
 
-        // 1. Screenshot first: closest to the moment of the action. Under memory or disk pressure the step is still
-        //    recorded (it is tiny) and the screenshot — the large, optional part — is skipped or limited.
+        // 1. Screenshot first: closest to the moment of the action.
+        TakePicture(ctx, capturePoint, target);
+
+        // 2. UI Automation runs on its own worker; the committer awaits it with a timeout.
+        if (e.Kind == RawInputKind.MouseDown && !ctx.Excluded)
+            ctx.Inspection = SafeInspect(e.Point);
+
+        // 3. Window and process description (bounded by timeouts inside the service).
+        if (target is not null)
+        {
+            try { ctx.Window = _windows.Describe(target); }
+            catch { ctx.Window = null; }
+        }
+        return ctx;
+    }
+
+    /// <summary>
+    /// Takes the picture of a step. Under memory or disk pressure the step is still recorded (it is tiny) and the
+    /// screenshot — the large, optional part — is skipped or limited.
+    /// </summary>
+    private void TakePicture(ActionContext ctx, PixelPoint capturePoint, WindowTarget? target)
+    {
         var level = SampleResources();
         if (!_settings.Current.EnableScreenCapture)
         {
@@ -569,10 +804,13 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         else
         {
             CaptureResult r;
+            var notes = _hiding.Begin();
             try { r = _capture.CaptureMonitorAt(capturePoint); }
             catch (OutOfMemoryException) { r = CaptureResult.Failed("the computer ran out of memory for the screenshot"); }
             catch (Exception ex) { r = CaptureResult.Failed("unexpected capture error (" + ex.GetType().Name + ")"); }
             CapturedFrame? frame = r.Frame;
+            // What must not be seen on it is looked for at once, before the click changes the screen.
+            if (frame is not null) _hiding.Taken(notes, frame.Bounds, target?.Handle ?? 0);
             // One app or one area: keep only that part (smaller files, nothing else on show).
             if (frame is not null && RecordingScope.CropFor(_settings.Current.Recording ?? RecordingOptions.Defaults, target?.Bounds) is { } keep)
             {
@@ -586,7 +824,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             if (frame is not null)
             {
                 frame.OnDispose(() => Interlocked.Decrement(ref _framesInFlight));
-                ctx.Masked = MaskWindows(frame);
+                ctx.Masked = MaskWindows(frame, notes);
+                ctx.Notes = notes;
                 ctx.Frame = frame;
             }
             else
@@ -595,18 +834,6 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 ctx.CaptureFailure = r.FailureReason ?? "unknown capture error";
             }
         }
-
-        // 2. UI Automation runs on its own worker; the committer awaits it with a timeout.
-        if (e.Kind == RawInputKind.MouseDown && !ctx.Excluded)
-            ctx.Inspection = SafeInspect(e.Point);
-
-        // 3. Window and process description (bounded by timeouts inside the service).
-        if (target is not null)
-        {
-            try { ctx.Window = _windows.Describe(target); }
-            catch { ctx.Window = null; }
-        }
-        return ctx;
     }
 
     // ------------------------------------------------------------------ committer
@@ -617,7 +844,14 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         {
             try
             {
-                var step = await CommitAsync(session, draft).ConfigureAwait(false);
+                TypedField? typed = null;
+                if (draft.Typed is { } reading)
+                {
+                    try { typed = await reading.WaitAsync(TimeSpan.FromSeconds(6)).ConfigureAwait(false); }
+                    catch (TimeoutException) { typed = new TypedField(null, null, null, null, null, TypingNotes.UnreadNote); }
+                    if (typed is null) continue; // the keys changed no text
+                }
+                var step = await CommitAsync(session, draft, typed).ConfigureAwait(false);
                 StepRecorded?.Invoke(this, step);
             }
             catch (Exception ex)
@@ -639,7 +873,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             : UiElementInfo.Unavailable("UI Automation did not respond in time");
     }
 
-    private async Task<RecordedStep> CommitAsync(RecordingSession session, StepDraft d)
+    private async Task<RecordedStep> CommitAsync(RecordingSession session, StepDraft d, TypedField? typed = null)
     {
         var ctx = d.Context;
         var elapsed = TimeSpan.FromSeconds(Math.Max(0, d.Timestamp - _startTimestamp) / (double)_clock.Frequency);
@@ -647,6 +881,7 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         {
             Number = ++_nextNumber,
             Action = d.Kind,
+            Language = session.Language,
             Elapsed = elapsed,
             Timestamp = session.StartedAt + elapsed,
             WindowTitle = UntrustedText.SingleLine(ctx?.Window?.WindowTitle),
@@ -658,7 +893,9 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         if (d.Action is { } a)
         {
             step.Pointer = a.Point;
-            step.KeyChord = a.KeyChord;
+            step.KeyChord = a.PrintedKeys ?? a.KeyChord;
+            step.UsKeys = a.PrintedKeys is null ? null : a.KeyChord;
+            if (a.Kind == ActionKind.KeyPress && _settings.Current.Recording?.NameShortcuts != false) step.Command = _naming.CommandOf(step.ProcessName, step.KeyChord, step.UsKeys);
             step.RepeatCount = a.RepeatCount;
             step.ScrolledDown = a.WheelDown;
             if (a.Kind == ActionKind.Drag)
@@ -674,42 +911,52 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.CommentRegion = c.Region is { IsEmpty: false } ? c.Region : null;
         }
 
+        TableNaming? table = null; // a table whose cells are found on the screenshot
+        UiElementInfo? clicked = null;
+        if (typed is not null)
+        {
+            // A field whose name says that it holds a secret is blacked out like a password field.
+            clicked = new UiElementInfo(typed.Name, typed.ControlType, typed.Place, typed.Note, typed.Note is TargetNamePolicy.PasswordNote or TypingNotes.SecretNote, Id: typed.Id);
+            step.TargetName = UntrustedText.SingleLine(_naming.ControlOf(step.ProcessName, typed.Name, typed.Id) ?? _hiding.Told(clicked, step.ProcessName).Name, 100);
+            step.TargetControlType = UntrustedText.SingleLine(typed.ControlType, 40);
+            step.TargetBounds = typed.Place;
+            if (_naming.NotesIds(step.ProcessName)) step.TargetId = UntrustedText.SingleLine(typed.Id, 200);
+            step.InspectionNote = typed.Note;
+            step.Kept = KeptText.Of(KeptTextKind.Typed, typed.Text,
+                TextPrograms.KindOf(step.ProcessName, Recording.ShownTextApps) == KeptTextKind.Code ? TextPrograms.LanguageOf(step.WindowTitle) : null);
+        }
         if (ctx?.Inspection is { } inspection)
         {
-            var info = await AwaitInspection(inspection).ConfigureAwait(false);
+            var info = clicked = await AwaitInspection(inspection).ConfigureAwait(false);
+            (info, table) = Named(_hiding.Told(info, step.ProcessName), step.ProcessName);
             step.TargetName = UntrustedText.SingleLine(info.Name, 100);
             step.TargetControlType = UntrustedText.SingleLine(info.ControlType, 40);
             step.TargetBounds = info.Bounds;
             step.TargetPath = UntrustedText.SingleLine(info.Path, 200);
+            if (_naming.NotesIds(step.ProcessName))
+                step.TargetId = UntrustedText.SingleLine(string.IsNullOrWhiteSpace(info.Id) ? info.Kind : string.IsNullOrWhiteSpace(info.Kind) ? info.Id : info.Id.Trim() + " (" + info.Kind.Trim() + ")", 200);
             step.PageAddress = UntrustedText.SingleLine(info.Address, 2048);
+            step.Transaction = UntrustedText.SingleLine(info.Transaction, 100);
             step.TargetState = UntrustedText.SingleLine(info.State, 30);
             step.InspectionNote = info.Note;
-            // A clicked password field is blacked out in the screenshot (its dots still give away the length).
-            if (info.IsPassword && info.Bounds is { } pw && ctx.Frame is { } pf && (_settings.Current.Privacy ?? PrivacyOptions.Defaults).HidePasswordFields)
-            {
-                double sx = pf.Width / (double)pf.Bounds.Width, sy = pf.Height / (double)pf.Bounds.Height;
-                var o = pw.Intersect(pf.Bounds);
-                if (!o.IsEmpty && ClickTrail.Core.Editing.Redaction.Apply(pf, new[]
-                    {
-                        new PixelRect((int)Math.Floor((o.X - pf.Bounds.X) * sx), (int)Math.Floor((o.Y - pf.Bounds.Y) * sy),
-                            (int)Math.Ceiling(o.Width * sx), (int)Math.Ceiling(o.Height * sy)),
-                    }) > 0)
-                {
-                    ctx.Masked++;
-                    step.NoteHidden(new[] { ClickTrail.Core.Privacy.SensitiveText.Describe(ClickTrail.Core.Privacy.SensitiveKind.PasswordField) });
-                }
-            }
         }
         if (ctx?.DropInspection is { } drop)
         {
-            var info = await AwaitInspection(drop).ConfigureAwait(false);
+            var (info, _) = Named(_hiding.Told(await AwaitInspection(drop).ConfigureAwait(false), step.ProcessName), step.ProcessName);
             step.DropTargetName = UntrustedText.SingleLine(info.Name, 100);
+        }
+        // Password fields (their dots still give away the length) and the fields from the user's list, wherever they are on it.
+        if (ctx is { Frame: { } shown })
+        {
+            if (ctx.Masked > 0) step.NoteHidden(new[] { ScreenHiding.ProgramKind });
+            var hidden = await _hiding.HideFieldsAsync(shown, ctx.Notes, clicked, step.ProcessName).ConfigureAwait(false);
+            ctx.Masked += hidden.Places;
+            step.NoteHidden(hidden.Kinds);
+            if (hidden.Note is not null) step.InspectionNote = (step.InspectionNote is null ? "" : step.InspectionNote + "; ") + hidden.Note;
         }
         step.Description = d.Comment?.Description is { Length: > 0 } custom ? UntrustedText.SingleLine(custom, 200) ?? StepText.Describe(step) : StepText.Describe(step);
         if (d.Comment?.Description is { Length: > 0 }) step.DescriptionEdited = true; // used as the heading
         step.RedactedAreas = ctx?.Masked ?? 0;
-        if (step.RedactedAreas > 0 && (_settings.Current.Recording?.MaskedApps.Count ?? 0) > 0 && step.HiddenWhat is null)
-            step.NoteHidden(new[] { "window of a blacked-out program" });
 
         // Screenshot.
         if (ctx?.Frame is { } frame)
@@ -763,7 +1010,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             step.ScreenshotStatus = ScreenshotStatus.Disabled;
         }
 
-        await NameFromScreenAsync(step).ConfigureAwait(false);
+        await NameFromScreenAsync(step, table).ConfigureAwait(false);
+        await AddShownAsync(step, ctx).ConfigureAwait(false);
 
         IReadOnlyList<string> released;
         List<RecordedStep> expiredSteps;
@@ -793,12 +1041,35 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
     }
 
     /// <summary>
+    /// What was found out about an element, with the user's own name for it. A cell is named by its place when that is
+    /// asked for; the second value is set when the element is a table that has to be read from the screenshot.
+    /// </summary>
+    private (UiElementInfo Info, TableNaming? Read) Named(UiElementInfo info, string? program)
+    {
+        if (_naming.TablesIn(program) is { } tables && !info.IsPassword)
+        {
+            if (info.Cell is { } cell) return (info with { Name = cell.In(LanguageWords.Of(Session?.Language)), ControlType = "cell", Note = null }, null);
+            if (info.Bounds is not null && tables.Covers(info.Id, info.Kind, info.Name)) return (info with { Name = null }, tables);
+        }
+        if (_naming.ControlOf(program, info.Name, info.Id) is not { } own) return (info, null);
+        // The last part of a way through menus is the control itself.
+        string? path = info is { Path: { } way, Name: { } old } && way.EndsWith(" › " + old, StringComparison.Ordinal) ? way[..^old.Length] + own : info.Path;
+        return (info with { Name = own, Path = path, Note = info.IsPassword ? info.Note : null }, null);
+    }
+
+    /// <summary>
     /// A click on something with no accessible name (remote desktops, terminal screens, drawn interfaces): read the
     /// words under the pointer from the saved screenshot on this computer and use them, marked as read from the screen.
+    /// In a table whose cells are named by their place, the place is found instead, and what stands in the cell is not kept.
     /// </summary>
-    private async Task NameFromScreenAsync(RecordedStep step)
+    private async Task NameFromScreenAsync(RecordedStep step, TableNaming? table)
     {
         if (step.TargetName is not null || step.Action is not (ActionKind.LeftClick or ActionKind.RightClick or ActionKind.DoubleClick or ActionKind.MiddleClick)) return;
+        if (table is { Measured: true } && step is { Pointer: { } at, TargetBounds: { } around })
+        {
+            Place(TableReader.CellAt(around, at, table, Array.Empty<Privacy.OcrLine>()), null);
+            return;
+        }
         if (_ocr is not { IsAvailable: true } || (_settings.Current.Recording?.ReadNamesFromScreen) == false) return;
         if (!step.HasScreenshot || _store.ResolveScreenshot(Session?.Id ?? Guid.Empty, step.ScreenshotFile) is not { } path) return;
         if (step.Pointer is not { } p || step.ScreenshotBounds is not { Width: > 0 } b) return;
@@ -809,6 +1080,14 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
             var size = ImageSize(path);
             double sx = size is { } z ? z.Width / (double)b.Width : 1, sy = size is { } y ? y.Height / (double)b.Height : 1;
             var click = new PixelPoint((int)((p.X - b.X) * sx), (int)((p.Y - b.Y) * sy));
+            if (table is not null)
+            {
+                if (step.TargetBounds is not { } t) return;
+                var whole = new PixelRect((int)((t.X - b.X) * sx), (int)((t.Y - b.Y) * sy), (int)(t.Width * sx), (int)(t.Height * sy)).Intersect(new PixelRect(0, 0, (int)(b.Width * sx), (int)(b.Height * sy)));
+                var read = await _ocr.RecognizeAsync(path, TableReader.AreaFor(whole, click), cts.Token).ConfigureAwait(false);
+                Place(TableReader.CellAt(whole, click, table, read, sx), "row and column read from the screen");
+                return;
+            }
             // Only a strip around the pointer is read, wide enough for a whole label: the rest of the screen is not
             // needed, and reading all of it for every click was slow.
             var near = new PixelRect(click.X - NameStripWidth / 2, click.Y - NameStripHeight / 2, NameStripWidth, NameStripHeight);
@@ -822,6 +1101,14 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                                        or System.Runtime.InteropServices.COMException or ArgumentException)
         {
             // Reading the screen is a bonus; the step is recorded without a name.
+        }
+
+        void Place(TableCell? cell, string? how)
+        {
+            if (cell is null) how = "the table's rows and columns could not be found";
+            else (step.TargetName, step.TargetControlType) = (cell.In(LanguageWords.Of(step.Language)), "cell");
+            if (how is not null) step.InspectionNote = (step.InspectionNote is null ? "" : step.InspectionNote + "; ") + how;
+            if (!step.DescriptionEdited) step.Description = StepText.Describe(step);
         }
     }
 
@@ -896,10 +1183,16 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         public string? CaptureFailure;
         public bool CaptureDisabled;
         public bool CaptureDropped;
-        /// <summary>Windows of masked programs blacked out in the screenshot.</summary>
+        /// <summary>Windows and fields blacked out in the screenshot.</summary>
         public int Masked;
+        public ScreenNotes? Notes;
         public Task<UiElementInfo>? Inspection;
         public Task<UiElementInfo>? DropInspection;
+        /// <summary>What a terminal or code editor shows; null when that is not kept.</summary>
+        public Task<ShownScreen?>? Shown;
+        public KeptTextKind ShownKind;
+        /// <summary>When the program does not tell its text, the words on the picture are read.</summary>
+        public bool ReadsPicture;
         public bool Excluded => Target?.IsRecorderOwned == true;
 
         public void Dispose()
@@ -909,7 +1202,8 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
         }
     }
 
-    private sealed record StepDraft(ActionKind Kind, long Timestamp, GroupedAction? Action, ActionContext? Context, CommentInput? Comment) : IDisposable
+    /// <param name="Typed">What came of typing, for a step of that kind.</param>
+    private sealed record StepDraft(ActionKind Kind, long Timestamp, GroupedAction? Action, ActionContext? Context, CommentInput? Comment, Task<TypedField?>? Typed = null) : IDisposable
     {
         public void Dispose() => Context?.Dispose();
     }

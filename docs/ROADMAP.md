@@ -26,8 +26,8 @@ Step names come from the richest source each application offers, falling back au
 | Web apps in any modern browser | UI Automation of the browser's accessibility tree (links, buttons, fields) + page title; page URL per step (opt-in) | ✅ |
 | Modern desktop apps (native, managed and cross-platform frameworks, office suites) | UI Automation | ✅ |
 | Older native desktop apps (classic Windows API frameworks, 4GL tools) | UI Automation → the older accessibility interface → window class + control text | ✅ (#102) |
-| Java desktop apps (many ERP clients) | The Java accessibility bridge | ⬜ (#103) |
-| ERP desktop clients | UI Automation / the client's own accessibility interface | ⬜ (#104) |
+| Java desktop apps (many ERP clients) | The Java accessibility bridge | ✅ (#103) |
+| ERP desktop clients | The client's own interface for scripts (opt-in) | 🟡 (#104) |
 | Remote and virtual desktop sessions, mainframe terminal emulators, games — no accessibility at all | Offline OCR of the text under the pointer (the OCR built into Windows), labelled "read from screen" | ✅ (#105) |
 
 Status: ✅ done · 🔨 in progress · 🟡 partly done · ⬜ planned. Features are built in tested batches; each batch ends
@@ -66,7 +66,7 @@ R5. ✅ Recording rebuilt from the step journal when its summary file is damaged
 R6. ✅ Error throttling and storm protection; unobserved task exceptions; emergency snapshot on fatal errors; rotating log
 R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; ReadyToRun publish
 
-## Batch 2 — Review editing 🔨
+## Batch 2 — Review editing ✅
 
 7. ✅ Edit a step's description (Edit... form; edited text also becomes the export heading)
 8. ✅ Add / edit / delete a step's note (comment)
@@ -84,7 +84,7 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 20. ✅ Keyboard shortcuts in the review (Ctrl+Z, Ctrl+Y, Ctrl+F, Ctrl+S, Esc clears search)
 21. ✅ Step thumbnails sidebar for fast navigation
 
-## Batch 3 — Export & sharing (all free) 🔨
+## Batch 3 — Export & sharing (all free) ✅
 
 22. ✅ Single-file HTML (images embedded, works offline in any browser)
 23. ✅ PDF
@@ -92,7 +92,8 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 25. ✅ Copy the whole guide to the clipboard as rich text with images (paste into e-mail, chat, issue trackers and wikis)
 26. ✅ Copy one step (image + text)
 27. ✅ Title page: title, author, date, logo, summary
-28. ⬜ Export templates / brand colours
+28. ✅ Export templates / brand colours: work instruction, handout, checklist and report, with your colours, a cover, a list
+    of steps and lines at the top and bottom of each page, for DOCX, PDF and web pages; your own as a file to share
 29. ✅ Markdown presets for popular code-hosting sites, wikis and static documentation-site generators (front-matter, admonitions)
 30. ✅ Plain text / HTML for knowledge bases
 31. ✅ Open the result or its folder after saving
@@ -100,18 +101,24 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 33. ✅ Save / open a project file (`.ctrail`) to keep editing later
 34. ✅ Import recordings made with the old step recorder that came with Windows (`.mht`/`.zip`)
 35. ✅ Choose which steps to export (selection)
-36. ✅ Smaller screenshots in exports (maximum width) — JPEG / WebP ⬜
+36. ✅ Smaller screenshots in exports: a maximum width, saved as JPEG with a quality, or as WebP, which keeps every
+    pixel and takes well under half the room of PNG. The system cannot write WebP, so ClickTrail has a writer of its
+    own for the lossless form (web pages, web archives, Markdown and wiki pages; DOCX and PDF cannot hold it)
 
-## Batch 4 — Recording power
+## Batch 4 — Recording power ✅
 
-37. ✅ Global hotkeys (start/resume, pause, stop, comment, capture now) that work when the recorder is not focused — custom keys ⬜
+37. ✅ Global hotkeys (start/resume, pause, stop, comment, capture now) that work when the recorder is not focused,
+    with keys you choose in Settings
 38. ✅ System-tray icon with menu and recording indicator
 39. ✅ Start countdown (3-2-1)
 40. ✅ Record one program only (screenshots cropped to its window)
 41. ✅ Record a screen region only
 42. ✅ Record a chosen monitor only
-43. ✅ Auto-pause when the screen locks — elevation prompts ⬜
-44. ⬜ Optional typed-text steps ("Type 'Contoso' in Name"), never for password fields — off by default
+43. ✅ Auto-pause when the screen locks, and while a permission prompt or another protected screen is shown: recording
+    then goes on by itself, with a step that says a prompt was answered
+44. ✅ Optional typed-text steps ("Type 'Contoso' in Name"), off by default: read from the field when it is left,
+    never from the keys and never from password fields; shown in the review and read by the privacy check before a
+    guide is shared
 45. ✅ Manual "capture now" step (hotkey, tray, pill)
 46. ✅ Step and time limits with auto-stop
 47. ✅ Minimise to a small floating recording pill
@@ -120,85 +127,127 @@ R7. ✅ Bounded image cache for long reviews; GC tuned to conserve memory; Ready
 50. ✅ Richer step text from UI Automation: menu paths, the list or tab an item is in, checkbox state
 51. ✅ Remember toolbar position and last save folder and type
 
-## Batch 5 — Privacy & automatic redaction (offline)
+## Batch 5 — Privacy & automatic redaction (offline) ✅
 
 52. ✅ On-device OCR of screenshots (the OCR built into Windows)
 53. ✅ Detect and suggest redactions: e-mail, phone, IP, GUID, IBAN/card numbers
 54. ✅ Detect secrets: API keys (`sk-`, `ghp_`, AKIA…), JWTs, connection strings, SAS tokens
 55. ✅ Custom words / regex to always redact (names, customer IDs)
-56. ✅ Auto-box password fields — chosen UI elements by name ⬜
+56. ✅ Auto-box password fields and chosen fields by name: every password field that can be seen, and the fields of a
+    list, in screenshots; blacked-out programs are black in the screen video too
 57. ✅ Review panel: accept / reject each suggestion before export
 58. ✅ "Safe to share" check before saving (unreviewed suggestions warning)
 59. ✅ Strip metadata (computer name, user name, paths) from step text on request
 60. ✅ Redaction audit list in the export (what was hidden, not the content)
 
-## Batch 6 — Video & coding tutorials
+## Batch 6 — Video & coding tutorials 🟡
 
-61. ✅ Screen video recording alongside the steps (hardware H.264 encode, pointer drawn in, up to 4K live) — capture of one window's content only ⬜
+61. ✅ Screen video recording alongside the steps (hardware H.264 encode, pointer drawn in, up to 4K live), of the
+    screen, an area, or one program's windows alone, also when others lie over them; a moved window is followed, one
+    with a new size is fitted in, a closed one keeps its last picture; older systems record its place on the screen
+    and say so
 62. ✅ Output resolution presets: VGA 640×480, XGA 1024×768, SXGA 1280×1024, WXGA 1280×800,
        Full HD 1920×1080, QHD 2560×1440, 4K UHD 3840×2160, 8K UHD 7680×4320 — plus Native and Custom;
        aspect-ratio mismatches are letterboxed, never stretched
-63. ✅ Frame rate 15 / 24 / 30 / 60 fps (bitrate chosen for sharp text) — quality presets ⬜
-64. ✅ Export MP4 and animated GIF (with GIF size optimisation) — WebM ⬜
-65. ✅ Steps become video chapters (WebVTT, video-site chapter timestamps) — chapter markers inside the MP4 ⬜
+63. ✅ Frame rate 15 / 24 / 30 / 60 fps (bitrate chosen for sharp text), and a quality for the screen video and videos
+    made from steps: small file, balanced, or sharp text; the settings tell about what a minute takes, from measured
+    videos
+64. 🟡 Export MP4 and animated GIF (with GIF size optimisation) — WebM is not there: the system has no writer for
+    such files and no encoder for the sound they need, and only some computers have a picture encoder for them, from
+    their graphics driver (looked up on a current system)
+65. ✅ Steps become video chapters (WebVTT, video-site chapter timestamps), also inside the MP4
 66. ✅ One recording → video + matching Markdown guide (chapters at each step)
-67. 🟡 Auto-zoom to the clicked element's bounds (UI Automation), smooth pan — step-made videos zoom in on the click
-     point, easing in and out; the element's bounds are recorded but not yet used
+67. ✅ Auto-zoom to the clicked element's bounds (UI Automation), smooth pan — in recorded screens the zooms are made
+    from the presses, the bounds of what was pressed and long typing, with room round them, none for what is large
+    already, near presses share one, and they are plain zooms the author can change; videos made from screenshots
+    zoom in on the click point, easing in and out
 68. ✅ Keystroke / shortcut overlay (from the existing chord detection), rendered at export so it can be turned off
-69. 🟡 Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`) — the keys overlay
-     shows a command's name when the author writes it (624); a built-in list of names is not yet
-70. ✅ Click ripples rendered into the video (optional) — cursor highlight ⬜
-71. 🟡 Cursor smoothing — the pointer drawn in composed and step-made videos moves on smooth, human curves (123); the
-     screen video keeps the real pointer as it moved
-72. 🟡 Microphone narration — your own narration files can be used for a scene or a sentence (181); recording from the
-     microphone in the app is not yet
-73. ⬜ System audio
-74. ⬜ Webcam bubble (position, size, shape)
-75. ✅ Captions (SRT/VTT) from step text — speech-to-text of narration ⬜
-76. ⬜ Trim start/end and cut sections
-77. ⬜ Speed up long typing / idle stretches automatically
-78. 🟡 Re-take one step and splice it into the video and guide — a step's screenshot can be retaken (18), and the guide
-     and step-made videos use the new one; re-recording the action into the screen video is not yet
+69. ✅ Shortcut command names for popular code editors and IDEs (`Ctrl+K Ctrl+C → Comment selection`): steps and the
+    keys overlay say what well-known shortcuts do, by the kind of program; own names with item 107
+70. ✅ Click ripples rendered into the video (optional), and a highlight behind the pointer in recorded screens; there
+    the rings tell left, right, double and held presses apart
+71. ✅ Cursor smoothing — the pointer drawn in composed and step-made videos moves on smooth, human curves (123); a
+    recorded pointer that was kept apart is smoothed too: small tremble is taken out, it never comes late, and at
+    each press it is exactly where it was
+72. ✅ Microphone narration: record a scene's words in the video editor, take by take, or use your own files for a
+    scene or a sentence (181)
+73. ✅ Sound while recording, each source in a file of its own that is in step with the video over hours: a
+    microphone, and everything the computer plays; a level for each, and a word when nothing is heard; off by
+    default, and an organisation can forbid it
+74. 🟡 Webcam bubble (position, size, shape) — the camera is recorded in a file of its own beside the screen (device
+    and size to choose) and shown as a bubble or a card in a corner, beside the screen, over the whole frame or off,
+    changing smoothly between and within scenes, and out of the way of the pointer; it was tried with made-up devices
+    and made pictures only, not yet with a real camera
+75. ✅ Captions (SRT/VTT) from step text — speech-to-text of narration 🟡: what is said in a recorded screen, in your
+    own takes, in a video you have or in a sound file becomes text and captions, each word at its time, on this
+    computer, after a model was downloaded once on request (25 languages of Europe); it was tried with a small
+    made-up model and made voices only, not yet with the real one
+76. ✅ Trim start/end and cut sections — in the video editor and as plain settings ("from", "to", "cuts"); waiting at
+    the start and at the end is found and left out by itself
+77. ✅ Speed up long typing / idle stretches automatically — found from the pointer, the keys, the steps and the
+    picture itself; typing plays faster with a badge, waiting is cut or plays faster, never while the recorded voice
+    speaks
+78. ✅ Re-take one step and splice it into the video and guide — a step's screenshot can be retaken (18), and a new
+    recording or video takes the place of one scene of a video, with its own pointer, sounds, zooms and covers; the
+    command puts its steps into the guide too
 79. ✅ Pause/resume without gaps in the final video
-80. ⬜ Redaction applied to video frames too (same OCR/secret rules)
-81. ⬜ Opt-in terminal/editor code capture into fenced code blocks (UIA TextPattern), clearly flagged
+80. ✅ Redaction applied to video frames too (same OCR/secret rules) — the text is read each time the picture changes,
+    followed while it scrolls, and covered from a little before to a little after; what could not be read or was not
+    looked through is said; it can miss something, so a video must be looked through before it is published
+81. ✅ Code and terminal text kept in the steps (off by default): lines and columns as on the screen, a code block in
+    every saved format, "text is kept" shown while recording
 
-## Batch 7 — Professional distribution & automation
+## Batch 7 — Professional distribution & automation ✅
 
 82. ✅ Command line compatible with the old Windows step recorder's options (`/start /stop /output /sc /maxsc /gui 0`)
 83. ✅ Headless export: `ClickTrail export <project> --format pdf|md|docx|html|txt|json|mp4|gif`
-84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall), and the same program as an MSI package (repair, upgrade in place, open after install) — portable ZIP and package-manager manifest ⬜
+84. ✅ Per-user setup with uninstaller (no admin, silent mode, upgrade in place, manifest-based safe uninstall), the
+    same program as an MSI package (repair, upgrade in place, open after install) and as a portable ZIP that keeps
+    its data beside itself, and a package-manager manifest made with each build
 85. ✅ Single-instance app with file associations (`.ctrail`)
-86. ✅ Enterprise policy (registry): forced privacy rules, words to find, allowed export formats, AI features — ADMX template and storage path ⬜
+86. ✅ Enterprise policy (registry): forced privacy rules, words to find, allowed export formats, AI features, the
+    folders ClickTrail uses — and the same rules as an ADMX template with an explanation for each
 87. ✅ Bug-report mode: OS build, app version and file version of the clicked process (opt-in)
 88. ✅ Crash recovery for edited (not only recorded) sessions
-89. 🔨 Accessible: high contrast follows the system, keyboard access (Ctrl+K, access keys), screen-reader names on controls — full audit ⬜
-90. ⬜ Localisation-ready strings (English first)
+89. ✅ Accessible: contrast themes and the text size of the system are followed while it runs, everything but drawing freehand
+    can be done with the keyboard, names and messages for screen readers, and a check of every window in every look
+    ([docs/ACCESSIBILITY.md](ACCESSIBILITY.md))
+90. ✅ Localisation: every text of the windows in one list that is made from the program, a translation file for each
+    language, and tests that find a missing text, a lost number, two equal Alt letters or words that are cut off
 91. ✅ In-app "What's new" and help pages
 92. ✅ Diagnostics export (logs without content) for support
 
-## Batch 8 — Integrations & optional local AI
+## Batch 8 — Integrations & optional local AI ✅
 
-93. ⬜ Optional AI: rewrite step text and write a summary — on-device models or your own key; off by default; redaction runs first
-94. ⬜ Translate a guide (local model or own key)
-95. ✅ Export ready for wikis and documentation sites (front matter, call-outs) — wiki markup ⬜
+93. ✅ Optional AI: rewrite step text and write a title and an introduction, in the review and on the command line. A
+    model on this computer or your own key; off by default; private details are taken out first, and you see each
+    text before it is used
+94. ✅ Translate a guide: its words in one file to put into another language, by hand or with the text helper (`guide
+    words`, `guide translate`), as a guide of its own
+95. ✅ Export ready for wikis and documentation sites (front matter, call-outs), and as wiki text in two kinds of markup with
+    its pictures
 96. ✅ "Send to" e-mail with the ZIP attached (opens the mail client; nothing is uploaded by the app)
 97. ✅ Copy-to-folder and scripting hooks after save
-98. ⬜ Step library: reuse common steps across guides
+98. ✅ Step library: reuse common steps across guides — steps kept under a name with their screenshots, put into any
+    guide where they are needed; a shared folder for a team; also from the command line
 99. ✅ Compare two recordings (what changed in a process)
 100. ✅ Guide statistics: duration, steps per app, time per step
 
-## Batch 9 — Any application: web, desktop, legacy
+## Batch 9 — Any application: web, desktop, legacy 🟡
 
 101. ✅ Web: page URL and title on each step (opt-in; query strings stripped by default)
 102. ✅ Older native apps: the older accessibility interface and window-class / control-text fallback when UI Automation has no name
-103. ⬜ Java desktop apps via the Java accessibility bridge
-104. ⬜ ERP desktop clients: element names and transaction codes
+103. ✅ Java desktop apps via the Java accessibility bridge: buttons, menus, lists, trees, tabs and table cells by
+     name, a field by its label. The bridge comes with Java and must be turned on; a step says when it is off
+104. 🟡 ERP desktop clients that answer scripts: names of buttons, fields, tabs and table cells, and the transaction with
+     its program and screen (opt-in). Tried only with a made-up client in a process of its own: no real one was at hand
 105. ✅ Remote and inaccessible apps (remote desktop sessions, terminal emulators): OCR of the text under the pointer, marked "read from screen"
-106. ⬜ Terminal-screen text capture for 3270/5250 emulators as a fenced block (opt-in)
-107. ⬜ Per-application naming profiles (e.g. treat a VB6 grid's cells as "row N, column X")
+106. ✅ The same for terminal programs of large computers; one that only draws its screen is read from the screenshot
+     into rows and columns (tried with made-up screens only)
+107. ✅ Per-application naming profiles (e.g. treat a VB6 grid's cells as "row N, column X"): own names for shortcuts
+     and controls, cells by row and column, shared as files
 
-## Batch 10 — Built for AI assistants
+## Batch 10 — Built for AI assistants ✅
 
 ClickTrail records *structured* facts — app, window, element name and type, keys, time, screenshot — which is exactly
 what an AI assistant needs to write documentation, test cases or bug reports. Everything stays local unless the user
@@ -211,30 +260,32 @@ connects an AI tool themselves.
 110. ✅ Redaction enforced before anything reaches an AI tool (unreviewed suggestions block MCP access to screenshots)
 111. ✅ "Copy for AI" button: Markdown + JSON in one prompt-ready block, with screenshots optional
 112. ✅ Prompt packs: write an SOP, write test cases, write a bug report, write release notes, translate
-113. 🔨 Export steps as automation drafts (a Copy for AI prompt pack today; a built-in generator ⬜) (browser-automation scripts for web apps, UI Automation scripts for desktop apps) for an AI to refine
+113. ✅ Export steps as automation drafts (browser-automation scripts for web apps, UI Automation scripts for desktop apps) for
+    a person or an AI to refine: a PowerShell script with nothing to install, or a Copy for AI prompt pack
 114. ✅ `llms.txt`-style index for a folder of guides so assistants can find the right one
 
-## Batch 11 — Intuitive and configurable
+## Batch 11 — Intuitive and configurable ✅
 
 115. ✅ Presets / profiles: SOP guide, Bug report, Coding video, Training video, Privacy-first (copy, edit, import/export)
 116. ✅ Tabbed, searchable Settings window with plain-language descriptions
 117. ✅ Ctrl+K command palette listing every command and its shortcut
-118. ✅ Customisable keyboard shortcuts (global ones; in-window keys ⬜)
+118. ✅ Customisable keyboard shortcuts: the global ones, and every key inside the main window and the video editor
 119. ✅ First-run tour and helpful empty states
 120. ✅ Contextual tips (e.g. "Redact suggestions found — review before saving")
 
-## Batch 12 — Screen-video editing (parity with the leading paid video editors)
+## Batch 12 — Screen-video editing (parity with the leading paid video editors) ✅
 
 Gathered from the current feature set of the market-leading commercial screen recorder/editor; everything here runs
 locally and free. Items already listed in Batch 6 are not repeated.
 
-121. 🟡 Cursor recorded as data (position, shape, clicks) and drawn at export, so it can be changed afterwards — each
-     click point and each drag's timed path are kept as data and drawn again in step-made videos; the pointer's whole
-     path and shape are not yet
-122. 🟡 Replace, enlarge or hide the cursor after recording — in compositions the drawn pointer can be an arrow, cross,
-     pen or beam, and shows only where asked; a size, and changes in the recorded screen video, are not yet
+121. ✅ Cursor recorded as data (place about 60 times a second, shape, presses with what was pressed and how long,
+     shortcuts, never typed text) when "Kept apart" is chosen in the settings, while the video is recorded without it
+     — drawn at export, so it can be changed afterwards
+122. ✅ Replace, enlarge or hide the cursor after recording — a pointer kept apart is shown as recorded or as an
+     arrow, hand, cross, beam or pen, in a size and a colour, or hidden always, while it rests or while text is
+     typed; in compositions the drawn pointer can be an arrow, cross, pen or beam, and shows only where asked
 123. ✅ Smooth cursor path between clicks: a person's hand in composed videos (gently curved reaches at a person's pace, a settle and a press, carried on from scene to scene, the screen changing as the click lands) and recorded drag paths drawn again with their rhythm
-124. 🔨 Spotlight on any region (composed videos) — magnifier lens ⬜
+124. ✅ Spotlight on any region (composed videos), and a magnifier over a place, beside it, or following the pointer
 125. ✅ Optional click sound (made in the app, timed to each click ripple)
 126. ✅ **Video made from the recorded steps** — pan and zoom across the screenshots, cursor animated between the clicked
         elements, titles from step text (no live video needed)
@@ -242,33 +293,45 @@ locally and free. Items already listed in Batch 6 are not repeated.
 128. ✅ Arrows, boxes, text, call-outs, highlights, spotlights, blur and key caps on the video, timed to the second
 129. ✅ Freeze or extend a frame while narration explains it (steps last until their narration ends)
 130. ✅ Transitions between steps: fade, cut, slide, zoom and wipe, with a chosen length
-131. ⬜ Edit the video by editing its transcript (delete words to cut)
-132. ⬜ Remove filler words and long pauses
-133. 🟡 Noise removal for narration (on-device) — `voice.gate` turns the background down by 18 dB in the pauses of your
-     own recordings; noise under the speech is not yet removed
+131. ✅ Edit the video by editing its transcript: in the editor's Words page, delete words to cut them from the text,
+     from your recording and from the video
+132. ✅ Remove filler words and long pauses: `video tidy`, and **Find filler words** in the editor, where you untick
+     what stays
+133. ✅ Noise removal for narration (on-device): `voice.denoise` takes a steady noise (a fan, a hum) from under your
+     recorded voice, and `voice.gate` turns the background down by 18 dB in its pauses
 134. ✅ Loudness normalisation, levelling (every narration brought to the same level) and music ducked under the voice
 135. ✅ Narration generated from step text (on-device text-to-speech, choice of voice, shortcut names spoken)
 136. ✅ Animated word-by-word captions: a few words at a time, the word being said lit up, timed to the voice itself (its pauses found in the sound), lines never ending on "the" or "to"; the subtitles file follows the same timing
-137. ⬜ Caption translation (on-device)
-138. ⬜ Separate tracks for screen, camera, microphone and system audio, mixed at export
-139. ⬜ Record the sound of one application only
-140. 🔨 Padded background, gradient, glowing mesh or dotted backdrop, rounded corners and shadow around the screen — camera layouts ⬜
-141. 🔨 Vertical 9:16 videos (Shorts template, custom canvas sizes, screens cut to the upright frame around each click — see 252) — following the pointer as it moves within a scene ⬜
-142. ⬜ Webcam background blur or removal (on-device)
-143. ⬜ Interactive web player export: chapter list, searchable transcript, click to jump
-144. ⬜ Clickable hotspots in the web player
-145. ⬜ Quizzes and a training-package (SCORM) export
+137. ✅ Captions and narration in other languages, translated by hand or with the text helper (`video words --fill`)
+138. ✅ Separate files for the screen, the camera, the microphone, the computer's sound and one program's sound, all
+     with the video's time, mixed at export with a volume for each; the computer's sound is lowered under the voice,
+     and all stay in step after cuts; a part that plays faster has no recorded sound
+139. ✅ Record the sound of one application only: the recorded program's, with what the programs it starts play, also
+     when it is started later or again
+140. ✅ Padded background, gradient, glowing mesh or dotted backdrop, rounded corners and shadow around the screen,
+     and camera layouts: bubble, card, beside the screen, full or off
+141. ✅ Vertical 9:16 videos (Shorts template, custom canvas sizes, screens cut to the upright frame around each click
+     — see 252); in recorded screens the picture follows the pointer as it moves within a scene, with a zone in which
+     it rests and a limited speed
+142. ✅ Webcam background blur or removal (on-device), by comparing with a picture of the empty room or with seconds
+     in which nobody is in it: the camera must stand still and the light must stay the same; tried with made pictures
+     only
+143. ✅ Interactive web player: chapter list, searchable transcript, click to jump (`player`)
+144. ✅ Clickable hotspots in the web player (`hotspots`)
+145. ✅ Quizzes in the web player and a training package (SCORM) export (`scorm`)
 146. ✅ Brand themes as video templates: colours, card layout and animation, captions, transitions, logo, intro, outro and section cards, shareable as a file; users make their own
 147. ✅ Watermark or logo overlay (any corner)
-148. 🔨 Batch rendering of whole playlists — a queue for any exports ⬜
+148. ✅ Batch rendering of whole playlists, and one list for every export: many guides, each in several forms, made in
+     the background while the person works on; also `ClickTrail export <folder> --format docx,pdf`
 149. ✅ Audio-only export (the narration and click sound track as WAV)
-150. 🟡 Replace one step's image while keeping its edits; open a screenshot in another image editor — a screenshot can
-     be replaced from a file or the clipboard, or retaken, but its edits are not kept; opening it in another image
-     editor is not yet
-151. ⬜ Import existing videos to add captions, chapters and effects
-152. ✅ PDF with embedded fonts for all scripts (subset, searchable) — shaping for Arabic, Hebrew and Indic scripts ⬜
+150. ✅ Replace one step's image while keeping its edits; open a screenshot in another image editor — marks, hidden
+     areas, crop and click go onto a picture of the same shape; what the other program saves comes back by itself
+151. ✅ Import existing videos to add captions, chapters and effects — parted where the picture changes or the voice
+     pauses, with its own sound, and captions put to time from a text or taken from a captions file
+152. ✅ PDF with embedded fonts for all scripts (subset, searchable), also those whose letters join or change (Arabic,
+     Hebrew, the scripts of India, Thai, Khmer and more); pages of guides that run from right to left are mirrored
 
-## Batch 12 — Professional videos written by AI
+## Batch 12 — Professional videos written by AI ✅
 
 ClickTrail renders; any AI assistant (or a person) writes. Everything is plain JSON with published schemas.
 
@@ -291,15 +354,17 @@ ClickTrail renders; any AI assistant (or a person) writes. Everything is plain J
 165d. ✅ Your own narration (recorded per scene), voice matching, spoken forms of words, cumulative pauses, even loudness
 165e. ✅ Drawing in videos: a "draw" overlay moves the hand along a path with the button held while the drawing appears under the pen (brush strokes, shapes dragged out, or a teacher's ink); the AI draws on the real screen point by point (ui_drag) and moves the pointer without clicking (ui_move)
 165f. ✅ A modern look ("modern" template): titles that arrive a word at a time, glowing backdrop, word-by-word captions, an end-screen card with room for end-screen links, quiet whooshes and pops, motion blur on the moving pointer
-166. ⬜ Timeline editor in the app for compositions (drag scenes, trim, preview)
-167. ⬜ Microphone and webcam layers; recorded cursor data
+166. ✅ A timeline editor in the app for compositions: drag scenes, words, steps, elements, overlays, sounds and
+     markers; trim; preview
+167. ✅ Microphone and webcam layers; recorded cursor data — each is a file of the recording, drawn or mixed in when
+     the video is made
 
-## Batch 13 — What professional video editors use 🔨
+## Batch 13 — What professional video editors use 🟡
 
 Gathered from the tools and habits of professional editors of tutorial videos for video sites. Items already listed
-above are not repeated. They land in tested batches, each checked frame by frame (sound: measured sample by sample).
-Built so far: cutting and pacing (168–180, and most of 181), captions and languages (219–227), the sound group (228–240), the colour and finish group (242–249),
-formats and delivery (250–261), most of speed and reliability (262, 263, 265, 266) and teaching code (268–274). Every voice step, look and fix in them is off unless the composition asks for it.
+above are not repeated. They landed in tested batches, each checked frame by frame (sound: measured sample by sample).
+All are built but two, whose parts that are missing and the reasons stand with them (254, 264). Every voice step, look and
+fix in them is off unless the composition asks for it.
 
 ### Cutting and pacing
 
@@ -316,58 +381,62 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 178. ✅ Rough cut from a written script: one placeholder scene per paragraph, timed by reading speed (the rough_cut tool; headings become chapter cards)
 179. ✅ Reading time of each scene and a words-per-minute target for the narration ("voice.wordsPerMinute"; check_video names scenes far from it and the pace that would fix them)
 180. ✅ Plain-language check of the narration: long sentences, rare words, idioms (sentences over 22 words, a list of words with a plainer form, and common idioms; a word list, not a full grammar check)
-181. 🟡 Retakes by sentence: record your narration a sentence at a time and keep the best take (sentence files and numbered takes in the recordings folder; the clearest is kept, or the one marked -best, and they are joined with a natural gap; the recording script lists the sentence files. Not built: recording the takes inside ClickTrail, which needs the timeline editor)
+181. ✅ Retakes by sentence: record your narration a scene or a sentence at a time in the video editor, or as files,
+     and keep the best take (the clearest is kept, or the one you choose, and they are joined with a natural gap; the
+     recording script lists the sentence files)
 
 ### Timeline and editing tools
 
-182. ⬜ Ripple delete, roll, slip and slide trims in the timeline editor
-183. ⬜ Markers and notes on the timeline, kept in the composition
-184. ⬜ Play backwards and forwards with keys, in and out marks, and frame stepping in the preview
-185. ⬜ Proxy previews: quick low-resolution renders while editing
-186. ⬜ Keyframes for any overlay property (position, size, opacity, rotation) with easing curves
-187. ⬜ Curved motion paths for overlays
-188. ⬜ Adjustment layers: a look, blur or zoom applied to everything beneath for a stretch of time
-189. 🟡 Nested scenes: a group of scenes reused in several videos as one block — `video compile` joins chapters or runs
-     of scenes from other compositions into one video; a block among a composition's own scenes is not yet
-190. ⬜ Shape masks with soft edges, and mattes
-191. ⬜ Overlay blend modes (screen, multiply, overlay) and opacity
-192. ⬜ Version history of a composition, with a side-by-side compare
-193. ⬜ Collect project: copy every picture, sound and recording a video uses into one folder
-194. ⬜ Find missing media and relink it
+182. ✅ Ripple delete, roll, slip and slide trims in the timeline editor
+183. ✅ Markers and notes on the timeline, kept in the composition
+184. ✅ Play backwards and forwards with keys, in and out marks, and frame stepping in the preview
+185. ✅ Proxy previews: quick low-resolution renders while editing
+186. ✅ Keyframes for any overlay or element property (position, size, opacity, rotation, scale, blur, value, colour)
+     with easing curves
+187. ✅ Curved motion paths for overlays
+188. ✅ Adjustment layers: a look, blur, zoom or any of 30 effects applied to everything beneath for a stretch of time
+189. ✅ Nested scenes: a group of scenes reused in several videos as one block — a scene with `"use"` takes scenes, or
+     a named chapter, from another composition; `video compile` joins chapters or runs of scenes into one video
+190. ✅ Shape masks with soft edges, and mattes
+191. ✅ Overlay blend modes (screen, multiply, overlay, add, darken, lighten, difference, soft light) and opacity
+192. ✅ Version history of a composition, with a compare scene by scene — `video versions`, `video compare` and `video
+     restore`
+193. ✅ Collect project: copy every picture, sound and recording a video uses into one folder — `video collect`
+194. ✅ Find missing media and relink it — `video relink`
 
 ### Layouts and scenes
 
-195. ⬜ Picture-in-picture: a second screen or clip in a corner window
-196. ⬜ Split screen: two screens side by side, such as before and after
-197. ⬜ Before-and-after slider wiping across one picture
-198. ⬜ Cut-away track: pictures or clips shown over the narration
-199. ⬜ Device frames around a screen: laptop, monitor, phone, browser window
-200. ⬜ 3D tilt of the screen (the floating-screen look) with a depth shadow
-201. ⬜ Depth on cards: layers that move at different speeds
-202. ⬜ Frosted-glass panels behind text
+195. ✅ Picture-in-picture: a second screen or clip in a corner window
+196. ✅ Split screen: two screens side by side, such as before and after
+197. ✅ Before-and-after slider wiping across one picture
+198. ✅ Cut-away track: pictures or clips shown over the narration
+199. ✅ Device frames around a screen: laptop, monitor, phone, browser window
+200. ✅ 3D tilt of the screen (the floating-screen look) with a depth shadow
+201. ✅ Depth on cards: layers that move at different speeds
+202. ✅ Frosted-glass panels behind text
 203. ✅ Code change scenes: added and removed lines animate in green and red between two versions — built as 273, with
      orange and blue instead of red and green
 204. ✅ Terminal scenes: commands typed, output appearing line by line — built as 269
 205. ✅ Animated charts built from data: bars grow, lines draw — built as the chart scenes (405, 591–597)
-206. ⬜ Counters that count up to a number
-207. ⬜ Animated step badges (1, 2, 3) placed on the screen
-208. ⬜ Motion tracking: a label or blur follows a moving element on the screen
+206. ✅ Counters that count up to a number
+207. ✅ Animated step badges (1, 2, 3) placed on the screen
+208. ✅ Motion tracking: a label or blur follows a moving element on the screen
 
 ### Text and titles
 
-209. 🟡 Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal — card titles rise, zoom,
-     wipe, type letter by letter or come in word by word; blur in, bounce and presets for other text are not yet
-210. 🟡 Arrows and underlines that draw themselves — arrow overlays grow from tail to tip; underlines that draw
-     themselves are not yet
-211. ⬜ Your own font files in a template
-212. 🟡 Keyword emphasis: words marked in a title are drawn as the accent or highlighted (275); marks in the
-     spoken script are not yet shown on screen
-213. 🟡 Countdown and timer overlays — countdowns are built (268); a timer that counts up is not yet
-214. ⬜ Animated logo reveal for intros
-215. ⬜ Progress bar in segments, one per chapter
-216. ⬜ A small animated like-and-subscribe reminder, timed, off by default
-217. ⬜ Emoji and sticker overlays from a local library
-218. ⬜ Lower-third styles (name, role, link) with entrance and exit animations
+209. ✅ Text animation presets: letter by letter, blur in, bounce, slide, scale, mask reveal — 17 ways to come in,
+     whole or by line, word or letter
+210. ✅ Arrows and underlines that draw themselves — arrow overlays grow from tail to tip, an underline is drawn as by
+     hand (a `shape`), and the line under a phrase grows while it is said (`phrases`)
+211. ✅ Your own font files in a template
+212. ✅ Keyword emphasis: words marked in a title are drawn as the accent or highlighted (275); a text element's
+     phrases are lit, underlined, boxed or lifted as they are said
+213. ✅ Countdown and timer overlays — countdowns (268) and a clock that counts down or up
+214. ✅ Animated logo reveal for intros
+215. ✅ Progress bar in segments, one per chapter
+216. ✅ A small animated like-and-subscribe reminder, timed, off by default
+217. ✅ Emoji and sticker overlays from a local library
+218. ✅ Lower-third styles (name, role, link) with entrance and exit animations
 
 ### Captions and languages
 
@@ -396,8 +465,7 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 238. ✅ Effects panned left and right with the pointer's position ("voice.panEffects"; the sound track becomes stereo)
 239. ✅ Loudness meter (loudness and true peak) for each section (name.loudness.txt beside every video, per chapter)
 240. ✅ Separate sound files: voice, music and effects each as its own WAV ("voice.stems")
-241. 🟡 Voice marks in the script: stress a word, slower, softer, pause lengths — `[pause]` marks, several adding up to
-     a longer pause; stress, slower and softer are not yet
+241. ✅ Voice marks in the script: stress a word, slower, faster, softer, pause lengths
 
 ### Colour and finish
 
@@ -420,11 +488,14 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 252. ✅ Layout changes per shape: larger text and captions on square, portrait and vertical; on vertical, titles,
      captions, the watermark and the presenter kept clear of the bands and buttons video sites draw over it; screens
      cut to the frame's shape around the click, a zoom or what is pointed at (`canvas.reframe`)
-253. ✅ Export presets per destination: long video, vertical short, square post, portrait post, 4K master
-254. 🔨 HEVC export (a smaller file for the same picture; H.264 with a note on a computer without an HEVC encoder).
+253. ✅ Export presets per destination: long video, vertical short, square post, portrait post, 4K master, and one small
+     enough for an e-mail
+254. 🟡 HEVC export (a smaller file for the same picture; H.264 with a note on a computer without an HEVC encoder).
      AV1 and 10-bit colour are not offered: the system encoders on the computer it was built and tested on cannot write them
-255. 🔨 A quality target (1 to 100) instead of a set bit rate, so calm scenes take little room. True two-pass coding
-     is not offered: the system encoder ignores the two-pass setting and gives the same file
+255. ✅ A quality target (1 to 100) instead of a set bit rate, so calm scenes take little room, or the most the file may
+     take (`encoding.megabytes`, *Largest file* in Settings): the video is made once to see what it takes, some of it is
+     tried at lower qualities, and every part is coded once more with the quality that fits. The system encoder's own
+     two-pass setting is not used: it does nothing here and gives the same file
 256. ✅ Details written into the MP4: title, description, key words, chapters and the cover picture, read back by the
      system's own file properties; large files are changed in place without copying the picture
 257. ✅ Thumbnail maker: big words with an outline and shadow, the scene's screen cropped round its click (or a
@@ -440,7 +511,7 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 
 ### Speed and reliability for long projects
 
-262. ✅ Only changed scenes drawn again: the video is made in pieces of about 6 seconds, each known by exactly what its
+262. ✅ Only changed scenes drawn again: the video is made in pieces of up to 12 seconds, each known by exactly what its
      frames show (the drawing, every picture by its pixels, the look). A piece made before is used again without being
      drawn or coded, so a small change draws only its own pieces (and the next one, when that opens with a transition
      from it). Kept pieces are tidied after 30 days or past 8 GB
@@ -456,8 +527,8 @@ formats and delivery (250–261), most of speed and reliability (262, 263, 265, 
 266. ✅ A sound-and-picture sync check after every render: the finished file is read back before it is saved: the frame
      count, the picture's length (within half a frame), a whole picture first, the sound's length and where it starts.
      A file that fails is not saved, and the error says what is wrong
-267. ⬜ Autosave and crash recovery for compositions in the editor — waits for the timeline editor (166): the app has no
-     editor for compositions yet. Renders themselves already recover (263)
+267. ✅ Autosave and crash recovery for compositions in the editor: what is typed is kept every few seconds, apart
+     from the file, and offered again on the start page
 
 ### Teaching code
 
@@ -516,20 +587,22 @@ Found in a trial lesson and fixed:
 277. ✅ A focus pull between scenes (`"transition": "focus"`): the old scene goes soft, the new one takes over at the
      softest moment and comes into focus. The blur is two box blurs each way, which look like a smooth blur; its time
      does not grow with its size
-278. ⬜ Named easings for every movement: snap, out, in, line and back (a small overshoot)
-279. ⬜ Chips that pop in one by one with a small overshoot, timed to the words that name them
-280. ⬜ Hit-stops: a short hold on a strong moment, at most a few in a video and far apart
-281. ⬜ Number tiles and corner badges for steps and counts
+278. ✅ Named easings for every movement: snap, out, in, line and back (a small overshoot)
+279. ✅ Chips that pop in one by one with a small overshoot, timed to the words that name them
+280. ✅ Hit-stops: a short hold on a strong moment, at most a few in a video and far apart
+281. ✅ Number tiles and corner badges for steps and counts
 282. ✅ Dots that flow along a diagram's arrows while it is explained — built as 397: a dot for each message, in order or
      when its words are said
-283. ⬜ A soft glow around highlighted lines of code
-284. ⬜ Cutting on the beat, made exact: the beat found from the low drum alone, a grid fitted to it, the fit checked
+283. ✅ A soft light around highlighted lines of code — for one scene, the whole video, or with the lively style; off
+     unless asked
+284. ✅ Cutting on the beat, made exact: the beat found from the low drum alone, a grid fitted to it, the fit checked
      against numbers before it is used, and the finished sound checked again after the render
-285. ⬜ Named motion templates: a shot made from a name (a title reveal, a feature list, a before and after), each
+285. ✅ Named motion templates: a shot made from a name (a title reveal, a feature list, a before and after), each
      timed to the narration
-286. ⬜ A contact sheet: one picture with a frame from every scene, to check the look of a whole video at a glance
+286. ✅ A contact sheet: one picture with a frame from every scene, to check the look of a whole video at a glance —
+     `video contact`
 
-## Batch 14 — Teaching that looks made by a studio 🔨
+## Batch 14 — Teaching that looks made by a studio ✅
 
 One hundred more, chosen for programming lessons on video sites: what a viewer needs to follow the code, what makes
 a video look finished, and what saves the author time. Items already listed above are not repeated. Each lands in a
@@ -537,17 +610,20 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 
 ### Code and data on the screen
 
-287. ⬜ A debugger look for code scenes: a breakpoint dot in the margin and an arrow that steps line by line with the
-     narration
-288. ⬜ Inline values: when a line has run, its value shows faintly at the end of the line, as a debugger shows it
-289. ⬜ A watch panel beside the code: the variables and their values at each step, what changed flashing
-290. ⬜ Long files scroll smoothly to the line in focus, with a small map of where the window is in the file
-291. ⬜ Folding: parts of a file not being taught fold to one "…" line, and open when the lesson reaches them
-292. ⬜ Errors in code: a red wavy line under a word and the message in a small tip beside it; the fix types over it
-293. ⬜ Suggestions while typing: a small list opens, moves to the chosen item and puts it in
-294. ⬜ Typing with a human touch: a planned slip, a short pause and a backspace (off by default)
-295. ⬜ An output panel under the code that fills as the lines that print are run
-296. ⬜ A word of code (a name, a value) is underlined when the narration names it
+287. ✅ A debugger look for code: a breakpoint dot in the margin and an arrow that steps line by line with the
+     narration (`editor` with `debug`)
+288. ✅ Inline values: when a line has run, its value shows faintly at the end of the line, as a debugger shows it —
+     values that simple lines give are worked out and compared with what is written
+289. ✅ A watch panel beside the code: the variables and their values at each step, what changed flashing
+290. ✅ Long files scroll smoothly to the line in focus, with a small map of where the window is in the file
+     (`editor`)
+291. ✅ Folding: parts of a file not being taught fold to one "…" line, and open when the lesson reaches them
+292. ✅ Errors in code: a red wavy line under a word and the message in a small tip beside it; the fix types over it
+293. ✅ Suggestions while typing: a small list opens, moves to the chosen item and puts it in
+294. ✅ Typing with a human touch: a planned slip, a short pause and a backspace (off by default)
+295. ✅ An output panel under the code that fills as the lines that print are run — output that simple lines give is
+     compared with what is written
+296. ✅ A name in the code is underlined when the narration says it (everyday words only between backticks)
 297. ✅ Arrays and lists drawn as numbered boxes; swaps, inserts and removals move (for sorting and searching) — built as
      408, 409 and 415
 298. ✅ Trees and linked lists drawn from data, placed automatically; visiting a node lights it — built as 404 and 409; a
@@ -555,8 +631,8 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 299. ✅ Flowcharts from a short outline (start, steps, choices, loops), laid out automatically and drawn step by step —
      built as 391; the outline is written as lines such as `Paid? -> Ship: yes`
 300. ✅ Sequence diagrams from text: lifelines and messages drawn one at a time with the narration — built as 389
-301. 🟡 Table scenes: rows that arrive one at a time, a sort that moves rows to their places, marked cells — a table's
-     cells are marked and filled one at a time (414); rows that arrive whole and a sort that moves rows are not yet
+301. ✅ Table scenes: rows that arrive one at a time, a sort that moves whole rows to their places, marked columns, rows
+     and cells (`table` with `arrive` and `steps`); a table's cells are also filled one at a time (414)
 302. ✅ Growth charts for running time (n, n log n, n²) drawn as the narration compares them — built as 406: curves such
      as `n log2(n)` drawn one for each sentence
 
@@ -584,47 +660,41 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 
 ### Motion and style
 
-315. ⬜ Kinetic text: a key sentence of the narration shown large, word by word, in time with the voice
-316. ⬜ Speech bubbles with a tail that point at a place on the screen and pop in with a small overshoot
-317. ⬜ Built-in line icons (tick, cross, warning, idea, question, clock, lock, gear and more) for cards and labels,
+315. ✅ Kinetic text: a key sentence of the narration shown large, word by word, in time with the voice
+316. ✅ Speech bubbles with a tail that point at a place on the screen and pop in with a small overshoot
+317. ✅ Built-in line icons (tick, cross, warning, idea, question, clock, lock, gear and more) for cards and labels,
      drawn as shapes so they stay sharp at any size
-318. ⬜ A light sweep across a title as it lands
-319. ⬜ Two-colour gradient titles
-320. ⬜ A logo sting at the start, made from the brand logo (scale, reveal, glow) in under 2 s
-321. ⬜ Chapter cards with a large number and the place in the video (3 of 7)
-322. ⬜ A corner ring that fills as the video plays, with the chapter's name
-323. ⬜ Highlight boxes that move and reshape from one place to the next instead of fading out and in
-324. 🟡 Camera moves between points of interest along a gentle curve, easing at both ends — zooms and code focus ease at
-     both ends; the path between points is straight, not yet curved
-325. ⬜ Depth in a push-in: the backdrop, cards and text move at slightly different speeds
-326. ⬜ One light for the whole video: every window, card and label casts its shadow the same way
-327. 🟡 Shape wipes: a circle or a bar in the accent colour carries one scene into the next — the `wipe` transition is a
-     bar in the accent colour; the circle is not yet
-328. ⬜ A short burst of sparkles or a tick when a program runs right (rare, and off by default)
-329. 🟡 Style presets for a whole video (calm, lively, plain): easings, transitions, backdrop and sound cues together —
-     the built-in templates set the backdrop, card animation, transition, caption style and sound effects together;
-     presets named calm, lively and plain, and easings (278), are not yet
-330. ⬜ The accent colour taken from the brand logo, checked for contrast
+318. ✅ A light sweep across a title as it lands
+319. ✅ Two-colour gradient titles
+320. ✅ A logo sting at the start, made from the brand logo (scale, reveal, glow) in under 2 s
+321. ✅ Chapter cards with a large number and the place in the video (3 of 7)
+322. ✅ A corner ring that fills as the video plays, with the chapter's name
+323. ✅ Highlight boxes that move and reshape from one place to the next instead of fading out and in
+324. ✅ Camera moves between points of interest along a gentle curve, easing at both ends — `canvas.curvedMoves`
+325. ✅ Depth in a push-in: the backdrop, cards and text move at slightly different speeds
+326. ✅ One light for the whole video: every window, card and label casts its shadow the same way
+327. ✅ Shape wipes: a circle or a bar in the accent colour carries one scene into the next — `wipe` and `circle`
+328. ✅ A short burst of sparkles or a tick when a program runs right (rare, and off by default)
+329. ✅ Style presets for a whole video (calm, lively, plain): easings, transitions, backdrop and sound cues together
+330. ✅ The accent colour taken from the brand logo, checked for contrast — `video accent`
 
 ### Sound
 
-331. ⬜ Code read the way people say it ("x equals x plus one", "i less than ten"), with rules for each language
-332. ⬜ Words the voice may say wrong (names in code, short forms) listed before rendering, each with a way to set it
-333. 🟡 Sound for each kind of movement: a soft whoosh for a camera move, a pop for a chip, a tick for a step — a whoosh
-     with slide, zoom and wipe transitions, and a pop when a call-out or picture appears; a whoosh for camera moves
-     inside a scene and a tick for each step are not yet
-334. 🟡 Music that changes with the chapter (calm for ideas, lighter for practice), crossfaded at the change — each
-     scene's music can change, crossfaded; music set by chapter and chosen by the kind of chapter is not yet
-335. ⬜ The voice slows a little on lines of code and returns to its pace for plain talk (within set limits)
-336. 🟡 Room tone under the narration, so silences never drop to dead quiet — with `voice.gate`, the pauses in your own
-     recordings get the room's own quiet sound; room tone under a computer voice is not yet
+331. ✅ Code read the way people say it ("x equals x plus one", "i less than ten"), with rules for each language
+332. ✅ Words the voice may say wrong (names in code, short forms) listed before rendering, each with a way to set it
+333. ✅ Sound for each kind of movement: a soft whoosh for a camera move, a pop for a chip, a tick for a step —
+     `voice.movementSounds`
+334. ✅ Music that changes with the chapter (calm for ideas, lighter for practice), crossfaded at the change —
+     `music.chapters` and `music.byChapter`
+335. ✅ The voice slows a little on lines of code and returns to its pace for plain talk (within set limits)
+336. ✅ Room tone under the narration, so silences never drop to dead quiet — `voice.roomTone`, and `voice.gate` for
+     your own recordings
 337. ✅ Loudness by chapter, with a warning when one chapter is much louder than the rest — built as 239, with a note
      when a chapter is 3 LU or more louder or quieter than the rest
-338. ⬜ Key sounds that follow the typing: space and enter sound different, fast typing sounds lighter
+338. ✅ Key sounds that follow the typing: space and enter sound different, fast typing sounds lighter
 339. ✅ Music that ends on its own last beat with the video, not faded at a random point — built as 235
-340. 🟡 The voice kept in the middle and the music and sounds to the sides, checked after mixing — the voice stays in
-     the middle and effects can go to either side (`voice.panEffects`); music to the sides and a check after mixing are
-     not yet
+340. ✅ The voice kept in the middle and the music and sounds to the sides, checked after mixing — `music.wide` and
+     `voice.panEffects`
 
 ### Checks before rendering
 
@@ -652,61 +722,61 @@ tested batch, checked frame by frame at full size; every look in them is off unl
 
 ### Publishing and reuse
 
-353. ⬜ A blog post from the video: headings from the chapters, code blocks, stills at the key moments, the glossary
-354. ⬜ Slides (PDF) of the cards, code and diagrams, one a scene, for a class
-355. 🟡 A sound-only version with chapter marks, for listening — `--out name.wav` writes the sound alone; chapter marks
-     in it are not yet
-356. ⬜ A course page (HTML) for a playlist: each video's description, chapters, practice files and glossary
-357. ⬜ A comment ready to pin: chapters, practice files and a question for viewers
-358. 🟡 Short clips picked from the video (a reveal, a fix, a result), cut to vertical with captions — `--chapter`,
-     `--scenes` or `--from`/`--to` cut a vertical short with captions (250); picking the clips by itself is not yet
-359. ⬜ Title and description choices within the video sites' lengths, with the words people search for first
-360. ⬜ Title, description and chapters in other languages (on-device or with your own key)
-361. 🟡 End screens planned with the next video of the playlist, checked to sit clear of the content — a playlist's
-     closing card names the next video, and the end-screen card leaves room for the site's links; checking that they sit
-     clear of the content is not yet
-362. ⬜ What changed since the last render, scene by scene, for a re-upload note
-363. ⬜ A "what you need" list (tools, versions, files) for the description, from the composition
-364. 🟡 An upload checklist: thumbnail size, title length, chapters from 0:00, captions present, settings to set —
-     `name.publish.txt` checks the title length, chapters from 0:00, the description and the end screen; thumbnail size,
-     captions present and the settings to set are not yet
+353. ✅ A blog post from the video: headings from the chapters, code blocks, stills at the key moments, the glossary
+354. ✅ Slides (PDF) of the cards, code and diagrams, one a scene, for a class
+355. ✅ A sound-only version with chapter marks, for listening (`--out name.m4a`)
+356. ✅ A course page (HTML) for a playlist: each video's description, chapters, practice files and glossary
+357. ✅ A comment ready to pin: chapters, practice files and a question for viewers
+358. ✅ Short clips picked from the video (a reveal, a fix, a question), cut to vertical with captions (`video
+     shorts`)
+359. ✅ Title and description choices within the video sites' lengths, with the words people search for first
+360. ✅ Title, description and chapters in other languages, by hand or with the text helper
+361. ✅ End screens planned with the next video of the playlist, checked to sit clear of the content
+362. ✅ What changed since the last render, scene by scene, for a re-upload note — `video compare … --version last`
+363. ✅ A "what you need" list (tools, versions, files) for the description, from the composition
+364. ✅ An upload checklist: thumbnail size, title length, chapters from 0:00, captions present, settings to set
+     (`name.publish.txt`)
 
 ### Speed and reliability
 
-365. ⬜ A render queue in the app: several videos in order, paused and resumed, and kept after a restart
-366. 🟡 Rendering at low priority so the computer stays usable, with a time it will finish — render progress says how
-     long is left; rendering at low priority is not yet
-367. ⬜ The disk space a render needs, worked out first; a render stops cleanly before the disk is full
-368. ⬜ Drawing time for each scene in the render notes, so slow scenes are found
-369. 🟡 A hardware video encoder when the computer has one, compared with the software encoder for quality first — a
-     hardware encoder is used when there is one; comparing it with the software encoder for quality is not yet
-370. ⬜ Pieces shared between the videos of a playlist (the same opening and closing drawn once)
-371. ⬜ A broken picture or sound names its scene and file; the rest renders with a clear placeholder
-372. ⬜ Memory use kept flat on long videos, measured on a three-hour render
-373. 🟡 A check after rendering: the video is opened again and its length, sound and a frame a chapter compared with
-     the plan — every video is read back and its frames and its picture and sound lengths checked (266); comparing a
-     frame from each chapter is not yet
-374. ⬜ A small review copy made beside the full video, for a quick look on a phone
+365. ✅ A render queue in the app: several videos in order, paused and resumed, and kept after a restart
+366. ✅ Rendering at low priority so the computer stays usable, with a time it will finish — `--low-priority`; videos
+     that an AI assistant starts always let other programs go first
+367. ✅ The disk space a render needs, worked out first; a render stops cleanly before the disk is full
+368. ✅ Drawing time for each scene in the render notes, so slow scenes are found
+369. ✅ A hardware video encoder when the computer has one, compared with the software encoder for quality first — the
+     pictures are as good and the files 22 % smaller over a lesson, so it is the usual one (the measurements are in
+     VERIFICATION.md). `encoding.encoder: "software"` leaves it out, and one that does not start is left out by itself.
+     The system's own encoder now shows each frame at its own time, and still scenes are quick with it too
+370. ✅ Pieces shared between the videos of a playlist (the same opening and closing drawn once): each scene has pieces of
+     its own and begins with a frame of its own, and the progress bar measures from the end of the opening (cards with the
+     role "intro") to the start of the closing (cards with the role "outro", an end screen)
+371. ✅ A broken picture or sound names its scene and file; the rest renders with a clear placeholder
+372. ✅ Memory use kept flat on long videos, measured on a three-hour render: 1.7 GB at most, against 1.35 GB for ten
+     minutes. The sound of a video over ten minutes is mixed in temporary files, and a render can be stopped at any
+     moment of it
+373. ✅ A check after rendering: the video is opened again and its length, sound and a frame a chapter compared with
+     the plan
+374. ✅ A small review copy made beside the full video, for a quick look on a phone
 
 ### Writing videos in the app
 
-375. ⬜ Live preview: the composition file is watched and the preview updates when it is saved
-376. ⬜ A storyboard: one still a scene in a grid; drag to reorder, open a scene with a double-click
-377. ⬜ A scene gallery (code walk, quiz, recap, opening, closing, pause and try), added with one click
-378. 🟡 Script import: a plain text or Markdown script whose headings become chapters and scenes — the assistant tool
-     `rough_cut` turns a script's headings into chapters and its paragraphs into scenes (178); importing a script in the
-     app is not yet
-379. ⬜ Check results in the app, with a click to go to the scene and time
-380. ⬜ Word timing: the narration's words on its sound wave; drag a word to move what happens with it
-381. ⬜ Find and replace across every scene's text and code
-382. ⬜ Notes for the author on each scene, never shown in the video
-383. ⬜ Copy, split and join scenes
-384. ⬜ Undo and redo for composition edits, with a history
-385. 🟡 Your own templates: save a video's look, voice and layout under a name — `video template-save` keeps the canvas,
-     brand, transition and cards under a name; the voice, the colour look and saving in the app are not yet
-386. ⬜ A keyboard shortcut for every writing action, listed in the command palette
+375. ✅ Live preview: the composition file is watched, and the preview updates when another program saves it
+376. ✅ A storyboard: one still a scene in a grid; drag to reorder, open a scene with a double-click
+377. ✅ A scene gallery (code walk, quiz, recap, opening, closing, pause and try), added with one click
+378. ✅ Script import: a plain text or Markdown script whose headings become chapters and its paragraphs scenes, in
+     the app (**From a script...**, or drop the file) and with the assistant tool `rough_cut` (178)
+379. ✅ Check results in the app, with a click to go to the scene and time
+380. ✅ Word timing: the narration's words on its sound wave; drag a word to move what happens with it
+381. ✅ Find and replace across every scene's text and code — `video replace`
+382. ✅ Notes for the author on each scene, never shown in the video
+383. ✅ Copy, move, split and join scenes — `video scenes`
+384. ✅ Undo and redo for composition edits, with a history
+385. ✅ Your own templates: save a video's look, voice and layout under a name, in the app (**Save as a template...**)
+     or with `video template-save`
+386. ✅ A keyboard shortcut for every writing action, listed in the command palette
 
-## Batch 15 — Diagrams, data structures and maths 🔨
+## Batch 15 — Diagrams, data structures and maths ✅
 
 For lessons on software design, algorithms and maths: UML and architecture diagrams, graphs, data structures,
 symbols, notation and formulae, each drawn sharp at any size and built up step by step in time with the words, as a
@@ -767,8 +837,7 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
 
 418. ✅ Formulae typeset from the usual backslash notation (fractions, powers, indexes, roots, sums, integrals, limits,
      matrices, brackets that grow with their contents), drawn as sharp shapes at any size (`"kind": "math"`, `math`)
-419. 🟡 Greek letters, operators, arrows, set and logic symbols, with a picker in the app (the symbols are in; the
-     picker in the app is not yet)
+419. ✅ Greek letters, operators, arrows, set and logic symbols, with a picker in the app (Ctrl+E in the editor)
 420. ✅ Formulae built up part by part in time with the words, and parts lit or circled as they are said (each line
      with its sentence; `\class{name}{…}` parts with `parts` show, mark, markEnd, circle)
 421. ✅ Worked steps: each line of working under the last, equals signs lined up, the part that changes marked
@@ -776,27 +845,26 @@ build on them. Each lands in a tested batch, checked frame by frame at full size
      the viewer sees where it went (a named part moves; `\cancel` crosses one out)
 423. ✅ Colour-coded terms that keep their colour (and a mark, for viewers who see colour differently) through every step
      (each named part has its colour and its own underline: solid, dashed, dotted or double)
-424. ⬜ Formulae inside cards, captions, code comments and diagram labels, not only on their own
-425. 🟡 Big-O notation with its growth curves, and a table of operations and their costs — growth curves can be plotted
-     (406); typeset Big-O labels and a table of operations are not yet
-426. ⬜ Truth tables and logic gates built up row by row
-427. ⬜ Geometry: points, lines, angles, circles and polygons with their measures, constructions drawn by the pen
-428. 🟡 Automata: states and transitions, with an input read one symbol at a time and the current state lit — a state
-     diagram lights the current state as the words name it (390); an input read one symbol at a time is not yet
+424. ✅ Formulae inside cards, captions, code comments and diagram labels, not only on their own
+425. ✅ Big-O notation with its growth curves (406), and a table of operations and their costs, set as formulae, with how
+     many steps each takes for a given n (`table` with `costs`)
+426. ✅ Truth tables and logic gates built up row by row
+427. ✅ Geometry: points, lines, angles, circles and polygons with their measures, constructions drawn by the pen
+428. ✅ Automata: states and transitions, with an input read one symbol at a time and the current state lit (or all of
+     them, for a machine with choices)
 429. ✅ Proofs: numbered statements with their reasons, each shown as it is said (`numbered`, each line's `note`)
-430. ⬜ Numbers and units written the viewer's way: digit grouping, the decimal mark, units spaced
+430. ✅ Numbers and units written the viewer's way: digit grouping, the decimal mark, units spaced
 
 ### Writing and checking them
 
-431. ⬜ A gallery of ready-made scenes to start from: class diagram, sequence, linked-list insert, sort walk-through,
+431. ✅ A gallery of ready-made scenes to start from: class diagram, sequence, linked-list insert, sort walk-through,
      a worked formula
-432. 🟡 Checks before rendering: a formula that cannot be read, an arrow to a box that is not there, boxes that
-     overlap, labels too small for a phone — a formula that cannot be read and an arrow to a box that is not there are
-     reported, and text too small for a phone is found in the drawn frames (341); boxes that overlap are not yet
-433. ⬜ A diagram or formula saved as a sharp picture (SVG and PNG) for the description, slides or notes
-434. ⬜ Formulae and symbols said in plain words for the voice ("x squared over two"), which the author can change
+432. ✅ Checks before rendering: a formula that cannot be read, an arrow to a box that is not there, boxes, labels and
+     lines that overlap, labels too small for a phone
+433. ✅ A diagram or formula saved as a sharp picture (SVG and PNG) for the description, slides or notes
+434. ✅ Formulae and symbols said in plain words for the voice ("x squared over two"), which the author can change
 
-## Batch 16 — Teaching any technical subject ⬜
+## Batch 16 — Teaching any technical subject ✅
 
 One hundred more, for what tutorial channels teach around the code itself: software design, version control, cloud
 and delivery pipelines, databases, networks and systems, and whole courses. Items already listed above are not
@@ -805,157 +873,181 @@ composition asks for it.
 
 ### Software design and patterns
 
-435. ⬜ Design pattern scenes: the pattern's class diagram beside its code, each class lit as its code is shown
-436. 🟡 Refactoring before and after: the problem in the code marked, then the change made line by line, with the class
-     diagram changing with it — a code change is shown line by line (273) and the problem lines can be lit; the class
-     diagram changing beside it is not yet
-437. 🟡 Principle cards: a design rule with a small broken example and its fixed version side by side — a code scene's
-     `wrong` shows the broken and the fixed code side by side (312); the rule as a card's heading is not yet
-438. ⬜ Which class uses which, worked out from the code and drawn as arrows over it
-439. ⬜ Call flow: an arrow jumps from a call to the method it runs and back again, across files
-440. ⬜ Several files at once: tabs that switch, the file being talked about in front
-441. 🟡 Object life: objects appear when made and fade when nothing uses them, beside the code that makes them — in
-     memory scenes new objects pop in and objects taken away fade, beside the code (271); working out when nothing uses
-     an object is not yet
-442. ⬜ One call, two classes: the same call with another class behind it gives another result, side by side
-443. 🟡 Layers of an application (screens, logic, data) as bands, with a request going down and the answer coming up —
-     the layers scene draws a program's layers, and data on the move (397) sends a request down a row of boxes and the
-     answer back; the two together are not yet
-444. ⬜ How tightly classes depend on each other, drawn as thicker or thinner lines, before and after a change
-445. ⬜ Code review scenes: comments beside lines, answered one at a time
-446. ⬜ Test first: the failing test (red), the least code that passes (green), then the tidy-up, as three marked steps
-447. ⬜ Test results as a list that fills with ticks and crosses as the tests run
-448. ⬜ Which lines the tests ran, shown as a bar beside each line; lines never run are marked
-449. ⬜ An error travelling up the call stack, frame by frame, until something catches it
+435. ✅ Design pattern scenes: the pattern's class diagram beside its code, each class lit as its code is shown — the
+     diagram in short lines, or read from the code
+436. ✅ Refactoring before and after: the problem in the code marked, then the change made line by line, with the
+     class diagram changing with it
+437. ✅ Principle cards: a design rule as a heading over a small broken example and its fixed version side by side
+     (`rule` on a code scene with `wrong`), on the cheat sheet too
+438. ✅ Which class uses which, worked out from the code (C#, Java, TypeScript and languages like them) and drawn as
+     arrows over it
+439. ✅ Call flow: an arrow jumps from a call to the method it runs and back again, across files, with the call stack
+     beside it
+440. ✅ Several files at once: tabs that switch, the file being talked about in front
+441. ✅ Object life: objects appear when made and fade when nothing uses them, beside the code that makes them — which
+     ones nothing uses is worked out, rings of objects and static fields too (`fadeUnused` on a memory scene)
+442. ✅ One call, two classes: the same call with another class behind it gives another result, side by side — the
+     results worked out when the method is one sum
+443. ✅ Layers of an application (screens, logic, data), with a request going down, each layer lit as it stops there,
+     and the answer coming up; a layer in the middle can answer (`request` in a layers scene)
+444. ✅ How tightly classes depend on each other, drawn as thicker or thinner lines, before and after a change —
+     counted from the code
+445. ✅ Code review scenes: comments beside lines, answered one at a time
+446. ✅ Test first: the failing test (red), the least code that passes (green), then the tidy-up, as three marked
+     steps
+447. ✅ Test results as a list that fills with ticks and crosses as the tests run
+448. ✅ Which lines the tests ran, shown as a bar beside each line; lines never run are marked
+449. ✅ An error travelling up the call stack, frame by frame, until something catches it — which handler catches it
+     is worked out from the code
 450. ✅ Pattern quiz: a problem told in words, three patterns to choose from, the answer with its reason — with the quiz
      card (303)
 
 ### Version control
 
-451. ⬜ Commit history as a graph: commits as dots, branches as coloured lanes, built up as each command is typed
-452. ⬜ Branch and merge: a new lane splits off, commits land on it, and it joins back
-453. ⬜ Rebase: commits lift off and land again, one by one, on the new base
-454. ⬜ The three places a change can be (working files, staged, committed) as boxes, files moving as commands run
-455. 🟡 Merge conflicts: both sides with their markers, then the result chosen — by hand today: a code change (273) from
-     the file with its markers to the result; nothing tells the two sides apart yet
-456. ⬜ Local and remote copies side by side, push and pull moving commits across
-457. ⬜ Tags and "you are here" as labels that move along the graph
-458. 🟡 A file's history: the file at each commit, the lines that changed marked — by hand today: a code change (273)
-     for each version; commit labels and reading a repository are not yet
-459. ⬜ Undoing: what each undo command changes, shown on the graph and the three places
-460. ⬜ Pull request scenes: the change, the comments, the checks, then the merge
-461. ⬜ Commit messages typed from a template, with a check of the first line's length
-462. ⬜ Ignored files greyed out in a folder tree, each with the rule that ignores it
-463. ⬜ Who last changed each line, beside the code, with the date
-464. ⬜ The graph read from a real repository folder, so it matches the commands shown
+451. ✅ Commit history as a graph: commits as dots, branches as coloured lanes, built up as each command is typed — a
+     history scene; the commands are really worked out, so the graph is what they would leave
+452. ✅ Branch and merge: a new lane splits off, commits land on it, and it joins back — also a merge that only moves
+     the branch on, one with --no-ff, and one with --squash
+453. ✅ Rebase: commits lift off and land again, one by one, on the new base — as new commits, the old ones left
+     behind, faint
+454. ✅ The three places a change can be (working files, staged, committed) as boxes, a card for each file moving as
+     commands run — with a fourth for what is stashed
+455. ✅ Merge conflicts: both sides with their markers, tinted and named, then the result chosen (yours, theirs, both,
+     or lines of your own) in their place
+456. ✅ Local and remote copies side by side (one over the other in a tall frame), push, fetch and pull moving commits
+     across — and a push that is behind is rejected
+457. ✅ Branches, tags and "you are here" as labels on the graph: they move with each command, and a tag stays at its
+     commit
+458. ✅ A file's history: the file at each commit, with the commit's id, message and date, the lines that changed
+     marked with + and − — written in the scene, or read from a real repository
+459. ✅ Undoing: what each undo command changes (revert, the three kinds of reset, restore, amend, stash), shown on
+     the graph and the three places — and how a lost commit is found again
+460. ✅ Pull request scenes: the change, the comments with their answers, the checks, then the merge — or why it
+     cannot be merged when a check fails
+461. ✅ Commit messages typed from a template, with a check of the first line's length (50 and 72, or your own), the
+     empty line after it and the other lines
+462. ✅ Ignored files greyed out in a folder tree, each with the rule that ignores it — the rules are really worked
+     out, one by one
+463. ✅ Who last changed each line, beside the code, with the date
+464. ✅ The graph read from a real repository folder, so it matches the commands shown — up to 40 commits, read and
+     never changed
 
 ### Cloud, delivery pipelines and operations
 
-465. 🟡 Pipeline scenes: stages and jobs as boxes that light up as they run, with their times and results — a flow
-     diagram lights each stage as its name is said; times and results are not yet
-466. ⬜ The pipeline file beside the pipeline, each block lit as its stage runs
-467. ⬜ Releases going through environments (test, staging, live) as lanes, approvals as gates that open
-468. ⬜ Infrastructure written as code: the file on one side, each resource appearing on the other as its block is read
-469. ⬜ Containers: an image built layer by layer, then started as running boxes with their ports
-470. ⬜ Scaling: copies of a service added and taken away as the load on a small chart rises and falls
-471. 🟡 Logs that scroll with the lines that matter lit, and a filter typed to find them — terminal scenes scroll and
-     light the chosen lines (269); a filter that narrows the lines is not yet
-472. 🟡 Dashboards built from given numbers: tiles and charts, the value that matters called out — a chart from given
-     numbers calls out the value that matters; tiles and several charts on one screen are not yet
-473. ⬜ Alerts: a limit line on a chart, crossed, then the alert arriving
-474. ⬜ The running cost beside an architecture diagram, for cloud lessons
-475. ⬜ Secrets shown only by name, their values always as dots, in code, consoles and portals
-476. 🟡 One request followed through every service it touches, with the time spent at each — data on the move (397)
-     follows a request from box to box; the time spent at each is not yet
-477. 🟡 Recorded portal screens tidied: account names, ids and keys hidden automatically — the recorder's privacy check
-     finds keys, tokens, ids and e-mail addresses in screenshots and blacks them out after a review; account names, and
-     hiding without the review, are not yet
-478. ⬜ Long outputs of cloud commands folded to the lines that matter, with "… 40 lines" between
-479. ⬜ Health of each service as a dot that turns green or red as the story goes
-480. ⬜ Rolling back: a release goes out, the problem shows, and the earlier release comes back
+465. ✅ Pipeline scenes: stages and jobs as boxes that light up as they run, with their times and results; what waits,
+     what is skipped after a failure and the total time are worked out (`pipeline`)
+466. ✅ The pipeline file beside the pipeline, each block lit as its stage runs; the stages and jobs can be read from
+     the file alone, and what cannot be read is told
+467. ✅ Releases going through environments (test, staging, live) as lanes, approvals as gates that open (`pipeline`
+     with `environments`)
+468. ✅ Infrastructure written as code: the file on one side, each resource appearing on the other as its block is
+     read, with arrows to what it needs — read from the file, or written in the scene
+469. ✅ Containers: an image built layer by layer, then started as running boxes with their ports; only the layers
+     after a change are built again (`services` with `image`)
+470. ✅ Scaling: copies of a service added and taken away as the load on a small chart rises and falls, their number
+     worked out from the load (`services` with `scale`)
+471. ✅ Logs that scroll with the lines that matter lit (269), and a filter typed to find them: only the lines with its
+     words stay (`filter` on a step of a terminal scene)
+472. ✅ Dashboards built from given numbers: tiles and line, bar and ring charts laid out by themselves, the value
+     that matters called out (`dashboard`)
+473. ✅ Alerts: a limit line on a chart, crossed, then the alert arriving; when it is crossed is worked out from the
+     numbers
+474. ✅ The running cost beside an architecture diagram, for cloud lessons, added up from what is running (`services`
+     with `cost`)
+475. ✅ Secrets shown only by name, their values always as dots, in code, consoles, tables, settings and labels
+     (`secrets`); what stands in a portal's screenshot is blurred as before
+476. ✅ One request followed through every service it touches, with the time spent at each as bars that grow
+     (`services` with `request`)
+477. ✅ Recorded portal screens tidied: account names, ids and keys hidden automatically — found by the words around
+     them and by their place on the screen, in screenshots, texts and recorded screens; hidden after a review, or at once
+     (*Hide what is found without asking me*, `export --hide`)
+478. ✅ Long outputs of cloud commands folded to the lines that matter, with "… 40 lines" between
+479. ✅ Health of each service as a dot that turns green or red as the story goes, with a word beside it
+480. ✅ Rolling back: a release goes out, the problem shows, and the earlier release comes back (`pipeline` with
+     `environments`)
 
 ### Databases and data
 
-481. ⬜ Tables as grids with their keys; rows added, changed and taken away in colour
-482. ⬜ A query typed, its result filling in, and the rows it matched lit in the table they came from
-483. ⬜ Joins: both tables side by side, lines between matching rows; each kind of join compared
-484. ⬜ Grouping: rows slide into their groups, then each group folds into its total
-485. ⬜ Indexes: the tree beside the table, a lookup walking down it, compared with reading every row
-486. ⬜ Transactions: steps in a box that all happen or are all undone, with two users at once
-487. ⬜ Query plans as a tree of steps with what each costs
-488. ⬜ Empty, missing and zero values told apart in cells
-489. ⬜ Normalising: a table split step by step, the repeated data each split removes marked
-490. ⬜ Documents and key–value data as nested boxes, beside the same data as a table
-491. ⬜ Data files (comma-separated, JSON) opened as tables with each column's type
-492. ⬜ Cleaning data: before and after for each step, the cells it changed marked
-493. 🟡 A query explained clause by clause, each clause lit as it is said — code focus lights a line for each sentence,
-     so a query with one clause on each line works; nothing reads the clauses yet
+481. ✅ Tables as grids with their keys; rows added, changed and taken away in colour
+482. ✅ A query typed, its result filling in, and the rows it matched lit in the table they came from
+483. ✅ Joins: both tables side by side, lines between matching rows; each kind of join compared
+484. ✅ Grouping: rows slide into their groups, then each group folds into its total
+485. ✅ Indexes: the tree beside the table, a lookup walking down it, compared with reading every row
+486. ✅ Transactions: steps in a box that all happen or are all undone, with two or three users at once, at the
+     isolation level you give (what each reads, who waits and what goes wrong worked out)
+487. ✅ Query plans as a tree of steps with what each costs
+488. ✅ Empty, missing and zero values told apart in cells
+489. ✅ Normalising: a table split step by step, the repeated data each split removes marked
+490. ✅ Documents and key–value data as nested boxes, beside the same data as a table
+491. ✅ Data files (comma-separated, JSON) opened as tables with each column's type
+492. ✅ Cleaning data: before and after for each step, the cells it changed marked
+493. ✅ A query explained clause by clause, each clause lit as it is said — code focus lights a line for each
+     sentence, so a query with one clause on each line works; nothing reads the clauses yet
 
 ### Networks, systems and running things at once
 
-494. 🟡 Messages moving between computers along a path, their headers opened up — data on the move (397) carries a
-     message along a path of computers; opening its headers is not yet
-495. ⬜ The layers of a network message wrapping on the way down and unwrapping on the way up
+494. ✅ Messages moving between computers along a path, their headers opened up (the fastest way worked out from the
+     delays, real sizes in bytes, what a router changes at each hop)
+495. ✅ The layers of a network message wrapping on the way down and unwrapping on the way up
 496. ✅ Looking up a name: followed from server to server until the address comes back — with data on the move (397), the
      servers written by hand
 497. ✅ Handshakes played step by step (connect, secure, ask, answer) — as a sequence diagram (389), a message for each
      sentence
-498. ⬜ Web requests and answers as cards with their headers and body, status codes in colour
-499. ⬜ Threads as lanes on a timeline, with locks, waits, and the moment two threads clash
-500. ⬜ Waiting code: tasks starting, waiting and finishing on a timeline beside the code, the waiting points marked
-501. ⬜ Memory pages: mapped, a page missing, and brought in
-502. ⬜ Processes taking turns on the cores, with how long each waits
-503. ⬜ Deadlock: two threads each holding what the other wants, the circle drawn, then the fix
-504. 🟡 A queue between a producer and a consumer that fills and empties — a flow scene's queue fills in front of a slow
-     station and drains; a producer and a consumer as threads are not yet
-505. ⬜ Caches: hits and misses lit, with the time each costs
-506. ⬜ Binary, hexadecimal and decimal side by side, bits flipping as a value changes
-507. ⬜ Bitwise operations worked bit by bit
-508. ⬜ Character codes: a letter, its number and its bytes, for text in any script
+498. ✅ Web requests and answers as cards with their headers and body, status codes in colour
+499. ✅ Threads as lanes on a timeline, with locks, waits, and the moment two threads clash
+500. ✅ Waiting code: tasks starting, waiting and finishing on a timeline beside the code, the waiting points marked,
+     and two ways to write it compared
+501. ✅ Memory pages: mapped, a page missing, and brought in, with the page table beside it and three rules for which
+     one goes, compared
+502. ✅ Processes taking turns on the cores (five rules), with how long each waits and the averages
+503. ✅ Deadlock: two threads each holding what the other wants, the circle drawn, then the fix
+504. ✅ A queue between producers and consumers, as lanes, that fills and empties, with who waits when it is full or
+     empty
+505. ✅ Caches: hits and misses lit, with the time each costs
+506. ✅ Numbers in binary, hexadecimal and decimal: bits that flip, shift and mask, with the value shown as it changes
+507. ✅ Bitwise operations worked bit by bit
+508. ✅ Character codes: a letter, its number and its bytes, for text in any script
 
 ### Whole courses and learning
 
-509. ⬜ A course map: every video as a box, with what each needs first drawn as arrows
-510. 🟡 Where a video sits in its course, at its start ("video 4 of 12: what you know so far") — a template's opening
-     card can show the series and the part, and `needs` adds what to know first; "of 12" and what you know so far are
-     not yet
-511. ⬜ Recaps that bring back terms from earlier videos at growing gaps, so they are remembered
-512. ⬜ Printable flashcards from a course's key terms
-513. 🟡 A short quiz at the end of each chapter, with the answers in a comment ready to pin — quiz cards can end each
-     chapter, and their answers go in the handouts; adding them by themselves and a comment to pin are not yet
-514. ⬜ A course test in the description, each answer linked to its time in the video
-515. ⬜ A difficulty mark on each chapter, so viewers can skip what they know
-516. ⬜ Exercises that get harder step by step, the first one worked through
-517. ⬜ The common mistakes of each topic, gathered at the end of a course
-518. 🟡 A course glossary with each term's video and time, and how to say it — the playlist glossary gives each term's
-     video and time; how to say it is not yet
-519. ⬜ A printable page to mark finishing a course
-520. ⬜ Length and pace suggested from a lesson's topic and level
-521. ⬜ Links for each chapter, each checked to open before rendering
-522. 🟡 A short revision copy of a lesson, made from its recap and key scenes — `video compile` and
-     `--chapter`/`--scenes` make a shorter video from chosen parts; choosing the recap and key scenes by themselves is
-     not yet
+509. ✅ A course map: every video as a box, with what each needs first drawn as arrows
+510. ✅ Where a video sits in its course, at its start ("video 4 of 12: what you know so far")
+511. ✅ Recaps that bring back terms from earlier videos at growing gaps, so they are remembered
+512. ✅ Printable flashcards from a course's key terms
+513. ✅ A short quiz at the end of each chapter, made from its key terms, with the answers in a comment ready to pin
+514. ✅ A course test in the description, each answer linked to its time in the video
+515. ✅ A difficulty mark on each chapter, so viewers can skip what they know
+516. ✅ Exercises that get harder step by step, the first one worked through
+517. ✅ The common mistakes of each topic, gathered at the end of a course
+518. ✅ A course glossary with each term's video and time, and how to say it
+519. ✅ A printable page to mark finishing a course
+520. ✅ Length and pace suggested for a lesson's level: where to split it, words a minute, new terms at once
+521. ✅ Links for each chapter, and a command that opens every link to check it (`video links`)
+522. ✅ A short revision copy of a lesson, made from its recap and key scenes (`video revise`)
 
 ### Reach and the app
 
-523. 🟡 Diagrams and formulae described in words for viewers who cannot see them, as an extra sound track — each scene's
-     `description` is read on an audio-description track; describing diagrams and formulae by themselves is not yet
-524. ⬜ A high-contrast copy of a video, rendered from the same composition
-525. 🟡 Easy-to-read captions: a clear font, more space, never all capitals — `canvas.readableFont` gives captions a
-     clearer font; more space and never all capitals are not yet
-526. ⬜ Maths and code in captions written so they read right (symbols in words where needed)
-527. ⬜ A signer's video placed in a corner, kept clear of the content
-528. ⬜ A slower narration track for viewers learning in a second language (the same video, the voice at 85 %)
-529. ⬜ The app in other languages, its words in one file to translate
-530. ⬜ Every save of a composition kept: compare two versions and go back to one
-531. ⬜ A start page with recent compositions, templates and the scene gallery
-532. ⬜ Search across every composition on the computer: find the video that explained a term
-533. ⬜ A check for new versions that says what is new and never installs without asking
-534. 🟡 A problem report that gathers the logs and the composition (private text masked) ready to send — Save
-     diagnostics for support makes a ZIP of the versions, the settings without personal values, and the logs; the
-     composition, with private text masked, is not yet
+523. ✅ Diagrams and formulae described in words for viewers who cannot see them, as an extra sound track
+     (`voice.describe`)
+524. ✅ A high-contrast copy of a video, rendered from the same composition
+525. ✅ Easy-to-read captions: a clear font, more space, never all capitals (`canvas.easyCaptions`)
+526. ✅ Maths and code in captions written so they read right (symbols in words where needed)
+527. ✅ A signer's video placed in a corner, kept clear of the content
+528. ✅ A slower narration track for viewers learning in a second language (the same video, the voice at 85 %)
+529. ✅ The app in other languages, its words in one file to translate: German, Spanish, French, Portuguese (Brazil)
+     and Hindi are there, new guides are written in them too, and `ClickTrail language` changes words or adds a
+     language (translated by a computer, not yet read by people who grew up with these languages)
+530. ✅ Every checked or rendered version of a composition kept: compare two and go back to one
+531. ✅ A start page with recent compositions, templates and the scene gallery
+532. ✅ Search across the compositions in a folder: find the video that explained a term — `video find`
+533. ✅ A check for new versions, only when it is asked for: Help → Check for a new version says what is new and
+     offers to open the page. It sends nothing about the user, and never downloads or installs anything
+534. ✅ A problem report that gathers the logs and the composition ready to send: in the video editor (Help → Save a
+     problem report) or as `video report`. Every text of the video is changed into made-up words of the same length
+     and blank pictures stand in the place of its own, so the copy breaks where the video breaks and says nothing
+     about it
 
-## Batch 17 — Chemistry and 3D ⬜
+## Batch 17 — Chemistry and 3D ✅
 
 For science lessons and anything that reads better in three dimensions: chemical formulae and reactions written in a
 short notation of their own, structures drawn as chemists draw them, and shapes, plots and molecules that turn in
@@ -964,77 +1056,83 @@ work in maths scenes.)
 
 ### Chemistry
 
-535. ⬜ Chemical formulae in a short notation (`H2O`, `SO4^2-`, `Fe^3+`, `CuSO4.5H2O`): numbers become subscripts,
-     charges go up, and elements stay upright
-536. ⬜ Reaction equations: reactants, products and arrows (→, ⇌, ↑ for a gas given off, ↓ for a solid formed), with
+535. ✅ Chemical formulae in a short notation (`H2O`, `SO4^2-`, `Fe^3+`, `CuSO4.5H2O`, `[Cu(NH3)4]^2+`): numbers
+     become subscripts, charges go up, elements stay upright; in chemistry scenes, and in any maths as `\ce{…}`
+536. ✅ Reaction equations: reactants, products and arrows (→, ⇌, ↑ for a gas given off, ↓ for a solid formed), with
      state marks (s), (l), (g), (aq) and conditions written over the arrow
-537. ⬜ Balancing shown step by step: the count of each element on both sides in a small table, the numbers in front
-     changed one at a time until the counts match
-538. ⬜ Checks before rendering: an element that does not exist, a charge written wrongly, an equation that does not
+537. ✅ Balancing shown step by step: the count of each element (and the charge) on both sides in a small table, the
+     numbers in front changed one at a time until the counts match; the numbers are worked out
+538. ✅ Checks before rendering: an element that does not exist, a charge written wrongly, an equation that does not
      balance
-539. ⬜ Structure drawings: atoms and bonds (single, double, triple, wedge and dash), laid out for you from a short
+539. ✅ Structure drawings: atoms and bonds (single, double, triple, wedge and dash), laid out for you from a short
      description, with rings drawn as rings
-540. ⬜ Common groups ready to use (benzene ring, hydroxyl, carboxyl, amine), drawn the usual way
-541. ⬜ Reaction mechanisms: curly arrows drawn by the pen from a bond or lone pair to where the electrons go
-542. ⬜ Electron shells and dot-and-cross diagrams, built up electron by electron
-543. ⬜ Orbital boxes filled with up and down arrows in order
-544. ⬜ A periodic table scene: the whole table, groups and periods lit, an element opened to its card
-545. ⬜ Lab set-ups from ready-made line drawings (beaker, flask, burette, condenser, burner), joined and labelled
-546. ⬜ Amounts worked out step by step (moles, mass, concentration) with the units carried through each line
-547. ⬜ Energy profiles: the curve of a reaction with its peak, the energy change marked, a catalyst's lower peak
+540. ✅ Common groups ready to use (benzene ring, hydroxyl, carboxyl, amine and twelve more), drawn the usual way, and
+     found, lit and named in a molecule
+541. ✅ Reaction mechanisms: curly arrows drawn by the pen from a bond or lone pair to where the electrons go; what
+     comes of them is worked out, with its charges
+542. ✅ Electron shells and dot-and-cross diagrams, built up electron by electron
+543. ✅ Orbital boxes filled with up and down arrows in order
+544. ✅ A periodic table scene: the whole table, groups and periods lit, an element opened to its card
+545. ✅ Lab set-ups from ready-made line drawings (beaker, flask, burette, condenser, burner), joined and labelled
+546. ✅ Amounts worked out step by step (moles, mass, concentration) with the units carried through each line
+547. ✅ Energy profiles: the curve of a reaction with its peak, the energy change marked, a catalyst's lower peak
      compared
-548. ⬜ Names said right by the voice: formulae read the way chemists say them ("H two O", "sulfate two minus")
+548. ✅ Names said right by the voice: formulae read the way chemists say them ("H two O", "sulfate two minus")
 
 ### 3D
 
-549. ⬜ 3D scenes drawn by the computer's graphics: a camera, a light, and shapes that cast soft shadows, kept sharp
+549. ✅ 3D scenes drawn by the computer's graphics: a camera, a light, and shapes that cast soft shadows, kept sharp
      at any size
-550. ⬜ Ready-made shapes (cube, sphere, cylinder, cone, prism, pyramid, torus) with sizes, colours and labels
-551. ⬜ Turning, moving and scaling in time with the words, with the camera circling or pushing in smoothly
-552. ⬜ Labels and arrows that point at a place on a 3D shape and stay readable as it turns
-553. ⬜ 3D graphs of functions as surfaces with a grid, coloured by height, and slices through them
-554. ⬜ 3D points and lines: vectors from the origin, planes, and where they meet, with axes and ticks
-555. ⬜ Molecules in 3D from their structure: balls and sticks or space filling, turning slowly, atoms coloured the
+550. ✅ Ready-made shapes (cube, sphere, cylinder, cone, prism, pyramid, torus) with sizes, colours and labels
+551. ✅ Turning, moving and scaling in time with the words, with the camera circling or pushing in smoothly
+552. ✅ Labels and arrows that point at a place on a 3D shape and stay readable as it turns
+553. ✅ 3D graphs of functions as surfaces with a grid, coloured by height, and slices through them
+554. ✅ 3D points and lines: vectors from the origin, planes, and where they meet, with axes and ticks
+555. ✅ Molecules in 3D from their structure: balls and sticks or space filling, turning slowly, atoms coloured the
      usual way
-556. ⬜ Crystal lattices and repeating cells built up layer by layer
-557. ⬜ Cut-away views: a shape opened to show its inside, the cut drawn as a flat face
-558. ⬜ Unfolding: a solid opens into its flat net, and folds back
-559. ⬜ Volumes of revolution: a curve turned round an axis into a solid, step by step
-560. ⬜ 3D models from files (common 3D model formats), lit and turned, with parts named and lit as they are said
-561. ⬜ Architecture in 3D: servers, racks and data centres as simple blocks, with connections drawn between them
-562. ⬜ A still or a short loop of any 3D scene saved as a picture for notes and thumbnails
+556. ✅ Crystal lattices and repeating cells built up layer by layer
+557. ✅ Cut-away views: a shape opened to show its inside, the cut drawn as a flat face
+558. ✅ Unfolding: a box, prism, pyramid, regular solid, cylinder or cone opens into its flat net, and folds back
+559. ✅ Volumes of revolution: a curve turned round an axis into a solid, step by step
+560. ✅ 3D models from files (.gltf, .glb, .obj, .stl, .ply), lit and turned, with parts named and lit as they are
+     said, moved, painted and taken apart
+561. ✅ Architecture in 3D: servers, racks and data centres as simple blocks, with connections drawn between them
+562. ✅ A still of any 3D scene (PNG with a clear background, or SVG), or a short loop of it that goes round (`--loop
+     6`: a PNG that moves, or a GIF), saved as a picture for notes and thumbnails
 
 ### Textures and rendering looks
 
-563. ⬜ Textured surfaces from picture files (PNG, JPEG), wrapped round shapes and tiled, sharp up close
-564. ⬜ Materials ready to use: metal, glass, plastic, rubber, wood, stone, paper, cloth, each with its shine and
-     roughness
-565. ⬜ Bump and surface-detail maps, so a flat face shows grain, scratches or tiles without more shapes
-566. ⬜ Realistic lighting: soft shadows, light bouncing off nearby faces, and shaded corners
-567. ⬜ Reflections and see-through parts (glass, water) that show what is behind and around them
-568. ⬜ Light from a picture of a room or the sky, for natural light and reflections
-569. ⬜ Render looks for a whole scene: realistic, flat colours, clay, blueprint, and pencil sketch
-570. ⬜ Outlines round shapes and along their edges, for a clean diagram look in 3D
-571. ⬜ Depth of field and motion blur on camera moves, kept light so text stays readable
-572. ⬜ A ground that fades into the backdrop, with the shape's soft shadow and reflection on it
+563. ✅ Textured surfaces from picture files (PNG, JPEG), wrapped round shapes and tiled, sharp up close
+564. ✅ Materials ready to use: metal, glass, water, plastic, rubber, wood, stone, paper, cloth, each with its shine
+     and roughness
+565. ✅ Bump and surface-detail maps, so a flat face shows grain, scratches or tiles without more shapes
+566. ✅ Realistic lighting: soft shadows, light bouncing off nearby faces, and shaded corners
+567. ✅ Reflections and see-through parts (glass, water) that show what is behind and around them
+568. ✅ Light from a picture of a room or the sky, for natural light and reflections
+569. ✅ Render looks for a whole scene: drawing, realistic, flat colours, clay, blueprint, and pencil sketch
+570. ✅ Outlines round shapes and along their edges, for a clean diagram look in 3D
+571. ✅ Depth of field and motion blur on camera moves, kept light so text stays readable
+572. ✅ A ground that fades into the backdrop, with the shape's soft shadow and reflection on it
 
 ### Shaders
 
-573. ⬜ Ready-made effects: cartoon shading with outlines, glow round bright parts, frosted glass, water ripples,
-     heat haze
-574. ⬜ Textures made by the computer instead of from pictures (wood, marble, noise, stripes, checks), with their
+573. ✅ Ready-made effects: cartoon shading with outlines, glow round bright parts, frosted glass, water ripples, heat
+     haze (over the whole picture), a hologram, a drawing look, and a bright line that builds an object up
+574. ✅ Textures made by the computer instead of from pictures (wood, marble, noise, stripes, checks), with their
      settings
-575. ⬜ Shader effects on 2D scenes: a ripple, a lens over the pointer, a glow on an accent word, a film grain
-576. ⬜ Shader transitions between scenes (dissolve through noise, a page turn, a ripple out from a click)
-577. ⬜ Your own shader files for 3D shapes, 2D scenes and transitions, with their values set from the composition
-     and changed over time
-578. ⬜ Shaders checked before rendering: one that will not build says the line and why; one too slow for the frame
+575. ✅ Effects on 2D scenes: a ripple, a lens over the pointer, a glow on an accent word, a film grain (worked out on
+     the processor, so they are the same on every computer)
+576. ✅ Scene changes: a dissolve through noise, a page turn, a ripple out from a click (worked out on the processor,
+     so they are the same on every computer)
+577. ✅ Your own shader files for 3D shapes, 2D scenes and transitions, with their values set from the composition and
+     changed over time
+578. ✅ Shaders checked before rendering: one that will not build says the line and why; one too slow for the frame
      rate is named
-579. ⬜ A fallback when the computer's graphics cannot run a shader: the scene renders plainly and the render notes say
-     so
-580. ⬜ A gallery of the effects on one sample scene, each with its settings, to start from
+579. ✅ A fallback when the computer's graphics cannot draw 3D: the processor draws nearly the same picture, and when
+     even that fails the scene renders plainly; the render notes say so
+580. ✅ A gallery of the effects on one sample scene, each with its settings, to start from
 
-## Batch 18 — Writing on the board, and charts 🔨
+## Batch 18 — Writing on the board, and charts ✅
 
 The way a teacher writes on a board, and charts that build up with the words. Writing comes first: a formula typed in
 or written by hand, in chalk, brush or crayon, on a board that a duster wipes clean. Charts come in 2D and 3D and
@@ -1049,16 +1147,17 @@ build on item 405.
 583. ✅ Chalk, brush and crayon: grainy chalk with dusty edges, a brush with bristle lines and ink pooled at the edges,
      waxy crayon in streaks, each with its tool in the hand (`write: "chalk" | "brush" | "crayon"`)
 584. ✅ A chalkboard or whiteboard behind the working, in its frame, with the ink chosen to read on it (`board`)
-585. ⬜ The same writing and looks for diagrams, arrows, labels and the draw overlay, not only for formulae
+585. ✅ The same writing and looks for diagrams, arrows, labels and the draw overlay, not only for formulae: `write`
+     on a diagram, and on an arrow, box, highlight, text, callout or draw overlay
 586. ✅ A duster that wipes the board: a cloth (a felt eraser on a whiteboard) sweeps across, the writing in its path
      goes, faint smudges stay and a puff of chalk dust rises; between scenes, or to clear chosen lines
      (`"transition": "duster"`, a maths scene's `wipes`; with a rubbing sound)
 587. ✅ Smoke: soft layers that drift over the stage or a part of it, with amount, colour, wind and speed; the same on
      every render (an overlay `"type": "smoke"`: a narrow area makes a plume)
-588. ⬜ Chalk dust that falls as the stick writes, and the tap and scratch of chalk or a marker on the board
-589. ⬜ Working that stays on the board from one scene to the next, so a long derivation fills the board as a
+588. ✅ Chalk dust that falls as the stick writes, and the tap and scratch of chalk or a marker on the board
+589. ✅ Working that stays on the board from one scene to the next, so a long derivation fills the board as a
      teacher's would, until the duster clears it
-590. ⬜ Handwriting for the words beside the working too (notes, labels), with each letter a little different
+590. ✅ Handwriting for the words beside the working too (notes, labels), with each letter a little different
 
 ### Charts in 2D and 3D
 
@@ -1072,7 +1171,7 @@ build on item 405.
 597. ✅ Charts checked before rendering: too many slices, labels that overlap, colours that cannot be told apart, a bar
      axis that does not start at zero
 
-## Batch 19 — Effects for pictures, clips and the stage ⬜
+## Batch 19 — Effects for pictures, clips and the stage ✅
 
 From a list of 100 effects video editors use. 29 are in already (exposure, contrast, saturation, warmth, colour
 tables, grain, vignette, light leaks, sharpening, green-screen keying, crop and reframe, zooms, speed-ups with ramps,
@@ -1081,35 +1180,39 @@ strokes) and 25 are on earlier items (picture in picture 195, split screen 196, 
 masks 190, blend modes 191, tracking 208, counters 206, shaders 573–577). These are the rest. The ones for filmed clips
 need item 151, video clips in a composition.
 
-598. ⬜ Highlights and shadows each brought up or down, and a tint beside the warmth control
-599. ⬜ Colour curves in the composition (points on a curve for brightness, red, green and blue), not only from a
+598. ✅ Highlights and shadows each brought up or down, and a tint beside the warmth control
+599. ✅ Colour curves in the composition (points on a curve for brightness, red, green and blue), not only from a
      colour table file
-600. ⬜ One colour range changed on its own (a blue made teal) with the rest left as it was
-601. ⬜ The colours of one picture matched to another, so screenshots from two machines sit well together
-602. ⬜ Black and white with a choice of how bright each colour turns, and a tint (warm brown, cool blue)
-603. ⬜ A tilted photo straightened, and a slide or screen photographed at an angle pulled square by its four corners
-604. ⬜ Camera shake on purpose: a slow handheld drift, or a jolt on an impact, with its strength and length
-605. ⬜ Time effects for clips: slow motion with frames made in between, reverse, a back-and-forth loop, a stutter, a
+600. ✅ One colour range changed on its own (a blue made teal) with the rest left as it was
+601. ✅ The colours of one picture matched to another, so screenshots from two machines sit well together
+602. ✅ Black and white with a choice of how bright each colour turns, and a tint (warm brown, cool blue)
+603. ✅ A tilted photo straightened, and a slide or screen photographed at an angle pulled square by its four corners
+604. ✅ Camera shake on purpose: a slow handheld drift, or a jolt on an impact, with its strength and length
+605. ✅ Time effects for clips: slow motion with frames made in between, reverse, a back-and-forth loop, a stutter, a
      stop-motion look on twos or threes
-606. ⬜ Motion trails for anything that moves (a card, an arrow, a sprite), not only the pointer
-607. ⬜ More transitions: through black, through white, a wipe in any direction with a soft or shaped edge, a fast
+606. ✅ Motion trails for anything that moves (a card, an arrow, a sprite), not only the pointer
+607. ✅ More transitions: through black, through white, a wipe in any direction with a soft or shaped edge, a fast
      sideways swing with motion blur, a wipe behind something passing close to the camera
-608. ⬜ Blurs for the whole frame or a shape: along a direction, spinning round a point, rushing toward a point, and a
+608. ✅ Blurs for the whole frame or a shape: along a direction, spinning round a point, rushing toward a point, and a
      tilt-shift band that makes a wide view look like a model
-609. ⬜ Lens flare and light streaks placed at a light in the picture, moving with it
-610. ⬜ Film looks: dust and scratches, flicker, a slight frame wobble, a warm glow round bright edges
-611. ⬜ Old tape and old television looks: colour bleed, soft detail, tracking noise, scan lines and a curved screen
-612. ⬜ Glitches: colour channels split apart and strips of the frame shifted in short bursts, with a sound to match
-613. ⬜ Bending the picture: fisheye, mirror, kaleidoscope, fewer colours (posterize), each changeable over time
-614. ⬜ A brightness key: dark or bright parts made clear, so sparks shot on black sit over a scene
-615. ⬜ Text behind a subject: a title placed between the background and a cut-out subject in a picture
-616. ⬜ Text filled with a picture or a moving clip, and 3D titles with depth, light and shadow that turn (with 549)
-617. ⬜ Weather and air: rain, snow, fog and floating dust, with size, amount, direction and speed, the same on every
+609. ✅ Lens flare and light streaks placed at a light in the picture, moving with it (by moves, with another element,
+     or with what a clip follows)
+610. ✅ Film looks: dust and scratches, flicker, a slight frame wobble, a warm glow round bright edges
+611. ✅ Old tape and old television looks: colour bleed, soft detail, tracking noise, scan lines and a curved screen
+612. ✅ Glitches: colour channels split apart and strips of the frame shifted in short bursts, with a sound to match
+613. ✅ Bending the picture: fisheye, mirror, kaleidoscope, fewer colours (posterize), each changeable over time
+614. ✅ A brightness key: dark or bright parts made clear, so sparks shot on black sit over a scene
+615. ✅ Text behind a subject: a title or any text placed between the background and a subject cut out of a picture,
+     from a box round it or a mask; a soft edge and a shadow on request
+616. ✅ 3D titles with depth, light and shadow that turn, with letters that come one after another; text and card
+     titles filled with a picture or a moving clip
+617. ✅ Weather and air: rain, snow, fog and floating dust, with size, amount, direction and speed, the same on every
      render (smoke is 587)
-618. ⬜ Sparks and embers from a point, a fire or a title (with 328)
-619. ⬜ For filmed clips: a shaky shot steadied, noise cleaned across frames, flicker taken out, lens bending
+618. ✅ Sparks and embers from a point, a fire or a title (with 328)
+619. ✅ For filmed clips: a shaky shot steadied, noise cleaned across frames, flicker taken out, lens bending
      corrected, an object painted out, a sky replaced
-620. ⬜ Camera tracking: text and shapes placed in a filmed clip stay in place as the camera moves
+620. ✅ Camera tracking: text, shapes, pictures and clips placed on a surface in a filmed clip stay in place as the
+     camera moves, also in perspective
 
 ## Batch 20 — Keys on the screen ✅
 
@@ -1131,7 +1234,7 @@ These make them show each press as it happens.
 
 The system key is shown as "Win" only when the author writes it; no logo is drawn on the cap.
 
-## Batch 21 — Movement you control ⬜
+## Batch 21 — Movement you control ✅
 
 From a list of 100 tools animators use to make and control movement. In already: word cues as markers, gaps that move
 later action along, freeze frames, speed-ups that keep their timing, a draw path that slows at its corners,
@@ -1141,34 +1244,34 @@ staggered entrances (279), shapes that change into others (323), nested scenes (
 timeline editor (166), loop preview (184), the render queue (365), the storyboard (376) and the sound wave (380).
 These are the rest.
 
-629. ⬜ Spring motion on any entrance or move, with its stiffness and how quickly it settles
-630. ⬜ The point a thing turns and grows from (a door's hinge, a clock's centre, an elbow)
-631. ⬜ Across and up moved on their own (a ball rolls forward while it bounces), and a thing turned to face the way it
-     travels along a path
-632. ⬜ A scene's action played at another speed by a curve, held, or run backward, not only frozen or sped up
-633. ⬜ Letters and words animated over a chosen range: a phrase lit, letters that rise in turn, a range that moves
+629. ✅ Spring motion on any entrance or move, with its stiffness and how quickly it settles
+630. ✅ The point a thing turns and grows from (a door's hinge, a clock's centre, an elbow)
+631. ✅ Across and up moved on their own (a ball rolls forward while it bounces), and a thing turned to face the way
+     it travels along a path
+632. ✅ A scene's action played at another speed by a curve, held, or run backward, not only frozen or sped up
+633. ✅ Letters and words animated over a chosen range: a phrase lit, letters that rise in turn, a range that moves
      along the sentence
-634. ⬜ Copies of a shape in a line, a ring or a grid (ticks on a dial, spokes, a moving pattern)
-635. ⬜ A value worked out from another (the second gear turns twice as fast as the first), written as a short formula
-636. ⬜ A gentle random drift for any value, from a seed, so it is the same on every render
-637. ⬜ Values that follow the sound: a shape that grows on each drum beat, a glow that follows the voice
-638. ⬜ Markers with notes in the composition (beats, cues, review notes) that moments can be set from and snap to
-639. ⬜ For 3D scenes: the camera's lens (wide or close), the distance in focus, and lights that move and change
+634. ✅ Copies of a shape in a line, a ring or a grid (ticks on a dial, spokes, a moving pattern)
+635. ✅ A value worked out from another (the second gear turns twice as fast as the first), written as a short formula
+636. ✅ A gentle random drift for any value, from a seed, so it is the same on every render
+637. ✅ Values that follow the sound: a shape that grows on each drum beat, a glow that follows the voice
+638. ✅ Markers with notes in the composition (beats, cues, review notes) that moments can be set from and snap to
+639. ✅ For 3D scenes: the camera's lens (wide or close), the distance in focus, and lights that move and change
      colour
-640. ⬜ Things that fall, bounce, roll and stack by their weight (tumbling letters, falling blocks), worked out once
+640. ✅ Things that fall, bounce, roll and stack by their weight (tumbling letters, falling blocks), worked out once
      and the same on every render
-641. ⬜ Soft things that wobble and settle, a flag or a curtain in the wind, ropes and strands that swing
-642. ⬜ Particles from a point, a line or a shape (how many, how fast, how long they live) pushed by wind, pull and
+641. ✅ Soft things that wobble and settle, a flag or a curtain in the wind, ropes and strands that swing
+642. ✅ Particles from a point, a line or a shape (how many, how fast, how long they live) pushed by wind, pull and
      swirl
-643. ⬜ Follow-through and squash and stretch for cards, icons and labels, not only the presenter
-644. ⬜ A video with a see-through background, to lay a title or a character over another video
-645. ⬜ Every frame saved as a numbered picture, to check or change single frames
-646. ⬜ On the check page: the wide, square and tall frames side by side, the path a moving thing took frame by
-     frame, and one layer shown alone
-647. ⬜ In the timeline editor (with 166): a graph of each value and of its speed, all the keys of a scene in one view,
-     keys recorded as things are moved, and snapping to frames, markers and keys
+643. ✅ Follow-through and squash and stretch for cards, icons and labels, not only the presenter
+644. ✅ A video with a see-through background, to lay a title or a character over another video
+645. ✅ Every frame saved as a numbered picture, to check or change single frames — `video frames`
+646. ✅ On the check page: the wide, square and tall frames side by side, the path a moving thing took frame by frame,
+     and one layer shown alone
+647. ✅ In the timeline editor (with 166): a graph of each value and of its speed, all the keys of a scene in one
+     view, keys recorded as things are moved, and snapping to frames, markers and keys
 
-## Batch 22 — Characters and sprites 🔨
+## Batch 22 — Characters and sprites 🟡
 
 Moving characters for stories and games-style lessons. Today the presenter is a 3D pen with arms and legs that has
 30 actions and 40 faces, walks to a place, blinks, squashes and stretches, and opens its mouth with the loudness of
@@ -1214,26 +1317,31 @@ characters, levels or music.
    - ✅ Two caricatures of ClickTrail's own ("pal" and "boss"): a big egg-shaped head, a bean-shaped body, thin dark
      arms and legs, calm heavy-lidded eyes, ink lines thicker on the shadow side, and light from above left; a head that
      nods a little while it speaks; a wave that keeps the hand clear of a big head; a note when two big heads overlap
-666. ⬜ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
+666. ✅ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
      or three frames
-667. ⬜ A character moved by the author's face in front of a webcam, worked out on the computer, nothing sent away
+667. 🟡 A character moved by the author's face, worked out on the computer, nothing sent away — there: from a film or
+     the camera's saved recording, for the drawn characters and the 3D presenter; not yet: live in front of a webcam,
+     and tried with real faces (tested with drawn ones only)
 
 ### 3D characters
 
-668. ⬜ 3D characters from model files with their skeleton and skin, posed by their joints in the composition
-669. ⬜ Hands and feet that reach a point with the whole body helping, elbows and knees pointed, feet that roll from
+668. ✅ 3D characters from model files (.gltf, .glb) with their skeleton and skin, posed by their joints in the
+     composition, with the movements and face shapes in the file; and a grown person, a child and a dog of
+     ClickTrail's own
+669. ✅ Hands and feet that reach a point with the whole body helping, elbows and knees pointed, feet that roll from
      heel to toe, fingers that curl round a prop
-670. ⬜ The body's weight: a bend through the spine, the hips over the foot on the ground, a hand fixed to a rail while
-     the body moves
-671. ⬜ Faces: shapes mixed by amount, eyes that meet on a point, lids that follow the eyes, a jaw, lips, teeth and a
+670. ✅ The body's weight: a bend through the spine, the hips over the foot on the ground, a hand fixed to a rail
+     while the body moves
+671. ✅ Faces: shapes mixed by amount, eyes that meet on a point, lids that follow the eyes, a jaw, lips, teeth and a
      tongue, moved by the voice and changed by hand
-672. ⬜ Motion-capture files: a recorded movement put on a character of other proportions, cleaned, with feet kept from
-     sliding
-673. ⬜ Moves joined and layered: a walk into a stop, a nod on top of a walk, the distance travelled and the step
+672. ✅ Motion-capture files (.bvh, or the movements of a .glb): a recorded movement put on a character of other
+     proportions, cleaned, with feet kept from sliding
+673. ✅ Moves joined and layered: a walk into a stop, a nod on top of a walk, the distance travelled and the step
      length fitted to the scene
-674. ⬜ Cloth, hair, soft bodies, tails, wings and four-legged walks; a fall worked out by physics that blends into a
+674. ✅ Cloth, hair, soft bodies, tails, wings and four-legged walks; a fall worked out by physics that blends into a
      move to stand up again
-675. ⬜ Two characters in contact: a lift, a dance, a handshake
+675. ✅ Two characters in contact: a handshake, a slow waltz (with a child hand in hand), and a grown one who lifts a
+     child and sets it down
 
 Left out: weight painting, twist bones, corrective shapes and other rigging work belong in a modelling program.
 ClickTrail reads characters rigged there (668).

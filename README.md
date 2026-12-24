@@ -14,6 +14,7 @@
   <a href="https://github.com/andikatjacobdennis/ClickTrail/releases/latest"><b>Download</b></a> ·
   <a href="#get-started-in-three-steps">Get started</a> ·
   <a href="#make-a-video-from-one-file">Make a video</a> ·
+  <a href="#the-video-editor">Video editor</a> ·
   <a href="#what-a-video-can-show">Gallery</a> ·
   <a href="docs/TUTORIAL.md">Tutorial</a> ·
   <a href="docs/USER-GUIDE.md">User guide</a> ·
@@ -64,6 +65,9 @@ needed. You need Windows 10 (1809 or later) or Windows 11 on x64.
 If you prefer an MSI package, download `ClickTrail-<version>-x64.msi` instead and open it. It installs the same program in
 the same way. Use one or the other, not both.
 
+If you do not want to install anything, unpack `ClickTrail-Portable-<version>-x64.zip` and start `ClickTrail.exe`. This copy
+keeps its settings and recordings beside itself.
+
 The setup is not signed yet, so Windows may say that it does not know the publisher. Choose **More info**, then
 **Run anyway**. To build the setup yourself, see [Build from source](#build-from-source).
 
@@ -78,7 +82,7 @@ Ctrl+Alt+F9, F10 and F11.
   <img src="docs/screenshots/clicktrail/toolbar-light.png" alt="The ClickTrail toolbar: Start Record, Stop Record, Add Comment and help.">
 </picture>
 
-ClickTrail never records the text you type, passwords or the clipboard.
+ClickTrail never records passwords or the clipboard, and the text you type only if you turn that on.
 
 ### 3. Review and save
 
@@ -136,6 +140,26 @@ You get `first.mp4` (24 seconds, Full HD, with music), and beside it its caption
 To learn the whole format, run `ClickTrail video guide`, or read the schema
 [docs/schema/clicktrail.video.v1.json](docs/schema/clicktrail.video.v1.json).
 
+## The video editor
+
+You can also make the video on screen. Select **Videos** on the toolbar (Ctrl+E): scenes and their words on the left, the
+picture in the middle, everything on a timeline below.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/editor-dark.png">
+  <img src="docs/readme/editor-light.png" width="100%"
+       alt="The video editor: six scenes as pictures, the preview of a hash table being filled, the words of the scene, and a timeline with chapters, scenes, words, voice, steps, elements and overlays.">
+</picture>
+
+* **Edit by the words.** Take a word out of the text, and it goes from your recording too.
+* **Record your voice** scene by scene, or let ClickTrail read the words. What you say while you record can be written
+  down as text and captions, on your own computer.
+* **Drag anything** on the timeline: it stays tied to the word it lands on.
+* **Check** lists what to put right, each with a click to its place.
+
+The editor and the file are the same video. Use the editor, a text editor and an AI assistant in any order. More in
+[The video editor](docs/USER-GUIDE.md#the-video-editor).
+
 ## What a video can show
 
 Every picture below is a frame of one five-minute video, drawn by ClickTrail from one file:
@@ -178,22 +202,37 @@ private was found. More in [Use with AI assistants](docs/USER-GUIDE.md#use-with-
 
 ## Private by design
 
-* **Not recorded:** the text you type, passwords, the clipboard, or what is in text boxes.
-* **Stays on your computer:** no account and no telemetry. The only download is an optional pack of natural voices,
-  and only when you ask for it.
-* **Checked before you share:** keys, tokens, email addresses, card numbers and more are found in the texts and
-  in the screenshots, offline.
+* **Not recorded:** passwords and the clipboard, ever; the text you type and the text in terminals and code editors,
+  unless you turn it on in the settings.
+* **Stays on your computer:** no account and no telemetry. The only downloads are two optional packs, natural voices and
+  speech to text, and only when you ask for them. ClickTrail looks for a new version only when you ask, and sends nothing
+  about you when it does. An optional **text helper**, off unless you turn it on, sends the texts you ask about to a
+  language model that you choose (one on this computer, or an address with your own key) to write them more clearly or
+  in another language; private details are taken out first, and you see every text before it is used.
+* **Checked before you share:** keys, tokens, email addresses, card numbers and more are found in the texts, page
+  addresses and screenshots, offline.
 * **Hidden for good:** a redaction changes the picture itself, and earlier versions of it are deleted.
+
+## For more people
+
+* **In your language:** the windows and the guides you record are in English, German, Spanish, French, Portuguese (Brazil)
+  or Hindi, and [any other language can be added](docs/USER-GUIDE.md#the-language-of-the-windows) with one file. A computer
+  translated them: corrections are welcome.
+* **With keyboard, screen reader or large text:** everything but drawing freehand works without a mouse, and every window
+  follows the text size and the contrast theme of Windows. More in [Accessibility](docs/ACCESSIBILITY.md).
 
 ## Common commands
 
 | To do this | Run this |
 |---|---|
 | Save a recording as a PDF | `ClickTrail export guide.ctrail --format pdf` |
+| Save every guide of a folder as DOCX and PDF | `ClickTrail export guides --format docx,pdf --folder out` |
 | Read the video format and recipes | `ClickTrail video guide` |
 | Check a video before drawing it | `ClickTrail video check my.video.json` |
 | Draw a video | `ClickTrail video render my.video.json --out my.mp4` |
 | Draw a vertical short (1080 × 1920) | `ClickTrail video render my.video.json --out short.mp4 --preset short` |
+| Keep a video under 25 MB | `ClickTrail video render my.video.json --out small.mp4 --megabytes 25` |
+| Write down what is said in a sound file or video | `ClickTrail video transcribe talk.mp4 --out talk.srt` |
 | Start the server for AI assistants | `ClickTrail mcp` |
 
 Every command and option: [Command line](docs/USER-GUIDE.md#command-line).
@@ -214,8 +253,8 @@ dotnet test tests/ClickTrail.Tests
 dotnet run --project src/ClickTrail.App -c Release
 ```
 
-To build the setup and the MSI package, which are written to `artifacts/installer` (the MSI needs devenv with the
-Installer Projects extension; add `-NoMsi` to leave it out):
+To build the setup, the MSI package, the portable ZIP and a manifest for the package manager of Windows, which are written
+to `artifacts/installer` (the MSI needs devenv with the Installer Projects extension; add `-NoMsi` to leave it out):
 
 ```powershell
 pwsh -File installer/build-installer.ps1
@@ -225,6 +264,7 @@ pwsh -File installer/build-installer.ps1
 
 * [Tutorial](docs/TUTORIAL.md): one task, step by step, from recording to a guide and a video.
 * [User guide](docs/USER-GUIDE.md): every feature in detail, from recording to playlists of videos.
+* [Accessibility](docs/ACCESSIBILITY.md): keyboard, screen reader, large text and contrast themes, and what was not tried yet.
 * [Samples](docs/sample/README.md): recordings and video files to open and try.
 * [Video format](docs/schema/clicktrail.video.v1.json): every scene kind, overlay and setting.
 * [How diagrams are laid out](docs/uml/layout.md): the layout methods, and the papers they come from.

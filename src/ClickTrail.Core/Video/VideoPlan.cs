@@ -1,4 +1,5 @@
 using ClickTrail.Core.Model;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Video;
 
@@ -64,6 +65,22 @@ public sealed record VideoOptions
     public string? Template { get; init; }
     /// <summary>Show ClickTrail's 3D presenter character in tutorial videos.</summary>
     public bool Presenter { get; init; }
+    /// <summary>The pointer is kept beside the screen video instead of in its picture. Read and set through <see cref="Pointer"/>.</summary>
+    public bool PointerApart { get; init; }
+    /// <summary>How well the screen video and videos made from the steps are coded.</summary>
+    public VideoQuality Quality { get; init; } = VideoQuality.Balanced;
+    /// <summary>The most the file of a video made from the steps may take, in megabytes; null: as much as its quality needs.</summary>
+    public double? Megabytes { get; init; }
+    /// <summary>What is recorded beside the screen video: a microphone, the computer's sound, a camera.</summary>
+    public VideoSources Sources { get; init; } = VideoSources.None;
+
+    /// <summary>What happens to the pointer in the screen video. Kept as two settings, so files of older versions read as they were meant.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public VideoPointer Pointer
+    {
+        get => !ShowCursorInVideo ? VideoPointer.Hidden : PointerApart ? VideoPointer.Apart : VideoPointer.InPicture;
+        init { ShowCursorInVideo = value != VideoPointer.Hidden; PointerApart = value == VideoPointer.Apart; }
+    }
 
     public static IReadOnlyList<int> FrameRates { get; } = new[] { 15, 24, 30, 60 };
     public static VideoOptions Defaults { get; } = new();
@@ -71,9 +88,12 @@ public sealed record VideoOptions
     public IEnumerable<string> Validate()
     {
         if (!VideoResolution.Presets.Any(p => string.Equals(p.Name, Resolution, StringComparison.OrdinalIgnoreCase)))
-            yield return "Choose one of the video sizes.";
-        if (!FrameRates.Contains(FramesPerSecond)) yield return "The frame rate must be 15, 24, 30 or 60.";
-        if (SecondsPerStep is < 1 or > 30) yield return "Each step must be shown for 1 to 30 seconds.";
+            yield return T("Choose one of the video sizes.");
+        if (!FrameRates.Contains(FramesPerSecond)) yield return T("The frame rate must be 15, 24, 30 or 60.");
+        if (SecondsPerStep is < 1 or > 30) yield return T("Each step must be shown for 1 to 30 seconds.");
+        if (!Enum.IsDefined(Quality)) yield return T("Choose one of the video qualities.");
+        if (Megabytes is { } most && !(most is >= SizeLimit.Least and <= SizeLimit.Most)) yield return T($"The largest file must be {SizeLimit.Least} MB or more.");
+        foreach (var problem in (Sources ?? VideoSources.None).Validate()) yield return problem;
     }
 }
 
@@ -111,6 +131,8 @@ public sealed class VideoPlan
 
     public IReadOnlyList<VideoSegment> Segments { get; }
     public VideoOptions Options { get; }
+    /// <summary>The language of the steps' titles; null for English.</summary>
+    public string? Language { get; init; }
     public double Duration { get; }
     public int FrameCount { get; }
 
@@ -135,7 +157,7 @@ public sealed class VideoPlan
                 title, s.Action == ActionKind.KeyPress ? s.KeyChord : null, card));
             t += duration;
         }
-        return new VideoPlan(list, options);
+        return new VideoPlan(list, options) { Language = session.Language };
     }
 
     /// <summary>The state of frame <paramref name="frame"/> (0-based).</summary>
@@ -203,7 +225,7 @@ public sealed class VideoPlan
 }
 
 /// <summary>Chapters and captions next to a video, from the step titles.</summary>
-public static class VideoText
+public static partial class VideoText
 {
     public static string Time(double seconds, bool vtt)
     {
@@ -237,11 +259,12 @@ public static class VideoText
     public static string Timestamps(VideoPlan plan)
     {
         var sb = new System.Text.StringBuilder();
+        var words = Text.LanguageWords.Of(plan.Language);
         foreach (var s in plan.Segments)
         {
             var t = TimeSpan.FromSeconds(s.Start);
             sb.Append(t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}")
-              .Append(" Step ").Append(s.StepNumber).Append(" — ").Append(s.Title).Append('\n');
+              .Append(' ').Append(words.T($"Step {s.StepNumber} — {s.Title}")).Append('\n');
         }
         return sb.ToString();
     }
@@ -250,17 +273,19 @@ public static class VideoText
     public static string Narration(RecordedStep s)
     {
         var text = Text.StepText.Heading(s);
-        if (s.Action == ActionKind.KeyPress && s.KeyChord is { Length: > 0 } chord && !s.DescriptionEdited)
-            text = "Press " + SpokenKeys(chord);
+        if (s.Action == ActionKind.KeyPress && s.KeyChord is { Length: > 0 } && !s.DescriptionEdited && string.IsNullOrWhiteSpace(s.Heading)) text = Text.StepText.SaidKeys(s);
         if (s.Comment is { Length: > 0 } comment)
         {
             var line = comment.Trim().Split('\n')[0].Trim();
             // A comment step is its comment; other steps add their comment after the action.
             if (line.Length > 0) text = s.Action == ActionKind.Comment && !s.DescriptionEdited ? line : text + ". " + line;
         }
-        text = text.Replace("“", "").Replace("”", "").Replace("\"", "");
-        return Text.UntrustedText.SingleLine(text, 400) ?? "";
+        return Text.UntrustedText.SingleLine(Marks().Replace(text, ""), 400) ?? "";
     }
+
+    /// <summary>Quotation marks of any language, with the space that French has inside them.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"[“”„""]|«[\u00A0\u202F ]?|[\u00A0\u202F ]?»")]
+    private static partial System.Text.RegularExpressions.Regex Marks();
 
     /// <summary>
     /// Text made easier to read aloud: symbols a voice stumbles on are spelled out ("C#" → "C sharp", "&lt;T&gt;" → "of T"),
@@ -288,8 +313,7 @@ public static class VideoText
     }
 
     /// <summary>"Ctrl+Shift+Esc" → "Control Shift Escape" (so the voice does not say "plus" or spell abbreviations).</summary>
-    public static string SpokenKeys(string chord) => string.Join(" ", chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .Select(k => k switch
+    public static string SpokenKeys(string chord) => string.Join(", then ", KeyStrokes.Groups(chord).Select(keys => string.Join(" ", keys.Select(k => k switch
         {
             "Ctrl" => "Control",
             "Esc" => "Escape",
@@ -299,8 +323,9 @@ public static class VideoText
             "PgDn" => "Page Down",
             "Win" => "Windows key",
             "Bksp" or "Backspace" => "Backspace",
-            _ => k,
-        }));
+            _ when k.StartsWith("Num ", StringComparison.Ordinal) && Text.KeyPrints.Sign(k[4..]) is { } sign => "Num " + sign,
+            _ => Text.KeyPrints.Sign(k) ?? k,
+        }))));
 
     private static string Cue(VideoSegment s) => (s.Title + (s.Keys is { Length: > 0 } k && !s.Title.Contains(k, StringComparison.Ordinal) ? " (" + k + ")" : ""))
         .Replace("-->", "->").Replace("\n", " ");

@@ -75,7 +75,7 @@ public sealed class SoundFinishingTests : IDisposable
         return Math.Sqrt(sum / Math.Max(1, b - a));
     }
 
-    private static double Rms(short[] s, double from, double to, int channels = 1, int channel = 0)
+    private static double Rms(SoundSamples s, double from, double to, int channels = 1, int channel = 0)
     {
         int a = (int)(from * Rate), b = Math.Min(s.Length / channels, (int)(to * Rate));
         double sum = 0;

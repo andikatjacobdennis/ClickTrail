@@ -77,13 +77,15 @@ internal sealed class FakeWindows : IWindowInfoService
     public WindowTarget? TargetAt(PixelPoint point) =>
         new(1, point.X >= RecorderWindowX ? Environment.ProcessId : 4242, point.X >= RecorderWindowX, new PixelRect(0, 0, 800, 600));
 
-    public WindowTarget? ForegroundTarget() => new(1, 4242, false, new PixelRect(0, 0, 800, 600));
+    /// <summary>The window in front.</summary>
+    public WindowTarget? Front { get; set; } = new(1, 4242, false, new PixelRect(0, 0, 800, 600));
+    public WindowTarget? ForegroundTarget() => Front;
     public WindowContext Describe(WindowTarget target) => Context;
     public GroupingOptions GetGroupingOptions(long ticksPerMillisecond) => new() { TicksPerMillisecond = ticksPerMillisecond, DoubleClickTimeMs = 200 };
     public int[] HeldModifiers { get; set; } = Array.Empty<int>();
     public IReadOnlyCollection<int> GetHeldModifierKeys() => HeldModifiers;
     public List<VisibleWindow> Visible { get; } = new();
-    public IReadOnlyList<VisibleWindow> VisibleWindows() => Visible;
+    public IReadOnlyList<VisibleWindow> VisibleWindows() => Visible.ToList();
 }
 
 internal sealed class FakeInspector : IUiElementInspectionService

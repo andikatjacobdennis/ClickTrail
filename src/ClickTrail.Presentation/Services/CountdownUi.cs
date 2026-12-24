@@ -25,32 +25,14 @@ public sealed class CountdownUi : ICountdownUi
     {
         if (seconds <= 0) return Task.FromResult(true);
         var done = new TaskCompletionSource<bool>();
-        var number = new TextBlock
-        {
-            FontSize = 96, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Text = seconds.ToString(System.Globalization.CultureInfo.CurrentCulture),
-        };
-        var hint = new TextBlock
-        {
-            Text = "Recording starts... Esc to cancel", Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)),
-            FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12),
-        };
-        var panel = new DockPanel();
-        DockPanel.SetDock(hint, Dock.Bottom);
-        panel.Children.Add(hint);
-        panel.Children.Add(number);
+        var (face, number) = Face(seconds);
         var window = new Window
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
             ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize, Width = 260, Height = 220,
-            WindowStartupLocation = WindowStartupLocation.Manual, Title = "Countdown",
-            Content = new Border
-            {
-                CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F)),
-                Child = panel,
-            },
+            WindowStartupLocation = WindowStartupLocation.Manual, Title = T("Countdown"), Content = face,
         };
+        Controls.TextSize.Grow(window);
         var cursor = DisplayInfo.GetCursorPosition();
         var monitor = DisplayInfo.GetMonitors().FirstOrDefault(m => m.Bounds.Contains(cursor)) ?? DisplayInfo.GetMonitors().FirstOrDefault();
         window.SourceInitialized += (_, _) =>
@@ -77,6 +59,7 @@ public sealed class CountdownUi : ICountdownUi
             if (left <= 0) Finish(true);
             else number.Text = left.ToString(System.Globalization.CultureInfo.CurrentCulture);
         };
+        window.Loaded += (_, _) => Controls.ReadOut.Say(window, T(seconds, $"Recording starts in {seconds} second. Esc cancels.", $"Recording starts in {seconds} seconds. Esc cancels."));
         window.MouseLeftButtonUp += (_, _) => Finish(false);
         // The countdown does not take the focus, so Esc is caught wherever it is pressed during these seconds.
         InputManager.Current.PreProcessInput += OnKey;
@@ -92,5 +75,32 @@ public sealed class CountdownUi : ICountdownUi
         window.Show();
         timer.Start();
         return done.Task;
+    }
+
+    /// <summary>What the window shows, and the number that counts down.</summary>
+    internal static (FrameworkElement Face, TextBlock Number) Face(int seconds)
+    {
+        var number = new TextBlock
+        {
+            FontSize = 96, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Text = seconds.ToString(System.Globalization.CultureInfo.CurrentCulture),
+        };
+        var hint = new TextBlock
+        {
+            Text = T("Recording starts... Esc to cancel"), Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)),
+            FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(14, 0, 14, 12), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+        };
+        // The window does not take the keyboard, so a screen reader is told what it shows.
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(number, System.Windows.Automation.AutomationLiveSetting.Assertive);
+        var panel = new DockPanel();
+        DockPanel.SetDock(hint, Dock.Bottom);
+        panel.Children.Add(hint);
+        panel.Children.Add(number);
+        return (new Border
+        {
+            CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F)),
+            Child = panel,
+        }, number);
     }
 }

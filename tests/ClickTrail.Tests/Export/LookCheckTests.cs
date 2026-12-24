@@ -278,6 +278,24 @@ public sealed class LookCheckTests
     }
 
     [Fact]
+    public void Nothing_should_be_where_a_site_puts_its_links_over_the_end_screen()
+    {
+        Scene End(double? x = null, double? y = null) => new()
+        {
+            Kind = SceneKind.Card, Layout = CardLayout.EndScreen, Role = "outro", Seconds = 8, Title = "Thanks for watching", Subtitle = "Next: queues",
+            Elements = x is null ? null : new() { new Element { Type = ElementType.Text, Text = "Tell me what to make next", X = x.Value, Y = y!.Value, Enter = new Entrance { Kind = "none" } } },
+        };
+        Assert.DoesNotContain(Check(Video(End())), p => p.Kind == "end screen");
+        var found = Check(Video(End(0.2, 0.58)));
+        Assert.Contains(found, p => p.Kind == "end screen" && p.Text.Contains("Tell me what to make next") && p.Text.Contains("puts its links"));
+        // The same words above the links are fine, and so are they on another card.
+        Assert.DoesNotContain(Check(Video(End(0.5, 0.93))), p => p.Kind == "end screen");
+        var other = End(0.2, 0.58);
+        other.Layout = null;
+        Assert.DoesNotContain(Check(Video(other)), p => p.Kind == "end screen");
+    }
+
+    [Fact]
     public void A_subtitle_in_the_accent_colour_stays_readable_on_a_light_background()
     {
         var light = Video(new Scene { Kind = SceneKind.Card, Title = "Saving your work", Subtitle = "A first lesson", Seconds = 4 });

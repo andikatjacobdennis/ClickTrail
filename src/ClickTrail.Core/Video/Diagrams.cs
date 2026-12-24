@@ -143,7 +143,7 @@ public static partial class Diagrams
     public static bool LaidOut(IReadOnlyList<DiagramNode> nodes) => nodes.Any(Free);
 
     /// <summary>Whether the pen draws the diagram.</summary>
-    public static bool Pen(Scene s, IReadOnlyList<DiagramNode> nodes) => s.Diagram?.Pen ?? (s.Diagram?.Text is { Count: > 0 } || LaidOut(nodes));
+    public static bool Pen(Scene s, IReadOnlyList<DiagramNode> nodes) => s.Diagram?.Pen ?? (ByHand.Is(s.Write) || s.Diagram?.Text is { Count: > 0 } || LaidOut(nodes));
 
     /// <summary>
     /// When each box and arrow starts. With the pen and no times given, a box is drawn when its name is said, or else
@@ -309,7 +309,7 @@ public static partial class Diagrams
     /// <summary>
     /// Reads a diagram written as lines: "A -> B: label" (an arrow), "A --|> B" (A inherits B), "A ..|> B" (A implements
     /// B), "A *-- B" (A is made of B), "A o-- B" (A has B), "A ..> B" (A depends on B), "A -- B" (a plain line), each
-    /// turned round when written the other way ("B <|-- A"); "A "1" -> "*" B" for multiplicities; "A: + total: decimal"
+    /// turned round when written the other way ("B &lt;|-- A"); "A "1" -> "*" B" for multiplicities; "A: + total: decimal"
     /// (a member); "interface A", "box A as "Long name"" (a box of a kind); and "A" alone (a box). Blank lines and
     /// lines starting with // are skipped.
     /// </summary>

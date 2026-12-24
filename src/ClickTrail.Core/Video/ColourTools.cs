@@ -570,15 +570,20 @@ public sealed class CubeLook
 }
 
 /// <summary>How a look changes tone and colour, once its preset and its own adjustments are added together.</summary>
-public readonly record struct Tone(double Exposure, double Contrast, double Saturation, double Temperature, double Fade = 0, double Split = 0)
+public readonly record struct Tone(double Exposure, double Contrast, double Saturation, double Temperature, double Fade = 0, double Split = 0,
+    double Tint = 0, double Highlights = 0, double Shadows = 0, CurveSet? Curves = null, ChangeSet? Change = null, GreySet? Grey = null)
 {
-    public bool IsNone => Exposure == 0 && Contrast == 0 && Saturation == 0 && Temperature == 0 && Fade == 0 && Split == 0;
+    public bool IsNone => Exposure == 0 && Contrast == 0 && Saturation == 0 && Temperature == 0 && Fade == 0 && Split == 0 && Tint == 0 && Highlights == 0 && Shadows == 0
+        && Curves is null && Change is null && Grey is null;
+
+    /// <summary>True when red, green and blue cannot be worked out each on its own: the dark or bright parts, a colour range, or a black and white mix.</summary>
+    public bool Mixes => Highlights != 0 || Shadows != 0 || Change is not null || Grey is not null;
 }
 
 /// <summary>
-/// The colour of a video: ready-made looks, the four everyday adjustments (exposure, contrast, saturation and
-/// temperature), and a look file over them. Exposure and temperature work on the light itself (linear light), the rest
-/// on the picture as it is seen, as colour tools do.
+/// The colour of a video: ready-made looks, the everyday adjustments (exposure, contrast, saturation, temperature, tint,
+/// highlights and shadows), curves, single colour ranges, black and white, and a look file over them. Exposure,
+/// temperature and tint work on the light itself (linear light), the rest on the picture as it is seen, as colour tools do.
 /// </summary>
 public static class Looks
 {
@@ -605,7 +610,8 @@ public static class Looks
     {
         var p = Preset(look.Preset);
         return new Tone(Math.Clamp(p.Exposure + look.Exposure, -3, 3), Math.Clamp(p.Contrast + look.Contrast, -1, 1),
-            Math.Clamp(p.Saturation + look.Saturation, -1, 1.5), Math.Clamp(p.Temperature + look.Temperature, -1, 1), p.Fade, p.Split);
+            Math.Clamp(p.Saturation + look.Saturation, -1, 1.5), Math.Clamp(p.Temperature + look.Temperature, -1, 1), p.Fade, p.Split,
+            Math.Clamp(look.Tint, -1, 1), Math.Clamp(look.Highlights, -1, 1), Math.Clamp(look.Shadows, -1, 1), CurveSet.Of(look.Curves), ChangeSet.Of(look.Change), GreySet.Of(look.Grey));
     }
 
     /// <summary>True when the look changes colours at all (a preset, an adjustment, or a look file).</summary>
@@ -618,19 +624,29 @@ public static class Looks
         if (!ChangesColour(look)) return null;
         var tone = ToneOf(look);
         double strength = cube is null ? 0 : Math.Clamp(look.CubeStrength, 0, 1);
-        int size = cube is { Is3D: true, Size: > TableSize } ? Math.Min(65, cube.Size) : TableSize;
+        int size = cube is { Is3D: true, Size: > TableSize } ? Math.Min(65, cube.Size) : tone.Mixes || tone.Curves is not null ? 65 : TableSize;
         return ColourLut.Build(size, (r, g, b) => Grade(tone, strength > 0 ? cube : null, strength, r, g, b));
     }
 
     internal static double ToLinear(double c) => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
     internal static double ToEncoded(double l) => l <= 0.0031308 ? l * 12.92 : 1.055 * Math.Pow(l, 1 / 2.4) - 0.055;
 
-    /// <summary>The light of red, green and blue for a colour temperature (-1 cooler to 1 warmer), leaving white as bright.</summary>
-    internal static (double R, double G, double B) WhiteGains(double temperature)
+    /// <summary>The light of red, green and blue for a colour temperature (-1 cooler to 1 warmer) and a tint (-1 greener to 1 pinker), leaving white as bright.</summary>
+    internal static (double R, double G, double B) WhiteGains(double temperature, double tint = 0)
     {
-        double r = 1 + 0.25 * temperature, b = 1 - 0.25 * temperature;
-        double y = 0.2126 * r + 0.7152 + 0.0722 * b;
-        return (r / y, 1 / y, b / y);
+        double r = 1 + 0.25 * temperature + 0.08 * tint, g = 1 - 0.16 * tint, b = 1 - 0.25 * temperature + 0.08 * tint;
+        double y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return (r / y, g / y, b / y);
+    }
+
+    /// <summary>
+    /// The dark and the bright parts moved each on their own: a push that is strongest a quarter of the way from black (or
+    /// from white) and gone at black, at white and on the other side. Down is held a little, so what was brighter stays brighter.
+    /// </summary>
+    public static double Parts(double x, double highlights, double shadows)
+    {
+        double u = 1 - x;
+        return x + shadows * (shadows > 0 ? 1.5 : 0.95) * x * u * u * u + highlights * (highlights > 0 ? 0.95 : 1.5) * u * x * x * x;
     }
 
     /// <summary>The tint added at brightness <paramref name="y"/> (0 to 1): blue-green in the shadows, warm in the highlights.</summary>
@@ -645,15 +661,17 @@ public static class Looks
 
     /// <summary>The look made ready for frames without a 3D table, or null when it needs one (it has a look file) or changes nothing.</summary>
     public static ToneCurves? Curves(LookLayer look) =>
-        ChangesColour(look) && (string.IsNullOrWhiteSpace(look.Cube) || look.CubeStrength <= 0) ? new ToneCurves(ToneOf(look)) : null;
+        ChangesColour(look) && (string.IsNullOrWhiteSpace(look.Cube) || look.CubeStrength <= 0) && ToneOf(look) is { Mixes: false } tone ? new ToneCurves(tone) : null;
 
     /// <summary>One colour (each 0 to 1, as seen) through a tone and a look file.</summary>
     public static (double R, double G, double B) Grade(Tone tone, CubeLook? cube, double cubeStrength, double r, double g, double b)
     {
-        if (tone.Exposure != 0 || tone.Temperature != 0)
+        // One colour range on its own comes first: the colour named is the one in the picture.
+        if (tone.Change is { } change) (r, g, b) = change.Apply(r, g, b);
+        if (tone.Exposure != 0 || tone.Temperature != 0 || tone.Tint != 0)
         {
             double k = Math.Pow(2, tone.Exposure);
-            var (kr, kg, kb) = WhiteGains(tone.Temperature);
+            var (kr, kg, kb) = WhiteGains(tone.Temperature, tone.Tint);
             // Brighter light rolls off into the highlights instead of clipping: the brightest colour comes out white, and
             // everything under 60% light stays exactly as the stops say.
             double most = k * Math.Max(kr, Math.Max(kg, kb)), knee = 0.6, room = (most - knee) / (1 - knee);
@@ -667,6 +685,15 @@ public static class Looks
             g = ToEncoded(Shoulder(ToLinear(g) * k * kg));
             b = ToEncoded(Shoulder(ToLinear(b) * k * kb));
         }
+        if (tone.Highlights != 0 || tone.Shadows != 0)
+        {
+            // By how bright the colour is as a whole: its hue stays, and its strength goes half the way with the light.
+            (r, g, b) = (Math.Clamp(r, 0, 1), Math.Clamp(g, 0, 1), Math.Clamp(b, 0, 1));
+            double y = 0.2126 * r + 0.7152 * g + 0.0722 * b, to = Parts(y, tone.Highlights, tone.Shadows), k = y > 1e-6 ? Math.Sqrt(to / y) : 1;
+            foreach (double v in stackalloc[] { r, g, b })
+                if (v > y + 1e-9) k = Math.Min(k, (1 - to) / (v - y)); else if (v < y - 1e-9) k = Math.Min(k, to / (y - v));
+            (r, g, b) = (to + (r - y) * k, to + (g - y) * k, to + (b - y) * k);
+        }
         if (tone.Contrast != 0)
         {
             // An S-curve through the middle grey that keeps black black and white white.
@@ -675,7 +702,9 @@ public static class Looks
             g = S(Math.Clamp(g, 0, 1));
             b = S(Math.Clamp(b, 0, 1));
         }
-        if (tone.Saturation != 0)
+        if (tone.Curves is { } curves) (r, g, b) = curves.Apply(r, g, b);
+        if (tone.Grey is { } grey) (r, g, b) = grey.Apply(r, g, b);
+        else if (tone.Saturation != 0)
         {
             double y = 0.2126 * r + 0.7152 * g + 0.0722 * b, k = 1 + tone.Saturation;
             r = y + (r - y) * k;
@@ -728,7 +757,7 @@ public sealed class LookBook
         var book = new LookBook(composition);
         var cubes = new Dictionary<string, CubeLook>(StringComparer.OrdinalIgnoreCase);
         var cubeIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var look in new[] { composition.Look }.Concat(composition.Scenes.Select(s => s.Look)).OfType<LookLayer>())
+        foreach (var look in new[] { composition.Look }.Concat(composition.Scenes.Select(s => s.Look)).Concat(composition.Scenes.SelectMany(s => s.Elements ?? new()).Select(e => e.Look)).OfType<LookLayer>())
         {
             if (book._tables.ContainsKey(look)) continue;
             CubeLook? cube = null;
@@ -772,7 +801,7 @@ public sealed class LookBook
     }
 
     /// <summary>True when some scene's frames are changed at all (colour or finish).</summary>
-    public bool Any => _tables.Count > 0 && _tables.Keys.Any(l => Looks.ChangesColour(l) || FrameFinish.Wanted(l));
+    public bool Any => new[] { _composition.Look }.Concat(_composition.Scenes.Select(s => s.Look)).OfType<LookLayer>().Any(l => Looks.ChangesColour(l) || FrameFinish.Wanted(l));
 }
 
 /// <summary>
@@ -991,18 +1020,48 @@ public sealed class FrameFinish
 
 /// <summary>
 /// Fixes for one picture, worked out once when it is loaded: less noise, a coloured background keyed out (green or
-/// blue screen), the exposure and white balance set automatically, and sharpening. Pixels are straight (not
-/// premultiplied) BGRA.
+/// blue screen) or its dark or bright parts, the exposure and white balance set automatically, the colours of another
+/// picture, and sharpening. Pixels are straight (not premultiplied) BGRA.
 /// </summary>
 public static class PictureFixer
 {
-    public static void Apply(byte[] bgra, int width, int height, PictureFix fix)
+    /// <param name="match">What brings a picture to the colours of the one its fix names (given its pixels once the fixes before it are made); null when it names none.</param>
+    public static void Apply(byte[] bgra, int width, int height, PictureFix fix, Func<byte[], int, int, PictureMatch?>? match = null)
     {
         if (bgra.Length < width * height * 4 || width < 1 || height < 1) return;
         if (fix.Denoise > 0) Denoise(bgra, width, height, Math.Clamp(fix.Denoise, 0, 1));
-        if (!string.IsNullOrWhiteSpace(fix.Key)) Key(bgra, width, height, fix.Key!);
+        if (KeysLight(fix.Key)) KeyLight(bgra, width, height, fix.Key!.Trim().Equals("bright", StringComparison.OrdinalIgnoreCase), fix.KeyFrom ?? 0.04, fix.KeySoft ?? 1);
+        else if (!string.IsNullOrWhiteSpace(fix.Key)) Key(bgra, width, height, fix.Key!);
         if (fix.Auto) AutoColour(bgra, width, height);
+        if (fix.Matches && match is not null) match(bgra, width, height)?.Apply(bgra, width, height);
         if (fix.Sharpen > 0) Sharpen(bgra, width, height, Math.Clamp(fix.Sharpen, 0, 1));
+    }
+
+    /// <summary>True for the keys that go by how bright a part is ("dark", "bright") and not by its colour.</summary>
+    public static bool KeysLight(string? key) => key?.Trim().ToLowerInvariant() is "dark" or "bright";
+
+    /// <summary>
+    /// Makes the dark (or the bright) parts clear: as clear as they are near black (or white), and their colour without it. So
+    /// a glow filmed on black looks the same laid on black, and lights up anything else it is laid on.
+    /// </summary>
+    /// <param name="from">What is this near to black (white) is clear altogether.</param>
+    /// <param name="soft">How far on it is solid: 1 at the very brightest (darkest), less for a harder edge.</param>
+    public static void KeyLight(byte[] p, int w, int h, bool bright, double from, double soft)
+    {
+        from = Math.Clamp(from, 0, 0.99);
+        double room = Math.Clamp(soft, 0.001, 1) * (1 - from);
+        Parallel.For(0, h, y =>
+        {
+            for (int i = y * w * 4, end = i + w * 4; i < end; i += 4)
+            {
+                int b = p[i], g = p[i + 1], r = p[i + 2];
+                double far = (bright ? 255 - Math.Min(b, Math.Min(g, r)) : Math.Max(b, Math.Max(g, r))) / 255.0, keep = Math.Clamp((far - from) / room, 0, 1);
+                p[i + 3] = (byte)Math.Round(p[i + 3] * keep);
+                if (keep is <= 0 or >= 1) continue;
+                byte Own(int v) => (byte)Math.Clamp(Math.Round(bright ? 255 - (255 - v) / keep : v / keep), 0, 255);
+                (p[i], p[i + 1], p[i + 2]) = (Own(b), Own(g), Own(r));
+            }
+        });
     }
 
     /// <summary>

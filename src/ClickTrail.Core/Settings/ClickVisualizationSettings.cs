@@ -1,4 +1,5 @@
 using System.Globalization;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Settings;
 
@@ -45,12 +46,12 @@ public sealed record ClickVisualizationSettings
     public IEnumerable<string> Validate()
     {
         if (Size is < MinSize or > MaxSize || double.IsNaN(Size))
-            yield return $"The click marker size must be between {MinSize:0} and {MaxSize:0}.";
+            yield return T($"The click marker size must be between {MinSize:0} and {MaxSize:0}.");
         if (!TryParseColor(Color, out _))
-            yield return "The click marker colour must be written as #RRGGBB, for example #FFD400.";
+            yield return T("The click marker colour must be written as #RRGGBB, for example #FFD400.");
         if (Opacity is < MinOpacity or > MaxOpacity || double.IsNaN(Opacity))
-            yield return $"The click marker opacity must be between {MinOpacity * 100:0}% and {MaxOpacity * 100:0}%.";
+            yield return T($"The click marker opacity must be between {MinOpacity * 100:0}% and {MaxOpacity * 100:0}%.");
         if (AnimationMs is < MinAnimationMs or > MaxAnimationMs)
-            yield return $"The animation duration must be between {MinAnimationMs} and {MaxAnimationMs} milliseconds.";
+            yield return T($"The animation duration must be between {MinAnimationMs} and {MaxAnimationMs} milliseconds.");
     }
 }

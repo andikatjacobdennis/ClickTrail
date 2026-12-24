@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Video;
 
@@ -7,9 +8,10 @@ namespace ClickTrail.Core.Video;
 /// How a title card is laid out. Picture: the title and its points on the left, appearing one by one, beside the
 /// scene's picture (its "image") on the right. EndScreen: for the closing card only: the title at the top and room for
 /// a video site's end-screen links (two videos and a subscribe button) with their labels from the card's points; it
-/// lasts at least <see cref="CompositionTimeline.EndScreenSeconds"/> seconds, as end-screen links need.
+/// lasts at least <see cref="CompositionTimeline.EndScreenSeconds"/> seconds, as end-screen links need. Chapter: the
+/// card that opens a chapter, with its number large and its place in the video (3 of 7).
 /// </summary>
-public enum CardLayout { Centered, Left, Split, Picture, EndScreen }
+public enum CardLayout { Centered, Left, Split, Picture, EndScreen, Chapter, Behind }
 
 /// <summary>How a card's text arrives. Words: word by word, each rising into place from behind a line.</summary>
 public enum CardAnimation { Rise, Zoom, Wipe, Typewriter, Words }
@@ -38,6 +40,10 @@ public sealed class VideoTemplate
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    /// <summary>Its name and description in the language of the windows. A template of the user's own says what they wrote.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Title => IsOurs ? T(Name) : Name;
+    [System.Text.Json.Serialization.JsonIgnore] public string About => IsOurs ? T(Description) : Description;
+    private bool IsOurs => VideoTemplates.BuiltIn.Any(t => ReferenceEquals(t, this));
     public CanvasLayer Canvas { get; set; } = new();
     public BrandLayer Brand { get; set; } = new();
     /// <summary>Sound settings the design comes with (such as its sound effects); the composition's own win.</summary>
@@ -61,7 +67,7 @@ public static class VideoTemplates
     {
         new VideoTemplate
         {
-            Id = "midnight", Name = "Midnight", Description = "Dark slate with gold: calm and premium. Centred titles that rise in, soft fades.",
+            Id = "midnight", Name = N("Midnight"), Description = N("Dark slate with gold: calm and premium. Centred titles that rise in, soft fades."),
             Canvas = new CanvasLayer { Background = "#1E293B", Background2 = "#0F172A", CardLayout = CardLayout.Centered, CardAnimation = CardAnimation.Rise },
             Brand = new BrandLayer { Accent = "#F5C23D" },
             Intro = new TemplateCard { Title = "{title}", Subtitle = "{series}", Seconds = 3 },
@@ -70,7 +76,7 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "studio-light", Name = "Studio light", Description = "Bright, clean and friendly for business and how-to videos. Left-aligned titles, slides.",
+            Id = "studio-light", Name = N("Studio light"), Description = N("Bright, clean and friendly for business and how-to videos. Left-aligned titles, slides."),
             Canvas = new CanvasLayer { Background = "#F8FAFC", Background2 = "#E2E8F0", CardLayout = CardLayout.Left, CardAnimation = CardAnimation.Rise, CaptionStyle = CaptionStyle.Pill },
             Brand = new BrandLayer { Accent = "#2563EB" },
             Transition = TransitionKind.Slide,
@@ -80,7 +86,7 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "neon-code", Name = "Neon code", Description = "Deep purple with cyan glow for programming channels. Typed titles, zoom transitions.",
+            Id = "neon-code", Name = N("Neon code"), Description = N("Deep purple with cyan glow for programming channels. Typed titles, zoom transitions."),
             Canvas = new CanvasLayer { Background = "#1A0B2E", Background2 = "#0B0F19", CardLayout = CardLayout.Left, CardAnimation = CardAnimation.Typewriter, CaptionStyle = CaptionStyle.Minimal },
             Brand = new BrandLayer { Accent = "#22D3EE" },
             Transition = TransitionKind.Zoom,
@@ -90,7 +96,7 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "corporate", Name = "Corporate", Description = "Navy and steel for training and onboarding. Split title cards, wipes, minimal captions.",
+            Id = "corporate", Name = N("Corporate"), Description = N("Navy and steel for training and onboarding. Split title cards, wipes, minimal captions."),
             Canvas = new CanvasLayer { Background = "#13315C", Background2 = "#0B2545", CardLayout = CardLayout.Split, CardAnimation = CardAnimation.Wipe, CaptionStyle = CaptionStyle.Bar, Padding = 0.05 },
             Brand = new BrandLayer { Accent = "#8DA9C4" },
             Transition = TransitionKind.Wipe,
@@ -100,7 +106,7 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "classroom", Name = "Classroom", Description = "Warm charcoal and orange for teaching. Typed titles, slides; suits the friendly teacher.",
+            Id = "classroom", Name = N("Classroom"), Description = N("Warm charcoal and orange for teaching. Typed titles, slides; suits the friendly teacher."),
             Canvas = new CanvasLayer { Background = "#1F2937", Background2 = "#111827", CardLayout = CardLayout.Centered, CardAnimation = CardAnimation.Typewriter, CaptionStyle = CaptionStyle.Pill },
             Brand = new BrandLayer { Accent = "#F97316" },
             Transition = TransitionKind.Slide,
@@ -110,7 +116,7 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "shorts", Name = "Shorts (vertical)", Description = "1080 × 1920 for short vertical videos: big zooming titles, quick cuts, bold pink accent.",
+            Id = "shorts", Name = N("Shorts (vertical)"), Description = N("1080 × 1920 for short vertical videos: big zooming titles, quick cuts, bold pink accent."),
             Canvas = new CanvasLayer { Width = 1080, Height = 1920, Background = "#111111", Background2 = "#000000", Padding = 0.03, CardLayout = CardLayout.Centered,
                                        CardAnimation = CardAnimation.Zoom, CaptionStyle = CaptionStyle.Pill, TransitionSeconds = 0.3 },
             Brand = new BrandLayer { Accent = "#FF3D71" },
@@ -120,8 +126,8 @@ public static class VideoTemplates
         },
         new VideoTemplate
         {
-            Id = "modern", Name = "Modern",
-            Description = "Deep navy with soft violet glows. Titles arrive word by word, captions light up each word as it is said, quiet whooshes, and an end screen with room for end-screen links.",
+            Id = "modern", Name = N("Modern"),
+            Description = N("Deep navy with soft violet glows. Titles arrive word by word, captions light up each word as it is said, quiet whooshes, and an end screen with room for end-screen links."),
             Canvas = new CanvasLayer { Background = "#0B1020", Background2 = "#060912", Backdrop = Backdrop.Mesh, CardLayout = CardLayout.Left, CardAnimation = CardAnimation.Words,
                                        CaptionStyle = CaptionStyle.Pill, Captions = true, CaptionWords = true, TransitionSeconds = 0.6 },
             Brand = new BrandLayer { Accent = "#8B7CFF" },
@@ -136,8 +142,7 @@ public static class VideoTemplates
         id is null ? null : BuiltIn.Concat(extra ?? Array.Empty<VideoTemplate>()).FirstOrDefault(t =>
             string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase) || string.Equals(t.Name, id, StringComparison.OrdinalIgnoreCase));
 
-    public static string DefaultFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClickTrail", "Templates");
+    public static string DefaultFolder => Path.Combine(Storage.AppPaths.Collected, "Templates");
 
     public static string ToJson(VideoTemplate t) => JsonSerializer.Serialize(t, VideoComposition.Json);
 
@@ -193,7 +198,7 @@ public static class VideoTemplates
             throw new ArgumentException($"\"{template.Id}\" is a built-in template; choose another id.");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, template.Id + ".json");
-        if (File.Exists(path) && !overwrite) throw new IOException($"A template named \"{template.Id}\" already exists.");
+        if (File.Exists(path) && !overwrite) throw new IOException(T($"A template named \"{template.Id}\" already exists."));
         File.WriteAllText(path, ToJson(template));
         return path;
     }

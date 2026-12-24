@@ -2,6 +2,7 @@ using ClickTrail.Core.Video;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
 using Windows.Storage;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
 
@@ -16,7 +17,11 @@ public static class AudioFiles
     public static async Task<PcmAudio> ReadAsync(string path, CancellationToken ct = default)
     {
         if (Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            return PcmAudio.FromWav(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+            return await Task.Run(() =>
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
+                return PcmAudio.FromWav(stream);
+            }, ct).ConfigureAwait(false);
 
         var temp = Path.Combine(Path.GetTempPath(), "ClickTrail-audio-" + Guid.NewGuid().ToString("N") + ".wav");
         try
@@ -28,9 +33,9 @@ public static class AudioFiles
             profile.Audio = AudioEncodingProperties.CreatePcm(48_000, 1, 16);
             var prepared = await new MediaTranscoder().PrepareFileTranscodeAsync(source, target, profile).AsTask(ct).ConfigureAwait(false);
             if (!prepared.CanTranscode)
-                throw new InvalidDataException($"\"{Path.GetFileName(path)}\" could not be read as sound ({prepared.FailureReason}).");
+                throw new InvalidDataException(T($"\"{Path.GetFileName(path)}\" could not be read as sound ({prepared.FailureReason})."));
             await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
-            return PcmAudio.FromWav(await ReadFinishedAsync(temp, ct).ConfigureAwait(false));
+            return await ReadFinishedAsync(temp, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -42,17 +47,14 @@ public static class AudioFiles
     /// The decoded file, once Windows lets go of it: the decoder, or a virus scan of the new file, can still hold it for
     /// a moment after decoding has finished. Reading shares the file with them, and waits and tries again while it is locked.
     /// </summary>
-    private static async Task<byte[]> ReadFinishedAsync(string path, CancellationToken ct)
+    private static async Task<PcmAudio> ReadFinishedAsync(string path, CancellationToken ct)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var bytes = new byte[stream.Length];
-                await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
-                return bytes;
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, FileOptions.SequentialScan);
+                return PcmAudio.FromWav(stream);
             }
             catch (IOException) when (attempt < 20 && File.Exists(path))
             {

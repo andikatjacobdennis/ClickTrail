@@ -93,6 +93,19 @@ public sealed class AiIntegrationTests : IDisposable
         Assert.Contains("Ask [hidden] if it fails.", masked);
     }
 
+    [Fact]
+    public void Steps_json_says_the_guides_language()
+    {
+        string? Language()
+        {
+            using var doc = JsonDocument.Parse(StepsJson.Write(_session));
+            return doc.RootElement.TryGetProperty("language", out var language) ? language.GetString() : null;
+        }
+        Assert.Null(Language());
+        _session.Language = "de";
+        Assert.Equal("de", Language());
+    }
+
     private static string FindRepoFile(string relative)
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

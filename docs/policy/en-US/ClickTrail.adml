@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>ClickTrail</displayName>
+  <description>Rules for ClickTrail, which records a task on the screen and makes a guide or a video of it.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_ClickTrail">ClickTrail. A version that does not know a rule yet ignores it.</string>
+      <string id="ClickTrail">ClickTrail</string>
+      <string id="ClickTrail_Help">Rules for ClickTrail, which records a task on the screen and makes a guide or a video of it. A rule that is set cannot be changed in ClickTrail's settings, which list what is managed. ClickTrail reads the rules when it starts.</string>
+      <string id="CheckBeforeSaving">Check for private details before saving</string>
+      <string id="CheckBeforeSaving_Help">Before a guide is saved, ClickTrail can look for private details in its texts and pictures: keys, tokens, email addresses, card numbers and more.
+
+If you enable this rule, the check always runs before saving.
+
+If you disable this rule, the check never runs before saving. People can still start it themselves.
+
+If you do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="HidePasswordFields">Black out password fields</string>
+      <string id="HidePasswordFields_Help">Password fields can be blacked out in the screenshots that are taken while recording.
+
+If you enable this rule, password fields are always blacked out.
+
+If you disable this rule, they are not blacked out.
+
+If you do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="FindAccountNames">Look for names of accounts</string>
+      <string id="FindAccountNames_Help">The check for private details can look for names of accounts too: what stands after words such as "Signed in as" and "Subscription", the name above an email address, and the user name and computer name of the computer ClickTrail runs on.
+
+If you enable this rule, they are always looked for.
+
+If you disable this rule, they are not looked for.
+
+If you do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="HideWithoutAsking">Hide what the check for private details finds without asking</string>
+      <string id="HideWithoutAsking_Help">What the check before saving finds can be hidden at once: a black box covers it in the pictures, and [hidden] stands in its place in the texts.
+
+If you enable this rule, everything that is found is hidden without a question, also when guides are saved with the command line and "Check for private details before saving" is enabled.
+
+If you disable this rule, people always choose what is hidden.
+
+If you do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="CustomTerms">Words the check for private details always looks for</string>
+      <string id="CustomTerms_Help">Words of your organisation that must not be in a guide, such as the names of projects or customers. Write one on each line. A line between slashes is a pattern, for example /PRJ-\d{4}/.
+
+If you enable this rule, these words are looked for together with the words people add themselves.
+
+If you disable or do not configure this rule, only the words people add themselves are looked for.</string>
+      <string id="HiddenControls">Fields that are always blacked out in screenshots</string>
+      <string id="HiddenControls_Help">Fields of your programs that must not be seen in a guide, by the name that stands beside them, such as Card number. Write one on each line. Begin a line with a program and a colon to look only in that program, for example orders: Card number. A star stands for anything, for example Account *.
+
+If you enable this rule, these fields are blacked out while recording, together with the ones people add themselves. A window that cannot be checked in time is blacked out as a whole.
+
+If you disable or do not configure this rule, only the fields people add themselves are blacked out.</string>
+      <string id="AllowedFormats">Types of file that guides may be saved as</string>
+      <string id="AllowedFormats_Help">Limits the types of file ClickTrail saves, in the app and on the command line.
+
+Write the names with a semicolon between them, for example pdf;md;docx. The names are mht, md, mdzip, docx, pdf, html, htmlzip, txt, json, wiki, ps1, ctrail, mp4, gif, wav and m4a.
+
+If you enable this rule, only these types can be saved.
+
+If you disable or do not configure this rule, every type can be saved.</string>
+      <string id="DisableAiFeatures">Turn off the features that work with language models</string>
+      <string id="DisableAiFeatures_Help">Turns off copying a guide for an assistant, the text helper, and the server that lets an assistant on this computer use ClickTrail.
+
+If you enable this rule, these features are off.
+
+If you disable or do not configure this rule, people can use them. The text helper stays off until a person turns it on.</string>
+      <string id="GlobalHotkeys">Keyboard shortcuts while another program is in front</string>
+      <string id="GlobalHotkeys_Help">ClickTrail can be started, paused and stopped with keys while another program is in front.
+
+If you enable this rule, these keys always work.
+
+If you disable this rule, they never work.
+
+If you do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="MaxScreenshots">Limit the number of screenshots of a recording</string>
+      <string id="MaxScreenshots_Help">Only this many of the latest screenshots are kept in a recording.
+
+If you enable this rule, people can choose a smaller number, but not a larger one.
+
+If you disable or do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="DisableSoundRecording">Turn off recording sound</string>
+      <string id="DisableSoundRecording_Help">While a screen video is recorded, people can also record a microphone and what the computer plays. In the video editor they can record their own voice. All of it is off until they turn it on, and it stays on their computer.
+
+If you enable this rule, ClickTrail records no sound: no microphone, nothing the computer plays, and no voice in the video editor. The screen video itself can still be recorded.
+
+If you disable or do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="DisableCameraRecording">Turn off recording a camera</string>
+      <string id="DisableCameraRecording_Help">While a screen video is recorded, people can also record a camera. It is off until they turn it on, and its video stays on their computer.
+
+If you enable this rule, ClickTrail never opens a camera.
+
+If you disable or do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="DisableTextRecording">Turn off keeping texts</string>
+      <string id="DisableTextRecording_Help">People can have the text they type into fields kept in the steps of a guide, and the text that terminals and code editors show. Both are off until they turn them on, and password fields are never read.
+
+If you enable this rule, ClickTrail keeps neither. Names of controls and titles of windows are still written down.
+
+If you disable or do not configure this rule, people choose in ClickTrail's settings.</string>
+      <string id="DisableUpdateCheck">Turn off looking for a new version</string>
+      <string id="DisableUpdateCheck_Help">People can ask ClickTrail to look for a new version. It then asks the project's public page for the number of the newest version and what is new in it. It never looks by itself, sends nothing about the person or the computer, and downloads and installs nothing.
+
+If you enable this rule, people cannot do this.
+
+If you disable or do not configure this rule, they can.</string>
+      <string id="SaveFolder">Folder offered first when a guide is saved</string>
+      <string id="SaveFolder_Help">Write a full path. It may use the system's variables, for example %USERPROFILE%\Guides. The folder is made when it is not there.
+
+If you enable this rule, this folder is offered first when a guide is saved. People can still choose another one.
+
+If you disable or do not configure this rule, the folder used last is offered first.</string>
+      <string id="DataFolder">Folder for ClickTrail's own data</string>
+      <string id="DataFolder_Help">ClickTrail keeps recordings that are not saved yet, settings, drafts, earlier versions of videos and its error log in a folder of its own. Write a full path. It may use the system's variables, for example D:\ClickTrail\%USERNAME%. Give every person a folder of their own.
+
+If you enable this rule, ClickTrail uses this folder. Data that is already in the usual folder is not moved. When the folder cannot be written to, the usual one is used.
+
+If you disable or do not configure this rule, the folder is %LOCALAPPDATA%\ClickTrail.</string>
+      <string id="StepLibrary">Folder of the step library</string>
+      <string id="StepLibrary_Help">The step library holds steps that come back in many guides, such as signing in, to be put into each of them. Write the full path of a folder that people share. It may use the system's variables. People who may only read the folder can use the steps and cannot change them.
+
+If you enable this rule, everybody uses this folder.
+
+If you disable or do not configure this rule, each person has a library of their own and can choose another folder.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="CustomTerms">
+        <text>Words to look for, one on each line:</text>
+        <multiTextBox refId="CustomTerms" />
+      </presentation>
+      <presentation id="HiddenControls">
+        <text>Fields to black out, one on each line:</text>
+        <multiTextBox refId="HiddenControls" />
+      </presentation>
+      <presentation id="AllowedFormats">
+        <textBox refId="AllowedFormats">
+          <label>Types, with a semicolon between them:</label>
+        </textBox>
+      </presentation>
+      <presentation id="MaxScreenshots">
+        <decimalTextBox refId="MaxScreenshots" defaultValue="100">Most screenshots:</decimalTextBox>
+      </presentation>
+      <presentation id="SaveFolder">
+        <textBox refId="SaveFolder">
+          <label>Folder:</label>
+        </textBox>
+      </presentation>
+      <presentation id="DataFolder">
+        <textBox refId="DataFolder">
+          <label>Folder:</label>
+        </textBox>
+      </presentation>
+      <presentation id="StepLibrary">
+        <textBox refId="StepLibrary">
+          <label>Folder:</label>
+        </textBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

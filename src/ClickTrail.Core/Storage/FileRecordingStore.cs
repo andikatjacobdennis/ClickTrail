@@ -175,6 +175,7 @@ public sealed class FileRecordingStore : IRecordingStore
                 }
             }
         }
+        Video.TrackFiles.Clean(folder, session);   // and the same for the screen video and what was recorded beside it
         return session;
     }
 
@@ -219,6 +220,7 @@ public sealed class FileRecordingStore : IRecordingStore
             Id = sessionId,
             StartedAt = started,
             EndedAt = steps.Max(s => s.Timestamp),
+            Language = steps[0].Language,
             IsSaved = false,
             RebuiltFromJournal = true,
         };

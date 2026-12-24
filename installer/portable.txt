@@ -1,0 +1,12 @@
+ClickTrail, portable
+
+Start ClickTrail.exe. Settings, recordings, drafts, templates and voices stay in the folder "Data" beside it, so the
+whole folder can be moved or carried on a stick. Nothing is installed, and nothing is kept in your Windows profile.
+
+Update: close ClickTrail and unpack the new version over this folder. "Data" stays as it is.
+Remove: close ClickTrail and delete this folder. Save your recordings first: they are in "Data".
+
+The text helper's key is kept for one Windows user on one computer. Enter it again on another one.
+
+This file is the sign for a portable copy. Without it, ClickTrail keeps its data in your Windows profile, as an
+installed copy does.

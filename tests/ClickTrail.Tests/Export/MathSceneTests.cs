@@ -85,10 +85,10 @@ public sealed class MathSceneTests
         Assert.Contains("Scene 2: maths line 1: \\fraq is not a command ClickTrail knows (at character 1).", problems);
         Assert.Contains(problems, p => p.StartsWith("Scene 2: the part \"y\" is not named in the formulae"));
         Assert.DoesNotContain(problems, p => p.Contains("part \"x\""));
-        Assert.Contains(problems, p => p.StartsWith("Scene 3: \"math\", \"parts\", \"numbered\", \"write\", \"board\" and \"wipes\" belong to maths scenes"));
+        Assert.Contains(problems, p => p.StartsWith("Scene 3: \"math\", \"parts\", \"numbered\" and \"wipes\" belong to maths scenes"));
         Assert.Contains("Scene 4: \"write\" must be \"type\", \"pen\", \"chalk\", \"brush\" or \"crayon\".", problems);
         Assert.Contains("Scene 4: \"board\" must be \"chalkboard\" or \"whiteboard\".", problems);
-        Assert.Contains(problems, p => p.StartsWith("Scene 5: \"math\", \"parts\", \"numbered\", \"write\", \"board\" and \"wipes\" belong"));
+        Assert.Contains(problems, p => p.StartsWith("Scene 5: \"write\" and \"board\" belong to scenes that a hand can draw"));
     }
 
     [Fact]

@@ -1,8 +1,6 @@
-using System.Formats.Tar;
-using System.Net.Http;
 using ClickTrail.Core.Video;
-using ICSharpCode.SharpZipLib.BZip2;
 using SherpaOnnx;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
 
@@ -37,7 +35,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
 {
     public const string Archive = "kokoro-multi-lang-v1_0";
     public const long Bytes = 349_886_476;
-    public const string InstalledMark = ".installed";
+    private const long Unpacked = 402_000_000;
     public const string DefaultVoiceName = "Heart";
     /// <summary>A little slower than the model's own pace: easier to follow while watching code being explained.</summary>
     public const float Pace = 0.92f;
@@ -84,13 +82,13 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
 
     /// <param name="folder">Where the model lives (tests point this at a prepared copy).</param>
     public NaturalVoices(string? folder = null) =>
-        _folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClickTrail", "Voices", "natural-1.0");
+        _folder = folder ?? Path.Combine(ClickTrail.Core.Storage.AppPaths.Local, "Voices", "natural-1.0");
 
     public string Folder => _folder;
 
     /// <summary>How many processor threads one voice engine uses: half the processors, at most four.</summary>
     internal int Threads { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
-    public bool IsInstalled => File.Exists(Path.Combine(_folder, InstalledMark)) && File.Exists(Path.Combine(_folder, "voices.bin"));
+    public bool IsInstalled => File.Exists(Path.Combine(_folder, ModelFiles.InstalledMark)) && File.Exists(Path.Combine(_folder, "voices.bin"));
     public string SizeText => $"{Bytes / 1024.0 / 1024:0} MB";
     public bool IsAvailable => IsInstalled && Environment.Is64BitProcess;
     public IReadOnlyList<string> Voices => IsAvailable ? All.Select(v => v.Display).Concat(OtherLanguages.Select(v => v.Display)).ToList() : Array.Empty<string>();
@@ -231,6 +229,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
         if (_other is { } kept && kept.Reader == reader) return kept.Engine;
         _other?.Engine.Dispose();
         _other = null;
+        NeedLibrary();
         var engine = new OfflineTts(Config("", reader));
         _other = (reader, engine);
         return engine;
@@ -240,17 +239,24 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     {
         if (_engines.TryGetValue(british, out var engine)) return engine;
         var lexicon = Path.Combine(_folder, british ? "lexicon-gb-en.txt" : "lexicon-us-en.txt");
+        NeedLibrary();
         engine = new OfflineTts(Config(File.Exists(lexicon) ? lexicon : "", null));
         _engines[british] = engine;
         return engine;
     }
 
+    private static void NeedLibrary()
+    {
+        if (!VoiceLibrary.Load())
+            throw new InvalidOperationException(T("The natural voice cannot speak now, because an older copy of a part it needs is already in use. Close ClickTrail and start it again."));
+    }
+
     private OfflineTtsConfig Config(string lexicon, string? language)
     {
         string Need(string name) => File.Exists(Path.Combine(_folder, name)) ? Path.Combine(_folder, name)
-            : throw new FileNotFoundException($"The natural voices are incomplete ({name} is missing). Remove them and download them again in Settings > Video.");
+            : throw new FileNotFoundException(T($"The natural voices are incomplete ({name} is missing). Remove them and download them again in Settings > Video."));
         var onnx = Directory.GetFiles(_folder, "*.onnx").OrderByDescending(f => Path.GetFileName(f).Contains("model", StringComparison.OrdinalIgnoreCase)).FirstOrDefault()
-                   ?? throw new FileNotFoundException("The natural voices are incomplete. Remove them and download them again in Settings > Video.");
+                   ?? throw new FileNotFoundException(T("The natural voices are incomplete. Remove them and download them again in Settings > Video."));
         var config = new OfflineTtsConfig();
         config.Model.Kokoro.Model = onnx;
         config.Model.Kokoro.Voices = Need("voices.bin");
@@ -267,80 +273,19 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
 
     // ------------------------------------------------------------------ download and removal
 
-    public async Task DownloadAsync(IProgress<double>? progress, CancellationToken ct)
-    {
-        var parent = Path.GetDirectoryName(_folder)!;
-        Directory.CreateDirectory(parent);
-        var archive = _folder + ".tar.bz2.download";
-        var unpacking = _folder + ".unpacking";
-        try
-        {
-            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
-            using (var response = await http.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
-            {
-                response.EnsureSuccessStatusCode();
-                long total = response.Content.Headers.ContentLength ?? Bytes;
-                await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await using var target = File.Create(archive);
-                var buffer = new byte[1 << 16];
-                long done = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-                {
-                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                    done += read;
-                    progress?.Report(Math.Min(1, (double)done / total) * 0.85);
-                }
-            }
-            await Task.Run(() => Unpack(archive, unpacking, p => progress?.Report(0.85 + p * 0.15), ct), ct).ConfigureAwait(false);
-            Unload();
-            if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
-            Directory.Move(unpacking, _folder);
-            await File.WriteAllTextAsync(Path.Combine(_folder, InstalledMark), Archive, CancellationToken.None).ConfigureAwait(false);
-        }
-        finally
-        {
-            try { File.Delete(archive); } catch (IOException) { }
-            if (Directory.Exists(unpacking))
-                try { Directory.Delete(unpacking, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    /// <summary>Unpacks the .tar.bz2 into <paramref name="folder"/> without its top folder; nothing is written outside it.</summary>
-    internal static void Unpack(string archive, string folder, Action<double> progress, CancellationToken ct)
-    {
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-        Directory.CreateDirectory(folder);
-        var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
-        using var file = File.OpenRead(archive);
-        using var bzip = new BZip2InputStream(file) { IsStreamOwner = false };
-        using var tar = new TarReader(bzip);
-        while (tar.GetNextEntry() is { } entry)
-        {
-            ct.ThrowIfCancellationRequested();
-            progress(file.Length > 0 ? (double)file.Position / file.Length : 0);
-            var name = entry.Name.Replace('\\', '/').TrimStart('/');
-            int slash = name.IndexOf('/');
-            var relative = slash >= 0 ? name[(slash + 1)..] : "";
-            if (relative.Length == 0) continue;
-            var target = Path.GetFullPath(Path.Combine(folder, relative));
-            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // a path that would leave the folder
-            if (entry.EntryType is TarEntryType.Directory) Directory.CreateDirectory(target);
-            else if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                entry.ExtractToFile(target, overwrite: true);
-            }
-        }
-        progress(1);
-    }
+    public Task DownloadAsync(IProgress<double>? progress, CancellationToken ct) => ModelFiles.DownloadAsync(Url, Bytes, Unpacked, _folder, LetGo, progress, ct);
 
     public void Remove()
+    {
+        LetGo();
+        ModelFiles.Remove(_folder);
+    }
+
+    private void LetGo()
     {
         _gate.Wait();
         try { Unload(); }
         finally { _gate.Release(); }
-        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
     private void Unload()

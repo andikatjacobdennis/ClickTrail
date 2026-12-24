@@ -138,7 +138,7 @@ public sealed partial class CompositionRenderer
             var box = new Rect(mid.X - t.Width / 2 - 9 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 18 * U, t.Height + 6 * U);
             bool lit = after.Tried.Contains(k);
             dc.DrawRoundedRectangle(new SolidColorBrush(ink.Back), new Pen(new SolidColorBrush(lit ? ink.Compared : ink.Edge), lit ? 3 * U : 1.5 * U), box, box.Height / 2, box.Height / 2);
-            dc.DrawText(t, new Point(box.X + 9 * U, box.Y + 3 * U));
+            Put(dc, t, new Point(box.X + 9 * U, box.Y + 3 * U));
         }
 
         // Nodes: the one under way in the accent, the one looked at in amber, those visited green.
@@ -164,13 +164,13 @@ public sealed partial class CompositionRenderer
             void Tag(string words, double alpha, bool changed)
             {
                 if (alpha <= 0.01) return;
-                var t = Text(words, small, ink.Text, Bold, 400 * U, 1);
+                var t = Text(st.Solve is not null ? InViewersWay(words) : words, small, ink.Text, Bold, 400 * U, 1);
                 double w = Math.Max(t.Height, t.Width + 16 * U), h = t.Height + 4 * U;
                 var box = new Rect(corner.X, corner.Y - h, w, h);
                 dc.PushOpacity(alpha);
                 dc.DrawRoundedRectangle(new SolidColorBrush(Mix(ink.Back, ink.Cell, 0.9)), new Pen(new SolidColorBrush(changed ? ink.Compared : ink.Edge), changed ? 3 * U : 1.5 * U),
                     box, h / 2, h / 2);
-                dc.DrawText(t, new Point(box.X + (w - t.Width) / 2, box.Y + 2 * U));
+                Put(dc, t, new Point(box.X + (w - t.Width) / 2, box.Y + 2 * U));
                 dc.Pop();
             }
             if (a == b) Tag(b!, 1, false);
@@ -228,7 +228,7 @@ public sealed partial class CompositionRenderer
         double height = heading.Height + 14 * U + most * (rowH + 6 * U);
         double top = area.Y + Math.Max(0, (area.Height - height) / 2);
         double x = area.X + (area.Width - rowW) / 2;
-        dc.DrawText(heading, new Point(area.X + (area.Width - heading.Width) / 2, top));
+        Put(dc, heading, new Point(area.X + (area.Width - heading.Width) / 2, top));
         double y0 = top + heading.Height + 14 * U;
         Rect Row(int k) => new(x, y0 + k * (rowH + 6 * U), rowW, rowH);
         double size = Math.Min(26 * U, rowH * 0.5);
@@ -266,7 +266,7 @@ public sealed partial class CompositionRenderer
             {
                 var t = Text(v, size, ink.Text, SemiBold, rowW * 0.92, 1);
                 dc.PushOpacity(o);
-                dc.DrawText(t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2));
+                Put(dc, t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2));
                 dc.Pop();
             }
             if (old is not null && words is not null && old != words) { Words(old, Math.Clamp(1 - e * 2, 0, 1)); Words(words, Math.Clamp(e * 2 - 1, 0, 1)); }

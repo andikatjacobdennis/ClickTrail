@@ -59,8 +59,8 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, area.Width, 1);
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
+            var t = Text(TitleWords(heading), 40 * U, CardText, Bold, area.Width, 1);
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
             area = new Rect(area.X, area.Y + t.Height + 20 * U, area.Width, Math.Max(40 * U, area.Height - t.Height - 20 * U));
         }
         var now = _poster ? (plan.Moves.Count > 0 ? (plan.Moves[^1], 1.0) : ((StructureMove, double)?)null) : plan.At(local);
@@ -141,13 +141,13 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
             if (st.Type == StructureKind.Stack)
-                dc.DrawText(t, new Point(lay.Area.X + (lay.Area.Width - t.Width) / 2, lay.RowY + 16 * U));
+                Put(dc, t, new Point(lay.Area.X + (lay.Area.Width - t.Width) / 2, lay.RowY + 16 * U));
             else
             {
                 // Beside the first item where it is drawn now, so that the name keeps clear as the row moves.
                 var first = lay.Slot(0, Math.Max(1, after.Items.Count));
                 double left = places.Values.Where(v => v.Alpha > 0.5 && Math.Abs(v.Box.Y - first.Y) < first.Height / 2).Select(v => v.Box.X).DefaultIfEmpty(first.X).Min();
-                dc.DrawText(t, new Point(Math.Max(lay.Area.X, left - t.Width - 30 * U), first.Y + (first.Height - t.Height) / 2));
+                Put(dc, t, new Point(Math.Max(lay.Area.X, left - t.Width - 30 * U), first.Y + (first.Height - t.Height) / 2));
             }
         }
         if (plan.Counts)
@@ -155,7 +155,7 @@ public sealed partial class CompositionRenderer
             // The counts so far, at the top right, ticking as they go up.
             var words = plan.CountsSwaps ? $"comparisons {after.Comparisons}   swaps {after.Swaps}" : $"comparisons {after.Comparisons}";
             var t = Text(words, 28 * U, ink.Muted, SemiBold, 600 * U, 1);
-            dc.DrawText(t, new Point(lay.Area.Right - t.Width, lay.Area.Y));
+            Put(dc, t, new Point(lay.Area.Right - t.Width, lay.Area.Y));
         }
         if (after.Note is { Length: > 0 } note)
         {
@@ -164,7 +164,7 @@ public sealed partial class CompositionRenderer
                 : lay.RowY + lay.Size + (st.Bars ? 170 * U : st.Indexes && st.Type == StructureKind.Array ? 70 * U : 44 * U);
             bool same = before.Note == note;
             dc.PushOpacity(same ? 1 : e);
-            dc.DrawText(t, new Point(lay.Area.X + (lay.Area.Width - t.Width) / 2, Math.Min(y, lay.Area.Bottom - t.Height)));
+            Put(dc, t, new Point(lay.Area.X + (lay.Area.Width - t.Width) / 2, Math.Min(y, lay.Area.Bottom - t.Height)));
             dc.Pop();
         }
     }
@@ -227,7 +227,7 @@ public sealed partial class CompositionRenderer
             var t = Text(v, size, text, SemiBold, 100000, 1);
             if (t.Width > valueBox.Width * 0.86) t = Text(v, Math.Max(16 * U, size * valueBox.Width * 0.86 / t.Width), text, SemiBold, 100000, 1);
             dc.PushOpacity(opacity);
-            dc.DrawText(t, new Point(valueBox.X + (valueBox.Width - t.Width) / 2, valueBox.Y + (valueBox.Height - t.Height) / 2 + shift));
+            Put(dc, t, new Point(valueBox.X + (valueBox.Width - t.Width) / 2, valueBox.Y + (valueBox.Height - t.Height) / 2 + shift));
             dc.Pop();
         }
         if (was is not null && e < 1)
@@ -253,7 +253,7 @@ public sealed partial class CompositionRenderer
             double x = a.X + (b.X - a.X) * e + lay.Width / 2;
             var t = Text(k.ToString(CultureInfo.InvariantCulture), 26 * U, ink.Muted, Regular, 200 * U, 1);
             dc.PushOpacity(alpha);
-            dc.DrawText(t, new Point(x - t.Width / 2, lay.RowY + lay.Size + 10 * U));
+            Put(dc, t, new Point(x - t.Width / 2, lay.RowY + lay.Size + 10 * U));
             dc.Pop();
         }
     }
@@ -319,8 +319,8 @@ public sealed partial class CompositionRenderer
         var outWord = Text("out", 26 * U, ink.Muted, SemiBold, 200 * U, 1);
         var inWord = Text("in", 26 * U, ink.Muted, SemiBold, 200 * U, 1);
         double mid = first.Y + first.Height / 2;
-        dc.DrawText(outWord, new Point(left - 16 * U - outWord.Width, mid - outWord.Height / 2));
-        dc.DrawText(inWord, new Point(right + 16 * U, mid - inWord.Height / 2));
+        Put(dc, outWord, new Point(left - 16 * U - outWord.Width, mid - outWord.Height / 2));
+        Put(dc, inWord, new Point(right + 16 * U, mid - inWord.Height / 2));
     }
 
     /// <summary>
@@ -456,7 +456,7 @@ public sealed partial class CompositionRenderer
                 var foot = new Point(at.X, at.Y + reach);
                 dc.DrawLine(pen, foot, at + new Vector(0, 4 * U));
                 DrawHead(dc, colour, at, new Vector(0, -1), 14 * U);
-                dc.DrawText(label, new Point(at.X - label.Width / 2, foot.Y + 2 * U));
+                Put(dc, label, new Point(at.X - label.Width / 2, foot.Y + 2 * U));
             }
             else if (upright)
             {
@@ -464,14 +464,14 @@ public sealed partial class CompositionRenderer
                 var top = new Point(at.X, at.Y - reach);
                 dc.DrawLine(pen, top, at - new Vector(0, 4 * U));
                 DrawHead(dc, colour, at, new Vector(0, 1), 14 * U);
-                dc.DrawText(label, new Point(at.X - label.Width / 2, top.Y - label.Height - 2 * U));
+                Put(dc, label, new Point(at.X - label.Width / 2, top.Y - label.Height - 2 * U));
             }
             else
             {
                 var end = new Point(at.X + reach, at.Y);
                 dc.DrawLine(pen, end, at + new Vector(4 * U, 0));
                 DrawHead(dc, colour, at, new Vector(-1, 0), 14 * U);
-                dc.DrawText(label, new Point(end.X + 10 * U, at.Y - label.Height / 2));
+                Put(dc, label, new Point(end.X + 10 * U, at.Y - label.Height / 2));
             }
             dc.Pop();
         }

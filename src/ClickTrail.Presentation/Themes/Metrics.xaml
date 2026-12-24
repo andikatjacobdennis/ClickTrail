@@ -9,6 +9,7 @@
     <!-- Typography: Windows 10 message font (Segoe UI 9pt). -->
     <FontFamily x:Key="UiFontFamily">Segoe UI</FontFamily>
     <sys:Double x:Key="UiFontSize">12</sys:Double>
+    <TextFormattingMode x:Key="TextMode">Display</TextFormattingMode>
 
     <!-- Toolbar -->
     <Thickness x:Key="ToolbarPadding">4,4,4,4</Thickness>
@@ -36,9 +37,19 @@
     <!-- Dialogs -->
     <Thickness x:Key="DialogPadding">11,11,11,11</Thickness>
     <sys:Double x:Key="DialogButtonWidth">75</sys:Double>
-    <sys:Double x:Key="DialogButtonHeight">23</sys:Double>
+    <sys:Double x:Key="DialogButtonHeight">24</sys:Double>
     <sys:Double x:Key="DialogRowSpacing">10</sys:Double>
     <sys:Double x:Key="DialogLabelGap">8</sys:Double>
     <sys:Double x:Key="CommentDialogWidth">340</sys:Double>
     <sys:Double x:Key="CommentBoxHeight">96</sys:Double>
+
+    <!-- What one ticks is large enough to hit. With the usual room between two rows, their middles are 24 apart. -->
+    <Style TargetType="CheckBox">
+        <Setter Property="MinHeight" Value="20" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style TargetType="RadioButton">
+        <Setter Property="MinHeight" Value="20" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
 </ResourceDictionary>

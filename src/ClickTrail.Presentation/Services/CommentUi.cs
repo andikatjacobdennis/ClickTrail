@@ -64,10 +64,21 @@ public sealed class CommentUi : ICommentUi
                 dialog?.Activate();
             };
             overlay.CancelRequested += (_, _) => Finish(null);
+            overlay.NextRequested += (s, _) => GoOn(overlays.IndexOf((CommentOverlayWindow)s!));
             overlay.Show();
         }
 
+        // With the keyboard: from the comment to the screens, one after the other, and back to the comment.
+        void GoOn(int from)
+        {
+            if (from + 1 < overlays.Count) overlays[from + 1].TakeKeys();
+            else dialog?.Activate();
+        }
+
+        // The keyboard begins on the screen where the comment is.
+        overlays = overlays.OrderByDescending(o => ReferenceEquals(o, home)).ToList();
         dialog = new CommentDialogWindow { Owner = home };
+        dialog.HighlightRequested += (_, _) => GoOn(-1);
         dialog.Confirmed += (_, text) =>
         {
             var hwnd = new WindowInteropHelper(dialog).Handle;

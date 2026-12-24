@@ -20,7 +20,7 @@ public sealed partial class CompositionRenderer
         {
             var words = plan.CountsSwaps ? $"comparisons {after.Comparisons}   swaps {after.Swaps}" : $"comparisons {after.Comparisons}";
             var t = Text(words, 28 * U, ink.Muted, SemiBold, 600 * U, 1);
-            dc.DrawText(t, new Point(area.Right - t.Width, area.Y));
+            Put(dc, t, new Point(area.Right - t.Width, area.Y));
             top += t.Height + 6 * U;
         }
         if (plan.Moves.Any(m => m.After.Detail is not null))
@@ -29,9 +29,10 @@ public sealed partial class CompositionRenderer
             void Line(string? words, double alpha)
             {
                 if (words is not { Length: > 0 } || alpha <= 0.01) return;
-                var t = Text(words, 32 * U, CardText, Regular, area.Width * 0.94, 1);
+                // The working of a graph that solves itself is ClickTrail's own.
+                var t = Text(st.Type == StructureKind.Graph && st.Solve is not null ? InViewersWay(words) : words, 32 * U, CardText, Regular, area.Width * 0.94, 1);
                 dc.PushOpacity(alpha);
-                dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, top));
+                Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, top));
                 dc.Pop();
             }
             if (before.Detail == after.Detail) Line(after.Detail, 1);
@@ -60,7 +61,7 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(note, 32 * U, CardText, Regular, area.Width * 0.9, 2);
             dc.PushOpacity(before.Note == note ? 1 : e);
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Bottom - t.Height));
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Bottom - t.Height));
             dc.Pop();
         }
     }
@@ -89,7 +90,7 @@ public sealed partial class CompositionRenderer
             var t = Text(v, size, text, SemiBold, 100000, 1);
             if (t.Width > inner) t = Text(v, Math.Max(16 * U, size * inner / t.Width), text, SemiBold, 100000, 1);
             dc.PushOpacity(opacity);
-            dc.DrawText(t, new Point(centre.X - t.Width / 2, centre.Y - t.Height / 2 + shift));
+            Put(dc, t, new Point(centre.X - t.Width / 2, centre.Y - t.Height / 2 + shift));
             dc.Pop();
         }
         if (was is not null && e < 1)
@@ -201,14 +202,14 @@ public sealed partial class CompositionRenderer
                 var t = Text(lean > 0 ? "+" + lean.ToString(CultureInfo.InvariantCulture) : lean.ToString(CultureInfo.InvariantCulture), 26 * U,
                     Math.Abs(lean) > 1 ? new SolidColorBrush(ink.Compared) : ink.Muted, SemiBold, 100 * U, 1);
                 dc.PushOpacity(here.Alpha);
-                dc.DrawText(t, new Point(here.At.X + d * 0.42, here.At.Y - d * 0.5 - t.Height * 0.6));
+                Put(dc, t, new Point(here.At.X + d * 0.42, here.At.Y - d * 0.5 - t.Height * 0.6));
                 dc.Pop();
             }
         }
         if (st.Name is { Length: > 0 } name && at.TryGetValue(after.Head >= 0 ? after.Head : before.Head, out var root))
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
-            dc.DrawText(t, new Point(root.At.X - d / 2 - 24 * U - t.Width, root.At.Y - t.Height / 2));
+            Put(dc, t, new Point(root.At.X - d / 2 - 24 * U - t.Width, root.At.Y - t.Height / 2));
         }
     }
 
@@ -290,7 +291,7 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
             var first = lay.Slot(0, Math.Max(1, countAfter));
-            dc.DrawText(t, new Point(Math.Max(room.X, first.X - t.Width - 30 * U), first.Y + (first.Height - t.Height) / 2));
+            Put(dc, t, new Point(Math.Max(room.X, first.X - t.Width - 30 * U), first.Y + (first.Height - t.Height) / 2));
         }
     }
 
@@ -342,7 +343,7 @@ public sealed partial class CompositionRenderer
             var r = Bucket(b);
             double lit = Math.Clamp(Lit(b), 0, 1);
             var t = Text(b.ToString(CultureInfo.InvariantCulture), 28 * U, lit > 0.5 ? new SolidColorBrush(ink.Accent) : ink.Muted, SemiBold, label, 1);
-            dc.DrawText(t, new Point(r.X - 18 * U - t.Width, r.Y + (r.Height - t.Height) / 2));
+            Put(dc, t, new Point(r.X - 18 * U - t.Width, r.Y + (r.Height - t.Height) / 2));
             dc.DrawRoundedRectangle(new SolidColorBrush(Mix(ink.Back, ink.Cell, 0.6)), new Pen(new SolidColorBrush(ink.Edge), 2 * U), r, 8 * U, 8 * U);
             if (lit > 0.01)
             {
@@ -423,7 +424,7 @@ public sealed partial class CompositionRenderer
                 dc.DrawRoundedRectangle(new SolidColorBrush(Mix(ink.Back, ink.Cell, 0.5)), dashed, r, 8 * U, 8 * U);
                 var t = Text(value, Math.Clamp(h * 0.42, 22 * U, 40 * U), ink.Muted, SemiBold, r.Width * 0.9, 1);
                 var where = new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2);
-                dc.DrawText(t, where);
+                Put(dc, t, where);
                 dc.DrawLine(new Pen(ink.Muted, 3 * U), new Point(where.X - 6 * U, r.Y + r.Height / 2), new Point(where.X + t.Width + 6 * U, r.Y + r.Height / 2));
                 dc.Pop();
             }
@@ -432,7 +433,7 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
             var first = Bucket(0);
-            dc.DrawText(t, new Point(first.X, first.Y - t.Height - 14 * U));
+            Put(dc, t, new Point(first.X, first.Y - t.Height - 14 * U));
         }
     }
 }

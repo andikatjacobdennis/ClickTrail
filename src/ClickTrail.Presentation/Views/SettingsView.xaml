@@ -7,11 +7,14 @@
              FontFamily="{DynamicResource UiFontFamily}"
              FontSize="{DynamicResource UiFontSize}"
              UseLayoutRounding="True"
-             TextOptions.TextFormattingMode="Display">
+             LayoutTransform="{DynamicResource TextScale}"
+             TextOptions.TextFormattingMode="{DynamicResource TextMode}">
     <prism:Dialog.WindowStyle>
         <Style TargetType="Window">
             <Setter Property="ResizeMode" Value="NoResize" />
             <Setter Property="SizeToContent" Value="WidthAndHeight" />
+            <Setter Property="MaxWidth" Value="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Width, Mode=OneWay}" />
+            <Setter Property="MaxHeight" Value="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height, Mode=OneWay}" />
             <Setter Property="ShowInTaskbar" Value="False" />
             <Setter Property="Background" Value="{DynamicResource DialogBackgroundBrush}" />
         </Style>
@@ -27,7 +30,7 @@
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -36,8 +39,8 @@
         <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,8">
             <Grid DockPanel.Dock="Left" Width="220">
                 <TextBox x:Name="FindBox" Text="{Binding FindText, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="Find a setting" ToolTip="Type what you want to change, for example countdown, dark or password" />
-                <TextBlock Text="Find a setting..." IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center"
+                         AutomationProperties.Name="{ctl:T 'Find a setting'}" ToolTip="{ctl:T 'Type what you want to change, for example countdown, dark or password'}" />
+                <TextBlock Text="{ctl:T 'Find a setting...'}" IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource ReviewMutedTextBrush}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -51,16 +54,19 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
-            <TextBlock Text="{Binding FindResult}" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+            <TextBlock Text="{Binding FindResult}" AutomationProperties.LiveSetting="Polite" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ReviewMutedTextBrush}" />
         </DockPanel>
 
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding ManagedText}" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="600"
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding ManagedText}" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="600" Foreground="{DynamicResource ReviewTextBrush}"
                    HorizontalAlignment="Left" Visibility="{Binding IsManaged, Converter={StaticResource BoolToVisibility}}" />
 
-        <!-- Short pages instead of one tall dialog, so it fits small screens. -->
-        <TabControl x:Name="Pages" Grid.Row="1" Grid.ColumnSpan="2" Width="600" MinHeight="440" SelectedIndex="{Binding SelectedPage}">
-            <TabItem Header="_General">
-                <Grid Margin="4,14,4,4">
+        <!-- Short pages instead of one tall dialog, so it fits small screens. On still smaller ones a page scrolls, and OK stays in sight.
+             The window keeps its size from page to page: something that is not seen takes up the room. -->
+        <FrameworkElement Grid.Row="1" Grid.ColumnSpan="2" Width="600" Height="440" />
+        <TabControl x:Name="Pages" AutomationProperties.Name="{ctl:T 'Pages of settings'}" Grid.Row="1" Grid.ColumnSpan="2" MaxWidth="600" SelectedIndex="{Binding SelectedPage}">
+            <TabItem Header="{ctl:T 'General'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'General'}">
+                <Grid Margin="4,14,12,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -73,70 +79,97 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                <Label Grid.Row="0" Grid.Column="0" Content="_Output Location:" Target="{Binding ElementName=OutputBox}"
+                <Label Grid.Row="0" Grid.Column="0" Content="{ctl:T '_Output Location:'}" Target="{Binding ElementName=OutputBox}"
                        Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <DockPanel Grid.Row="0" Grid.Column="1">
-                    <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Browse..." Margin="6,0,0,0"
-                            Command="{Binding BrowseCommand}" ctl:Tip.Title="Choose the save location" ToolTip="Pick the folder and file name that Save suggests for a new guide." />
-                    <TextBox x:Name="OutputBox" Width="260" ToolTip="The folder and file name that Save suggests for a new guide." Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
+                    <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T '_Browse...'}" Margin="6,0,0,0"
+                            Command="{Binding BrowseCommand}" ctl:Tip.Title="{ctl:T 'Choose the save location'}" ToolTip="{ctl:T 'Pick the folder and file name that Save suggests for a new guide.'}" />
+                    <TextBox x:Name="OutputBox" AutomationProperties.Name="{ctl:T 'Output location'}" ToolTip="{ctl:T 'The folder and file name that Save suggests for a new guide.'}" Text="{Binding OutputLocation, UpdateSourceTrigger=PropertyChanged}"
                              VerticalContentAlignment="Center" />
                 </DockPanel>
 
-                <Label Grid.Row="1" Grid.Column="0" Content="_Enable screen capture:" Target="{Binding ElementName=YesRadio}"
+                <Label Grid.Row="1" Grid.Column="0" Content="{ctl:T '_Enable screen capture:'}" Target="{Binding ElementName=YesRadio}"
                        Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
-                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
-                    <RadioButton x:Name="YesRadio" Content="_Yes" GroupName="Capture" ToolTip="Take a screenshot for every step (recommended)." IsChecked="{Binding EnableScreenCapture}" />
-                    <RadioButton Content="_No" GroupName="Capture" ToolTip="Record the steps as text only, with no screenshots." IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
-                </StackPanel>
+                <ctl:InRows Grid.Row="1" Grid.Column="1" Margin="0,12,0,0">
+                    <RadioButton x:Name="YesRadio" Content="{ctl:T '_Yes'}" GroupName="Capture" ToolTip="{ctl:T 'Take a screenshot for every step (recommended).'}" IsChecked="{Binding EnableScreenCapture}" />
+                    <RadioButton Content="{ctl:T '_No'}" GroupName="Capture" ToolTip="{ctl:T 'Record the steps as text only, with no screenshots.'}" IsChecked="{Binding DisableScreenCapture}" Margin="16,0,0,0" />
+                </ctl:InRows>
 
-                <Label Grid.Row="2" Grid.Column="0" Content="Number of recent screen _captures to store:" Target="{Binding ElementName=CountBox}"
-                       Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
-                <TextBox x:Name="CountBox" ToolTip="Only the newest screenshots are kept: 1 to 999, 25 by default. Older steps keep their text but lose their picture." Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
+                <Label Grid.Row="2" Grid.Column="0" Target="{Binding ElementName=CountBox}" Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" MaxWidth="280">
+                    <AccessText TextWrapping="Wrap" Text="{ctl:T 'Number of recent screen _captures to store:'}" />
+                </Label>
+                <TextBox x:Name="CountBox" AutomationProperties.Name="{ctl:T 'Number of recent screen captures to store'}" ToolTip="{ctl:T 'Only the newest screenshots are kept: 1 to 999, 25 by default. Older steps keep their text but lose their picture.'}" Grid.Row="2" Grid.Column="1" Width="50" HorizontalAlignment="Left" Margin="0,12,0,0"
                          Text="{Binding RecentCaptureCount, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" />
 
                 <!-- Appearance (added): modern Fluent look in light/dark, or the classic look. Saved between runs. -->
-                <GroupBox Grid.Row="3" Grid.ColumnSpan="2" Header="Appearance" Margin="0,16,0,0" Padding="8,6,8,8">
+                <Label Grid.Row="3" Grid.Column="0" Content="{ctl:T 'Ima_ge editor:'}" Target="{Binding ElementName=EditorBox}" Padding="0" VerticalAlignment="Center" Margin="0,12,8,0" />
+                <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,12,0,0">
+                    <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T 'C_hoose...'}" Margin="6,0,0,0"
+                            Command="{Binding BrowseImageEditorCommand}" ctl:Tip.Title="{ctl:T 'Choose an image editor'}" ToolTip="{ctl:T 'Pick the program that opens screenshots.'}" />
+                    <TextBox x:Name="EditorBox" AutomationProperties.Name="{ctl:T 'Image editor'}" VerticalContentAlignment="Center" Text="{Binding ImageEditor, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="{ctl:T 'The program for More… &gt; Open the screenshot in another program. Empty: the one your system uses to edit pictures.'}" />
+                </DockPanel>
+                <GroupBox Grid.Row="4" Grid.ColumnSpan="2" Header="{ctl:T 'Appearance'}" Margin="0,16,0,0" Padding="8,6,8,8">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Label Content="_Window style:" Target="{Binding ElementName=StyleBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="StyleBox" Grid.Column="1" MinWidth="110" ItemsSource="{Binding Styles}" SelectedItem="{Binding SelectedStyle}"
-                                  AutomationProperties.Name="Window style" ToolTip="Modern has the current look, in light or dark. Classic keeps the traditional look and the colours of a high-contrast theme." />
-                        <Label Grid.Column="2" Content="_Theme:" Target="{Binding ElementName=ThemeBox}" Padding="0" VerticalAlignment="Center" Margin="18,0,8,0" />
-                        <ComboBox x:Name="ThemeBox" Grid.Column="3" MinWidth="110" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}"
-                                  IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="Theme (System, Light or Dark)" ToolTip="Light, dark, or the same as the system. Only for the Modern style." />
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Label Grid.Row="1" Content="{ctl:T '_Language:'}" Target="{Binding ElementName=LanguageBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ctl:InRows Grid.Row="1" Grid.Column="1" Margin="0,8,0,0">
+                            <ComboBox x:Name="LanguageBox" MinWidth="190" ItemsSource="{Binding Languages}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedLanguage}"
+                                      AutomationProperties.Name="{ctl:T 'Language'}" ToolTip="{ctl:T 'The language of ClickTrail\'s own windows, menus and messages. The guides you record have a language of their own. How to add a language is in the user guide.'}" />
+                            <TextBlock Text="{Binding LanguageNote}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                        </ctl:InRows>
+                        <Label Grid.Row="2" Content="{ctl:T 'New g_uides:'}" Target="{Binding ElementName=GuideLanguageBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ComboBox x:Name="GuideLanguageBox" Grid.Row="2" Grid.Column="1" MinWidth="190" HorizontalAlignment="Left" Margin="0,8,0,0" ItemsSource="{Binding GuideLanguages}" DisplayMemberPath="Label"
+                                  SelectedValuePath="Value" SelectedValue="{Binding SelectedGuideLanguage}" AutomationProperties.Name="{ctl:T 'Language of new guides'}"
+                                  ToolTip="{ctl:T 'The language ClickTrail writes its own sentences in when you record: Click “Save”. Names on the screen stay as they are. A guide that is there keeps its language.'}" />
+                        <Label Content="{ctl:T '_Window style:'}" Target="{Binding ElementName=StyleBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ctl:InRows Grid.Column="1">
+                        <ComboBox x:Name="StyleBox" MinWidth="110" ItemsSource="{Binding Styles}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedStyle}"
+                                  AutomationProperties.Name="{ctl:T 'Window style'}" ToolTip="{ctl:T 'Modern has the current look, in light or dark. Classic keeps the traditional look. While a contrast theme of your system is on, ClickTrail uses its colours, whatever is chosen here.'}" />
+                        <StackPanel Orientation="Horizontal" Margin="18,0,0,0">
+                        <Label Content="{ctl:T '_Theme:'}" Target="{Binding ElementName=ThemeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="ThemeBox" MinWidth="110" ItemsSource="{Binding Themes}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedTheme}"
+                                  IsEnabled="{Binding IsThemeSelectable}" AutomationProperties.Name="{ctl:T 'Theme (System, Light or Dark)'}" ToolTip="{ctl:T 'Light, dark, or the same as the system. Only for the Modern style.'}" />
+                        </StackPanel>
+                        </ctl:InRows>
                     </Grid>
                 </GroupBox>
 
 
-                    <GroupBox Grid.Row="4" Grid.ColumnSpan="2" Header="Presets" Margin="0,16,0,0" Padding="8,6,8,8">
+                    <GroupBox Grid.Row="5" Grid.ColumnSpan="2" Header="{ctl:T 'Presets'}" Margin="0,16,0,0" Padding="8,6,8,8">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <ComboBox MinWidth="220" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name"
-                                          AutomationProperties.Name="Preset" ToolTip="Ready-made groups of settings, and the ones you saved yourself." />
-                                <Button Content="_Apply" Margin="6,0,0,0" Padding="10,1" Command="{Binding ApplyPresetCommand}"
-                                        ToolTip="Fill in every page with this preset. OK keeps it; Cancel forgets it. Choose a preset first." />
-                                <Button Content="E_xport..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ExportPresetCommand}" ToolTip="Save the chosen preset as a file to share. Choose a preset first." />
-                                <Button Content="_Delete" Margin="6,0,0,0" Padding="10,1" Command="{Binding DeletePresetCommand}" ToolTip="Delete the chosen preset. Presets that come with ClickTrail cannot be deleted." />
-                            </StackPanel>
+                            <ctl:InRows>
+                                <ComboBox MinWidth="220" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Title"
+                                          AutomationProperties.Name="{ctl:T 'Preset'}" ToolTip="{ctl:T 'Ready-made groups of settings, and the ones you saved yourself.'}" />
+                                <Button Content="{ctl:T '_Apply'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding ApplyPresetCommand}"
+                                        ToolTip="{ctl:T 'Fill in every page with this preset. OK keeps it; Cancel forgets it. Choose a preset first.'}" />
+                                <Button Content="{ctl:T 'E_xport...'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding ExportPresetCommand}" ToolTip="{ctl:T 'Save the chosen preset as a file to share. Choose a preset first.'}" />
+                                <Button Content="{ctl:T '_Delete'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding DeletePresetCommand}" ToolTip="{ctl:T 'Delete the chosen preset. Presets that come with ClickTrail cannot be deleted.'}" />
+                            </ctl:InRows>
                             <TextBlock Text="{Binding PresetDescription}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBox Width="180" Text="{Binding NewPresetName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New preset name"
-                                         ToolTip="A name for the settings as they are on all pages now" />
-                                <Button Content="_Save as preset" Margin="6,0,0,0" Padding="10,1" Command="{Binding SavePresetCommand}" ToolTip="Save the settings on every page as a preset, with the name typed on the left. Type a name first." />
-                                <Button Content="_Import..." Margin="6,0,0,0" Padding="10,1" Command="{Binding ImportPresetCommand}" ToolTip="Add a preset file that someone shared with you." />
-                            </StackPanel>
+                            <ctl:InRows Margin="0,8,0,0">
+                                <TextBox Width="180" Text="{Binding NewPresetName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'New preset name'}"
+                                         ToolTip="{ctl:T 'A name for the settings as they are on all pages now'}" />
+                                <Button Content="{ctl:T '_Save as preset'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding SavePresetCommand}" ToolTip="{ctl:T 'Save the settings on every page as a preset, with the name typed on the left. Type a name first.'}" />
+                                <Button Content="{ctl:T '_Import...'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding ImportPresetCommand}" ToolTip="{ctl:T 'Add a preset file that someone shared with you.'}" />
+                            </ctl:InRows>
                             <TextBlock Text="{Binding PresetStatus}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         </StackPanel>
                     </GroupBox>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="_Click highlights">
-                <Border Margin="4,14,4,4">
+            <TabItem Header="{ctl:T 'Click highlights'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Click highlights'}">
+                <Border Margin="4,14,12,4">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -154,20 +187,20 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="Show click _effects while recording" IsChecked="{Binding ShowLiveIndicators}" ToolTip="Show a short animated ring where you click while you record." />
-                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Show a _halo around the pointer while recording" IsChecked="{Binding ShowCursorHalo}" ToolTip="Show a soft circle around the pointer while you record, so it is easy to follow." Margin="0,4,0,0" />
-                        <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="_Mark clicks on saved screenshots" IsChecked="{Binding AnnotateScreenshots}" ToolTip="Draw a marker where you clicked on each saved screenshot." Margin="0,4,0,0" />
+                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" Content="{ctl:T 'Show click _effects while recording'}" IsChecked="{Binding ShowLiveIndicators}" ToolTip="{ctl:T 'Show a short animated ring where you click while you record.'}" />
+                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="{ctl:T 'Show a _halo around the pointer while recording'}" IsChecked="{Binding ShowCursorHalo}" ToolTip="{ctl:T 'Show a soft circle around the pointer while you record, so it is easy to follow.'}" Margin="0,4,0,0" />
+                        <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="{ctl:T '_Mark clicks on saved screenshots'}" IsChecked="{Binding AnnotateScreenshots}" ToolTip="{ctl:T 'Draw a marker where you clicked on each saved screenshot.'}" Margin="0,4,0,0" />
 
-                        <Label Grid.Row="3" Content="Si_ze:" Target="{Binding ElementName=SizeSlider}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
+                        <Label Grid.Row="3" Content="{ctl:T 'Si_ze:'}" Target="{Binding ElementName=SizeSlider}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
                         <Slider x:Name="SizeSlider" Grid.Row="3" Grid.Column="1" Minimum="16" Maximum="96" SmallChange="2" LargeChange="8"
                                 Value="{Binding MarkerSize}" IsSnapToTickEnabled="True" TickFrequency="2" Margin="0,10,0,0"
-                                AutomationProperties.Name="Marker size" ToolTip="How big the click marker is, in pixels." />
+                                AutomationProperties.Name="{ctl:T 'Marker size'}" ToolTip="{ctl:T 'How big the click marker is, in pixels.'}" />
                         <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding MarkerSize, StringFormat={}{0:0} px}" MinWidth="44" Margin="8,10,0,0" VerticalAlignment="Center" />
 
-                        <Label Grid.Row="4" Content="Co_lour:" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <Label Grid.Row="4" Content="{ctl:T 'Co_lour:'}" Target="{Binding ElementName=ColorBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <ComboBox x:Name="ColorBox" Grid.Row="4" Grid.Column="1" IsEditable="True" Width="130" HorizontalAlignment="Left" Margin="0,8,0,0"
                                   ItemsSource="{Binding ColorPresets}" Text="{Binding MarkerColor, UpdateSourceTrigger=PropertyChanged}"
-                                  AutomationProperties.Name="Marker colour (#RRGGBB)" ToolTip="The marker colour: pick one, or type a colour such as #FFD400." />
+                                  AutomationProperties.Name="{ctl:T 'Marker colour (#RRGGBB)'}" ToolTip="{ctl:T 'The marker colour: pick one, or type a colour such as #FFD400.'}" />
                         <Border Grid.Row="4" Grid.Column="2" Width="18" Height="18" Margin="8,8,0,0" HorizontalAlignment="Left"
                                 BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
                             <Border.Background>
@@ -175,26 +208,28 @@
                             </Border.Background>
                         </Border>
 
-                        <Label Grid.Row="5" Content="O_pacity:" Target="{Binding ElementName=OpacitySlider}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <Label Grid.Row="5" Content="{ctl:T 'O_pacity:'}" Target="{Binding ElementName=OpacitySlider}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <Slider x:Name="OpacitySlider" Grid.Row="5" Grid.Column="1" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10"
                                 Value="{Binding OpacityPercent}" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,8,0,0"
-                                AutomationProperties.Name="Marker opacity" ToolTip="How solid the marker is: at 100% it hides what is under it; lower values let it show through." />
+                                AutomationProperties.Name="{ctl:T 'Marker opacity'}" ToolTip="{ctl:T 'How solid the marker is: at 100% it hides what is under it; lower values let it show through.'}" />
                         <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding OpacityPercent, StringFormat={}{0:0}%}" Margin="8,8,0,0" VerticalAlignment="Center" />
 
-                        <Label Grid.Row="6" Content="_Animation (ms):" Target="{Binding ElementName=DurationBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <TextBox x:Name="DurationBox" ToolTip="How long the click animation lasts: 100 to 2000 milliseconds, 400 by default." Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
+                        <Label Grid.Row="6" Content="{ctl:T '_Animation (ms):'}" Target="{Binding ElementName=DurationBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="DurationBox" AutomationProperties.Name="{ctl:T 'Length of the animation in milliseconds'}" ToolTip="{ctl:T 'How long the click animation lasts: 100 to 2000 milliseconds, 400 by default.'}" Grid.Row="6" Grid.Column="1" Width="60" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="4"
                                  Text="{Binding AnimationMs, UpdateSourceTrigger=PropertyChanged}" />
 
                         <DockPanel Grid.Row="7" Grid.ColumnSpan="3" Margin="0,10,0,0">
-                            <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="_Restore Defaults" VerticalAlignment="Bottom"
-                                    Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" ToolTip="Put the settings on this page back to how they were when ClickTrail was installed." />
+                            <Button DockPanel.Dock="Right" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T '_Restore Defaults'}" VerticalAlignment="Bottom"
+                                    Margin="8,0,0,0" Command="{Binding RestoreClickDefaultsCommand}" ToolTip="{ctl:T 'Put the settings on this page back to how they were when ClickTrail was installed.'}" />
                             <ctl:ClickPreview Settings="{Binding PreviewSettings}" />
                         </DockPanel>
                     </Grid>
                 </Border>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="_Recording">
-                <Border Margin="4,14,4,4">
+            <TabItem Header="{ctl:T 'Recording'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Recording'}">
+                <Border Margin="4,14,12,4">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -210,110 +245,132 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Label Content="_Record:" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Label Content="{ctl:T '_Record:'}" Target="{Binding ElementName=ScopeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ctl:InRows Grid.Column="1">
                             <ComboBox x:Name="ScopeBox" MinWidth="190" ItemsSource="{Binding ScopeOptions}" DisplayMemberPath="Label"
-                                      SelectedValuePath="Value" SelectedValue="{Binding Scope}" AutomationProperties.Name="What to record" ToolTip="Record everything, one program only, one screen only, or an area of the screen only." />
+                                      SelectedValuePath="Value" SelectedValue="{Binding Scope}" AutomationProperties.Name="{ctl:T 'What to record'}" ToolTip="{ctl:T 'Record everything, one program only, one screen only, or an area of the screen only.'}" />
                             <TextBox Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center" Text="{Binding ScopeApp, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="The program to record, for example notepad" AutomationProperties.Name="Program to record"
+                                     ToolTip="{ctl:T 'The program to record, for example notepad'}" AutomationProperties.Name="{ctl:T 'Program to record'}"
                                      Visibility="{Binding IsOneApp, Converter={StaticResource BoolToVisibility}}" />
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsRegion, Converter={StaticResource BoolToVisibility}}">
-                                <Button Content="_Choose area..." Margin="8,0,0,0" Padding="8,1" Command="{Binding PickRegionCommand}"
-                                        ToolTip="Drag over the part of the screen to record (Esc cancels)" />
-                                <TextBlock Text="{Binding ScopeRegionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <ctl:InRows Visibility="{Binding IsRegion, Converter={StaticResource BoolToVisibility}}">
+                                <Button Content="{ctl:T '_Choose area...'}" Margin="8,0,0,0" Padding="8,1" Command="{Binding PickRegionCommand}"
+                                        ToolTip="{ctl:T 'Drag over the part of the screen to record, or use the arrow keys and Enter (Esc cancels)'}" />
+                                <TextBlock Text="{Binding ScopeRegionText}" TextWrapping="Wrap" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </ctl:InRows>
                             <ComboBox MinWidth="170" Margin="8,0,0,0" ItemsSource="{Binding Monitors}" SelectedIndex="{Binding ScopeMonitor}"
-                                      AutomationProperties.Name="Screen to record" ToolTip="The screen to record when this computer has more than one." Visibility="{Binding IsMonitor, Converter={StaticResource BoolToVisibility}}" />
-                        </StackPanel>
+                                      AutomationProperties.Name="{ctl:T 'Screen to record'}" ToolTip="{ctl:T 'The screen to record when this computer has more than one.'}" Visibility="{Binding IsMonitor, Converter={StaticResource BoolToVisibility}}" />
+                        </ctl:InRows>
 
-                        <Label Grid.Row="1" Content="Count_down:" Target="{Binding ElementName=CountdownBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Label Grid.Row="1" Content="{ctl:T 'Count_down:'}" Target="{Binding ElementName=CountdownBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ctl:InRows Grid.Row="1" Grid.Column="1" Margin="0,8,0,0">
                             <ComboBox x:Name="CountdownBox" MinWidth="60" ItemsSource="{Binding CountdownOptions}" SelectedItem="{Binding CountdownSeconds}"
-                                      AutomationProperties.Name="Countdown in seconds before recording starts" ToolTip="Seconds to wait after Start Record, so you can get the screen ready. 0 starts at once." />
-                            <TextBlock Text="seconds before recording starts (0 = at once)" Margin="8,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
+                                      AutomationProperties.Name="{ctl:T 'Countdown in seconds before recording starts'}" ToolTip="{ctl:T 'Seconds to wait after Start Record, so you can get the screen ready. 0 starts at once.'}" />
+                            <TextBlock Text="{ctl:T 'seconds before recording starts (0 = at once)'}" TextWrapping="Wrap" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </ctl:InRows>
 
-                        <Label Grid.Row="2" Content="Stop _after:" Target="{Binding ElementName=MaxStepsBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBox x:Name="MaxStepsBox" Width="56" Text="{Binding MaxSteps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Step limit" ToolTip="Stop recording by itself after this many steps. 0 means no limit." />
-                            <TextBlock Text="steps or" Margin="6,0,6,0" VerticalAlignment="Center" />
-                            <TextBox Width="56" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Time limit in minutes" ToolTip="Stop recording by itself after this many minutes. 0 means no limit." />
-                            <TextBlock Text="minutes (0 = no limit)" Margin="6,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Label Grid.Row="2" Content="{ctl:T 'Stop _after:'}" Target="{Binding ElementName=MaxStepsBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ctl:InRows Grid.Row="2" Grid.Column="1" Margin="0,8,0,0">
+                            <TextBox x:Name="MaxStepsBox" Width="56" Text="{Binding MaxSteps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Step limit'}" ToolTip="{ctl:T 'Stop recording by itself after this many steps. 0 means no limit.'}" />
+                            <TextBlock Text="{ctl:T 'steps or'}" Margin="6,0,6,0" VerticalAlignment="Center" />
+                            <TextBox Width="56" Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Time limit in minutes'}" ToolTip="{ctl:T 'Stop recording by itself after this many minutes. 0 means no limit.'}" />
+                            <TextBlock Text="{ctl:T 'minutes (0 = no limit)'}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </ctl:InRows>
 
-                        <Label Grid.Row="3" Content="_Never record:" Target="{Binding ElementName=IgnoreBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <Label Grid.Row="3" Content="{ctl:T '_Never record:'}" Target="{Binding ElementName=IgnoreBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <TextBox x:Name="IgnoreBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding IgnoredApps, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Programs whose clicks and keys are never recorded, separated by commas (for example a password manager)"
-                                 AutomationProperties.Name="Programs never recorded" />
+                                 ToolTip="{ctl:T 'Programs whose clicks and keys are never recorded, separated by commas (for example a password manager)'}"
+                                 AutomationProperties.Name="{ctl:T 'Programs never recorded'}" />
 
-                        <Label Grid.Row="4" Content="_Black out:" Target="{Binding ElementName=MaskBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <Label Grid.Row="4" Content="{ctl:T '_Black out:'}" Target="{Binding ElementName=MaskBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
                         <TextBox x:Name="MaskBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" Text="{Binding MaskedApps, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Programs whose windows are blacked out in every screenshot, separated by commas (for example mail or chat)"
-                                 AutomationProperties.Name="Programs blacked out in screenshots" />
+                                 ToolTip="{ctl:T 'Programs whose windows are blacked out in every screenshot, separated by commas (for example mail or chat)'}"
+                                 AutomationProperties.Name="{ctl:T 'Programs blacked out in screenshots'}" />
 
-                        <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
-                            <CheckBox Content="_Global shortcuts (keys below)" IsChecked="{Binding GlobalHotkeys}"
-                                      ToolTip="Start, pause, stop, comment and take a screenshot while another program is in front" />
-                            <CheckBox Content="_Pause when the computer is locked" Margin="16,0,0,0" IsChecked="{Binding PauseWhenLocked}" ToolTip="Recording pauses when you lock the computer and stays paused until you select Resume." />
-                            <CheckBox Content="Program _versions (for bug reports)" Margin="16,0,0,0" IsChecked="{Binding ProgramVersions}"
-                                      ToolTip="Each step notes the version of the program it happened in; the Windows build is always noted" />
+                        <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,8,0,0">
+                            <CheckBox Content="{ctl:T '_Global shortcuts'}" IsChecked="{Binding GlobalHotkeys}" Margin="0,0,8,4"
+                                      ToolTip="{ctl:T 'Start, pause, stop, comment and take a screenshot while another program is in front'}" />
+                            <TextBlock Margin="0,0,16,4" VerticalAlignment="Center">
+                                <Hyperlink Command="{Binding ShortcutsCommand}" ToolTip="{ctl:T 'See and change the keys that start, pause and stop a recording, add a comment and take a screenshot.'}"><Run Text="{ctl:T 'Their keys...'}" /></Hyperlink>
+                            </TextBlock>
+                            <CheckBox Content="{ctl:T 'Program _versions (for bug reports)'}" Margin="0,0,16,4" IsChecked="{Binding ProgramVersions}"
+                                      ToolTip="{ctl:T 'Each step notes the version of the program it happened in; the Windows build is always noted'}" />
+                            <CheckBox Content="{ctl:T '_Pause when the computer is locked or asks for permission'}" Margin="0,0,16,4" IsChecked="{Binding PauseWhenLocked}"
+                                      ToolTip="{ctl:T 'Recording pauses when you lock the computer and stays paused until you select Resume. While a permission prompt of the system is shown, it waits and then goes on by itself.'}" />
+                        </WrapPanel>
+
+                        <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,8,0,0">
+                            <CheckBox Content="{ctl:T 'Note _web page addresses'}" IsChecked="{Binding PageAddresses}" Margin="0,0,8,4"
+                                      ToolTip="{ctl:T 'Each step in a web browser notes the page address (shown in the details)'}" />
+                            <CheckBox Content="{ctl:T 'with the part after ? and #'}" IsChecked="{Binding FullAddresses}" Margin="0,0,16,4" IsEnabled="{Binding PageAddresses}"
+                                      ToolTip="{ctl:T 'Off by default: that part often holds personal data or sign-in tokens'}" />
+                            <CheckBox Content="{ctl:T 'Read missing names from the _screen'}" IsChecked="{Binding ReadNamesFromScreen}" Margin="0,0,16,4"
+                                      ToolTip="{ctl:T 'Some programs do not say what was clicked: remote desktops, terminal screens and drawn interfaces. The text under the pointer is then read from the picture, on this computer.'}" />
+                            <CheckBox Content="{ctl:T 'Ask business pr_ograms for names'}" IsChecked="{Binding AskBusinessPrograms}" Margin="0,0,16,4"
+                                      ToolTip="{ctl:T 'Some business programs draw their screens themselves, but they answer scripts: they then tell what their fields and buttons are called, and which transaction is open. Scripts must be allowed in the program, and it may ask you when a recording starts. What stands in a field is never asked for.'}" />
+                            <CheckBox Content="{ctl:T 'Say what shortc_uts do'}" IsChecked="{Binding NameShortcuts}" Margin="0,0,16,4"
+                                      ToolTip="{ctl:T '“Ctrl+S to save” instead of only “Ctrl+S”, for shortcuts that ClickTrail knows or that you have named'}" />
+                            <TextBlock Margin="0,0,0,4" VerticalAlignment="Center">
+                                <Hyperlink Command="{Binding NamesCommand}" ToolTip="{ctl:T 'Give names to the shortcuts and controls of your own programs.'}"><Run Text="{ctl:T 'Names for programs...'}" /></Hyperlink>
+                            </TextBlock>
+                        </WrapPanel>
+
+                        <StackPanel Grid.Row="7" Grid.ColumnSpan="2" Margin="0,6,0,0" IsEnabled="{Binding TextsAllowed}">
+                            <TextBlock FontWeight="SemiBold" Text="{ctl:T 'Keep as text in the steps'}" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <CheckBox Content="{ctl:T 'What you t_ype into fields'}" IsChecked="{Binding KeepTypedText}" Margin="0,0,16,4"
+                                          ToolTip="{ctl:T 'Makes a step such as: Type &#x201C;Contoso&#x201D; in &#x201C;Name&#x201D;. The text is read from the field when you go on. A password field is never read.'}" />
+                                <CheckBox Content="{ctl:T 'What terminals and code _editors show'}" IsChecked="{Binding KeepShownText}" Margin="0,0,16,4"
+                                          ToolTip="{ctl:T 'The text of the window stands under the step, so that readers can copy a command or a piece of code.'}" />
+                            </WrapPanel>
+                            <DockPanel Margin="0,4,0,0" IsEnabled="{Binding KeepShownText}">
+                                <Label Content="{ctl:T '_These programs too:'}" Target="{Binding ElementName=ShownTextBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="ShownTextBox" Text="{Binding ShownTextApps, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'More programs whose text is kept'}"
+                                         ToolTip="{ctl:T 'Programs whose windows are read as text too, separated by commas, for example a terminal for a large computer. What a program does not tell is read from the screen.'}" />
+                            </DockPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                       Text="{ctl:T 'Never from password fields, and never from programs that are blacked out or not recorded. Read these texts before you share a guide.'}" />
                         </StackPanel>
-
-                        <WrapPanel Grid.Row="7" Grid.ColumnSpan="2" Margin="0,8,0,0">
-                            <CheckBox Content="Note _web page addresses" IsChecked="{Binding PageAddresses}" Margin="0,0,8,4"
-                                      ToolTip="Each step in a web browser notes the page address (shown in the details)" />
-                            <CheckBox Content="with the part after ? and #" IsChecked="{Binding FullAddresses}" Margin="0,0,16,4" IsEnabled="{Binding PageAddresses}"
-                                      ToolTip="Off by default: that part often holds personal data or sign-in tokens" />
-                            <CheckBox Content="Read names from the _screen when a program has none" IsChecked="{Binding ReadNamesFromScreen}" Margin="0,0,0,4"
-                                      ToolTip="Remote desktops, terminal screens and drawn interfaces: the text under the pointer is read on this computer" />
-                        </WrapPanel>
-
-                        <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,8,0,0" IsEnabled="{Binding GlobalHotkeys}">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
-                                <TextBlock Text="Start/resume" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyStart, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to start or resume" ToolTip="Type a key combination such as Ctrl+Alt+F9. It works while another program is in front." />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
-                                <TextBlock Text="Pause" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyPause, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to pause" ToolTip="Type a key combination such as Ctrl+Alt+F10. It works while another program is in front." />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
-                                <TextBlock Text="Stop" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyStop, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to stop" ToolTip="Type a key combination such as Ctrl+Alt+F11. It works while another program is in front." />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
-                                <TextBlock Text="Comment" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyComment, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to add a comment" ToolTip="Type a key combination such as Ctrl+Alt+F12. It works while another program is in front." />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,12,6">
-                                <TextBlock Text="Screenshot now" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox Width="104" Text="{Binding KeyCapture, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Shortcut to take a screenshot step now" ToolTip="Type a key combination such as Ctrl+Alt+F8. It works while another program is in front." />
-                            </StackPanel>
-                        </WrapPanel>
                     </Grid>
                 </Border>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="_Privacy">
-                <StackPanel Margin="4,14,4,4">
-                    <CheckBox Content="_Check for private information before saving" IsChecked="{Binding CheckBeforeSaving}"
-                              ToolTip="Looks for e-mail addresses, phone and card numbers, keys, tokens and your own words in the texts and screenshots" />
-                    <CheckBox Content="Black out _password fields in screenshots while recording" IsChecked="{Binding HidePasswordFields}" ToolTip="Password boxes are covered in black on every screenshot taken while recording." Margin="0,8,0,0" />
-                    <Label Content="_Words to always find (one per line; /pattern/ for a pattern):" Target="{Binding ElementName=TermsBox}"
-                           Padding="0" Margin="0,14,0,4" />
-                    <TextBox x:Name="TermsBox" Height="150" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
-                             Text="{Binding CustomTerms, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Words to always find"
-                             ToolTip="Customer names, project code names, account numbers... Patterns are checked when you select OK." />
+            <TabItem Header="{ctl:T 'Privacy'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Privacy'}">
+                <StackPanel Margin="4,14,12,4">
+                    <CheckBox Content="{ctl:T '_Check for private information before saving'}" IsChecked="{Binding CheckBeforeSaving}"
+                              ToolTip="{ctl:T 'Looks for e-mail addresses, phone and card numbers, keys, tokens and your own words in the texts and screenshots'}" />
+                    <CheckBox Content="{ctl:T 'Hide what is found with_out asking me'}" IsChecked="{Binding HideWithoutAsking}" IsEnabled="{Binding CheckBeforeSaving}" Margin="20,6,0,0"
+                              ToolTip="{ctl:T 'Black boxes cover it in the screenshots, and [hidden] stands in its place in the texts. A line above the steps says what was hidden. The black boxes stay: they cannot be undone.'}" />
+                    <CheckBox Content="{ctl:T 'Look for _names of accounts too'}" IsChecked="{Binding FindAccountNames}" Margin="0,8,0,0"
+                              ToolTip="{ctl:T 'Finds what stands after words such as Signed in as, Subscription and Account name, the name above an e-mail address, and your own user name and computer name'}" />
+                    <CheckBox Content="{ctl:T 'Black out _password fields in screenshots while recording'}" IsChecked="{Binding HidePasswordFields}" ToolTip="{ctl:T 'Password boxes are covered in black on every screenshot taken while recording.'}" Margin="0,8,0,0" />
+                    <Label Target="{Binding ElementName=FieldsBox}" Padding="0" Margin="0,14,0,4">
+                        <AccessText TextWrapping="Wrap" Text="{ctl:T '_Fields to black out in screenshots (one name per line, for example Card number):'}" />
+                    </Label>
+                    <TextBox x:Name="FieldsBox" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                             Text="{Binding HiddenControls, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Fields to black out in screenshots'}"
+                             AutomationProperties.HelpText="{ctl:T 'Write the name that stands beside the field, such as Card number. Begin with a program and a colon to look only there. A star stands for anything.'}"
+                             ToolTip="{ctl:T 'Write the name that stands beside the field, such as Card number. &#x201C;orders: Card number&#x201D; looks only in the program orders. A star stands for anything: Account *. A window that cannot be checked in time is blacked out as a whole.'}" />
+                    <Label Target="{Binding ElementName=TermsBox}" Padding="0" Margin="0,14,0,4">
+                        <AccessText TextWrapping="Wrap" Text="{ctl:T '_Words to always find (one per line; /pattern/ for a pattern):'}" />
+                    </Label>
+                    <TextBox x:Name="TermsBox" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                             Text="{Binding CustomTerms, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Words to always find'}"
+                             ToolTip="{ctl:T 'Customer names, project code names, account numbers... Patterns are checked when you select OK.'}" />
                     <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
-                               Text="Everything is checked on this computer; nothing is sent anywhere. Text inside screenshots is read with the text recognition built into Windows when it is available for your language." />
+                               Text="{ctl:T 'Everything is checked on this computer; nothing is sent anywhere. Text inside screenshots is read with the text recognition built into Windows when it is available for your language.'}" />
                 </StackPanel>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="_Video">
-                <Grid Margin="4,14,4,4">
+            <TabItem Header="{ctl:T 'Video'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Video'}">
+                <Grid Margin="4,14,12,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -324,64 +381,79 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,0,0,12"
-                               Text="Save as &quot;Video made from the steps (*.mp4)&quot; or &quot;Animated GIF&quot; to turn a recording into a video. Chapters (.chapters.vtt), captions (.srt) and chapter times (.chapters.txt) are saved next to an MP4." />
-                    <Label Grid.Row="1" Content="Video _size:" Target="{Binding ElementName=SizeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
-                        <ComboBox x:Name="SizeBox" MinWidth="200" ItemsSource="{Binding VideoSizes}" SelectedItem="{Binding VideoSize}" AutomationProperties.Name="Video size" ToolTip="The width and height of videos made from the steps." />
-                        <ComboBox MinWidth="70" Margin="12,0,0,0" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FramesPerSecond}" AutomationProperties.Name="Frames per second" ToolTip="More frames give smoother motion and bigger files. 30 suits most guides." />
-                        <TextBlock Text="frames per second" Margin="6,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <Label Grid.Row="2" Content="_Each step:" Target="{Binding ElementName=SecondsBox}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
-                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
-                        <TextBox x:Name="SecondsBox" Width="56" Text="{Binding SecondsPerStep, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Seconds per step" ToolTip="How long each step stays on screen in a video made from the steps." />
-                        <TextBlock Text="seconds" Margin="6,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0">
-                        <CheckBox Content="_Zoom in on each click" IsChecked="{Binding ZoomToClick}" ToolTip="The video moves in close to each click, then back out." Margin="0,0,16,6" />
-                        <CheckBox Content="Step _titles" IsChecked="{Binding StepTitles}" ToolTip="Show each step's text on the video." Margin="0,0,16,6" />
-                        <CheckBox Content="_Keyboard shortcuts" IsChecked="{Binding KeyOverlay}" ToolTip="Show the keys pressed in a step, such as Ctrl+S, on the video." Margin="0,0,16,6" />
-                        <CheckBox Content="Click _ripple" IsChecked="{Binding ClickRipple}" ToolTip="Draw a ripple where each click happens in the video." Margin="0,0,16,6" />
-                        <CheckBox Content="_Fade between steps" IsChecked="{Binding Fade}" ToolTip="Fade smoothly from one step to the next instead of cutting." Margin="0,0,16,6" />
+                               Text="{ctl:T 'Save as &quot;Video made from the steps (*.mp4)&quot; or &quot;Animated GIF&quot; to turn a recording into a video. Chapters (.chapters.vtt), captions (.srt) and chapter times (.chapters.txt) are saved next to an MP4.'}" />
+                    <Label Grid.Row="1" Content="{ctl:T 'Video _size:'}" Target="{Binding ElementName=SizeBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ctl:InRows Grid.Row="1" Grid.Column="1">
+                        <ComboBox x:Name="SizeBox" MinWidth="200" ItemsSource="{Binding VideoSizes}" SelectedItem="{Binding VideoSize}" AutomationProperties.Name="{ctl:T 'Video size'}" ToolTip="{ctl:T 'The width and height of videos made from the steps.'}" />
+                        <ComboBox MinWidth="70" Margin="12,0,0,0" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FramesPerSecond}" AutomationProperties.Name="{ctl:T 'Frames per second'}" ToolTip="{ctl:T 'More frames give smoother motion and bigger files. 30 suits most guides.'}" />
+                        <TextBlock Text="{ctl:T 'frames per second'}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </ctl:InRows>
+                    <Label Grid.Row="2" Content="{ctl:T '_Each step:'}" Target="{Binding ElementName=SecondsBox}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
+                    <ctl:InRows Grid.Row="2" Grid.Column="1" Margin="0,10,0,0">
+                        <TextBox x:Name="SecondsBox" Width="56" Text="{Binding SecondsPerStep, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Seconds per step'}" ToolTip="{ctl:T 'How long each step stays on screen in a video made from the steps.'}" />
+                        <TextBlock Text="{ctl:T 'seconds'}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </ctl:InRows>
+                    <Label Grid.Row="3" Content="{ctl:T '_Quality:'}" Target="{Binding ElementName=QualityBox}" Padding="0" VerticalAlignment="Top" Margin="0,13,8,0" />
+                    <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,10,0,0">
+                        <ComboBox x:Name="QualityBox" MinWidth="170" VerticalAlignment="Top" ItemsSource="{Binding Qualities}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Quality}"
+                                  AutomationProperties.Name="{ctl:T 'Quality'}" ToolTip="{ctl:T 'How well a video is coded, for videos made from the steps and for the screen video. A better quality keeps small text sharper and takes more room.'}" />
+                        <TextBlock Text="{Binding QualityText}" TextWrapping="Wrap" Margin="12,2,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                    </DockPanel>
+                    <Label Grid.Row="4" Content="{ctl:T '_Largest file:'}" Target="{Binding ElementName=LargestBox}" Padding="0" VerticalAlignment="Center" Margin="0,10,8,0" />
+                    <ctl:InRows Grid.Row="4" Grid.Column="1" Margin="0,10,0,0">
+                        <TextBox x:Name="LargestBox" Width="56" Text="{Binding LargestFile, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Largest file in megabytes'}" ToolTip="{ctl:T 'The most the file of a video made from the steps may take, such as 25 to send it by e-mail. A video that would be larger is made once more, as well as fits.'}" />
+                        <TextBlock Text="{ctl:T 'MB (empty: no limit)'}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </ctl:InRows>
+                    <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                        <CheckBox Content="{ctl:T '_Zoom in on each click'}" IsChecked="{Binding ZoomToClick}" ToolTip="{ctl:T 'The video moves in close to each click, then back out.'}" Margin="0,0,16,6" />
+                        <CheckBox Content="{ctl:T 'Step _titles'}" IsChecked="{Binding StepTitles}" ToolTip="{ctl:T 'Show each step\'s text on the video.'}" Margin="0,0,16,6" />
+                        <CheckBox Content="{ctl:T 'Key_board shortcuts'}" IsChecked="{Binding KeyOverlay}" ToolTip="{ctl:T 'Show the keys pressed in a step, such as Ctrl+S, on the video.'}" Margin="0,0,16,6" />
+                        <CheckBox Content="{ctl:T 'Click _ripple'}" IsChecked="{Binding ClickRipple}" ToolTip="{ctl:T 'Draw a ripple where each click happens in the video.'}" Margin="0,0,16,6" />
+                        <CheckBox Content="{ctl:T '_Fade between steps'}" IsChecked="{Binding Fade}" ToolTip="{ctl:T 'Fade smoothly from one step to the next instead of cutting.'}" Margin="0,0,16,6" />
                     </WrapPanel>
-                    <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,10,0,0">
-                        <CheckBox Content="Also record a _screen video while recording steps" IsChecked="{Binding RecordScreen}"
-                                  ToolTip="A real video of the screen (the area chosen on the Recording page, or the screen with the pointer). In the review, Save video saves it with a chapter at each step." />
-                        <CheckBox Content="Show the _pointer in the screen video" IsChecked="{Binding CursorInVideo}" ToolTip="Include the mouse pointer in the screen video." Margin="22,6,0,0"
-                                  IsEnabled="{Binding RecordScreen}" />
-                    </StackPanel>
-                    <WrapPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,10,0,0">
-                        <CheckBox Content="_Read each step aloud" IsChecked="{Binding Narrate}" IsEnabled="{Binding NarrationAvailable}" VerticalAlignment="Center" Margin="0,0,8,4"
-                                  ToolTip="A voice on this computer reads each step's title and comment; steps last until it has finished. Nothing leaves this computer." />
-                        <ComboBox MinWidth="190" ItemsSource="{Binding Voices}" SelectedItem="{Binding Voice}" IsEnabled="{Binding Narrate}" Margin="0,0,16,4"
-                                  AutomationProperties.Name="Voice" ToolTip="The voice that reads the steps aloud. Natural voices appear here after you download them." />
-                        <CheckBox Content="Click so_unds" IsChecked="{Binding ClickSounds}" VerticalAlignment="Center" Margin="0,0,0,4"
-                                  ToolTip="A soft click where each click happens. Save as &quot;Narration sound track (*.wav)&quot; for the sound alone." />
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Width="560" HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding VoiceModelStatus}" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" MaxWidth="330" />
-                            <Button Content="_Download" Padding="10,1" Margin="0,0,6,0" Command="{Binding DownloadVoicesCommand}"
-                                    ToolTip="Natural-sounding voices that run on this computer. Downloaded once; after that nothing is sent anywhere." />
-                            <Button Content="Stop" Padding="10,1" Margin="0,0,6,0" Command="{Binding CancelVoicesDownloadCommand}" ToolTip="Stop the download. Nothing is kept." />
-                            <Button Content="Re_move" Padding="10,1" Command="{Binding RemoveVoicesCommand}" ToolTip="Delete the downloaded natural voices to free disk space. You can download them again later." />
-                        </StackPanel>
-                    </WrapPanel>
+
                     <WrapPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0">
-                        <ComboBox MinWidth="300" ItemsSource="{Binding VideoStyles}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                  SelectedValue="{Binding VideoStyle}" Margin="0,0,10,4" AutomationProperties.Name="Video style"
-                                  ToolTip="Tutorial videos have a presenter: narration in the persona's words, a framed screen, the pointer moving to each click, title and closing cards. The composition is saved beside the video (.video.json) to change and make again." />
-                        <ComboBox MinWidth="190" ItemsSource="{Binding PersonaChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                  SelectedValue="{Binding Persona}" IsEnabled="{Binding IsTutorial}" Margin="0,0,10,4" AutomationProperties.Name="Presenter persona" ToolTip="Who presents a tutorial video, and so the tone of its narration. Only for tutorial videos." />
-                        <ComboBox MinWidth="160" ItemsSource="{Binding TemplateChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                  SelectedValue="{Binding Template}" IsEnabled="{Binding IsTutorial}" Margin="0,0,0,4" AutomationProperties.Name="Video template"
-                                  ToolTip="A design: background, colours, title animation, captions, transitions, opening and closing cards. Your own templates go in %APPDATA%\ClickTrail\Templates." />
-                        <CheckBox Content="3D _presenter" IsChecked="{Binding Presenter}" IsEnabled="{Binding IsTutorial}" VerticalAlignment="Center" Margin="10,0,0,4"
-                                  ToolTip="A friendly 3D character in the corner who turns, nods, blinks and talks along with the narration. Drawn by ClickTrail; no pictures needed." />
+                        <CheckBox Content="{ctl:T 'Read each step _aloud'}" IsChecked="{Binding Narrate}" IsEnabled="{Binding NarrationAvailable}" VerticalAlignment="Center" Margin="0,0,8,4"
+                                  ToolTip="{ctl:T 'A voice on this computer reads each step\'s title and comment; steps last until it has finished. Nothing leaves this computer.'}" />
+                        <ComboBox MinWidth="190" ItemsSource="{Binding Voices}" SelectedItem="{Binding Voice}" IsEnabled="{Binding Narrate}" Margin="0,0,16,4"
+                                  AutomationProperties.Name="{ctl:T 'Voice'}" ToolTip="{ctl:T 'The voice that reads the steps aloud. Natural voices appear here after you download them.'}" />
+                        <CheckBox Content="{ctl:T 'Click so_unds'}" IsChecked="{Binding ClickSounds}" VerticalAlignment="Center" Margin="0,0,0,4"
+                                  ToolTip="{ctl:T 'A soft click where each click happens. Save as &quot;Narration sound track (*.wav)&quot; for the sound alone.'}" />
+                        <ctl:InRows Margin="0,4,0,0" Width="560" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding VoicesDownload.Status}" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" MaxWidth="330" />
+                            <Button Content="{ctl:T '_Download'}" Padding="10,1" Margin="0,0,6,0" Command="{Binding VoicesDownload.DownloadCommand}"
+                                    ToolTip="{ctl:T 'Natural-sounding voices that run on this computer. Downloaded once; after that nothing is sent anywhere.'}" />
+                            <Button Content="{ctl:T 'Stop'}" Padding="10,1" Margin="0,0,6,0" Command="{Binding VoicesDownload.StopCommand}" ToolTip="{ctl:T 'Stop the download. Nothing is kept.'}" />
+                            <Button Content="{ctl:T 'Re_move'}" Padding="10,1" Command="{Binding VoicesDownload.RemoveCommand}" ToolTip="{ctl:T 'Delete the downloaded natural voices to free disk space. You can download them again later.'}" />
+                        </ctl:InRows>
+                        <ctl:InRows Margin="0,4,0,0" Width="560" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding SpeechDownload.Status}" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" MaxWidth="330" />
+                            <Button Content="{ctl:T 'Download'}" AutomationProperties.Name="{ctl:T 'Download speech to text'}" Padding="10,1" Margin="0,0,6,0" Command="{Binding SpeechDownload.DownloadCommand}"
+                                    ToolTip="{ctl:T 'Writes down what is said in your recordings: as the text and captions of a video, each word at its time. It understands 25 European languages. Downloaded once; after that everything stays on this computer.'}" />
+                            <Button Content="{ctl:T 'Stop'}" AutomationProperties.Name="{ctl:T 'Stop the download of speech to text'}" Padding="10,1" Margin="0,0,6,0" Command="{Binding SpeechDownload.StopCommand}" ToolTip="{ctl:T 'Stop the download. Nothing is kept.'}" />
+                            <Button Content="{ctl:T 'Remove'}" AutomationProperties.Name="{ctl:T 'Remove speech to text'}" Padding="10,1" Command="{Binding SpeechDownload.RemoveCommand}" ToolTip="{ctl:T 'Delete it to free disk space. You can download it again later. Texts that were written down stay.'}" />
+                        </ctl:InRows>
                     </WrapPanel>
-                    <TextBlock Grid.Row="7" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
-                               Text="Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small." />
+                    <WrapPanel Grid.Row="7" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                        <ComboBox MinWidth="300" ItemsSource="{Binding VideoStyles}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding VideoStyle}" Margin="0,0,10,4" AutomationProperties.Name="{ctl:T 'Video style'}"
+                                  ToolTip="{ctl:T 'Tutorial videos have a presenter: narration in the persona\'s words, a framed screen, the pointer moving to each click, title and closing cards. The composition is saved beside the video (.video.json) to change and make again.'}" />
+                        <ComboBox MinWidth="190" ItemsSource="{Binding PersonaChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding Persona}" IsEnabled="{Binding IsTutorial}" Margin="0,0,10,4" AutomationProperties.Name="{ctl:T 'Presenter persona'}" ToolTip="{ctl:T 'Who presents a tutorial video, and so the tone of its narration. Only for tutorial videos.'}" />
+                        <ComboBox MinWidth="160" ItemsSource="{Binding TemplateChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding Template}" IsEnabled="{Binding IsTutorial}" Margin="0,0,0,4" AutomationProperties.Name="{ctl:T 'Video template'}"
+                                  ToolTip="{ctl:T 'A design: background, colours, title animation, captions, transitions, opening and closing cards. Your own templates go in %APPDATA%\\ClickTrail\\Templates.'}" />
+                        <CheckBox Content="{ctl:T '3D _presenter'}" IsChecked="{Binding Presenter}" IsEnabled="{Binding IsTutorial}" VerticalAlignment="Center" Margin="10,0,0,4"
+                                  ToolTip="{ctl:T 'A friendly 3D character in the corner who turns, nods, blinks and talks along with the narration. Drawn by ClickTrail; no pictures needed.'}" />
+                    </WrapPanel>
+                    <TextBlock Grid.Row="8" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                               Text="{ctl:T 'Screenshots keep their shape: other shapes get bars at the sides or top. 8K needs the HEVC video encoder. GIFs are kept to 960 pixels wide and 10 frames per second so they stay small.'}" />
                 </Grid>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="_Saving">
-                <Border Margin="4,14,4,4">
+            <TabItem Header="{ctl:T 'Saving'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Saving'}">
+                <Border Margin="4,14,12,4">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -393,48 +465,205 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Label Content="_Logo (PNG):" Target="{Binding ElementName=LogoBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                        <!-- How DOCX, PDF and web pages look. -->
+                        <Label Content="{ctl:T 'Document _template:'}" Target="{Binding ElementName=LookBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <DockPanel Grid.Column="1">
-                            <Button DockPanel.Dock="Right" Content="Bro_wse..." Margin="6,0,0,0" Padding="10,1" Command="{Binding BrowseLogoCommand}" ToolTip="Pick a PNG picture to show above the title of saved guides." />
-                            <TextBox x:Name="LogoBox" Text="{Binding LogoPath, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Shown above the title of saved DOCX, PDF, web pages and Markdown" AutomationProperties.Name="Logo for title pages" />
+                            <Button DockPanel.Dock="Right" Content="{ctl:T 'A_dd...'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding AddLookCommand}" ToolTip="{ctl:T 'Add a template that someone gave you (a file ending in .look.json).'}" />
+                            <Button DockPanel.Dock="Right" Content="{ctl:T 'Keep _as...'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding SaveLookCommand}" ToolTip="{ctl:T 'Keep these choices as a template of your own, in a file you can give to others.'}" />
+                            <ComboBox x:Name="LookBox" ItemsSource="{Binding Looks}" DisplayMemberPath="Title" SelectedItem="{Binding SelectedLook}"
+                                      AutomationProperties.Name="{ctl:T 'Document template'}" ToolTip="{ctl:T 'How saved DOCX documents, PDFs and web pages look. A template brings the choices below; your colours stay.'}" />
                         </DockPanel>
-                        <Label Grid.Row="1" Content="Shrink screenshots _wider than:" Target="{Binding ElementName=WidthBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBox x:Name="WidthBox" Width="64" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Largest screenshot width in pixels" ToolTip="Screenshots wider than this are scaled down in saved documents. 0 keeps their full size." />
-                            <TextBlock Text="pixels (0 = keep them as they are; smaller files)" Margin="6,0,0,0" VerticalAlignment="Center" />
-                            <CheckBox x:Name="JpegCheck" Content="Save as _JPEG, quality" IsChecked="{Binding UseJpeg}" Margin="16,0,6,0" VerticalAlignment="Center"
-                                      ToolTip="Screenshots in documents become JPEG pictures: often five to ten times smaller, slightly less sharp. Projects and videos keep the originals." />
-                            <TextBox Width="40" Text="{Binding JpegQuality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseJpeg}"
-                                     ToolTip="30 to 100; 85 is sharp enough for text" AutomationProperties.Name="JPEG quality" />
+                        <WrapPanel Grid.Row="1" Grid.Column="1" Margin="0,8,0,0">
+                            <CheckBox Content="{ctl:T 'Co_ver'}" IsChecked="{Binding LookCover}" Margin="0,0,14,4" ToolTip="{ctl:T 'A page of its own at the front, with the logo, the title, the author and the introduction.'}" />
+                            <CheckBox Content="{ctl:T 'List _of steps'}" IsChecked="{Binding LookContents}" Margin="0,0,14,4" ToolTip="{ctl:T 'A list of the steps before the first one, with links. Web pages always have it.'}" />
+                            <CheckBox Content="{ctl:T 'Recording _facts'}" IsChecked="{Binding LookFacts}" Margin="0,0,14,4" ToolTip="{ctl:T 'When it was recorded, how long it took, and on which system.'}" />
+                            <CheckBox Content="{ctl:T 'D_etails of each step'}" IsChecked="{Binding LookDetails}" Margin="0,0,14,4" ToolTip="{ctl:T 'The additional details under each step: the time, the window, the element.'}" />
+                            <CheckBox Content="{ctl:T 'Li_nes around pictures'}" IsChecked="{Binding LookFrame}" Margin="0,0,0,4" ToolTip="{ctl:T 'A thin line around each screenshot.'}" />
+                        </WrapPanel>
+                        <Label Grid.Row="2" Content="{ctl:T 'Steps and _letters:'}" Target="{Binding ElementName=LayoutBox}" Padding="0" VerticalAlignment="Center" Margin="0,4,8,0" />
+                        <ctl:InRows Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
+                            <ComboBox x:Name="LayoutBox" MinWidth="200" ItemsSource="{Binding LayoutOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding LookLayout}"
+                                      AutomationProperties.Name="{ctl:T 'How steps are laid out'}" ToolTip="{ctl:T 'Where the picture of a step stands. Boxes to tick are for work done with the paper in hand.'}" />
+                            <ComboBox MinWidth="170" Margin="8,0,0,0" ItemsSource="{Binding LettersOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding LookLetters}"
+                                      AutomationProperties.Name="{ctl:T 'Letters of documents'}" ToolTip="{ctl:T 'The letters of saved documents.'}" />
+                        </ctl:InRows>
+                        <Label Grid.Row="3" Content="{ctl:T 'Colo_urs:'}" Target="{Binding ElementName=AccentBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ctl:InRows Grid.Row="3" Grid.Column="1" Margin="0,8,0,0">
+                            <Border Width="18" Height="18" Margin="0,0,6,0" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Background="{Binding LookAccentBrush}" />
+                            <ComboBox x:Name="AccentBox" IsEditable="True" Width="120" ItemsSource="{Binding LookColours}" Text="{Binding LookAccent, UpdateSourceTrigger=PropertyChanged}"
+                                      AutomationProperties.Name="{ctl:T 'Colour of titles and marks (#RRGGBB)'}" ToolTip="{ctl:T 'Your brand\'s colour, for the title, the numbers and the bars beside notes: pick one, or type one such as #0B6E4F. Empty for the usual blue. Words get a darker shade when a colour is too light to read.'}" />
+                            <TextBlock Text="{ctl:T 'headings'}" Margin="14,0,6,0" VerticalAlignment="Center" />
+                            <Border Width="18" Height="18" Margin="0,0,6,0" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Background="{Binding LookHeadingsBrush}" />
+                            <ComboBox IsEditable="True" Width="120" ItemsSource="{Binding LookColours}" Text="{Binding LookHeadings, UpdateSourceTrigger=PropertyChanged}"
+                                      AutomationProperties.Name="{ctl:T 'Colour of step headings (#RRGGBB)'}" ToolTip="{ctl:T 'The colour of each step\'s heading. Empty for nearly black.'}" />
+                        </ctl:InRows>
+                        <Label Grid.Row="4" Content="{ctl:T 'Top of each _page:'}" Target="{Binding ElementName=HeaderBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="HeaderBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" Text="{Binding LookHeader, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Line at the top of each page'}"
+                                 ToolTip="{ctl:T 'A line at the top of each page. {title}, {author}, {date}, {page} and {pages} are filled in; | parts what stands left, in the middle and right.'}" />
+                        <Label Grid.Row="5" Content="{ctl:T '_Bottom of each page:'}" Target="{Binding ElementName=FooterBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="FooterBox" Grid.Row="5" Grid.Column="1" Margin="0,8,0,0" Text="{Binding LookFooter, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Line at the bottom of each page'}"
+                                 ToolTip="{ctl:T 'A line at the bottom of each page, for example: {author} | {date} | {page} / {pages}. Empty for the page number alone.'}" />
+                        <TextBlock Grid.Row="6" Grid.Column="1" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource ReviewMutedTextBrush}" Text="{Binding LookNote}" AutomationProperties.LiveSetting="Polite" />
+
+                        <!-- The pictures and texts of all saved documents. -->
+                        <Label Grid.Row="7" Content="{ctl:T 'Logo and p_ictures:'}" Target="{Binding ElementName=LogoBox}" Padding="0" VerticalAlignment="Top" Margin="0,3,8,0" />
+                        <StackPanel Grid.Row="7" Grid.Column="1">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{ctl:T 'Bro_wse...'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding BrowseLogoCommand}" ToolTip="{ctl:T 'Pick a PNG picture to show above the title of saved guides.'}" />
+                                <TextBox x:Name="LogoBox" Text="{Binding LogoPath, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="{ctl:T 'A PNG picture shown above the title of saved DOCX, PDF, web pages and Markdown'}" AutomationProperties.Name="{ctl:T 'Logo for title pages (PNG)'}" />
+                            </DockPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="{ctl:T 'No wider than'}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="WidthBox" Width="54" Text="{Binding MaxImageWidth, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Largest screenshot width in pixels'}" ToolTip="{ctl:T 'Screenshots wider than this are scaled down in saved documents, for smaller files. 0 keeps their full size.'}" />
+                                <TextBlock Text="{ctl:T 'pixels (0: as they are)'}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <CheckBox x:Name="JpegCheck" Content="{ctl:T 'as _JPEG, quality'}" IsChecked="{Binding UseJpeg}" Margin="12,2,5,2" VerticalAlignment="Center"
+                                          ToolTip="{ctl:T 'Screenshots in documents become JPEG pictures: often five to ten times smaller, slightly less sharp. Projects and videos keep the originals.'}" />
+                                <TextBox Width="40" Text="{Binding JpegQuality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseJpeg}"
+                                         ToolTip="{ctl:T '30 to 100; 85 is sharp enough for text'}" AutomationProperties.Name="{ctl:T 'JPEG quality'}" />
+                            </WrapPanel>
+                            <CheckBox Content="{ctl:T 'a_s WebP in web pages, Markdown and wiki pages'}" IsChecked="{Binding UseWebP}" Margin="0,6,0,0"
+                                      ToolTip="{ctl:T 'WebP pictures are exactly as sharp as PNG and less than half as large. Browsers show them, word processors and PDF readers do not, so DOCX and PDF never get them.'}" />
                         </StackPanel>
-                        <Label Grid.Row="2" Content="_Markdown:" Target="{Binding ElementName=NotesBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                            <CheckBox Content="Front matter (YAML header)" IsChecked="{Binding FrontMatter}" VerticalAlignment="Center"
-                                      ToolTip="Title, author, date and steps in a header that static documentation-site generators read" />
-                            <TextBlock Text="notes as" Margin="14,0,6,0" VerticalAlignment="Center" />
-                            <ComboBox x:Name="NotesBox" MinWidth="170" ItemsSource="{Binding NotesOptions}" DisplayMemberPath="Label"
-                                      SelectedValuePath="Value" SelectedValue="{Binding MarkdownNotes}" AutomationProperties.Name="How notes look in Markdown" ToolTip="How notes and comments are written in Markdown files." />
-                        </StackPanel>
-                        <Label Grid.Row="3" Content="After saving, _copy to:" Target="{Binding ElementName=CopyBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <TextBox x:Name="CopyBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding AfterSaveCopyFolder, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="A folder (for example a shared or synced one) that gets a copy of every saved guide" AutomationProperties.Name="Folder to copy saved guides to" />
-                        <Label Grid.Row="4" Content="After saving, _run:" Target="{Binding ElementName=RunBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
-                        <TextBox x:Name="RunBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" Text="{Binding AfterSaveCommand, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="A command run after every save; {file} is replaced by the saved file, for example: powershell -File C:\Scripts\publish.ps1 {file}"
-                                 AutomationProperties.Name="Command to run after saving" />
+                        <Label Grid.Row="8" Content="{ctl:T '_Markdown:'}" Target="{Binding ElementName=NotesBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ctl:InRows Grid.Row="8" Grid.Column="1" Margin="0,8,0,0">
+                            <CheckBox Content="{ctl:T 'YAML header'}" IsChecked="{Binding FrontMatter}" VerticalAlignment="Center"
+                                      ToolTip="{ctl:T 'Front matter: title, author, date and steps in a header that static documentation-site generators read'}" />
+                            <TextBlock Text="{ctl:T 'notes as'}" Margin="12,0,6,0" VerticalAlignment="Center" />
+                            <ComboBox x:Name="NotesBox" MinWidth="120" ItemsSource="{Binding NotesOptions}" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" SelectedValue="{Binding MarkdownNotes}" AutomationProperties.Name="{ctl:T 'How notes look in Markdown'}" ToolTip="{ctl:T 'How notes and comments are written in Markdown files.'}" />
+                        </ctl:InRows>
+                        <Label Grid.Row="9" Content="{ctl:T 'Wiki _headings:'}" Target="{Binding ElementName=WikiBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <ComboBox x:Name="WikiBox" Grid.Row="9" Grid.Column="1" HorizontalAlignment="Left" MinWidth="150" Margin="0,8,0,0" ItemsSource="{Binding WikiOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding WikiText}"
+                                      AutomationProperties.Name="{ctl:T 'Kind of wiki text'}" ToolTip="{ctl:T 'How headings are written in your wiki. The rest of its text follows from that: links, tables and pictures.'}" />
+                        <Label Grid.Row="10" Content="{ctl:T 'After saving, _copy to:'}" Target="{Binding ElementName=CopyBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="CopyBox" Grid.Row="10" Grid.Column="1" Margin="0,8,0,0" Text="{Binding AfterSaveCopyFolder, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{ctl:T 'A folder (for example a shared or synced one) that gets a copy of every saved guide'}" AutomationProperties.Name="{ctl:T 'Folder to copy saved guides to'}" />
+                        <Label Grid.Row="11" Content="{ctl:T 'After saving, _run:'}" Target="{Binding ElementName=RunBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <TextBox x:Name="RunBox" Grid.Row="11" Grid.Column="1" Margin="0,8,0,0" Text="{Binding AfterSaveCommand, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{ctl:T 'A command run after every save; {file} is replaced by the saved file, for example: powershell -File C:\\Scripts\\publish.ps1 {file}'}"
+                                 AutomationProperties.Name="{ctl:T 'Command to run after saving'}" />
                     </Grid>
                 </Border>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="{ctl:T 'Text helper'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Text helper'}">
+                <StackPanel Margin="4,14,12,4">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="{ctl:T 'A language model that you choose can write a guide\'s steps more clearly, write its introduction, and put a guide or a video into another language. It is asked only when you ask for it, and you see every text before it is used.'}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" FontWeight="SemiBold" Text="{ctl:T 'Your organisation has turned off the text helper.'}"
+                               Visibility="{Binding HelperNotAllowed, Converter={StaticResource BoolToVisibility}}" />
+                    <CheckBox Content="{ctl:T '_Use a text helper'}" IsChecked="{Binding HelperOn}" IsEnabled="{Binding HelperAllowed}"
+                              ToolTip="{ctl:T 'Off unless you turn it on. Only texts are sent, never a screenshot, and private details are taken out first.'}" />
+                    <Grid Margin="22,10,0,0" IsEnabled="{Binding HelperOn}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Label Content="{ctl:T '_Address:'}" Target="{Binding ElementName=HelperAddressBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="HelperAddressBox" Grid.Column="1" Text="{Binding HelperAddress, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Address of the model'}"
+                                 ToolTip="{ctl:T 'The full address that requests go to. It ends in /chat/completions or /messages, which says how the model is asked.'}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                   Text="{ctl:T 'On this computer, for example http://localhost:8080/v1/chat/completions. Elsewhere: the https:// address of a service you have a key for.'}" />
+                        <Label Grid.Row="2" Content="{ctl:T '_Model:'}" Target="{Binding ElementName=HelperModelBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="HelperModelBox" Grid.Row="2" Grid.Column="1" Text="{Binding HelperModel, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Name of the model'}"
+                                 ToolTip="{ctl:T 'The model\'s name, as the program or service at that address writes it.'}" />
+                        <Label Grid.Row="3" Content="{ctl:T 'K_ey:'}" Target="{Binding ElementName=HelperKeyBox}" Padding="0" VerticalAlignment="Center" Margin="0,8,8,0" />
+                        <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,8,0,0">
+                            <Button DockPanel.Dock="Right" Content="{ctl:T 'Fo_rget it'}" Margin="6,0,0,0" Padding="10,1" Command="{Binding ForgetHelperKeyCommand}" ToolTip="{ctl:T 'Delete the kept key when you select OK.'}" />
+                            <PasswordBox x:Name="HelperKeyBox" PasswordChanged="HelperKeyBox_PasswordChanged" AutomationProperties.Name="{ctl:T 'Key for the address'}" ToolTip="{ctl:T 'The key that the service gave you. It is never written into the settings file.'}" />
+                        </DockPanel>
+                        <TextBlock Grid.Row="4" Grid.Column="1" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" Text="{Binding HelperKeyText}" />
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap" Margin="22,12,0,0" Text="{Binding HelperWhere}" />
+                    <Button Content="{ctl:T 'Tr_y it'}" HorizontalAlignment="Left" Margin="22,12,0,0" Padding="14,2" Command="{Binding TryHelperCommand}"
+                            ToolTip="{ctl:T 'Sends one made-up sentence to the model and shows what it makes of it.'}" />
+                    <TextBlock TextWrapping="Wrap" Margin="22,8,0,0" Text="{Binding HelperStatus}" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="{ctl:T 'Screen video'}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Screen video'}">
+                <StackPanel Margin="4,14,12,4">
+                    <CheckBox Content="{ctl:T '_Also record a screen video while recording steps'}" IsChecked="{Binding RecordScreen}"
+                              ToolTip="{ctl:T 'A real video of what the Recording page says: the screen, an area of it, or the windows of one program. In the review, Save video saves it with a chapter at each step.'}" />
+                    <StackPanel Margin="22,8,0,0" IsEnabled="{Binding RecordScreen}">
+                        <TextBlock TextWrapping="Wrap" Text="{Binding WhatIsRecordedText}" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" Text="{Binding ScreenVideoSizeText}" />
+                        <DockPanel Margin="0,12,0,0">
+                            <Label Content="{ctl:T '_Mouse pointer:'}" Target="{Binding ElementName=PointerBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox x:Name="PointerBox" MinWidth="250" HorizontalAlignment="Left" ItemsSource="{Binding PointerChoices}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding PointerInVideo}"
+                                      AutomationProperties.Name="{ctl:T 'Mouse pointer in the screen video'}" ToolTip="{ctl:T 'What happens to the mouse pointer in the screen video.'}" />
+                        </DockPanel>
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" Text="{Binding PointerText}" />
+
+                        <TextBlock Margin="0,16,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Text="{ctl:T 'Recorded with it, each in a file of its own'}" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="{Binding ForbiddenText}" Visibility="{Binding SomeForbidden, Converter={StaticResource BoolToVisibility}}" />
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <CheckBox Content="{ctl:T 'My micr_ophone'}" IsChecked="{Binding RecordMicrophone}" IsEnabled="{Binding SoundAllowed}" VerticalAlignment="Center" Margin="0,6,12,0"
+                                      ToolTip="{ctl:T 'What you say is recorded while the screen video runs, and pauses with it.'}" />
+                            <ComboBox Grid.Column="1" MinWidth="240" Margin="0,6,0,0" ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" IsEnabled="{Binding RecordMicrophone}" DropDownOpened="MicrophoneBox_Opened"
+                                      AutomationProperties.Name="{ctl:T 'Microphone'}" ToolTip="{ctl:T 'Which microphone. When the chosen one is not connected, the computer\'s usual one is used.'}" />
+                            <TextBlock Grid.Column="2" Text="{Binding MicrophoneRoom}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                            <CheckBox Grid.Row="1" Content="{ctl:T 'The computer\'s so_und'}" IsChecked="{Binding RecordSound}" IsEnabled="{Binding SoundAllowed}" VerticalAlignment="Center" Margin="0,6,12,0"
+                                      ToolTip="{ctl:T 'What the computer plays is recorded while the screen video runs, also when it is turned down.'}" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" ItemsSource="{Binding SoundChoices}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SoundFrom}" IsEnabled="{Binding RecordSound}"
+                                      AutomationProperties.Name="{ctl:T 'Which sound'}" ToolTip="{ctl:T 'Everything, or only what the recorded program plays, without messages and music from others.'}" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SoundRoom}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasProgramSoundNote, Converter={StaticResource BoolToVisibility}}"
+                                       Text="{ctl:T 'Choose &quot;One program only&quot; on the Recording page as well. Otherwise no sound is recorded.'}" />
+                            <CheckBox Grid.Row="3" Content="{ctl:T 'A cam_era'}" IsChecked="{Binding RecordCamera}" IsEnabled="{Binding CameraAllowed}" VerticalAlignment="Center" Margin="0,6,12,0"
+                                      ToolTip="{ctl:T 'The camera is recorded beside the screen video, without sound. It stays on, with its light, until the recording ends, also in a pause.'}" />
+                            <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,6,0,0" IsEnabled="{Binding RecordCamera}">
+                                <ComboBox DockPanel.Dock="Right" Width="92" Margin="6,0,0,0" ItemsSource="{Binding CameraSizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding CameraSize}"
+                                          AutomationProperties.Name="{ctl:T 'Size of the camera\'s picture'}" ToolTip="{Binding CameraSizeTip}" />
+                                <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding Camera}" DropDownOpened="CameraBox_Opened"
+                                          AutomationProperties.Name="{ctl:T 'Camera'}" ToolTip="{ctl:T 'Which camera. When the chosen one is not connected, the first one is used.'}" />
+                            </DockPanel>
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding CameraRoom}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,6,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                        </Grid>
+                        <TextBlock TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                   Text="{ctl:T 'These are recorded only while a screen video is, and the recording bar shows each of them. Nothing leaves this computer. When you record a call, tell the others first.'}" />
+                    </StackPanel>
+                </StackPanel>
+                </ScrollViewer>
             </TabItem>
         </TabControl>
 
         <Button Grid.Row="3" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,18,0,0"
-                MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,2" Content="_Keyboard shortcuts..."
-                Command="{Binding ShortcutsCommand}" ctl:Tip.Shortcut="Ctrl+/" ToolTip="Every key ClickTrail understands, in the app and while another program is in front." />
-        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" IsDefault="True" Command="{Binding OkCommand}" ToolTip="Keep the changes on every page and close." />
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" ToolTip="Close without keeping any change." Margin="6,0,0,0" />
-        </StackPanel>
+                MinHeight="{DynamicResource DialogButtonHeight}" Padding="10,2" Content="{ctl:T '_Keyboard shortcuts...'}"
+                Command="{Binding ShortcutsCommand}" ctl:Tip.Shortcut="{Binding ShortcutsKeys, Mode=OneWay}" ToolTip="{ctl:T 'Every key ClickTrail understands, in the app and while another program is in front. Here you can change them.'}" />
+        <ctl:InRows Grid.Row="3" Grid.ColumnSpan="2" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T 'OK'}" IsDefault="True" Command="{Binding OkCommand}" ToolTip="{ctl:T 'Keep the changes on every page and close.'}" />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T 'Cancel'}" IsCancel="True" Command="{Binding CancelCommand}" ToolTip="{ctl:T 'Close without keeping any change.'}" Margin="6,0,0,0" />
+        </ctl:InRows>
     </Grid>
 </UserControl>

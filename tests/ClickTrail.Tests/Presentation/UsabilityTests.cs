@@ -82,7 +82,7 @@ public sealed class UsabilityTests : IDisposable
     }
 
     [Fact]
-    public void Settings_page_applies_presets_finds_settings_and_edits_shortcuts()
+    public void Settings_page_applies_presets_and_finds_settings()
     {
         var settings = new InMemorySettingsService();
         var page = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages(), presets: new PresetStore(Path.Combine(_dir.Path, "p")))
@@ -109,12 +109,6 @@ public sealed class UsabilityTests : IDisposable
         Assert.Equal(0, page.SelectedPage);
         page.FindText = "zzz";
         Assert.Equal("No setting matches.", page.FindResult);
-
-        page.KeyPause = "ctrl+shift+p";
-        Assert.Empty(page.Apply());
-        Assert.Equal("Ctrl+Shift+P", settings.Current.Recording.Shortcuts.Pause);
-        page.KeyStop = "p";
-        Assert.Contains("not a usable shortcut", Assert.Single(page.Apply()));
     }
 
     [Fact]
@@ -137,7 +131,7 @@ public sealed class UsabilityTests : IDisposable
             new FakeCommentUi(), new FakeMessages(), new FakeFiles(), new FakeDialogs(), new NullShell(), new FakeClock(), new FakeOverlay(), new FakeEditor(),
             uiState: ui);
         var entries = vm.PaletteEntries();
-        Assert.Contains(entries, e => e.Title == "Start Record" && e.CanRun);
+        Assert.Contains(entries, e => e.Title == "Start recording" && e.CanRun && e.Matches("start record"));
         Assert.Contains(entries, e => e.Title == "Save as..." && !e.CanRun); // only in the review
         Assert.Contains(entries, e => e.Group == "Copy for AI" && e.Title == "Write test cases");
         Assert.True(entries.Single(e => e.Title == "Save as...").Matches("save"));

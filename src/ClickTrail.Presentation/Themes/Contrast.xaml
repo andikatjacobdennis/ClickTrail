@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        For a contrast theme of Windows: every colour is one of the user's own, and changes with them. A contrast theme has
+        only a few colours that are sure to be told apart, so what is under the mouse or selected gets a line round it
+        instead of another background, and quieter text is as strong as all other text.
+    -->
+    <SolidColorBrush x:Key="ToolbarBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarTextBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarDisabledTextBrush" Color="{DynamicResource {x:Static SystemColors.GrayTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarHotBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarHotBorderBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarPressedBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarPressedBorderBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolbarSeparatorBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
+
+    <SolidColorBrush x:Key="ReviewBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="ReviewTextBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="ReviewHeadingBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="ReviewStepTitleBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="ReviewLinkBrush" Color="{DynamicResource {x:Static SystemColors.HotTrackColorKey}}" />
+    <SolidColorBrush x:Key="ReviewImageBorderBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="ReviewCommentBorderBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <SolidColorBrush x:Key="ReviewMutedTextBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="ReviewDisabledTextBrush" Color="{DynamicResource {x:Static SystemColors.GrayTextColorKey}}" />
+    <SolidColorBrush x:Key="ReviewDividerBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+
+    <SolidColorBrush x:Key="DialogBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
+    <SolidColorBrush x:Key="FocusStrokeBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
+
+    <!-- These lie over the picture of the screen, not over the app's own windows. -->
+    <SolidColorBrush x:Key="OverlayFogBrush" Color="#A6FFFFFF" />
+    <SolidColorBrush x:Key="OverlaySelectionBrush" Color="#FF00C000" />
+
+    <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.InfoColorKey}}" />
+    <SolidColorBrush x:Key="ToolTipTextBrush" Color="{DynamicResource {x:Static SystemColors.InfoTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolTipMutedTextBrush" Color="{DynamicResource {x:Static SystemColors.InfoTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolTipBorderBrush" Color="{DynamicResource {x:Static SystemColors.InfoTextColorKey}}" />
+    <SolidColorBrush x:Key="ToolTipKeyBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.InfoColorKey}}" />
+</ResourceDictionary>

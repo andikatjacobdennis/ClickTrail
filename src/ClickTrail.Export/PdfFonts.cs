@@ -17,14 +17,37 @@ public abstract class PdfFontFace
     public abstract double Descent { get; }
     /// <summary>A font file holding at least these glyphs, with their glyph numbers unchanged.</summary>
     public abstract byte[] Subset(IReadOnlyCollection<ushort> glyphs);
+    /// <summary>The font has no bold letters of its own: its letters are drawn with a thicker line.</summary>
+    public virtual bool Thickened => false;
+    /// <summary>The font has no slanted letters of its own: its letters are leaned over.</summary>
+    public virtual bool Slanted => false;
 }
 
 /// <summary>Fonts for PDFs with text outside the Western European character set, in fallback order.</summary>
 public interface IPdfFontProvider
 {
-    /// <param name="style">0 regular, 1 bold, 2 italic, 3 code (a fixed-width face; the regular faces when there is none).</param>
+    /// <param name="style">
+    /// 0 regular, 1 bold, 2 italic, 3 code (a fixed-width face; the regular faces when there is none), and 4, 5, 6 regular,
+    /// bold and italic of a serif face (the plain faces when there is none).
+    /// </param>
     IReadOnlyList<PdfFontFace> Faces(int style);
+
+    /// <summary>
+    /// A line whose letters change with their neighbours or run from right to left, with every glyph in its place. Null when that cannot be
+    /// worked out here: then the glyphs stand one after the other.
+    /// </summary>
+    /// <param name="rightToLeft">Whether the paragraph as a whole runs from right to left, as it does when it begins that way.</param>
+    ShapedLine? Shape(string line, int style, bool rightToLeft) => null;
 }
+
+/// <summary>A glyph and its place in em: to the right from where the line begins, and up from its baseline.</summary>
+public readonly record struct PlacedGlyph(ushort Glyph, double X, double Up);
+
+/// <summary>Letters that are drawn together, with the text they stand for.</summary>
+public sealed record GlyphCluster(PdfFontFace Face, IReadOnlyList<PlacedGlyph> Glyphs, string Text);
+
+/// <summary>A line of glyphs as it is seen, from the left to the right. The width is in em.</summary>
+public sealed record ShapedLine(IReadOnlyList<GlyphCluster> Clusters, double Width);
 
 /// <summary>
 /// Turns text into runs of glyphs, choosing for each character the first face that has it, measures them and writes
@@ -35,10 +58,18 @@ internal sealed class UnicodeText
 {
     private readonly IReadOnlyList<PdfFontFace>[] _faces;
     private readonly Dictionary<PdfFontFace, (string Resource, Dictionary<ushort, string> Used)> _embedded = new();
+    private readonly IPdfFontProvider _provider;
+    private readonly bool _serif;
+    private readonly Dictionary<(string Text, int Style, bool RightToLeft), ShapedLine?> _shaped = new();
 
-    public UnicodeText(IPdfFontProvider provider)
+    /// <summary>The document runs from right to left, because its language does: also its lines of numbers alone.</summary>
+    public bool RightToLeft { get; init; }
+
+    public UnicodeText(IPdfFontProvider provider, bool serif = false)
     {
-        _faces = new[] { provider.Faces(0), provider.Faces(1), provider.Faces(2), provider.Faces(3) };
+        (_provider, _serif) = (provider, serif);
+        _faces = new[] { provider.Faces(serif ? 4 : 0), provider.Faces(serif ? 5 : 1), provider.Faces(serif ? 6 : 2), provider.Faces(3) };
+        if (serif) for (int i = 0; i < 3; i++) if (_faces[i].Count == 0) _faces[i] = provider.Faces(i);
         for (int i = 1; i < 4; i++) if (_faces[i].Count == 0) _faces[i] = _faces[0];
     }
 
@@ -75,22 +106,140 @@ internal sealed class UnicodeText
         if (face is not null && run is { Count: > 0 }) yield return (face, run);
     }
 
+    /// <summary>Whether a paragraph runs from right to left: it begins with such a letter, or has none and the document does.</summary>
+    public bool FromRight(string paragraph) => Core.Text.Scripts.Direction(paragraph) is var to && (to < 0 || to == 0 && RightToLeft);
+
+    /// <summary>The line as its script needs it; null when its glyphs can stand one after the other.</summary>
+    private ShapedLine? Shaped(string text, int style, bool rightToLeft)
+    {
+        if (!rightToLeft && !Core.Text.Scripts.NeedShaping(text)) return null;
+        if (_shaped.TryGetValue((text, style, rightToLeft), out var known)) return known;
+        // Breaking lines measures many beginnings of the same paragraph; only the latest are worth keeping.
+        if (_shaped.Count > 4000) _shaped.Clear();
+        return _shaped[(text, style, rightToLeft)] = _provider.Shape(text, _serif && style < 3 ? style + 4 : style, rightToLeft);
+    }
+
     public double Measure(string text, int style, double size)
     {
+        if (Shaped(text, style, FromRight(text)) is { } line) return line.Width * size;
         double em = 0;
         foreach (var (face, glyphs) in Runs(text, style))
             foreach (var (g, _) in glyphs) em += g == 0 ? 0.5 : face.Advance(g);
         return em * size;
     }
 
-    /// <summary>Text operators for one line: a font switch and a hex glyph string per run.</summary>
-    public string Show(string text, int style, double size)
+    private (string Resource, Dictionary<ushort, string> Used) Embed(PdfFontFace face) => _embedded.TryGetValue(face, out var e) ? e
+        : _embedded[face] = ("U" + (_embedded.Count + 1).ToString(CultureInfo.InvariantCulture), new Dictionary<ushort, string>());
+
+    private static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>Text operators for a shaped line: each glyph in its place, and where glyphs and letters do not go one by one, the text itself beside them.</summary>
+    private string Show(ShapedLine line, double size, double x, double y)
     {
+        // How far leaned letters go to the right for each unit up, and how much a line round the letters makes them bolder (in em).
+        const double lean = 0.342, thicker = 0.03;
+        var sb = new StringBuilder();
+        PdfFontFace? face = null;
+        double pen = 0, rise = 0;
+        bool array = false, glyphs = false, thick = false, slanted = false;
+        void Close()
+        {
+            if (glyphs) sb.Append('>');
+            if (array) sb.Append("] TJ ");
+            array = glyphs = false;
+        }
+        foreach (var cluster in line.Clusters)
+        {
+            var (resource, used) = Embed(cluster.Face);
+            bool told = Tell(cluster, used);
+            if (!ReferenceEquals(face, cluster.Face))
+            {
+                Close();
+                sb.Append('/').Append(resource).Append(' ').Append(N(size)).Append(" Tf ");
+                face = cluster.Face;
+                if (face.Thickened != thick) sb.Append((thick = face.Thickened) ? $"2 Tr {N(size * thicker)} w " : "0 Tr ");
+                if (face.Slanted != slanted)
+                {
+                    slanted = face.Slanted;
+                    pen = cluster.Glyphs[0].X;
+                    sb.Append("1 0 ").Append(slanted ? N(lean) : "0").Append(" 1 ").Append(N(x + pen * size)).Append(' ').Append(N(y)).Append(" Tm ");
+                }
+            }
+            if (!told)
+            {
+                Close();
+                sb.Append("/Span << /ActualText <FEFF").Append(Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(cluster.Text))).Append("> >> BDC ");
+            }
+            foreach (var g in cluster.Glyphs)
+            {
+                if (Math.Abs(g.Up - rise) > 0.0005)
+                {
+                    Close();
+                    rise = g.Up;
+                    sb.Append(N(rise * size)).Append(" Ts ");
+                }
+                if (!array) sb.Append('[');
+                array = true;
+                if (Math.Abs(g.X - pen) > 0.0005)
+                {
+                    if (glyphs) sb.Append("> ");
+                    glyphs = false;
+                    sb.Append(N((pen - g.X) * 1000)).Append(' ');
+                }
+                if (!glyphs) sb.Append('<');
+                glyphs = true;
+                sb.Append(g.Glyph.ToString("X4", CultureInfo.InvariantCulture));
+                pen = g.X + cluster.Face.Advance(g.Glyph);
+            }
+            if (!told)
+            {
+                Close();
+                sb.Append("EMC ");
+            }
+        }
+        Close();
+        if (rise != 0) sb.Append("0 Ts ");
+        if (thick) sb.Append("0 Tr ");
+        return sb.ToString();
+    }
+
+    /// <summary>Notes what the glyphs stand for. False when that does not give the cluster's text back, so that the text has to be written beside them.</summary>
+    private static bool Tell(GlyphCluster cluster, Dictionary<ushort, string> used)
+    {
+        // A glyph without a text is noted too: it has to be in the file.
+        void Note(ushort glyph, string text)
+        {
+            if (glyph != 0 && (!used.TryGetValue(glyph, out var known) || known.Length == 0)) used[glyph] = text;
+        }
+        if (cluster.Glyphs is [var one])
+        {
+            Note(one.Glyph, cluster.Text);
+            return one.Glyph != 0 && used[one.Glyph] == cluster.Text;
+        }
+        // Several glyphs: each letter that has one of them for itself gets it, and the first glyph that is left stands for the rest.
+        string left = cluster.Text;
+        var free = new List<ushort>();
+        foreach (var g in cluster.Glyphs)
+        {
+            var own = left.EnumerateRunes().Where(r => cluster.Face.Glyph(r.Value) == g.Glyph).Select(r => r.ToString()).FirstOrDefault();
+            if (own is null) { free.Add(g.Glyph); continue; }
+            left = left.Remove(left.IndexOf(own, StringComparison.Ordinal), own.Length);
+            Note(g.Glyph, own);
+        }
+        for (int i = 0; i < free.Count; i++) Note(free[i], i == 0 ? left : "");
+        return false;
+    }
+
+    /// <summary>Text operators for one line: a font switch and a hex glyph string per run.</summary>
+    /// <param name="x">Where the line begins, with <paramref name="y"/>, from the bottom left corner of the page.</param>
+    /// <param name="rightToLeft">Whether its paragraph runs from right to left, where the line itself does not show it.</param>
+    public string Show(string text, int style, double size, double x, double y, bool? rightToLeft = null)
+    {
+        if (Shaped(text, style, rightToLeft ?? FromRight(text)) is { } line) return Show(line, size, x, y);
         var sb = new StringBuilder();
         foreach (var (face, glyphs) in Runs(text, style))
         {
-            if (!_embedded.TryGetValue(face, out var e))
-                _embedded[face] = e = ("U" + (_embedded.Count + 1).ToString(CultureInfo.InvariantCulture), new Dictionary<ushort, string>());
+            var e = Embed(face);
             sb.Append('/').Append(e.Resource).Append(' ').Append(size.ToString("0.###", CultureInfo.InvariantCulture)).Append(" Tf <");
             foreach (var (g, t) in glyphs)
             {
@@ -132,7 +281,7 @@ internal sealed class UnicodeText
         var cmap = new StringBuilder();
         cmap.Append("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def ")
             .Append("/CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n");
-        var mapped = used.OrderBy(p => p.Key).ToList();
+        var mapped = used.Where(p => p.Value.Length > 0).OrderBy(p => p.Key).ToList();
         for (int i = 0; i < mapped.Count; i += 100)
         {
             var chunk = mapped.Skip(i).Take(100).ToList();

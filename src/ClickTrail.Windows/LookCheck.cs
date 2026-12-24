@@ -13,7 +13,7 @@ namespace ClickTrail.Windows;
 /// </summary>
 internal static class LookCheck
 {
-    /// <summary>A finding: the scene (from 0), when, what kind ("small", "covered", "contrast", "long line") and what to do.</summary>
+    /// <summary>A finding: the scene (from 0), when, what kind ("small", "covered", "overlap", "contrast", "long line") and what to do.</summary>
     internal sealed record Problem(int Scene, double Time, string Kind, string Text);
 
     /// <summary>Text under this many pixels (at 1080 high) cannot be read on a phone.</summary>
@@ -35,6 +35,10 @@ internal static class LookCheck
         public Color? Paint { get; init; }
         /// <summary>Text: each piece of the line in one colour, with points over its letters (a line is drawn a word at a time).</summary>
         public (Color Ink, Point[] Samples)[] Parts { get; init; } = Array.Empty<(Color, Point[])>();
+        /// <summary>Text filled with a picture: the colour it has at a place of the frame.</summary>
+        public Func<Point, Color?>? Filled { get; init; }
+        /// <summary>The subject of a picture, drawn again over the text behind it: the places it hides.</summary>
+        public Func<Point, bool>? Hides { get; init; }
     }
 
     /// <summary>
@@ -87,6 +91,7 @@ internal static class LookCheck
         renderer.KeepDrawing = true;
         renderer.ReuseRepeats = false;
         renderer.Guides = false;
+        renderer.PrintHands = true;
         var c = timeline.Composition;
         var (w, h) = c.Size;
         int fps = c.Canvas.Fps;
@@ -107,7 +112,7 @@ internal static class LookCheck
             var pixels = renderer.RenderAsync(frame).GetAwaiter().GetResult();
             if (renderer.LastDrawing is not { } drawing) continue;
             double at = frame / (double)fps;
-            var (found, texts) = Read(drawing, pixels, w, h);
+            var (found, texts) = Read(drawing, pixels, w, h, renderer.LinkPlaces(scene));
             var into = renderer.LastCodeScale > 1.15 ? closeUp : sizes;
             foreach (var (text, em) in texts)
             {
@@ -119,6 +124,10 @@ internal static class LookCheck
             }
             foreach (var (kind, text, words) in found)
                 if (said.Add(kind + "|" + scene + "|" + text)) problems.Add(new(scene, at, kind, words));
+            // A diagram: its boxes, its labels and its lines, each in its own place.
+            if (c.Scenes[scene].Kind == SceneKind.Diagram && renderer.LastDiagram is { } diagram)
+                foreach (string note in Overlaps.Of(diagram, c.Scenes[scene].Nodes.Where(n => n.X is not null || n.Y is not null).Select(n => n.Id).ToHashSet(), 3 * Math.Min(w, h) / 1080.0))
+                    if (said.Add("overlap|" + scene + "|" + note)) problems.Add(new(scene, at, "overlap", note));
         }
 
         for (int i = 0; i < c.Scenes.Count; i++)
@@ -135,6 +144,10 @@ internal static class LookCheck
             else if (!sizes.ContainsKey(i) && closeUp.TryGetValue(i, out var only) && Middle(only) is var onlyClose && onlyClose < Readable)
                 problems.Add(new(i, timeline.Starts[i], "small", string.Create(CultureInfo.InvariantCulture,
                     $"Most of the text is {onlyClose:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. Show less at once, or let the content fill more of the frame.")));
+            // Working that has been made small to fit: formulae are drawn as shapes, so their size is asked for.
+            if (renderer.FormulaSize(i) is { } em && em * 1080 / Math.Min(w, h) is var formulae && formulae < Readable)
+                problems.Add(new(i, timeline.Starts[i], "small", string.Create(CultureInfo.InvariantCulture,
+                    $"The working is {formulae:0} pixels high (at 1080 high): {Readable:0} or more reads well on a phone. {(Boards.Shared(c, i).Count > 1 ? "Wipe the board (\"wipes\"), or let a scene begin a new one." : "Show fewer lines at once, or wipe the board (\"wipes\") on the way.")}")));
             if (renderer.LongestLine(i) is { } line && line.Size < 34 && line.Broken > line.Size * 1.12)
                 problems.Add(new(i, timeline.Starts[i], "long line", string.Create(CultureInfo.InvariantCulture,
                     $"Line {line.Line} has {line.Length} characters, so the code is {line.Size:0} pixels high; broken in two after \"{line.BreakAfter}\" near its middle, it could be {line.Broken:0}.")));
@@ -154,12 +167,28 @@ internal static class LookCheck
     /// One drawn frame, read: its text covered by something drawn later or too faint on what is behind it (the kind,
     /// the text and what to say), and every piece of text with its size at 1080 high.
     /// </summary>
-    internal static (List<(string Kind, string Text, string Words)> Found, List<(string Text, double Em)> Texts) Read(DrawingGroup drawing, byte[] pixels, int w, int h)
+    /// <param name="links">Places a video site's links will cover (an end screen's): nothing should be there.</param>
+    internal static (List<(string Kind, string Text, string Words)> Found, List<(string Text, double Em)> Texts) Read(DrawingGroup drawing, byte[] pixels, int w, int h, IReadOnlyList<Rect>? links = null)
     {
         double toHd = 1080.0 / Math.Min(w, h), frameArea = (double)w * h;
         var found = new List<(string, string, string)>();
         var texts = new List<(string, double)>();
         var items = Lines(Walked(drawing));
+        foreach (var link in links ?? Array.Empty<Rect>())
+        {
+            // What the end screen draws there itself is faint; a background is larger than a place.
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i];
+                double size = it.Box.Width * it.Box.Height;
+                if (it.Cover < 0.6 || size <= 0 || size > frameArea * 0.4) continue;
+                var both = Rect.Intersect(it.Box, link);
+                if (both.IsEmpty || both.Width * both.Height < Math.Min(size * 0.2, link.Width * link.Height * 0.1)) continue;
+                string what = it.Text is { } words ? $"\"{Short(words)}\"" : What(items, i);
+                found.Add(("end screen", it.Text ?? what, $"{char.ToUpper(what[0], CultureInfo.InvariantCulture)}{what[1..]} is where the video site puts its links over the end screen: move it, or leave it out of this card."));
+                break;
+            }
+        }
         for (int i = 0; i < items.Count; i++)
         {
             var t = items[i];
@@ -174,6 +203,14 @@ internal static class LookCheck
             for (int j = i + 1; j < items.Count && area > 0; j++)
             {
                 var s = items[j];
+                if (s.Hides is { } hides)
+                {
+                    // Text stands behind it on purpose: said only when it can no longer be read.
+                    if (s.Cover < 0.6 || CompositionRenderer.TooHidden(text, t.Box, hides) is not { } hidden) continue;
+                    found.Add(("covered", text, hidden));
+                    covered = true;
+                    break;
+                }
                 if (!s.Fill || s.Cover < 0.6 || s.Box.Width * s.Box.Height > frameArea * 0.4) continue;
                 var both = Rect.Intersect(t.Box, s.Box);
                 if (both.IsEmpty || both.Width * both.Height < area * 0.25) continue;
@@ -182,6 +219,31 @@ internal static class LookCheck
                 found.Add(("covered", text, $"\"{Short(text)}\" is covered by {What(items, j)} drawn over it."));
                 covered = true;
                 break;
+            }
+
+            // Two pieces of text partly on each other, with nothing between them.
+            for (int j = i + 1; j < items.Count && !covered && t.Cover >= 0.9 && area > 0; j++)
+            {
+                var s = items[j];
+                if (s.Text is not { } other || s.Cover < 0.9 || other == text && Near(s.Box, t.Box)) continue;
+                var both = Rect.Intersect(t.Box, s.Box);
+                double least = Math.Min(t.Em, s.Em);
+                if (both.IsEmpty || both.Width < 0.3 * least || both.Height < 0.2 * least || both.Width * both.Height < 0.05 * Math.Min(area, s.Box.Width * s.Box.Height)) continue;
+                static double Share(Item of, Rect inside) => of.Samples is { Length: > 0 } points ? points.Count(inside.Contains) / (double)points.Length : 1;
+                if (Share(t, s.Box) < 0.03 || Share(s, t.Box) < 0.03) continue;   // turned words: their boxes meet, their letters do not
+                if (items.Skip(i + 1).Take(j - i - 1).Any(x => x.Text is null && x.Fill && x.Cover >= 0.6 && x.Box.Contains(both))) continue;
+                found.Add(("overlap", text, $"\"{Short(text)}\" and \"{Short(other)}\" lie over each other: move one, or make it shorter."));
+                break;
+            }
+
+            // Letters filled with a picture: how much of them is too near to what is behind them.
+            if (!covered && t.Filled is { } seen && t.Samples is { Length: > 0 } places && t.Cover >= 0.95 && Behind(pixels, w, h, t.Box, t.Em * 0.3) is { } round)
+            {
+                var back = RightBehind(items, i, places, round) ?? round;
+                double need = em >= 32 ? 3 : LeastContrast, faint = places.Count(p => seen(p) is { } ink && Contrast(ink, back) < need) / (double)places.Length;
+                if (faint > 0.25)
+                    found.Add(("contrast", text, string.Create(CultureInfo.InvariantCulture,
+                        $"\"{Short(text)}\": {faint * 100:0} % of the picture in its letters is as {(PictureInk.Light(back.R, back.G, back.B) < 0.2 ? "dark" : "light")} as what is behind them. Leave \"readable\" on, show another part of the picture (\"x\", \"y\", \"zoom\"), or give the text \"style\": \"outline\".")));
             }
 
             // Contrast: each colour of the text (the faintest of them) against what is right behind its letters, or the
@@ -231,6 +293,7 @@ internal static class LookCheck
                     Box = box, Text = before + (gap > it.Em * 0.3 ? " " : "") + words, Inks = last.Inks.Union(it.Inks).ToArray(),
                     Samples = last.Samples is { } a && it.Samples is { } b ? a.Concat(b).ToArray() : null,
                     Parts = last.Parts.Concat(it.Parts).ToArray(),
+                    Filled = last.Filled is { } one && it.Filled is { } other ? p => it.Box.Contains(p) ? other(p) : one(p) : last.Filled ?? it.Filled,
                 };
                 continue;
             }
@@ -297,7 +360,7 @@ internal static class LookCheck
                 box.Transform(toFrame);
                 if (clip is { } within) box.Intersect(within);
                 if (box.IsEmpty) return;
-                string words = run.Characters is { } chars ? new string(chars.ToArray()).Trim() : "";
+                string words = CompositionRenderer.WordsOf(run);
                 if (words.Length == 0) return;
                 var ink = (text.ForegroundBrush as SolidColorBrush)?.Color;
                 double scale = Math.Sqrt(Math.Abs(toFrame.M11 * toFrame.M22 - toFrame.M12 * toFrame.M21));
@@ -316,7 +379,7 @@ internal static class LookCheck
                 found.Add(new Item(box, words, run.FontRenderingEmSize * scale, ink is { } solid ? new[] { solid } : Array.Empty<Color>(),
                     opacity * (text.ForegroundBrush?.Opacity ?? 1), true)
                 {
-                    Samples = points,
+                    Samples = points, Filled = CompositionRenderer.PictureOfInk(text.ForegroundBrush, toFrame),
                     Parts = ink is { } one ? new[] { (one, points) } : Array.Empty<(Color, Point[])>(),
                 });
                 break;
@@ -345,7 +408,7 @@ internal static class LookCheck
                 var box = picture.Rect;
                 box.Transform(toFrame);
                 if (clip is { } within) box.Intersect(within);
-                if (!box.IsEmpty) found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity, true));
+                if (!box.IsEmpty) found.Add(new Item(box, null, 0, Array.Empty<Color>(), opacity, true) { Hides = CompositionRenderer.HidesOf(picture, toFrame) });
                 break;
             }
         }

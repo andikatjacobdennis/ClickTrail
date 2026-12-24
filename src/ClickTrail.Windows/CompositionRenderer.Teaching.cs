@@ -28,7 +28,7 @@ public sealed partial class CompositionRenderer
         var ink = CardText;
         var accent = new SolidColorBrush(Accent);
         var eyebrow = Text((s.Subtitle is { Length: > 0 } sub ? sub : "Question").ToUpperInvariant(), 26 * U, AccentOn(4.5), Bold, width, 1);
-        var question = Text(TitleMarks.Plain(s.Title ?? "").Length > 0 ? TitleMarks.Plain(s.Title!) : " ", 54 * U, ink, Bold, width, 3);
+        var question = Text(TitleWords(s.Title ?? "").Length > 0 ? TitleWords(s.Title!) : " ", 54 * U, ink, Bold, width, 3);
 
         // Short choices go two to a row; long ones one to a row, so every choice keeps a large size.
         bool two = choices.Count >= 4 && choices.All(x => x.Length <= 32);
@@ -46,9 +46,9 @@ public sealed partial class CompositionRenderer
         dc.PushOpacity(appear);
         dc.PushTransform(new TranslateTransform(0, (1 - appear) * 20 * U));
         dc.DrawRoundedRectangle(accent, null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
-        dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+        Put(dc, eyebrow, new Point(left + 20 * U, y));
         y += eyebrow.Height + 14 * U;
-        dc.DrawText(question, new Point(left, y));
+        Put(dc, question, new Point(left, y));
         y += question.Height + 40 * U;
         dc.Pop();
         dc.Pop();
@@ -80,8 +80,8 @@ public sealed partial class CompositionRenderer
             dc.DrawEllipse(new SolidColorBrush(badgeColour), null, centre, badge / 2, badge / 2);
             string mark = shown > 0.5 ? (isRight ? "✓" : "✗") : ((char)('A' + k)).ToString();
             var letter = Text(mark, 24 * U, ContrastOn(badgeColour), Bold, badge, 1);
-            dc.DrawText(letter, new Point(centre.X - letter.Width / 2, centre.Y - letter.Height / 2));
-            dc.DrawText(texts[k], new Point(cell.X + pad * 2 + badge, cell.Y + (cell.Height - texts[k].Height) / 2));
+            Put(dc, letter, new Point(centre.X - letter.Width / 2, centre.Y - letter.Height / 2));
+            Put(dc, texts[k], new Point(cell.X + pad * 2 + badge, cell.Y + (cell.Height - texts[k].Height) / 2));
             dc.Pop();
             dc.Pop();
             dc.Pop();
@@ -90,7 +90,7 @@ public sealed partial class CompositionRenderer
         {
             double n = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - reveal - 0.4) / 0.5, 0, 1));
             dc.PushOpacity(n);
-            dc.DrawText(note, new Point(left, y + rowH.Sum() + gap * (rows - 1) + 30 * U + (1 - n) * 12 * U));
+            Put(dc, note, new Point(left, y + rowH.Sum() + gap * (rows - 1) + 30 * U + (1 - n) * 12 * U));
             dc.Pop();
         }
     }
@@ -116,14 +116,14 @@ public sealed partial class CompositionRenderer
             var dash = new Pen(new SolidColorBrush(mark), Math.Max(1.5, size * 0.07)) { DashStyle = new DashStyle(new[] { 2.5, 1.5 }, 0) };
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x22, mark.R, mark.G, mark.B)), dash, box, size * 0.2, size * 0.2);
             var q = Text("?", size, new SolidColorBrush(mark), Bold, size * 2, 1);
-            dc.DrawText(q, new Point(box.X + (box.Width - q.Width) / 2, y));
+            Put(dc, q, new Point(box.X + (box.Width - q.Width) / 2, y));
             return;
         }
         // Typed in at a steady pace, then kept in a tinted box so the eye finds it.
         int typed = Math.Clamp((int)Math.Floor(into / 0.06) + 1, 0, gap.Text.Length);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x38, mark.R, mark.G, mark.B)), new Pen(new SolidColorBrush(mark), Math.Max(1.5, size * 0.07)), box, size * 0.2, size * 0.2);
         var answer = Text(gap.Text[..typed], size, new SolidColorBrush(plain ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White), Code, 100000, 1);
-        dc.DrawText(answer, new Point(x + before, y));
+        Put(dc, answer, new Point(x + before, y));
     }
 
     private readonly Dictionary<int, Scene> _wrongWays = new();
@@ -135,7 +135,7 @@ public sealed partial class CompositionRenderer
     private (Rect Right, Rect Wrong, string[] Fit) WrongAndRight(int index, Scene s)
     {
         if (_wrongAreas.TryGetValue(index, out var known)) return known;
-        var area = LessonArea(index);
+        var area = UnderRule(s, LessonArea(index));
         var wrong = CompositionTimeline.CodeLines(WrongWay(index, s));
         var right = CompositionTimeline.CodeLines(s);
         var fit = Enumerable.Range(0, Math.Max(wrong.Length, right.Length))
@@ -181,6 +181,7 @@ public sealed partial class CompositionRenderer
     private void DrawWrongAndRight(DrawingContext dc, int index, Scene s, double local)
     {
         var (rightArea, wrongArea, fit) = WrongAndRight(index, s);
+        DrawRule(dc, index, s, local);
         var wrongPanel = DrawCode(dc, index, WrongWay(index, s), local, wrongArea, fit, whole: true);
         DrawSideTag(dc, wrongPanel, "✗ Avoid this", Removed, 1);
         double a = _poster ? 1 : VideoPlan.Ease(Math.Clamp((local - 0.8) / 0.5, 0, 1));
@@ -201,7 +202,7 @@ public sealed partial class CompositionRenderer
         if (tag.Y < SafeTop + 8 * U) tag.Y = panel.Y + 8 * U;
         dc.PushOpacity(appear);
         dc.DrawRoundedRectangle(new SolidColorBrush(colour), null, tag, tag.Height / 2, tag.Height / 2);
-        dc.DrawText(t, new Point(tag.X + 16 * U, tag.Y + 7 * U));
+        Put(dc, t, new Point(tag.X + 16 * U, tag.Y + 7 * U));
         dc.Pop();
     }
 
@@ -216,7 +217,7 @@ public sealed partial class CompositionRenderer
         var ink = CardText;
         var accent = new SolidColorBrush(Accent);
         var eyebrow = Text((s.Subtitle is { Length: > 0 } sub ? sub : "Pause and try").ToUpperInvariant(), 30 * U, AccentOn(4.5), Bold, width, 1);
-        var task = Text(TitleMarks.Plain(s.Title ?? "") is { Length: > 0 } words ? words : " ", 58 * U, ink, Bold, width - 150 * U, 3);
+        var task = Text(TitleWords(s.Title ?? "") is { Length: > 0 } words ? words : " ", 58 * U, ink, Bold, width - 150 * U, 3);
         var hints = s.Points.Select(p => Text("• " + p.Text, 32 * U, ink, Regular, width - 150 * U, 2)).ToList();
         double mark = 96 * U, gap = 22 * U;
         double total = Math.Max(mark, eyebrow.Height + 16 * U + task.Height) + (hints.Count > 0 ? 34 * U + hints.Sum(h => h.Height + 12 * U) : 0);
@@ -234,8 +235,8 @@ public sealed partial class CompositionRenderer
         dc.DrawRoundedRectangle(bars, null, new Rect(centre.X - bw * 1.6, centre.Y - bh / 2, bw, bh), bw / 3, bw / 3);
         dc.DrawRoundedRectangle(bars, null, new Rect(centre.X + bw * 0.6, centre.Y - bh / 2, bw, bh), bw / 3, bw / 3);
         double x = left + mark + 34 * U;
-        dc.DrawText(eyebrow, new Point(x, y));
-        dc.DrawText(task, new Point(x, y + eyebrow.Height + 16 * U));
+        Put(dc, eyebrow, new Point(x, y));
+        Put(dc, task, new Point(x, y + eyebrow.Height + 16 * U));
         y += Math.Max(mark, eyebrow.Height + 16 * U + task.Height) + 34 * U;
         dc.Pop();
         dc.Pop();
@@ -245,7 +246,7 @@ public sealed partial class CompositionRenderer
             if (a > 0)
             {
                 dc.PushOpacity(a);
-                dc.DrawText(hints[k], new Point(x + (1 - a) * 24 * U, y));
+                Put(dc, hints[k], new Point(x + (1 - a) * 24 * U, y));
                 dc.Pop();
             }
             y += hints[k].Height + 12 * U;
@@ -260,7 +261,7 @@ public sealed partial class CompositionRenderer
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x30, inkColour.R, inkColour.G, inkColour.B)), null, track, 5 * U, 5 * U);
         dc.DrawRoundedRectangle(accent, null, new Rect(track.X, track.Y, track.Width * left2, track.Height), 5 * U, 5 * U);
         var seconds = Text(Math.Ceiling(left2 * Math.Max(0.1, length - 0.4)).ToString(CultureInfo.InvariantCulture) + " s", 26 * U, ink, SemiBold, 200 * U, 1);
-        dc.DrawText(seconds, new Point(track.Right - seconds.Width, track.Y - seconds.Height - 8 * U));
+        Put(dc, seconds, new Point(track.Right - seconds.Width, track.Y - seconds.Height - 8 * U));
         dc.Pop();
     }
 
@@ -275,8 +276,8 @@ public sealed partial class CompositionRenderer
         var inkColour = ((SolidColorBrush)ink).Color;
         double left = _width * 0.1, width = _width * 0.8;
         var eyebrow = Text((s.Subtitle is { Length: > 0 } sub ? sub : "Your questions").ToUpperInvariant(), 28 * U, AccentOn(4.5), Bold, width, 1);
-        var who = Text(name.Length > 0 ? name + " asked" : "A viewer asked", 30 * U, ink, SemiBold, width, 1);
-        var question = Text(TitleMarks.Plain(s.Title ?? ""), 50 * U, ink, SemiBold, width - 120 * U, 5);
+        var who = Text(name.Length > 0 ? C.Phrase("{0} asked", name) : C.Phrase("A viewer asked"), 30 * U, ink, SemiBold, width, 1);
+        var question = Text(TitleWords(s.Title ?? ""), 50 * U, ink, SemiBold, width - 120 * U, 5);
         double badge = 64 * U, pad = 44 * U;
         double bubbleH = question.Height + pad * 2;
         double total = eyebrow.Height + 26 * U + bubbleH + 30 * U + badge;
@@ -285,7 +286,7 @@ public sealed partial class CompositionRenderer
 
         dc.PushOpacity(appear);
         dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(left, y + 4 * U, 6 * U, eyebrow.Height - 8 * U), 3 * U, 3 * U);
-        dc.DrawText(eyebrow, new Point(left + 20 * U, y));
+        Put(dc, eyebrow, new Point(left + 20 * U, y));
         y += eyebrow.Height + 26 * U;
         dc.Pop();
         var bubble = new Rect(left, y, Math.Min(width, question.Width + pad * 2), bubbleH);
@@ -303,7 +304,7 @@ public sealed partial class CompositionRenderer
             shape.Figures.Add(outline);
             var whole = new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(bubble, 26 * U, 26 * U), shape);
             dc.DrawGeometry(fill, edge, whole);
-            dc.DrawText(question, new Point(bubble.X + pad, bubble.Y + pad));
+            Put(dc, question, new Point(bubble.X + pad, bubble.Y + pad));
             dc.Pop();
             dc.Pop();
         }
@@ -312,8 +313,8 @@ public sealed partial class CompositionRenderer
         var centre = new Point(left + 20 * U + badge / 2, y + badge / 2);
         dc.DrawEllipse(new SolidColorBrush(Accent), null, centre, badge / 2, badge / 2);
         var letter = Text(name.Length > 0 ? char.ToUpper(name[0], CultureInfo.CurrentCulture).ToString() : "?", 30 * U, ContrastOn(Accent), Bold, badge, 1);
-        dc.DrawText(letter, new Point(centre.X - letter.Width / 2, centre.Y - letter.Height / 2));
-        dc.DrawText(who, new Point(centre.X + badge / 2 + 18 * U, centre.Y - who.Height / 2));
+        Put(dc, letter, new Point(centre.X - letter.Width / 2, centre.Y - letter.Height / 2));
+        Put(dc, who, new Point(centre.X + badge / 2 + 18 * U, centre.Y - who.Height / 2));
         dc.Pop();
     }
 
@@ -359,11 +360,11 @@ public sealed partial class CompositionRenderer
             dc.DrawRoundedRectangle(filled ? new SolidColorBrush(Accent) : null,
                 filled ? null : new Pen(new SolidColorBrush(Color.FromArgb(0x70, inkColour.R, inkColour.G, inkColour.B)), 2 * U),
                 box, tagHeight / 2, tagHeight / 2);
-            dc.DrawText(texts[k], new Point(box.X + padX, box.Y + padY));
+            Put(dc, texts[k], new Point(box.X + padX, box.Y + padY));
             x = box.Right + gap;
         }
         if (needs is not null)
-            dc.DrawText(needs, new Point(centred ? (_width - needs.Width) / 2 : _width * (s.Points.Count > 0 || (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture ? 0.07 : 0.08), y + tagHeight + 14 * U));
+            Put(dc, needs, new Point(centred ? (_width - needs.Width) / 2 : _width * (s.Points.Count > 0 || (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture ? 0.07 : 0.08), y + tagHeight + 14 * U));
         dc.Pop();
     }
 
@@ -378,6 +379,6 @@ public sealed partial class CompositionRenderer
         var tag = new Rect(panel.X, panel.Y - t.Height - 26 * U, t.Width + 32 * U, t.Height + 14 * U);
         if (tag.Y < SafeTop + 8 * U) tag.Y = panel.Y + 8 * U;   // no room above: just inside the window
         dc.DrawRoundedRectangle(new SolidColorBrush(colour), null, tag, tag.Height / 2, tag.Height / 2);
-        dc.DrawText(t, new Point(tag.X + 16 * U, tag.Y + 7 * U));
+        Put(dc, t, new Point(tag.X + 16 * U, tag.Y + 7 * U));
     }
 }

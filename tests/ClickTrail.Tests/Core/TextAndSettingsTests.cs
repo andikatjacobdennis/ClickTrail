@@ -85,6 +85,43 @@ public class UntrustedTextTests
     }
 
     [Fact]
+    public void A_sentence_keeps_its_fixed_spaces_and_a_name_does_not()
+    {
+        const string french = "Cliquez sur «\u00A0Save\u00A0as\u00A0»\u202F!";
+        Assert.Equal(french, UntrustedText.Sentence(french));
+        Assert.Equal("Cliquez sur « Save as » !", UntrustedText.SingleLine(french));
+        // Of several spaces together the fixed one stays, and none at the ends.
+        Assert.Equal("a\u00A0b c", UntrustedText.Sentence("\u00A0a \u00A0 b \t c\u00A0 "));
+        Assert.Null(UntrustedText.Sentence("\u00A0 \u202F"));
+    }
+
+    [Theory]
+    [InlineData("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645")]            // a Persian verb is written with a non-joiner
+    [InlineData("\u0930\u094D\u200D\u092F")]                                    // Hindi letters with a joiner
+    [InlineData("\U0001F469\u200D\U0001F4BB")]                                  // a person at a computer: two emoji joined
+    [InlineData("\U0001F3F3\uFE0F\u200D\U0001F308")]
+    [InlineData("\U0001F937\u200D\u2642\uFE0F")]
+    public void Joiners_that_belong_to_a_text_stay(string text)
+    {
+        Assert.Equal(text, UntrustedText.SingleLine(text));
+        Assert.Equal(text, UntrustedText.Multiline(text));
+        Assert.Equal(text, UntrustedText.Sentence(text));
+    }
+
+    [Theory]
+    [InlineData("pay\u200Dpal", "paypal")]
+    [InlineData("pay\u200Cpal", "paypal")]
+    [InlineData("\u200D\u0645", "\u0645")]
+    [InlineData("\u0645\u200C", "\u0645")]
+    [InlineData("a\u200C\u0645", "a\u0645")]
+    [InlineData("\U0001D400\u200D\U0001D401", "\U0001D400\U0001D401")]
+    public void Joiners_that_could_only_deceive_go(string text, string kept)
+    {
+        Assert.Equal(kept, UntrustedText.SingleLine(text));
+        Assert.Equal(kept, UntrustedText.Multiline(text));
+    }
+
+    [Fact]
     public void Truncates_without_splitting_surrogate_pairs()
     {
         var s = string.Concat(Enumerable.Repeat("😀", 50));

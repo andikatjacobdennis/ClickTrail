@@ -194,8 +194,9 @@ public sealed class VideoReliabilityTests : IDisposable
             double clamped = Math.Clamp(time, 0, Math.Max(0, t.Duration - 1e-9));
             int expected = Enumerable.Range(0, t.Starts.Count).FirstOrDefault(i => clamped < t.Starts[i] + t.Lengths[i], -1);
             var (scene, local) = t.At(time);
-            if (expected < 0) Assert.Equal(t.Starts.Count - 1, scene);
-            else Assert.Equal((expected, clamped - t.Starts[expected]), (scene, local));
+            if (expected < 0) { Assert.Equal(t.Starts.Count - 1, scene); continue; }
+            Assert.Equal(expected, scene);
+            Assert.Equal(clamped - t.Starts[expected], local, 6);   // a time that is a frame's own is given as exactly that
         }
     }
 

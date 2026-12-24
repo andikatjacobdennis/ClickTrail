@@ -45,6 +45,63 @@ public sealed class RenderProgressTests
         Assert.Equal("video frame 1,000 of 1,000, 100%, finishing", texts[^1]);
     }
 
+    private sealed class Bar : IProgress<double>
+    {
+        public readonly List<double> Seen = new();
+        public void Report(double value) => Seen.Add(value);
+    }
+
+    [Fact]
+    public void A_bar_goes_up_once_from_the_voice_to_the_last_frame()
+    {
+        var bar = new Bar();
+        var share = new RenderShare(bar);
+        share.Begin("voice", "scenes", 4);
+        share.Report(2);
+        Assert.Equal(0.05, bar.Seen[^1], 9);
+        share.Begin("sound", "minutes", 20);
+        share.Report(10);
+        // Frames are counted, not percent: 100 of 5,400 are hardly begun.
+        share.Begin("frames", "frames", 5400);
+        share.Report(100);
+        Assert.Equal(0.1 + 0.9 * 100 / 5400, bar.Seen[^1], 9);
+        share.Report(5400);
+        share.Report(5399);
+        Assert.Equal(1, bar.Seen[^1]);
+        Assert.Equal(bar.Seen.Order(), bar.Seen);
+
+        // A document: its pictures, without any steps.
+        var pages = new Bar();
+        new RenderShare(pages, 8).Report(2);
+        Assert.Equal(new[] { 0.25 }, pages.Seen);
+    }
+
+    [Fact]
+    public void A_bar_keeps_room_for_coding_again_and_for_the_other_versions()
+    {
+        var bar = new Bar();
+        IRenderProgress share = new RenderShare(bar);
+        share.Version(1, 2, limited: true);
+        share.Begin("frames", "frames", 100);
+        share.Report(100);
+        Assert.Equal(0.25, bar.Seen[^1], 9);       // half of the first of two
+        share.Begin(RenderProgressText.Trying, "frames", 40);
+        share.Report(40);
+        share.Begin(RenderProgressText.Trying, "frames", 40);
+        share.Report(20);                          // a second trial does not take it back
+        Assert.Equal(0.275, bar.Seen[^1], 9);
+        share.Begin(RenderProgressText.Fitting, "frames", 100);
+        share.Report(100);
+        Assert.Equal(0.5, bar.Seen[^1], 9);
+        share.Version(2, 2, limited: false);
+        share.Begin("frames", "frames", 100);
+        share.Report(50);
+        Assert.Equal((1 + 0.55) / 2, bar.Seen[^1], 9);
+        share.Report(100);
+        Assert.Equal(1, bar.Seen[^1], 9);
+        Assert.Equal(bar.Seen.Order(), bar.Seen);
+    }
+
     [Fact]
     public void It_writes_once_per_percent_and_restarts_the_clock_for_each_step()
     {

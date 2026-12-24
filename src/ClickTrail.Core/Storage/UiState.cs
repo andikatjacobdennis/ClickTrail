@@ -16,6 +16,9 @@ public sealed record UiStateData
     public bool TourSeen { get; init; }
     /// <summary>The version whose "What's new" was shown.</summary>
     public string? WhatsNewSeen { get; init; }
+    /// <summary>The kinds of file ticked last when several guides were saved, by their short names, and the folder they went to.</summary>
+    public string? SeveralForms { get; init; }
+    public string? SeveralFolder { get; init; }
     /// <summary>Review tips the user chose not to see again.</summary>
     public IReadOnlyList<string> DismissedTips { get; init; } = Array.Empty<string>();
 }
@@ -59,12 +62,21 @@ public sealed class UiState
     }
 
     /// <summary>The initial save path: the default name in the folder and with the type of the last save.</summary>
-    public string? SuggestSavePath(string defaultName)
+    /// <param name="folder">The folder an organisation wants guides in; it comes before the last one used.</param>
+    public string? SuggestSavePath(string defaultName, string? folder = null)
     {
         var last = Current.LastSavePath;
+        if (folder is not null && Made(folder)) return Path.Combine(folder, defaultName + (string.IsNullOrWhiteSpace(last) ? ".zip" : Path.GetExtension(last)));
         if (string.IsNullOrWhiteSpace(last)) return null;
         var dir = Path.GetDirectoryName(last);
         return string.IsNullOrEmpty(dir) || !Directory.Exists(dir) ? null : Path.Combine(dir, defaultName + Path.GetExtension(last));
+    }
+
+    /// <summary>The folder is there, or could be made: a rule for everyone names it, and a new user has none yet.</summary>
+    private static bool Made(string folder)
+    {
+        try { return Directory.CreateDirectory(folder).Exists; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
 
     private static UiStateData Load(string path)

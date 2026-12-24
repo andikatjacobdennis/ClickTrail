@@ -113,7 +113,7 @@ public sealed class StillFramesTests(ITestOutputHelper output) : IDisposable
             using var drawers = new FrameWorkers(3, () => new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>()));
             var path = Path.Combine(_dir.Path, name + ".mp4");
             using (var fs = File.Create(path))
-                await new VideoPieces(drawers, 15, timeline.FrameCount, null, null, null) { CodeEveryFrame = every }.WriteAsync(fs, null, 1, null, CancellationToken.None);
+                await new VideoPieces(drawers, 15, timeline.FrameCount, null, null, null) { CodeEveryFrame = every }.WriteAsync(fs, null, null, CancellationToken.None);
             Assert.Null(Mp4Pieces.SyncProblem(path, timeline.FrameCount, 15, null));
             output.WriteLine($"{name}: {new FileInfo(path).Length} bytes");
             return await Decoded(path, 640, 480);

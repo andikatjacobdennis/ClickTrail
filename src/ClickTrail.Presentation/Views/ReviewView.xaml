@@ -1,12 +1,23 @@
 <UserControl x:Class="ClickTrail.Presentation.Views.ReviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
              xmlns:vm="clr-namespace:ClickTrail.Presentation.ViewModels"
              x:Name="Root"
              Background="{DynamicResource ReviewBackgroundBrush}"
              Foreground="{DynamicResource ReviewTextBrush}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <ctl:TextToVisibilityConverter x:Key="TextToVisibility" />
+
+        <!-- The picture of a step that is left out of the export. -->
+        <Style x:Key="PaleWhenLeftOut" TargetType="Image">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- Plain clickable image (no button chrome). -->
         <Style x:Key="ImageButtonStyle" TargetType="Button">
@@ -24,23 +35,21 @@
 
         <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">
             <StackPanel Margin="0,0,0,6">
-                <TextBlock Text="{Binding Title}" FontSize="{DynamicResource ReviewHeadingFontSize}" TextWrapping="Wrap"
+                <TextBlock Text="{Binding Title}" FontSize="{DynamicResource ReviewHeadingFontSize}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"
                            Foreground="{DynamicResource ReviewHeadingBrush}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding Author, StringFormat='By {0}'}" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                <TextBlock Text="{Binding Author, StringFormat={ctl:T 'By {0}'}}" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Visibility="{Binding HasAuthor, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Text="{Binding Introduction}" Margin="0,8,0,0" TextWrapping="Wrap"
                            Visibility="{Binding HasIntroduction, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Margin="0,6,0,0">
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditDetailsCommand, ElementName=Root}"
-                               ToolTip="The guide's title, author and introduction, used here and in every saved guide.">Edit title and details...</Hyperlink>
+                               ToolTip="{ctl:T 'The guide\'s title, author and introduction, used here and in every saved guide.'}"><Run Text="{ctl:T 'Edit title and details...'}" /></Hyperlink>
                     <Run Text="   " />
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.AddNoteCommand, ElementName=Root}"
-                               ToolTip="Add a step with text only, before the first step: for example what the guide is for.">Add a note at the start...</Hyperlink>
+                               ToolTip="{ctl:T 'Add a step with text only, before the first step: for example what the guide is for.'}"><Run Text="{ctl:T 'Add a note at the start...'}" /></Hyperlink>
                 </TextBlock>
-                <TextBlock TextWrapping="Wrap" Margin="0,8,0,0">
-                    These are the steps recorded on this computer. Screenshots show everything that was visible on the
-                    screen when each step was recorded, so review them before you share this recording.
-                </TextBlock>
+                <TextBlock TextWrapping="Wrap" Margin="0,8,0,0"
+                           Text="{ctl:T 'These are the steps recorded on this computer. Screenshots show everything that was visible on the screen when each step was recorded, so review them before you share this recording.'}" />
                 <TextBlock Text="{Binding Summary}" Margin="0,6,0,0" />
                 <TextBlock Text="{Binding Facts}" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}" />
                 <TextBlock Text="{Binding FilterText}" Margin="0,4,0,0" FontWeight="SemiBold"
@@ -49,61 +58,68 @@
                            Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Margin="0,10,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="GoToSteps_Click"
-                               ToolTip="Scroll down to the first step.">Review the recorded steps</Hyperlink>
+                               ToolTip="{ctl:T 'Scroll down to the first step.'}"><Run Text="{ctl:T 'Review the recorded steps'}" /></Hyperlink>
                 </TextBlock>
                 <TextBlock Margin="0,2,0,0">
                     <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="SlideShow_Click"
-                               ToolTip="Show the steps one at a time, full size. Use the arrow keys to move between them.">Review the recorded steps as a slide show</Hyperlink>
+                               ToolTip="{ctl:T 'Show the steps one at a time, full size. Use the arrow keys to move between them.'}"><Run Text="{ctl:T 'Review the recorded steps as a slide show'}" /></Hyperlink>
                 </TextBlock>
                 <Border Height="1" Background="{DynamicResource ReviewDividerBrush}" Margin="0,12,0,0" />
             </StackPanel>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type vm:StepViewModel}">
+            <!-- A step that is left out of the export has a quiet title and a pale picture. Its words stay readable: one may want it back. -->
             <StackPanel Margin="{DynamicResource ReviewStepMargin}">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsIncluded}" Value="False">
-                                <Setter Property="Opacity" Value="0.6" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <DockPanel Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
-                    <TextBlock DockPanel.Dock="Right" Margin="12,3,6,3" VerticalAlignment="Top">
+                <!-- In a narrow window, or with large text, what can be done with the step stands below its title. -->
+                <ctl:BesideOrBelow Least="240" Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="6,4,0,0" IsChecked="{Binding IsIncluded, Mode=OneWay}"
+                                  Command="{Binding DataContext.ToggleIncludeCommand, ElementName=Root}" CommandParameter="{Binding}"
+                                  ToolTip="{ctl:T 'Include this step in saved guides. Unticked steps stay here but are left out when you save or copy.'}"
+                                  AutomationProperties.Name="{Binding Number, StringFormat={ctl:T 'Include step {0} in the export'}}" />
+                        <TextBlock Text="{Binding Header}" TextWrapping="Wrap" Padding="6,3,6,3" AutomationProperties.HeadingLevel="Level2">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontWeight" Value="Bold" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                                            <Setter Property="FontWeight" Value="Normal" />
+                                            <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </DockPanel>
+                    <TextBlock Margin="12,3,6,3" VerticalAlignment="Top" TextWrapping="Wrap">
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Previous_Click" IsEnabled="{Binding HasPrevious}"
-                                   ToolTip="Scroll to the step above. Greyed out on the first step.">Previous</Hyperlink>
+                                   ToolTip="{ctl:T 'Scroll to the step above. Greyed out on the first step.'}"><Run Text="{ctl:T 'Previous'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="Next_Click" IsEnabled="{Binding HasNext}"
-                                   ToolTip="Scroll to the step below. Greyed out on the last step.">Next</Hyperlink>
+                                   ToolTip="{ctl:T 'Scroll to the step below. Greyed out on the last step.'}"><Run Text="{ctl:T 'Next'}" /></Hyperlink>
                         <Run Text="   " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.CopyStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Copy this step's screenshot and text, ready to paste into a chat or a ticket.">Copy</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="{ctl:T 'Copy this step\'s screenshot and text, ready to paste into a chat or a ticket.'}"><Run Text="{ctl:T 'Copy'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Change this step's text or its note.">Edit...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="{ctl:T 'Change this step\'s text or its note.'}"><Run Text="{ctl:T 'Edit...'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EditImageCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Draw on this screenshot: arrows, boxes, text, numbers and highlights. You can also crop it and add a close-up of the click.">Edit image...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="{ctl:T 'Draw on this screenshot: arrows, boxes, text, numbers and highlights. You can also crop it and add a close-up of the click.'}"><Run Text="{ctl:T 'Edit image...'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RedactCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Cover private parts of this screenshot, such as names or numbers, before you share the guide.">Redact...</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="{ctl:T 'Cover private parts of this screenshot, such as names or numbers, before you share the guide.'}"><Run Text="{ctl:T 'Redact...'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.RemoveStepCommand, ElementName=Root}"
-                                   CommandParameter="{Binding}" ToolTip="Remove this step from the recording. Undo (Ctrl+Z) brings it back.">Remove</Hyperlink>
+                                   CommandParameter="{Binding}" ToolTip="{ctl:T 'Remove this step from the recording. Undo (Ctrl+Z) brings it back.'}"><Run Text="{ctl:T 'Remove'}" /></Hyperlink>
                         <Run Text=" " />
                         <Hyperlink Style="{StaticResource ReviewLinkStyle}" Click="More_Click"
-                                   ToolTip="More for this step: move it, add a note after it, merge or split it, take a new screenshot, or leave it out of saved guides.">More...</Hyperlink>
+                                   ToolTip="{ctl:T 'More for this step: move it, add a note after it, merge or split it, take a new screenshot, or leave it out of saved guides.'}"><Run Text="{ctl:T 'More...'}" /></Hyperlink>
                     </TextBlock>
-                    <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="6,4,0,0" IsChecked="{Binding IsIncluded, Mode=OneWay}"
-                              Command="{Binding DataContext.ToggleIncludeCommand, ElementName=Root}" CommandParameter="{Binding}"
-                              ToolTip="Include this step in saved guides. Unticked steps stay here but are left out when you save or copy."
-                              AutomationProperties.Name="{Binding Number, StringFormat='Include step {0} in the export'}" />
-                    <TextBlock Text="{Binding Header}" FontWeight="Bold" TextWrapping="Wrap" Padding="6,3,6,3" />
-                </DockPanel>
+                </ctl:BesideOrBelow>
                 <TextBlock Margin="0,4,0,0" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
-                           Text="Left out of the export. Tick the box to include it again.">
+                           Text="{ctl:T 'Left out of the export. Tick the box to include it again.'}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -115,28 +131,45 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+                <!-- What was typed or shown as text. It can be marked and copied; long lines are reached with the scroll bar. -->
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock TextWrapping="Wrap">
+                        <Run Text="{Binding KeptTitle, Mode=OneWay}" FontWeight="SemiBold" />
+                        <Run Text="{ctl:T ' Read it before you share the guide.'}" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                    </TextBlock>
+                    <TextBox Margin="0,4,0,0" Padding="6,4" MaxHeight="320" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas, Courier New"
+                             Background="{DynamicResource ReviewStepTitleBackgroundBrush}" Foreground="{DynamicResource ReviewTextBrush}"
+                             BorderBrush="{DynamicResource ReviewDividerBrush}" Text="{Binding KeptWords, Mode=OneWay}" AutomationProperties.Name="{Binding KeptTitle}" />
+                </StackPanel>
                 <Border Visibility="{Binding HasComment, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0"
                         BorderThickness="3,0,0,0" BorderBrush="{DynamicResource ReviewCommentBorderBrush}" Padding="8,3,8,3">
                     <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" />
                 </Border>
                 <TextBlock Margin="0,6,0,0" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
-                           Text="Parts of this screenshot were redacted."
+                           Text="{ctl:T 'Parts of this screenshot were redacted.'}"
                            Visibility="{Binding IsRedacted, Converter={StaticResource BoolToVisibility}}" />
-                <Button Style="{StaticResource ImageButtonStyle}" Margin="0,6,0,0" ToolTip="Click to see the screenshot full size, and to edit or redact it."
-                        AutomationProperties.Name="{Binding Number, StringFormat='Screenshot for step {0}'}"
+                <Button Style="{StaticResource ImageButtonStyle}" Margin="0,6,0,0" ToolTip="{ctl:T 'Click to see the screenshot full size, and to edit or redact it.'}"
+                        AutomationProperties.Name="{Binding Number, StringFormat={ctl:T 'Screenshot for step {0}'}}"
                         Visibility="{Binding HasScreenshot, Converter={StaticResource BoolToVisibility}}"
                         Command="{Binding DataContext.ShowScreenshotCommand, ElementName=Root}" CommandParameter="{Binding}">
                     <Border BorderBrush="{DynamicResource ReviewImageBorderBrush}" BorderThickness="1" HorizontalAlignment="Left">
-                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" StretchDirection="DownOnly"
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" StretchDirection="DownOnly" Style="{StaticResource PaleWhenLeftOut}"
                                MaxWidth="{DynamicResource ReviewScreenshotMaxWidth}" RenderOptions.BitmapScalingMode="HighQuality" />
                     </Border>
                 </Button>
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                           Visibility="{Binding OutsideNote, Converter={StaticResource TextToVisibility}}">
+                    <Run Text="{Binding OutsideNote, Mode=OneWay}" />
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DataContext.EndOutsideCommand, ElementName=Root}" CommandParameter="{Binding}"
+                               ToolTip="{ctl:T 'What the other program saves is then no longer used. The screenshot stays as it is now.'}"><Run Text="{ctl:T 'Stop'}" /></Hyperlink>
+                </TextBlock>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontStyle="Italic" Foreground="{DynamicResource ReviewMutedTextBrush}"
                            Text="{Binding MissingScreenshotText}"
                            Visibility="{Binding ShowMissingScreenshot, Converter={StaticResource BoolToVisibility}}" />
                 <!-- Additional details: directly under this step's screenshot. -->
-                <Expander Header="Additional details" IsExpanded="True" Margin="0,6,0,0" HorizontalAlignment="Left"
-                          Foreground="{DynamicResource ReviewMutedTextBrush}" AutomationProperties.Name="Additional details"
+                <Expander Header="{ctl:T 'Additional details'}" IsExpanded="True" Margin="0,6,0,0" HorizontalAlignment="Left"
+                          Foreground="{DynamicResource ReviewMutedTextBrush}" AutomationProperties.Name="{ctl:T 'Additional details'}"
                           Visibility="{Binding HasDetails, Converter={StaticResource BoolToVisibility}}">
                     <ItemsControl ItemsSource="{Binding DetailItems}" Margin="4,4,0,0" Grid.IsSharedSizeScope="True" Focusable="False">
                         <ItemsControl.ItemTemplate>
@@ -166,44 +199,47 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <!-- Thumbnails: click to go to a step, drag to reorder. -->
-        <ListBox x:Name="Thumbnails" Width="132" ItemsSource="{Binding ReviewItems}" BorderThickness="0,0,1,0"
+        <ListBox x:Name="Thumbnails" Width="136" ItemsSource="{Binding ReviewItems}" BorderThickness="0,0,1,0"
                  BorderBrush="{DynamicResource ReviewDividerBrush}" Background="{DynamicResource ReviewBackgroundBrush}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
                  VirtualizingPanel.VirtualizationMode="Recycling" AllowDrop="True"
                  SelectionChanged="Thumbnails_SelectionChanged" PreviewMouseLeftButtonDown="Thumbnails_PreviewMouseDown"
                  PreviewMouseMove="Thumbnails_PreviewMouseMove" DragOver="Thumbnails_DragOver" Drop="Thumbnails_Drop"
-                 AutomationProperties.Name="Step thumbnails" ToolTip="Click a step to go to it. Drag a step up or down to move it."
+                 AutomationProperties.Name="{ctl:T 'Step thumbnails'}" ToolTip="{ctl:T 'Click a step to go to it. Drag a step up or down to move it.'}"
                  Visibility="{Binding DataContext.ShowThumbnails, ElementName=Root, Converter={StaticResource BoolToVisibility}}">
             <ListBox.Resources>
                 <DataTemplate DataType="{x:Type vm:ReviewHeaderViewModel}">
-                    <TextBlock Text="Overview" FontWeight="SemiBold" Margin="2,4" Foreground="{DynamicResource ReviewTextBrush}" />
+                    <TextBlock Text="{ctl:T 'Overview'}" FontWeight="SemiBold" Margin="2,4" Foreground="{DynamicResource ReviewTextBrush}" />
                 </DataTemplate>
                 <DataTemplate DataType="{x:Type vm:StepViewModel}">
                     <StackPanel Margin="0,3" Width="104">
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsIncluded}" Value="False">
-                                        <Setter Property="Opacity" Value="0.45" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
                         <Border BorderBrush="{DynamicResource ReviewImageBorderBrush}" BorderThickness="1" Height="62"
                                 Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
                             <Grid>
-                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Style="{StaticResource PaleWhenLeftOut}"
                                        Visibility="{Binding HasScreenshot, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" FontSize="10" Margin="4" TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource ReviewMutedTextBrush}"
                                            Visibility="{Binding IsNote, Converter={StaticResource BoolToVisibility}}" />
-                                <TextBlock Text="No screenshot" FontSize="10" FontStyle="Italic" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                <TextBlock Text="{ctl:T 'No screenshot'}" FontSize="10" FontStyle="Italic" TextWrapping="Wrap" TextAlignment="Center" Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{DynamicResource ReviewMutedTextBrush}"
                                            Visibility="{Binding ShowMissingScreenshot, Converter={StaticResource BoolToVisibility}}" />
                             </Grid>
                         </Border>
-                        <TextBlock Text="{Binding Number, StringFormat='Step {0}'}" FontSize="11" Margin="0,2,0,0"
-                                   Foreground="{DynamicResource ReviewTextBrush}" />
+                        <TextBlock FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{Binding Number, StringFormat={ctl:T 'Step {0}'}}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource ReviewTextBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsIncluded}" Value="False">
+                                            <Setter Property="Text" Value="{Binding Number, StringFormat={ctl:T 'Step {0} - left out'}}" />
+                                            <Setter Property="FontStyle" Value="Italic" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </DataTemplate>
             </ListBox.Resources>
@@ -216,7 +252,7 @@
                 <ControlTemplate TargetType="ItemsControl">
                     <ScrollViewer x:Name="PART_Scroller" Padding="{DynamicResource ReviewDocumentPadding}" Focusable="True"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible"
-                                  CanContentScroll="True" AutomationProperties.Name="Recorded steps">
+                                  CanContentScroll="True" AutomationProperties.Name="{ctl:T 'Recorded steps'}">
                         <ItemsPresenter />
                     </ScrollViewer>
                 </ControlTemplate>
@@ -226,6 +262,13 @@
                     <VirtualizingStackPanel />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+            <!-- The list remembers the widest it has ever been. Without this, steps stay that wide when the window is made narrower, and are cut off. -->
+            <ItemsControl.ItemContainerStyle>
+                <Style TargetType="ContentPresenter">
+                    <Setter Property="Width" Value="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" />
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                </Style>
+            </ItemsControl.ItemContainerStyle>
         </ItemsControl>
       </Grid>
     </Border>

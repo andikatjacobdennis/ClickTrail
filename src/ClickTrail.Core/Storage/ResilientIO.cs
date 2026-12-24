@@ -9,13 +9,16 @@ public static class ResilientIO
 {
     public const int DefaultAttempts = 6;
 
+    /// <summary>For a file that took long to make (a finished video): tried for about four seconds, as looking through a large file takes a scanner longer.</summary>
+    public const int PatientAttempts = 12;
+
     /// <summary>Delay before retry number <paramref name="attempt"/> (1-based): 15, 30, 60, 120, 240 ms ... capped at 500 ms.</summary>
     public static TimeSpan Backoff(int attempt) => TimeSpan.FromMilliseconds(Math.Min(500, 15 * (1 << Math.Min(attempt - 1, 6))));
 
     public static bool IsTransient(Exception ex) => ex switch
     {
-        // ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), ERROR_USER_MAPPED_FILE (1224)
-        IOException io when (io.HResult & 0xFFFF) is 32 or 33 or 1224 => true,
+        // ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), ERROR_DIR_NOT_EMPTY (145: a deleted file in it is still open somewhere), ERROR_USER_MAPPED_FILE (1224)
+        IOException io when (io.HResult & 0xFFFF) is 32 or 33 or 145 or 1224 => true,
         // Often a file that is being deleted or scanned at this moment; a retry decides.
         UnauthorizedAccessException => true,
         _ => false,

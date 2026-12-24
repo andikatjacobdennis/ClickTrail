@@ -69,9 +69,44 @@ public sealed class AnyApplicationTests : IDisposable
     {
         public string? Address;
         public bool AddressesOn;
+        public List<bool> Business { get; } = new();
         public void ConfigureAddresses(bool read, bool full) => AddressesOn = read;
+        public void AskBusinessPrograms(bool ask) => Business.Add(ask);
         public Task<UiElementInfo> InspectAtAsync(PixelPoint point, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new UiElementInfo(null, "pane", null, null, Address: Address));
+            Task.FromResult(new UiElementInfo(null, "pane", null, null, Address: Address, Transaction: Business is [.., true] ? "ZOR1 (ZORDERS\n0100)" : null));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_transaction_of_a_business_program_is_kept_when_that_is_wanted(bool wanted)
+    {
+        var input = new FakeInputService();
+        var settings = new InMemorySettingsService();
+        Assert.False(settings.Current.Recording.AskBusinessPrograms);
+        Assert.Empty(settings.TryUpdate(new RecorderSettings { Recording = new RecordingOptions { AskBusinessPrograms = wanted } }));
+        var inspector = new NoNameInspector();
+        var store = new FileRecordingStore(_dir.Path);
+        var service = new RecordingService(input, new FakeWindows(), inspector, new FakeCapture(), new FakeEncoder(), store, settings, new FakeClock());
+        try
+        {
+            await service.StartAsync();
+            Assert.Equal(new[] { wanted }, inspector.Business);
+            input.Current.RightClick(x: 20, y: 18);
+            var session = await service.StopAsync();
+            // Said once at the beginning and once at the end, when nothing of the program is needed any more.
+            Assert.Equal(new[] { wanted, false }, inspector.Business);
+            var step = Assert.Single(session.Steps);
+            string? expected = wanted ? "ZOR1 (ZORDERS 0100)" : null;
+            Assert.Equal(expected, step.Transaction);
+            Assert.Equal(expected, StepDetails.For(step, session.StartedAt).SingleOrDefault(d => d.Label == "Transaction").Value);
+            // It is still there when the recording is opened again.
+            Assert.Equal(expected, Assert.Single(store.Load(session.Id)!.Steps).Transaction);
+        }
+        finally
+        {
+            await service.ShutdownAsync();
+        }
     }
 
     [Fact]

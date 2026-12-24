@@ -48,12 +48,12 @@ public sealed class CuttingAndPacingTests : IDisposable
         Scenes = narration.Select(n => new Scene { Kind = SceneKind.Card, Title = "Part", Seconds = 0.5, Narration = n }).ToList(),
     };
 
-    private static double Loudness(short[] mix, int channels, double from, double to)
+    private static double Loudness(SoundSamples mix, int channels, double from, double to)
     {
         int rate = SoundTrack.SampleRate;
-        long a = (long)(from * rate) * channels, b = Math.Min(mix.Length, (long)(to * rate) * channels);
+        int a = (int)(from * rate) * channels, b = Math.Min(mix.Length, (int)(to * rate) * channels);
         double sum = 0;
-        for (long k = a; k < b; k++) sum += (double)mix[k] * mix[k];
+        for (int k = a; k < b; k++) sum += (double)mix[k] * mix[k];
         return Math.Sqrt(sum / Math.Max(1, b - a));
     }
 
@@ -69,7 +69,7 @@ public sealed class CuttingAndPacingTests : IDisposable
         var t = new CompositionTimeline(c, spoken);
         Assert.Equal(-1, t.VoiceStart(1), 6);
         // The first picture stays on while its own voice ends, pauses, and the next voice begins.
-        Assert.Equal(0.35 + 2 + c.Voice.Pause + 1, t.Lengths[0], 6);
+        Assert.Equal(t.From(0.35 + 2 + c.Voice.Pause + 1), t.Lengths[0], 6);
         double early = t.Starts[1] - 0.5;
         Assert.Equal(0, t.At(early).Scene);
         Assert.Equal(("Second words here.", 1), t.CaptionPieceAt(early));
@@ -91,8 +91,8 @@ public sealed class CuttingAndPacingTests : IDisposable
         c.Scenes[0].VoiceCarry = 1;
         Assert.Empty(c.Validate());
         var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 2, [1] = 2 });
-        Assert.Equal(0.35 + 2 - 1, t.Lengths[0], 6);
-        Assert.Equal(1 + c.Voice.Pause, t.VoiceStart(1), 6);
+        Assert.Equal(t.From(0.35 + 2 - 1), t.Lengths[0], 6);
+        Assert.Equal(0.35 + 2 - t.Lengths[0] + c.Voice.Pause, t.VoiceStart(1), 6);
         Assert.Equal(("First words here.", 0), t.CaptionPieceAt(t.Starts[1] + 0.5));
         Assert.Equal(1, t.At(t.Starts[1] + 0.5).Scene);
         var mix = CompositionSound.MixAll(t, new Dictionary<int, PcmAudio> { [0] = Tone(2, 300), [1] = Tone(2, 500) }, null, stems: true);
@@ -287,14 +287,17 @@ public sealed class CuttingAndPacingTests : IDisposable
         var t = new CompositionTimeline(c, spoken);
         for (int i = 1; i < 3; i++)
         {
-            Assert.Equal(0, t.Starts[i] / 0.75 - Math.Round(t.Starts[i] / 0.75), 6);
-            Assert.InRange(t.Lengths[i - 1] - plain.Lengths[i - 1], 0, 0.75);
+            // On the picture nearest to the beat, and never before the scene is done.
+            Assert.InRange(Math.Abs(t.Starts[i] - 0.75 * Math.Round(t.Starts[i] / 0.75)), 0, 0.5 / 15 + 1e-6);
+            Assert.Equal(Math.Round(t.Starts[i] * 15), t.Starts[i] * 15, 6);
+            Assert.InRange(t.Lengths[i - 1] - plain.Lengths[i - 1], 0, 0.75 + 0.5 / 15);
         }
         // A scene's own style counts from where its run of scenes begins.
         c.Scenes[1].Music = "upbeat";
         c.Scenes[2].Music = "upbeat";
         var own = new CompositionTimeline(c, spoken);
-        Assert.Equal(0, (own.Starts[2] - own.Starts[1]) / 0.5 - Math.Round((own.Starts[2] - own.Starts[1]) / 0.5), 6);
+        double run = own.Starts[2] - own.Starts[1];
+        Assert.InRange(Math.Abs(run - 0.5 * Math.Round(run / 0.5)), 0, 0.5 / 15 + 1e-6);
         // With no music to follow it is a problem.
         c.Music = null;
         c.Scenes[1].Music = c.Scenes[2].Music = null;
@@ -461,7 +464,7 @@ public sealed class CuttingAndPacingTests : IDisposable
         Assert.Equal("upbeat", teaser.Music!.Style);
         Assert.Contains("A teaser of 2 chapters, 2.5 s each.", notes);
         var t = new CompositionTimeline(teaser);
-        Assert.Equal(2.5, t.Lengths[1], 6);
+        Assert.Equal(t.From(2.5), t.Lengths[1], 6);
         Assert.InRange(t.Duration, 9, 10);
         c.Scenes.ForEach(s => s.Chapter = null);
         Assert.Throws<InvalidDataException>(() => Teaser.Cut(c));

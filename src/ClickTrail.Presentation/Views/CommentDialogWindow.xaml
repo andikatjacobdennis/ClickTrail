@@ -1,7 +1,8 @@
 <Window x:Class="ClickTrail.Presentation.Views.CommentDialogWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Highlight Problem and Comment"
+        xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
+        Title="{ctl:T 'Highlight Problem and Comment'}"
         Width="{DynamicResource CommentDialogWidth}"
         SizeToContent="Height"
         ResizeMode="NoResize"
@@ -11,20 +12,24 @@
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextFormattingMode="{DynamicResource TextMode}"
+        Background="{DynamicResource DialogBackgroundBrush}"
+        Foreground="{DynamicResource ReviewTextBrush}"
         FocusManager.FocusedElement="{Binding ElementName=CommentBox}">
-    <StackPanel Margin="{DynamicResource DialogPadding}">
+    <StackPanel Margin="{DynamicResource DialogPadding}" LayoutTransform="{DynamicResource TextScale}">
         <Label Target="{Binding ElementName=CommentBox}" Padding="0,0,0,4">
-            <AccessText TextWrapping="Wrap" Text="Highlight an area of the screen (optional), then type your _comment:" />
+            <AccessText TextWrapping="Wrap" Text="{ctl:T 'Highlight an area of the screen (optional), then type your _comment:'}" />
         </Label>
-        <TextBox x:Name="CommentBox" Height="{DynamicResource CommentBoxHeight}" AcceptsReturn="True" TextWrapping="Wrap"
+        <TextBlock Text="{ctl:T 'With the keyboard: F6 goes to the screen, the arrow keys move the cross, Enter begins and ends the area.'}" TextWrapping="Wrap" Margin="0,0,0,6"
+                   Foreground="{DynamicResource ReviewMutedTextBrush}" />
+        <TextBox x:Name="CommentBox" AutomationProperties.Name="{ctl:T 'Your comment'}" AutomationProperties.HelpText="{ctl:T 'F6 goes to the screen, to highlight an area.'}" Height="{DynamicResource CommentBoxHeight}" AcceptsReturn="True" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" MaxLength="4000" SpellCheck.IsEnabled="False"
-                 ToolTip="Describe what you see or what went wrong. The comment becomes a step of its own, with the highlighted area marked on its screenshot." />
+                 ToolTip="{ctl:T 'Describe what you see or what went wrong. The comment becomes a step of its own, with the highlighted area marked on its screenshot.'}" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="OK" Click="Ok_Click"
-                    ToolTip="Add the comment as a step and carry on recording." />
-            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="Cancel" IsCancel="True" Margin="6,0,0,0" Click="Cancel_Click"
-                    ToolTip="Carry on recording without adding a comment." />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T 'OK'}" Click="Ok_Click"
+                    ToolTip="{ctl:T 'Add the comment as a step and carry on recording.'}" />
+            <Button MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Content="{ctl:T 'Cancel'}" IsCancel="True" Margin="6,0,0,0" Click="Cancel_Click"
+                    ToolTip="{ctl:T 'Carry on recording without adding a comment.'}" />
         </StackPanel>
     </StackPanel>
 </Window>

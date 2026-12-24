@@ -75,6 +75,18 @@ public sealed class LanguageLayer
     public string? Voice { get; set; }
     /// <summary>How fast it is read (1 = natural).</summary>
     public double? Pace { get; set; }
+    /// <summary>The video's title in this language, for video sites that show viewers their own.</summary>
+    public string? Title { get; set; }
+    /// <summary>Its description in this language.</summary>
+    public string? Description { get; set; }
+    /// <summary>The names of its chapters in this language: each chapter's own name with the one to write instead.</summary>
+    public Dictionary<string, string>? Chapters { get; set; }
+    /// <summary>ClickTrail's own words in this language ("Chapters", "Links"), as in the video's "phrases".</summary>
+    public Dictionary<string, string>? Phrases { get; set; }
+
+    /// <summary>Whether it has a title, a description or chapters of its own.</summary>
+    [JsonIgnore]
+    public bool HasDetails => !string.IsNullOrWhiteSpace(Title) || !string.IsNullOrWhiteSpace(Description) || Chapters is { Count: > 0 };
 
     /// <summary>The language's own name, first letter capital ("Français"); the code when it is not known.</summary>
     [JsonIgnore]
@@ -179,14 +191,14 @@ public static class CaptionFiles
     /// time by length.
     /// </summary>
     public static List<(string Text, double Start, double End)> PieceTimes(string? narration, double narrationStart, double spoken,
-        IReadOnlyList<(double Start, double End)>? voiced = null)
+        IReadOnlyList<(double Start, double End)>? voiced = null, IReadOnlyList<WordTime>? set = null)
     {
         var list = new List<(string, double, double)>();
         if (string.IsNullOrWhiteSpace(narration) || spoken <= 0) return list;
-        var pieces = CompositionTimeline.CaptionPieces(narration.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase));
-        if (voiced is not null)
+        var pieces = CompositionTimeline.CaptionPieces(VoiceMarks.Words(narration));
+        if (voiced is not null || set is { Count: > 0 })
         {
-            var words = SpeechTiming.Words(narration, spoken, voiced).Select(w => w with { Start = w.Start + narrationStart, End = w.End + narrationStart }).ToList();
+            var words = SpeechTiming.Words(narration, spoken, voiced, set).Select(w => w with { Start = w.Start + narrationStart, End = w.End + narrationStart }).ToList();
             int first = 0;
             for (int p = 0; p < pieces.Count && first < words.Count; p++)
             {
@@ -498,7 +510,7 @@ public static class CaptionFiles
             }
             if (!string.IsNullOrWhiteSpace(s.Narration))
             {
-                string words = System.Text.RegularExpressions.Regex.Replace(s.Narration.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase), @"\s+", " ").Trim();
+                string words = System.Text.RegularExpressions.Regex.Replace(VoiceMarks.Words(s.Narration), @"\s+", " ").Trim();
                 if (named && s.Speaker != previous)
                 {
                     if (open) sb.Append('\n');
@@ -652,6 +664,10 @@ public static class SoundCues
         "ding" => "[ding]",
         "chime" => "[chime]",
         "tick" or "tock" => "[clock ticking]",
+        "chalk" or "scratch" => "[chalk on a board]",
+        "marker" => "[a marker writes]",
+        "glitch" => "[crackling]",
+        "page" => "[page turning]",
         _ => "[sound effect]",
     };
 }

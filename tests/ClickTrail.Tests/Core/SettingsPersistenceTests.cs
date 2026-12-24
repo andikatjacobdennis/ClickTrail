@@ -32,8 +32,11 @@ public sealed class SettingsPersistenceTests : IDisposable
             Theme = ThemePreference.Dark,
             Clicks = ClickVisualizationSettings.Defaults with { Color = "#2F80ED", Size = 48, ShowCursorHalo = true },
             OutputLocation = Path.Combine(_dir, "Out.zip"),
+            Keys = new Dictionary<string, string> { ["main.save"] = "Ctrl+B", ["main.copy"] = "" },
+            Privacy = new PrivacyOptions { HiddenControls = new[] { "orders: Card number" } },
         };
         Assert.Empty(first.TryUpdate(wanted));
+        Assert.NotEqual(wanted, wanted with { Keys = new Dictionary<string, string> { ["main.save"] = "Ctrl+B" } });
 
         var second = new JsonFileSettingsService(FilePath);
         Assert.Null(second.LoadProblem);

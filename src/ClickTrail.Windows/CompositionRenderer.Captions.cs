@@ -17,7 +17,15 @@ namespace ClickTrail.Windows;
 public sealed partial class CompositionRenderer
 {
     private static readonly CaptionLook PlainLook = new();
-    private CaptionLook Look => C.Canvas.CaptionLook ?? PlainLook;
+    private CaptionLook Look => _look ??= C.Canvas.EasyCaptions ? EasyLook(C.Canvas.CaptionLook ?? PlainLook) : C.Canvas.CaptionLook ?? PlainLook;
+    private CaptionLook? _look;
+
+    /// <summary>The caption look with what makes captions easy to read: always on a solid box, never in capitals.</summary>
+    private static CaptionLook EasyLook(CaptionLook own) => new()
+    {
+        Preset = CaptionPreset.Box, Capitals = false, Size = own.Size, Color = own.Color ?? "#FFFFFF",
+        Highlight = own.Highlight, Background = own.Preset == CaptionPreset.Box && own.Background is { } given ? given : "#10131A",
+    };
 
     /// <summary>The colour of the band in the highlight look and of the word being said.</summary>
     private Color CaptionMark(CaptionLook look) => ColourOf(look.Highlight, Accent);
@@ -31,7 +39,7 @@ public sealed partial class CompositionRenderer
         look.AllCapitals ? text.ToUpper(LanguageCodes.Culture(C.Language) ?? CultureInfo.CurrentUICulture) : text;
 
     /// <summary>Where captions at the top start: below the chapter sign, if there is one, and the band a vertical video's site covers.</summary>
-    private double CaptionTopY => SafeTop + (C.Canvas.Signpost ? 90 * U : 26 * U);
+    private double CaptionTopY => SafeTop + (C.Canvas.ShowsSign ? 90 * U : 26 * U);
 
     /// <summary>A caption's left edge, kept so the whole caption is on the frame.</summary>
     internal double Fit(double x, double w) => Math.Clamp(x, 0, Math.Max(0, _width - w));
@@ -93,19 +101,19 @@ public sealed partial class CompositionRenderer
     private bool BottomIsBusy(int index)
     {
         var s = C.Scenes[index];
-        if (ScreenImage(s) is not { } image) return false;
+        if (ScreenSize(index) is not { } size) return false;
         var points = PointsOfInterest(index, s);
         if (points.Count == 0) return false;
-        var screen = ScreenRect(image);
+        var screen = ScreenRect(size.Width, size.Height, ContentArea(), C.Scenes[index].Kind == SceneKind.Footage);
         PixelPoint? click = s.Step is { } n && _clicks.TryGetValue(n, out var c) ? c : null;
-        double? shape = CutShape(image, ContentArea()) is null ? null : screen.Width / screen.Height;
+        double? shape = CutShape(size.Width, size.Height, ContentArea()) is null ? null : screen.Width / screen.Height;
         double band = 2 * 34 * U * CaptionScale * Look.Scale * 1.5 + 24 * U + 36 * U;
         double bottomFrom = SafeBottom - band, topTo = CaptionTopY + band;
         double from = _width * 0.12, to = _width * 0.88;
         int below = 0, above = 0;
         foreach (var (x, y, at) in points)
         {
-            var view = _timeline.Camera(index, Math.Clamp(at, 0, _timeline.Lengths[index]), image.PixelWidth, image.PixelHeight, click, shape);
+            var view = _timeline.Camera(index, Math.Clamp(at, 0, _timeline.ActionEnd(index)), size.Width, size.Height, click, shape);
             double scale = screen.Width / view.Width;
             var p = new Point(screen.X + (x - view.X) * scale, screen.Y + (y - view.Y) * scale);
             if (!screen.Contains(p) || p.X < from || p.X > to) continue;
@@ -142,9 +150,11 @@ public sealed partial class CompositionRenderer
         }
         if (s.Step is { } n && _clicks.TryGetValue(n, out var click) && click is { } cp)
             foreach (var at in _timeline.ClickTimes(index).DefaultIfEmpty(_timeline.Lengths[index] / 2)) points.Add((cp.X, cp.Y, at));
+        if (_timeline.Footage(index) is { } film)
+            foreach (var p in film.Presses) { var (px, py) = film.OnClip(p.X, p.Y); points.Add((px, py, Math.Max(0, p.At - film.Shown.From))); }
         if (_timeline.Hands.Count > index && _timeline.Hands[index] is { } hand)
         {
-            double length = _timeline.Lengths[index], step = Math.Max(0.5, length / 40);
+            double length = _timeline.ActionEnd(index), step = Math.Max(0.5, length / 40);
             for (double at = 0; at < length; at += step)
                 if (hand.At(at) is { Opacity: > 0.5 } state) points.Add((state.X, state.Y, at));
         }
@@ -184,22 +194,20 @@ public sealed partial class CompositionRenderer
     private void DrawSubtitleNow(DrawingContext dc, string caption, (double Left, double Right)? presenter, int scene, int voice)
     {
         var look = Look;
-        caption = Cased(caption, look);
+        caption = Units.Spaced(Cased(WithFormulae(caption, scene), look));
         bool top = CaptionOnTop(scene);
+        if (C.Canvas.EasyCaptions && DrawEasyCaption(dc, caption, presenter, top, voice)) return;
         double padX = 26 * U, padY = 12 * U, size = 34 * U * CaptionScale * look.Scale;
         var (left, right) = CaptionAcross(presenter, top);
         double widest = Math.Max(_width * 0.3, Math.Min(_width * (Shape == VideoShape.Wide ? 0.66 : 0.8), right - left - padX * 2));
         var weight = look.Preset == CaptionPreset.Bold ? FontWeights.Black : look.Preset is CaptionPreset.Outline or CaptionPreset.Shadow ? FontWeights.SemiBold : FontWeights.Normal;
-        var face = new Typeface(C.Canvas.ReadableFont ? new FontFamily("Verdana") : Regular.FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
+        var face = new Typeface(C.Canvas.ReadableFont || C.Canvas.EasyCaptions ? new FontFamily("Verdana") : Regular.FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
         var ink = CaptionInk(look);
         var inkBrush = new SolidColorBrush(ink);
         FormattedText Caption(double width, int lines)
         {
-            var t = new FormattedText(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, inkBrush, 1.0)
-            {
-                MaxTextWidth = width, MaxLineCount = lines,
-                Trimming = TextTrimming.WordEllipsis, TextAlignment = TextAlignment.Center, LineHeight = size * 1.5,
-            };
+            var t = Lettered(caption, size, face, inkBrush);
+            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.TextAlignment, t.LineHeight) = (width, lines, TextTrimming.WordEllipsis, TextAlignment.Center, size * 1.5);
             Emojify(t, caption);
             return t;
         }
@@ -281,8 +289,14 @@ public sealed partial class CompositionRenderer
             }
             dc.DrawGeometry(new SolidColorBrush(ink), null, geometry);
             if (clip) dc.Pop();
+            var edge = look.Preset == CaptionPreset.Shadow ? null : new Pen(new SolidColorBrush(Color.FromArgb(0xF2, 0x0B, 0x0D, 0x12)), 0.15 * size) { LineJoin = PenLineJoin.Round };
+            PutFormulae(dc, t, origin, (picture, brush) =>
+            {
+                if (edge is not null) foreach (var one in picture.Ink) dc.DrawGeometry(null, new Pen(edge.Brush, edge.Thickness + (one.Stroke ? one.Thickness : 0)) { LineJoin = PenLineJoin.Round }, one.Shape);
+                PutMaths(dc, picture, brush);
+            });
         }
-        else dc.DrawText(t, origin);
+        else Put(dc, t, origin);
         DrawEmoji(dc, t, origin, emoji, size, ink);
     }
 
@@ -300,7 +314,7 @@ public sealed partial class CompositionRenderer
         double h = t.Height + padY * 2;
         var tag = new Rect(box.X + 10 * U, top ? box.Bottom + 6 * U : box.Y - h - 6 * U, t.Width + padX * 2, h);
         dc.DrawRoundedRectangle(new SolidColorBrush(colour), null, tag, h / 2, h / 2);
-        dc.DrawText(t, new Point(tag.X + padX, tag.Y + padY));
+        Put(dc, t, new Point(tag.X + padX, tag.Y + padY));
     }
 
     private bool? _namesSpeakers;

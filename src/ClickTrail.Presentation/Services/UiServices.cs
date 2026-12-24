@@ -54,39 +54,37 @@ public interface IFileDialogService
     SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath);
     /// <summary>Asks for a file to open (projects). Null when cancelled.</summary>
     string? ShowOpenDialog(string filter) => null;
+    /// <summary>Asks for files to open, one or many. Empty when cancelled.</summary>
+    IReadOnlyList<string> ShowOpenSeveral(string filter) => ShowOpenDialog(filter) is { } one ? new[] { one } : Array.Empty<string>();
     /// <summary>Asks where to save a file of one type (presets). Null when cancelled.</summary>
     string? ShowSaveFileDialog(string filter, string defaultFileName) => null;
     /// <summary>Browse for the Settings output location.</summary>
     string? BrowseOutputLocation(string? current);
+    /// <summary>Asks for a folder. Null when cancelled.</summary>
+    string? ShowFolderDialog(string title, string? initial) => null;
 }
 
 public sealed class Win32FileDialogService : IFileDialogService
 {
     /// <summary>Save types, in dialog order (FilterIndex is 1-based).</summary>
-    public const string SaveFilter =
-        "ZIP File with web archive (*.zip)|*.zip|" +
-        "Markdown with screenshots folder (*.md)|*.md|" +
-        "Markdown in ZIP File (*.zip)|*.zip|" +
-        "DOCX document (*.docx)|*.docx|" +
-        "PDF document (*.pdf)|*.pdf|" +
-        "Web page, single file (*.html)|*.html|" +
-        "Web page with screenshots folder in ZIP File (*.zip)|*.zip|" +
-        "Plain text (*.txt)|*.txt|" +
-        "ClickTrail project, to edit later (*.ctrail)|*.ctrail|" +
-        "Steps as JSON for AI tools and scripts (*.json)|*.json|" +
-        "Video made from the steps (*.mp4)|*.mp4|" +
-        "Animated GIF made from the steps (*.gif)|*.gif|" +
-        "Narration sound track (*.wav)|*.wav";
+    public static string SaveFilter => FileKinds.Of((T("ZIP File with web archive"), "*.zip"), (T("Markdown with screenshots folder"), "*.md"), (T("Markdown in ZIP File"), "*.zip"), (T("DOCX document"), "*.docx"), (T("PDF document"), "*.pdf"), (T("Web page, single file"), "*.html"), (T("Web page with screenshots folder in ZIP File"), "*.zip"), (T("Plain text"), "*.txt"), (T("ClickTrail project, to edit later"), "*.ctrail"), (T("Steps as JSON for AI tools and scripts"), "*.json"), (T("Video made from the steps"), "*.mp4"), (T("Animated GIF made from the steps"), "*.gif"), (T("Narration sound track"), "*.wav"), (T("Narration for listening, with chapters"), "*.m4a"), (T("Wiki text with its pictures in a folder"), "*.wiki"), (T("Automation draft, a script to finish"), "*.ps1"));
 
     /// <summary>Filter for opening saved projects.</summary>
-    public const string OpenFilter = "ClickTrail project or older recording (*.ctrail;*.zip;*.mht)|*.ctrail;*.zip;*.mht|" +
-        "ClickTrail project (*.ctrail)|*.ctrail|Recording from the old step recorder (*.zip;*.mht)|*.zip;*.mht";
+    public static string OpenFilter => FileKinds.Of((T("ClickTrail project or older recording"), "*.ctrail;*.zip;*.mht"), (T("ClickTrail project"), "*.ctrail"), (T("Recording from the old step recorder"), "*.zip;*.mht"));
+
+    public string? ShowFolderDialog(string title, string? initial)
+    {
+        var dialog = new OpenFolderDialog { Title = title };
+        if (initial is not null) dialog.InitialDirectory = initial;
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+        return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
+    }
 
     public SaveChoice? ShowSaveDialog(string defaultFileName, string? initialPath)
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Save As",
+            Title = T("Save As"),
             Filter = SaveFilter,
             FilterIndex = 1,
             FileName = defaultFileName,
@@ -106,7 +104,7 @@ public sealed class Win32FileDialogService : IFileDialogService
         var path = dialog.FileName;
         var format = FormatFor(path, dialog.FilterIndex);
         // OverwritePrompt has already asked the user when the chosen file exists.
-        bool overwrite = format != ExportFormat.Markdown && File.Exists(path);
+        bool overwrite = !RecordingExporter.MakesFolder(format) && File.Exists(path);
         return new SaveChoice(path, format, overwrite);
     }
 
@@ -126,6 +124,9 @@ public sealed class Win32FileDialogService : IFileDialogService
             ".mp4" => ExportFormat.Mp4,
             ".gif" => ExportFormat.Gif,
             ".wav" => ExportFormat.Wav,
+            ".m4a" => ExportFormat.M4a,
+            ".wiki" => ExportFormat.Wiki,
+            ".ps1" => ExportFormat.Automation,
             _ => filterIndex switch
             {
                 3 => ExportFormat.MarkdownZip,
@@ -147,27 +148,37 @@ public sealed class Win32FileDialogService : IFileDialogService
         ".mp4" => 11,
         ".gif" => 12,
         ".wav" => 13,
+        ".m4a" => 14,
+        ".wiki" => 15,
+        ".ps1" => 16,
         _ => 1,
     };
 
     public string? ShowSaveFileDialog(string filter, string defaultFileName)
     {
-        var dialog = new SaveFileDialog { Title = "Save As", Filter = filter, FileName = defaultFileName, AddExtension = true, OverwritePrompt = true };
+        var dialog = new SaveFileDialog { Title = T("Save As"), Filter = filter, FileName = defaultFileName, AddExtension = true, OverwritePrompt = true };
         return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileName : null;
     }
 
     public string? ShowOpenDialog(string filter)
     {
-        var dialog = new OpenFileDialog { Title = "Open", Filter = filter, CheckFileExists = true, Multiselect = false };
+        var dialog = new OpenFileDialog { Title = T("Open"), Filter = filter, CheckFileExists = true, Multiselect = false };
         var owner = Application.Current?.MainWindow;
         return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    }
+
+    public IReadOnlyList<string> ShowOpenSeveral(string filter)
+    {
+        var dialog = new OpenFileDialog { Title = T("Open"), Filter = filter, CheckFileExists = true, Multiselect = true };
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+        return dialog.ShowDialog(owner) == true ? dialog.FileNames : Array.Empty<string>();
     }
 
     public string? BrowseOutputLocation(string? current)
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Output Location",
+            Title = T("Output Location"),
             Filter = SaveFilter,
             OverwritePrompt = false,
             FileName = string.IsNullOrEmpty(current) ? "Recording" : Path.GetFileNameWithoutExtension(current),
@@ -195,6 +206,11 @@ public interface IShellService
     Task<bool> ComposeMailAsync(string subject, string body, string attachment) => Task.FromResult(false);
     /// <summary>Runs a program (after-save actions). False when it could not be started.</summary>
     bool Run(string program, string arguments) => false;
+    /// <summary>
+    /// Opens a picture to be changed: in <paramref name="program"/>, or (null) in what the system uses to edit pictures.
+    /// False when nothing could be started.
+    /// </summary>
+    bool EditPicture(string path, string? program = null) => false;
 }
 
 public sealed class ShellService : IShellService
@@ -255,6 +271,22 @@ public sealed class ShellService : IShellService
         {
             return false;
         }
+    }
+
+    public bool EditPicture(string path, string? program = null)
+    {
+        // "edit" is what the file manager offers for a picture; where no program does that, the one that opens pictures.
+        foreach (var start in program is not null ? new[] { new ProcessStartInfo(program) { UseShellExecute = true, ArgumentList = { path } } }
+                     : new[] { new ProcessStartInfo(path) { UseShellExecute = true, Verb = "edit" }, new ProcessStartInfo(path) { UseShellExecute = true } })
+        {
+            try
+            {
+                Process.Start(start)?.Dispose();
+                return true;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { }
+        }
+        return false;
     }
 
     public bool Run(string program, string arguments)

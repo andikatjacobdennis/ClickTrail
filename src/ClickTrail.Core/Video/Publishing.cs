@@ -76,24 +76,91 @@ public static class PublishSheet
     public const double EndScreenLeast = 5, EndScreenMost = 20, EndScreenVideoLeast = 25;
 
     /// <summary>The description, ready to paste: the opening lines, links, chapters, credits and hashtags.</summary>
-    public static string Description(VideoComposition c, CompositionTimeline t)
+    public static string Description(VideoComposition c, CompositionTimeline t) => Description(c, t, c.Description, c.PlainTitle, c.Phrases, label => label);
+
+    /// <summary>
+    /// The title and then the description in one of the video's other languages, ready to paste where a video site takes
+    /// them in several; null when that language has none.
+    /// </summary>
+    public static string? InLanguage(VideoComposition c, CompositionTimeline t, LanguageLayer other)
     {
+        if (!other.HasDetails) return null;
+        // A chapter may carry how hard it is after its name ("Boxing (easy)"): the name is translated and that stays.
+        string Named(string label)
+        {
+            if (other.Chapters is not { } names) return label;
+            var found = names.Where(n => !string.IsNullOrWhiteSpace(n.Value) && (label.Equals(n.Key.Trim(), StringComparison.OrdinalIgnoreCase) || label.StartsWith(n.Key.Trim() + " (", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(n => n.Key.Length).FirstOrDefault();
+            return found.Value is { } own ? own.Trim() + label[found.Key.Trim().Length..] : label;
+        }
+        string title = other.Title is { Length: > 0 } theirs ? theirs.Trim() : (c.PlainTitle ?? "").Trim();
+        return title + "\n\n" + Description(c, t, other.Description is { Length: > 0 } d ? d : title, title, other.Phrases ?? new(), Named);
+    }
+
+    private static string Description(VideoComposition c, CompositionTimeline t, string? words, string? title, Dictionary<string, string>? phrases, Func<string, string> chapterName)
+    {
+        string Phrase(string english) => OwnPhrases.Say(phrases, english);
         var sb = new StringBuilder();
-        string opening = c.Description is { Length: > 0 } d ? d.Trim() : (c.PlainTitle ?? "").Trim();
+        string opening = words is { Length: > 0 } d ? d.Trim() : (title ?? "").Trim();
         if (opening.Length > 0) sb.Append(opening).Append("\n\n");
+        var needed = Needed(c);
+        if (needed.Count > 0) sb.Append(Phrase("What you need")).Append('\n').Append(string.Join("\n", needed.Select(n => "- " + n))).Append("\n\n");
         if (c.Links is { Count: > 0 } links)
         {
-            sb.Append("Links\n");
+            sb.Append(Phrase("Links")).Append('\n');
             foreach (var l in links) sb.Append(l.Text is { Length: > 0 } text ? text.Trim() + ": " : "").Append(l.Url.Trim()).Append('\n');
             sb.Append('\n');
         }
-        var chapters = t.Timestamps().Trim();
-        if (chapters.Length > 0) sb.Append("Chapters\n").Append(chapters).Append("\n\n");
+        var chapters = string.Join("\n", t.ChapterList().Select(x => Clock(x.Start) + " " + chapterName(x.Label)));
+        if (chapters.Length > 0) sb.Append(Phrase("Chapters")).Append('\n').Append(chapters).Append("\n\n");
+        // Each chapter's pages to read, after the chapters: a site reads the times best with nothing between them.
+        var reading = c.Scenes.Where(s => s.Links is { Count: > 0 }).ToList();
+        if (reading.Count > 0)
+        {
+            sb.Append(Phrase("To read")).Append('\n');
+            foreach (var s in reading)
+                foreach (var l in s.Links!)
+                    sb.Append(s.Chapter is { Length: > 0 } chapter ? chapterName(chapter.Trim()) + (l.Text.Trim().Length > 0 ? ", " : ": ") : "")
+                      .Append(l.Text.Trim().Length > 0 ? l.Text.Trim() + ": " : "").Append(l.Url.Trim()).Append('\n');
+            sb.Append('\n');
+        }
         var credits = Credits(c);
-        if (credits.Count > 0) sb.Append("Credits\n").Append(string.Join("\n", credits)).Append("\n\n");
+        if (credits.Count > 0) sb.Append(Phrase("Credits")).Append('\n').Append(string.Join("\n", credits)).Append("\n\n");
         var tags = Hashtags(c.Tags);
         if (tags.Count > 0) sb.Append(string.Join(" ", tags)).Append('\n');
         return sb.ToString().TrimEnd() + "\n";
+    }
+
+    /// <summary>What viewers need to follow along: the tools the composition names, what to know first, and the practice files when it makes them.</summary>
+    public static IReadOnlyList<string> Needed(VideoComposition c)
+    {
+        var list = (c.Tools ?? new()).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToList();
+        if ((c.Needs ?? new()).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList() is { Count: > 0 } know) list.Add(c.Phrase("To know first: {0}", string.Join(", ", know)));
+        if (c.Practice && Handouts.Practice(c).Count > 0) list.Add(c.Phrase("The practice files that come with this video"));
+        return list;
+    }
+
+    /// <summary>
+    /// A comment ready to pin: the chapters, where the practice files are, the answers to the video's questions, and a
+    /// question for viewers. Null when the video has nothing of these to say.
+    /// </summary>
+    public static string? Comment(VideoComposition c, CompositionTimeline t)
+    {
+        var parts = new List<string>();
+        var chapters = t.ChapterList();
+        if (chapters.Count >= ChaptersLeast) parts.Add("Chapters\n" + t.Timestamps().Trim());
+        if (c.Practice && Handouts.Practice(c).Count > 0)
+        {
+            var link = (c.Links ?? new()).FirstOrDefault(l => l.Text.Contains("practice", StringComparison.OrdinalIgnoreCase) || l.Text.Contains("files", StringComparison.OrdinalIgnoreCase));
+            parts.Add("Practice files: " + (link is not null ? link.Url.Trim() : "the link is in the description"));
+        }
+        var questions = Courses.Questions(t);
+        if (questions.Count > 0)
+            parts.Add("Answers to the questions (try them first)\n" + string.Join("\n", questions.Select((q, n) =>
+                $"{n + 1}. {Clock(q.At)} {q.Question}\n    {q.Answer}" + (q.Note is { Length: > 0 } note ? ". " + note : ""))));
+        if (c.Question is { Length: > 0 } ask) parts.Add(ask.Trim());
+        // The chapters alone are in the description already.
+        return parts.Count == 0 || parts.Count == 1 && chapters.Count >= ChaptersLeast ? null : string.Join("\n\n", parts) + "\n";
     }
 
     /// <summary>Hashtags from the tags: letters and digits only, each once, at most <see cref="HashtagsMost"/>.</summary>
@@ -228,6 +295,8 @@ public static class PublishSheet
                 checks.Add((false, $"The end screen lasts {length:0.#} s: video sites take {EndScreenLeast:0} to {EndScreenMost:0} s."));
             else if (t.Duration - screen.End > 0.05) checks.Add((false, "The end screen is not the last thing in the video."));
             else checks.Add((true, $"The end screen lasts {length:0.#} s at the end ({EndScreenLeast:0} to {EndScreenMost:0} s)."));
+            var covered = OverEndLinks(t);
+            checks.Add(covered.Count == 0 ? (true, "Nothing lies where the end screen's links go.") : (false, "The end screen's links would cover " + string.Join(", ", covered) + ". Move it to the top or the bottom."));
         }
         // Captions that go by faster than they can be read.
         if (t.NarrationSeconds.Count > 0)
@@ -242,6 +311,35 @@ public static class PublishSheet
         static string Short(string text) => text.Length <= 40 ? text : text[..37].TrimEnd() + "…";
     }
 
+    /// <summary>Where the end screen's three links go, in shares of a wide frame: a video, the round one, a video.</summary>
+    internal static readonly (string Name, double Left, double Top, double Right, double Bottom)[] EndLinks =
+        { ("the left video", 0.085, 0.43, 0.385, 0.73), ("the round link", 0.435, 0.464, 0.565, 0.696), ("the right video", 0.615, 0.43, 0.915, 0.73) };
+
+    /// <summary>What the closing card has where the end screen's links go: elements, pictures laid over it, and a presenter who is too large.</summary>
+    internal static IReadOnlyList<string> OverEndLinks(CompositionTimeline t)
+    {
+        var scenes = t.Composition.Scenes;
+        int at = scenes.FindLastIndex(s => s is { Kind: SceneKind.Card, Layout: CardLayout.EndScreen });
+        var found = new List<string>();
+        if (at < 0) return found;
+        void Look(string what, double x, double y, double w, double h)
+        {
+            foreach (var (name, left, top, right, bottom) in EndLinks)
+                if (x + w / 2 > left && x - w / 2 < right && y + h / 2 > top && y - h / 2 < bottom) { found.Add($"{what} (at {name})"); return; }
+        }
+        foreach (var e in Elements.Of(scenes[at]))
+            if (e.Type is not (ElementType.Particles or ElementType.Adjust) && !e.Behind)
+                Look(e.Id is { Length: > 0 } id ? $"\"{id}\"" : e.Text is { Length: > 0 } text ? $"\"{Shortened(text)}\"" : "the " + JsonName(e.Type), e.X ?? 0.5, e.Y ?? 0.5, e.Width ?? 0.08, e.Height ?? 0.08);
+        foreach (var o in scenes[at].Overlays)
+            if (o.Type == OverlayType.Image && o.X is <= 1 && o.Y is <= 1) Look("the picture laid over it", o.X.Value, o.Y.Value, o.Width ?? 0.2, o.Width ?? 0.2);
+        // A presenter stands in a corner, as tall as "size" says: a large one reaches up to the links.
+        if (t.Composition.Presenter is { OnCards: true } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && p.Size > 0.25) found.Add("the presenter");
+        return found;
+
+        static string Shortened(string text) => text.Length <= 30 ? text : text[..27].TrimEnd() + "…";
+        static string JsonName(ElementType type) => System.Text.Json.JsonNamingPolicy.KebabCaseLower.ConvertName(type.ToString()).Replace('-', ' ');
+    }
+
     /// <summary>The words a viewer would search for: the tags; else the title's longer words.</summary>
     public static IReadOnlyList<string> KeyWords(VideoComposition c)
     {
@@ -252,8 +350,41 @@ public static class PublishSheet
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
     }
 
-    /// <summary>The publishing sheet: the title, the checks, the card and end-screen times, and the credits.</summary>
-    public static string Sheet(VideoComposition c, CompositionTimeline t, string description, string descriptionFile)
+    /// <summary>A file made with the video that a site is given: its name, what it is, its size in bytes and, for a picture, its width and height.</summary>
+    public sealed record UploadFile(string Name, string Kind, long Bytes = 0, int Width = 0, int Height = 0);
+
+    /// <summary>A thumbnail as video sites want it: 1280 × 720 or larger in the same shape, and at most 2 MB.</summary>
+    public const int ThumbnailWidth = 1280;
+    public const long ThumbnailBytesMost = 2_000_000;
+
+    /// <summary>What to do when the video is put on a site, in order: each file to give it, and the settings to choose.</summary>
+    internal static IEnumerable<string> Checklist(VideoComposition c, CompositionTimeline t, IReadOnlyList<UploadFile> files)
+    {
+        var (w, h) = c.Size;
+        foreach (var f in files.Where(f => f.Kind == "video")) yield return $"[ ] The video: {f.Name} ({w} × {h}, {Clock(t.Duration)})";
+        yield return "[ ] The title above, and the description (its file is named at the end of this sheet)";
+        var thumbnails = files.Where(f => f.Kind == "thumbnail").ToList();
+        if (thumbnails.Count == 0) yield return "[ ] A thumbnail: none was made. \"thumbnails\" makes up to three to compare";
+        foreach (var f in thumbnails)
+            yield return $"[ ] Thumbnail: {f.Name}, {f.Width} × {f.Height}, {Size(f.Bytes)}" +
+                (f.Width < ThumbnailWidth || Math.Abs(f.Width / (double)Math.Max(1, f.Height) - 16 / 9.0) > 0.02 ? $". Video sites want {ThumbnailWidth} × 720 or larger in that shape"
+                    : f.Bytes > ThumbnailBytesMost ? $". Video sites take up to {Size(ThumbnailBytesMost)}: use a smaller picture in it" : " (as video sites want it)");
+        var captions = files.Where(f => f.Kind == "captions").ToList();
+        if (captions.Count == 0 && t.NarrationSeconds.Count > 0) yield return "[ ] Captions: none were made";
+        foreach (var f in captions) yield return $"[ ] Captions: {f.Name}";
+        foreach (var f in files.Where(f => f.Kind == "sound")) yield return $"[ ] Another sound track: {f.Name}";
+        yield return "[ ] The playlist, the language of the video, and its category (education, for a lesson)";
+        yield return "[ ] The site's own questions: is it made for children, is anything in it paid for, does it show made-up scenes that look real";
+        if (EndScreen(c, t) is not null) yield return "[ ] The end screen: a video, the round link and a video, over the frames of the closing card";
+        if (CardTimes(c, t).Count > 0) yield return "[ ] The cards, at the times below";
+        foreach (var f in files.Where(f => f.Kind == "translation")) yield return $"[ ] Under translations: the title and description in {f.Name}";
+        foreach (var f in files.Where(f => f.Kind == "comment")) yield return $"[ ] After it is public: post {f.Name} as a comment, and pin it";
+
+        static string Size(long bytes) => bytes >= 1_000_000 ? (bytes / 1e6).ToString("0.0", CultureInfo.InvariantCulture) + " MB" : (bytes / 1e3).ToString("0", CultureInfo.InvariantCulture) + " KB";
+    }
+
+    /// <summary>The publishing sheet: the title, the checks, what to upload and set, the card and end-screen times, and the credits.</summary>
+    public static string Sheet(VideoComposition c, CompositionTimeline t, string description, string descriptionFile, IReadOnlyList<UploadFile>? files = null)
     {
         var sb = new StringBuilder();
         string title = (c.PlainTitle ?? "").Trim();
@@ -261,6 +392,17 @@ public static class PublishSheet
         sb.Append("## Title (").Append(title.Length.ToString(CultureInfo.InvariantCulture)).Append(" characters)\n\n").Append(title).Append("\n\n");
         sb.Append("## Checks\n\n");
         foreach (var (ok, text) in Checks(c, t, description)) sb.Append(ok ? "- OK: " : "- To look at: ").Append(text).Append('\n');
+        if (files is not null)
+        {
+            sb.Append("\n## Upload checklist\n\n");
+            foreach (var line in Checklist(c, t, files)) sb.Append("- ").Append(line).Append('\n');
+        }
+        var choices = TitleIdeas.For(c, t);
+        if (choices.Titles.Count > 0)
+        {
+            sb.Append("\n## Other titles to choose from\n\n");
+            foreach (var other in choices.Titles) sb.Append("- ").Append(other).Append(" (").Append(other.Length.ToString(CultureInfo.InvariantCulture)).Append(")\n");
+        }
         sb.Append("\n## Cards\n\n");
         var cards = CardTimes(c, t);
         if (cards.Count == 0) sb.Append("No cards. Add \"cards\" (a scene, the seconds into it, and what the card is for) to have their times here.\n");
@@ -279,7 +421,7 @@ public static class PublishSheet
         return sb.ToString();
     }
 
-    internal static string Clock(double seconds)
+    public static string Clock(double seconds)
     {
         var t = TimeSpan.FromSeconds(Math.Max(0, Math.Floor(seconds)));
         return t.TotalHours >= 1 ? string.Create(CultureInfo.InvariantCulture, $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}")

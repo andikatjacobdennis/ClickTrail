@@ -4,6 +4,7 @@ using System.Text.Json;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Privacy;
 using ClickTrail.Core.Text;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Export.Ai;
 
@@ -28,6 +29,7 @@ public static class StepsJson
             w.WriteStartObject();
             w.WriteString("schema", Schema);
             w.WriteString("title", T(session.DisplayTitle));
+            WriteOptional(w, "language", session.Language);
             WriteOptional(w, "author", T(session.Author));
             WriteOptional(w, "introduction", T(session.Summary));
             w.WriteString("startedAt", session.StartedAt.ToString("o", inv));
@@ -43,24 +45,35 @@ public static class StepsJson
                 w.WriteString("heading", T(StepText.Heading(s)));
                 w.WriteString("description", T(s.Description));
                 WriteOptional(w, "note", T(s.IsNote ? null : s.Comment));
+                if (s.Kept is { } kept)
+                {
+                    w.WriteStartObject("text");
+                    w.WriteString("kind", kept.Kind switch { KeptTextKind.Code => "code", KeptTextKind.Terminal => "terminal", _ => "typed" });
+                    WriteOptional(w, "language", kept.Language);
+                    w.WriteString("content", T(kept.Text));
+                    w.WriteEndObject();
+                }
                 w.WriteNumber("elapsedSeconds", Math.Round(s.Elapsed.TotalSeconds, 3));
                 if (!s.IsNote) w.WriteString("time", s.Timestamp.ToString("o", inv));
                 WriteOptional(w, "application", s.ApplicationName);
                 WriteOptional(w, "process", s.ProcessName);
                 WriteOptional(w, "programVersion", s.ProgramVersion);
                 WriteOptional(w, "pageAddress", T(s.PageAddress));
+                WriteOptional(w, "transaction", T(s.Transaction));
                 WriteOptional(w, "window", T(s.WindowTitle));
                 if (s.TargetName is not null || s.TargetControlType is not null || s.TargetBounds is not null || s.TargetPath is not null)
                 {
                     w.WriteStartObject("element");
                     WriteOptional(w, "name", T(s.TargetName));
                     WriteOptional(w, "type", s.TargetControlType);
+                    WriteOptional(w, "id", s.TargetId);
                     if (s.TargetBounds is { } b) WriteRect(w, "bounds", b);
                     WriteOptional(w, "path", T(s.TargetPath));
                     WriteOptional(w, "state", s.TargetState);
                     w.WriteEndObject();
                 }
                 WriteOptional(w, "keys", s.KeyChord);
+                WriteOptional(w, "command", s.Command);
                 if (s.RepeatCount > 1) w.WriteNumber("repeat", s.RepeatCount);
                 if (s.Pointer is { } p) WritePoint(w, "pointer", p);
                 if (s.DragEndPoint is { } d) WritePoint(w, "dragTo", d);
@@ -112,6 +125,7 @@ public static class StepsJson
         ActionKind.Drag => "drag",
         ActionKind.MouseWheel => "scroll",
         ActionKind.KeyPress => "keys",
+        ActionKind.TypeText => "type",
         ActionKind.Comment => "comment",
         ActionKind.Note => "note",
         _ => "other",
@@ -144,29 +158,33 @@ public static class StepsJson
 /// <summary>Ready-made instructions to put in front of a guide when handing it to an AI assistant.</summary>
 public static class PromptPacks
 {
-    public sealed record Pack(string Name, string Prompt);
+    public sealed record Pack(string Name, string Prompt)
+    {
+        /// <summary>Its name in the language of the windows; the request itself is English.</summary>
+        public string Title => T(Name);
+    }
 
     public static IReadOnlyList<Pack> All { get; } = new[]
     {
-        new Pack("Steps only", ""),
-        new Pack("Write a standard operating procedure",
+        new Pack(N("Steps only"), ""),
+        new Pack(N("Write a standard operating procedure"),
             "Turn the recorded steps below into a clear standard operating procedure: a purpose, prerequisites, numbered steps in " +
             "plain language (merge clicks that belong together), expected results, and common problems. Keep names of buttons and " +
             "menus exactly as recorded. Do not invent steps; mark anything unclear as a question."),
-        new Pack("Write test cases",
+        new Pack(N("Write test cases"),
             "Write manual test cases for the process recorded below: for each case a title, preconditions, numbered steps, test data " +
             "and the expected result. Include the main path, important variations and at least two negative cases."),
-        new Pack("Write a bug report",
+        new Pack(N("Write a bug report"),
             "Write a bug report from the recorded steps below: a short title, environment, exact steps to reproduce, expected result, " +
             "actual result (from the notes), and severity. Keep it factual and concise."),
-        new Pack("Write release notes or a how-to",
+        new Pack(N("Write release notes or a how-to"),
             "Write a short how-to article for end users based on the recorded steps below, with a one-sentence summary at the top " +
             "and a numbered list of steps."),
-        new Pack("Draft an automation script",
+        new Pack(N("Draft an automation script"),
             "Draft an automation script that performs the recorded steps below. For web pages use a browser automation library; for " +
             "desktop programs use the UI Automation element names and types given in each step. Prefer stable selectors (names, " +
             "automation ids) over coordinates, add waits where screens change, and mark every guess with a TODO comment."),
-        new Pack("Translate",
+        new Pack(N("Translate"),
             "Translate the title, step texts and notes below into [language]. Keep names of buttons, menus and keys exactly as they are, " +
             "keep the numbering, and return the result in the same structure."),
     };

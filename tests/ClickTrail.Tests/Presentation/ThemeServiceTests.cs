@@ -32,7 +32,7 @@ public class ThemeServiceTests
         StaTest.Run(() =>
         {
             var classic = Keys(Load(ThemeService.DictionariesFor(ThemeVariant.Classic).Palette));
-            foreach (var v in new[] { ThemeVariant.ModernLight, ThemeVariant.ModernDark })
+            foreach (var v in new[] { ThemeVariant.ModernLight, ThemeVariant.ModernDark, ThemeVariant.Contrast })
             {
                 var other = Keys(Load(ThemeService.DictionariesFor(v).Palette));
                 Assert.True(classic.SetEquals(other), $"{v} palette keys differ: " +

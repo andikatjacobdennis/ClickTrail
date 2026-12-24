@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ClickTrail.Core.Imaging;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Storage;
@@ -29,6 +30,7 @@ public enum MarkKind
 /// </summary>
 public sealed record ImageMark(MarkKind Kind, PixelPoint From, PixelPoint To, string? Text = null, int Number = 0)
 {
+    [JsonIgnore]
     public PixelRect Area
     {
         get
@@ -38,9 +40,11 @@ public sealed record ImageMark(MarkKind Kind, PixelPoint From, PixelPoint To, st
         }
     }
 
+    [JsonIgnore]
     public bool IsRedaction => Kind is MarkKind.Hide or MarkKind.Pixelate or MarkKind.Blur;
 
     /// <summary>Arrows, text and numbers are points or lines; the rest need some area.</summary>
+    [JsonIgnore]
     public bool IsUsable => Kind switch
     {
         MarkKind.Text => !string.IsNullOrWhiteSpace(Text),
@@ -56,8 +60,11 @@ public sealed record CloseUp(PixelRect Source, PixelRect Target);
 /// <summary>Everything applied to one screenshot in one go.</summary>
 public sealed record ImageEdit(IReadOnlyList<ImageMark> Marks, PixelRect? Crop = null, CloseUp? CloseUp = null)
 {
+    [JsonIgnore]
     public bool IsEmpty => Marks.Count == 0 && Crop is null && CloseUp is null;
+    [JsonIgnore]
     public int RedactionCount => Marks.Count(m => m.IsRedaction);
+    [JsonIgnore]
     public bool HasDrawing => CloseUp is not null || Marks.Any(m => !m.IsRedaction);
 }
 
@@ -159,6 +166,14 @@ public static class ImageOps
         double sx = imageWidth / (double)b.Width, sy = imageHeight / (double)b.Height;
         var point = new PixelPoint((int)Math.Round((p.X - b.X) * sx), (int)Math.Round((p.Y - b.Y) * sy));
         return point.X >= 0 && point.Y >= 0 && point.X < imageWidth && point.Y < imageHeight ? point : null;
+    }
+
+    /// <summary>Where the step's element is in its screenshot, in the picture's pixels; null when it is not on it.</summary>
+    public static PixelRect? ElementInImage(RecordedStep step, int imageWidth, int imageHeight)
+    {
+        if (step.TargetBounds is not { IsEmpty: false } e || step.ScreenshotBounds is not { Width: > 0, Height: > 0 } b || e.Intersect(b) is not { IsEmpty: false } seen) return null;
+        double sx = imageWidth / (double)b.Width, sy = imageHeight / (double)b.Height;
+        return new PixelRect((int)Math.Round((seen.X - b.X) * sx), (int)Math.Round((seen.Y - b.Y) * sy), Math.Max(1, (int)Math.Round(seen.Width * sx)), Math.Max(1, (int)Math.Round(seen.Height * sy)));
     }
 
     /// <summary>

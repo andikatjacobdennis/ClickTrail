@@ -1,4 +1,5 @@
 using ClickTrail.Core.Model;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Settings;
 
@@ -49,12 +50,29 @@ public sealed record RecordingOptions
     public bool PageAddresses { get; init; }
     /// <summary>Keep the part after "?" and "#" of page addresses (off: often personal data or tokens).</summary>
     public bool FullAddresses { get; init; }
+    /// <summary>Ask business programs that answer scripts for the names of their fields and buttons and for the transaction code.</summary>
+    public bool AskBusinessPrograms { get; init; }
     /// <summary>When a clicked element has no name, read the text under the pointer from the screenshot.</summary>
     public bool ReadNamesFromScreen { get; init; } = true;
     /// <summary>Bug-report mode: record the version of the program each step happened in.</summary>
     public bool ProgramVersions { get; init; }
+    /// <summary>Write what a shortcut does behind its keys ("Ctrl+S to save") when it is known.</summary>
+    public bool NameShortcuts { get; init; } = true;
+    /// <summary>Keep what is typed into fields as steps ("Type “Contoso” in “Name”"); never what is typed into a password field.</summary>
+    public bool KeepTypedText { get; init; }
+    /// <summary>Keep the text that terminals and code editors show, as a block under the step.</summary>
+    public bool KeepShownText { get; init; }
+    /// <summary>Other programs whose text is kept then, for example a terminal screen of a large computer.</summary>
+    public IReadOnlyList<string> ShownTextApps { get; init; } = Array.Empty<string>();
     /// <summary>The keys of the global shortcuts.</summary>
     public GlobalShortcuts Shortcuts { get; init; } = GlobalShortcuts.Defaults;
+
+    /// <summary>These options without keeping anyone's text, for example for a preset that comes from somebody else.</summary>
+    public RecordingOptions WithoutTexts() => this with { KeepTypedText = false, KeepShownText = false, ShownTextApps = Array.Empty<string>() };
+
+    /// <summary>These options with what others say about keeping texts.</summary>
+    public RecordingOptions WithTextsOf(RecordingOptions? other) => other is null ? WithoutTexts()
+        : this with { KeepTypedText = other.KeepTypedText, KeepShownText = other.KeepShownText, ShownTextApps = other.ShownTextApps ?? Array.Empty<string>() };
 
     public static RecordingOptions Defaults { get; } = new();
 
@@ -64,27 +82,29 @@ public sealed record RecordingOptions
         && ScopeMonitor == other.ScopeMonitor && CountdownSeconds == other.CountdownSeconds && MaxSteps == other.MaxSteps
         && MaxMinutes == other.MaxMinutes && GlobalHotkeys == other.GlobalHotkeys && PauseWhenLocked == other.PauseWhenLocked
         && Equals(Shortcuts, other.Shortcuts) && ProgramVersions == other.ProgramVersions && PageAddresses == other.PageAddresses
-        && FullAddresses == other.FullAddresses && ReadNamesFromScreen == other.ReadNamesFromScreen
+        && FullAddresses == other.FullAddresses && ReadNamesFromScreen == other.ReadNamesFromScreen && NameShortcuts == other.NameShortcuts
+        && KeepTypedText == other.KeepTypedText && KeepShownText == other.KeepShownText && AskBusinessPrograms == other.AskBusinessPrograms
+        && (ShownTextApps ?? Array.Empty<string>()).SequenceEqual(other.ShownTextApps ?? Array.Empty<string>())
         && (IgnoredApps ?? Array.Empty<string>()).SequenceEqual(other.IgnoredApps ?? Array.Empty<string>())
         && (MaskedApps ?? Array.Empty<string>()).SequenceEqual(other.MaskedApps ?? Array.Empty<string>());
 
     public override int GetHashCode() =>
         HashCode.Combine(Scope, ScopeApp, ScopeRegion, ScopeMonitor, CountdownSeconds, MaxSteps, MaxMinutes,
-            HashCode.Combine(GlobalHotkeys, PauseWhenLocked, IgnoredApps?.Count ?? 0, MaskedApps?.Count ?? 0));
+            HashCode.Combine(GlobalHotkeys, PauseWhenLocked, IgnoredApps?.Count ?? 0, MaskedApps?.Count ?? 0, KeepTypedText, KeepShownText, AskBusinessPrograms));
 
     public IEnumerable<string> Validate()
     {
-        if (!Enum.IsDefined(Scope)) yield return "Choose what to record: everything, one app, an area or one screen.";
+        if (!Enum.IsDefined(Scope)) yield return T("Choose what to record: everything, one app, an area or one screen.");
         if (Scope == RecordScope.OneApp && string.IsNullOrWhiteSpace(ProgramNames.Normalize(ScopeApp)))
-            yield return "Enter the program to record, for example notepad.";
+            yield return T("Enter the program to record, for example notepad.");
         if (Scope == RecordScope.Region && ScopeRegion is not { Width: >= 32, Height: >= 32 })
-            yield return "Choose the area to record (at least 32 by 32 pixels).";
-        if (ScopeMonitor is < 0 or > 15) yield return "The screen number must be between 1 and 16.";
-        if (CountdownSeconds is < 0 or > MaxCountdown) yield return $"The countdown must be between 0 and {MaxCountdown} seconds.";
-        if (MaxSteps is < 0 or > 100_000) yield return "The step limit must be between 0 (no limit) and 100000.";
-        if (MaxMinutes is < 0 or > 24 * 60) yield return "The time limit must be between 0 (no limit) and 1440 minutes.";
-        if ((IgnoredApps?.Count ?? 0) > MaxListEntries || (MaskedApps?.Count ?? 0) > MaxListEntries)
-            yield return $"Each program list can hold at most {MaxListEntries} programs.";
+            yield return T("Choose the area to record (at least 32 by 32 pixels).");
+        if (ScopeMonitor is < 0 or > 15) yield return T("The screen number must be between 1 and 16.");
+        if (CountdownSeconds is < 0 or > MaxCountdown) yield return T($"The countdown must be between 0 and {MaxCountdown} seconds.");
+        if (MaxSteps is < 0 or > 100_000) yield return T("The step limit must be between 0 (no limit) and 100000.");
+        if (MaxMinutes is < 0 or > 24 * 60) yield return T("The time limit must be between 0 (no limit) and 1440 minutes.");
+        if ((IgnoredApps?.Count ?? 0) > MaxListEntries || (MaskedApps?.Count ?? 0) > MaxListEntries || (ShownTextApps?.Count ?? 0) > MaxListEntries)
+            yield return T($"Each program list can hold at most {MaxListEntries} programs.");
         foreach (var e in (Shortcuts ?? GlobalShortcuts.Defaults).Validate()) yield return e;
     }
 }

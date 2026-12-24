@@ -1,0 +1,75 @@
+<UserControl x:Class="ClickTrail.Presentation.Views.TrackLightsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:ClickTrail.Core.Model;assembly=ClickTrail.Core"
+             Focusable="False" VerticalAlignment="Center" AutomationProperties.Name="{Binding TrackLightsText}">
+    <UserControl.Resources>
+        <!-- Each symbol is drawn in 16 x 16: one part filled, one part as lines. -->
+        <Geometry x:Key="ScreenLines">M1.5,2.5 H14.5 V11 H1.5 Z M5.5,13.5 H10.5 M8,11 V13.5</Geometry>
+        <Geometry x:Key="MicrophoneFill">M8,1 A2.5,2.5 0 0 1 10.5,3.5 V7.5 A2.5,2.5 0 0 1 5.5,7.5 V3.5 A2.5,2.5 0 0 1 8,1 Z</Geometry>
+        <Geometry x:Key="MicrophoneLines">M3.5,7 V7.5 A4.5,4.5 0 0 0 12.5,7.5 V7 M8,12 V14.5 M5.5,14.5 H10.5</Geometry>
+        <Geometry x:Key="SpeakerFill">M1.5,6 H4.5 L8.5,2.5 V13.5 L4.5,10 H1.5 Z</Geometry>
+        <Geometry x:Key="SpeakerLines">M10.8,5.6 A3.4,3.4 0 0 1 10.8,10.4 M12.6,3.6 A6.2,6.2 0 0 1 12.6,12.4</Geometry>
+        <Geometry x:Key="CameraFill">M1.5,4.5 H10 V11.5 H1.5 Z M11,7.2 L14.5,5 V11 L11,8.8 Z</Geometry>
+    </UserControl.Resources>
+    <ItemsControl ItemsSource="{Binding TrackLights}" Focusable="False">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <StackPanel Margin="4,0,4,0" Background="Transparent" VerticalAlignment="Center" ToolTip="{Binding Words}">
+                    <Grid Width="16" Height="16" HorizontalAlignment="Center">
+                        <Path x:Name="Filled" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <Path x:Name="Lines" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Ellipse x:Name="Dot" Width="5" Height="5" Fill="#E5383B" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5.5,4.3,0,0" Visibility="Collapsed" />
+                    </Grid>
+                    <!-- How loud it is. Its place is kept where there is no sound, so that all symbols are at one height. -->
+                    <Grid x:Name="Meter" Width="26" Height="3" Margin="0,3,0,0">
+                        <Rectangle Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=UserControl}}" Opacity="0.25" RadiusX="1.5" RadiusY="1.5" />
+                        <Rectangle x:Name="Loud" Fill="#2FA84F" RadiusX="1.5" RadiusY="1.5">
+                            <Rectangle.RenderTransform>
+                                <ScaleTransform ScaleX="{Binding Level, Mode=OneWay}" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                    </Grid>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsSound}" Value="False">
+                        <Setter TargetName="Meter" Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:TrackKind.Screen}">
+                        <Setter TargetName="Lines" Property="Data" Value="{StaticResource ScreenLines}" />
+                        <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:TrackKind.Microphone}">
+                        <Setter TargetName="Filled" Property="Data" Value="{StaticResource MicrophoneFill}" />
+                        <Setter TargetName="Lines" Property="Data" Value="{StaticResource MicrophoneLines}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:TrackKind.System}">
+                        <Setter TargetName="Filled" Property="Data" Value="{StaticResource SpeakerFill}" />
+                        <Setter TargetName="Lines" Property="Data" Value="{StaticResource SpeakerLines}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:TrackKind.App}">
+                        <Setter TargetName="Filled" Property="Data" Value="{StaticResource SpeakerFill}" />
+                        <Setter TargetName="Lines" Property="Data" Value="{StaticResource SpeakerLines}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:TrackKind.Camera}">
+                        <Setter TargetName="Filled" Property="Data" Value="{StaticResource CameraFill}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                        <Setter TargetName="Dot" Property="Fill" Value="Gray" />
+                        <Setter TargetName="Filled" Property="Opacity" Value="0.45" />
+                        <Setter TargetName="Lines" Property="Opacity" Value="0.45" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding NeedsLook}" Value="True">
+                        <Setter TargetName="Filled" Property="Fill" Value="#E08214" />
+                        <Setter TargetName="Lines" Property="Stroke" Value="#E08214" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

@@ -1,3 +1,5 @@
+using static ClickTrail.Core.Text.AppWords;
+
 namespace ClickTrail.Core.Settings;
 
 /// <summary>A key combination such as "Ctrl+Alt+F9", parsed into modifiers and a key name.</summary>
@@ -63,7 +65,7 @@ public sealed record GlobalShortcuts
 
     public IEnumerable<(string Action, string Keys)> All() => new[]
     {
-        ("Start or resume", StartOrResume), ("Pause", Pause), ("Stop", Stop), ("Comment", Comment), ("Screenshot now", CaptureNow),
+        (T("Start or resume"), StartOrResume), (T("Pause"), Pause), (T("Stop"), Stop), (T("Comment"), Comment), (T("Screenshot now"), CaptureNow),
     };
 
     public IEnumerable<string> Validate()
@@ -74,11 +76,11 @@ public sealed record GlobalShortcuts
             var combo = KeyCombo.Parse(keys);
             if (combo is null)
             {
-                yield return $"\"{keys}\" is not a usable shortcut for {action}. Use Ctrl, Alt or Win with a key, for example Ctrl+Alt+F9.";
+                yield return T($"\"{keys}\" is not a usable shortcut for {action}. Use Ctrl, Alt or Win with a key, for example Ctrl+Alt+F9.");
                 continue;
             }
             var text = combo.ToString();
-            if (seen.TryGetValue(text, out var other)) yield return $"{action} and {other} both use {text}.";
+            if (seen.TryGetValue(text, out var other)) yield return T($"{action} and {other} both use {Text.KeyPrints.Chord(text, Words)}.");
             else seen[text] = action;
         }
     }

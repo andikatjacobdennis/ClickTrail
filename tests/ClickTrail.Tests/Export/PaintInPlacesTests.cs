@@ -28,25 +28,56 @@ public sealed class PaintInPlacesTests(ITestOutputHelper output)
     private async Task<int> SameAsWhole(VideoComposition c)
     {
         var timeline = new CompositionTimeline(c);
-        using var fast = Drawer(timeline, true);
+        var fast = Drawer(timeline, true);
         using var whole = Drawer(timeline, false);
-        for (int i = 0; i < timeline.FrameCount; i++)
+        int places = 0;
+        (int Frame, byte[] Pixels)? before = null;
+        try
         {
-            // Now and then out of order, as a drawer that takes every fourth run of frames is asked.
-            if (i % 40 == 39) i += 7;
-            if (i >= timeline.FrameCount) break;
-            var a = await fast.RenderAsync(i);
-            var b = await whole.RenderAsync(i);
-            if (!a.AsSpan().SequenceEqual(b))
+            for (int i = 0; i < timeline.FrameCount; i++)
             {
-                var wrong = Enumerable.Range(0, a.Length).Where(k => a[k] != b[k]).ToList();
-                int w = timeline.Composition.Size.Width;
-                Assert.Fail($"frame {i} differs in {wrong.Count} bytes, by up to {wrong.Max(k => Math.Abs(a[k] - b[k]))}, x {wrong.Min(k => k / 4 % w)} to {wrong.Max(k => k / 4 % w)}, y {wrong[0] / 4 / w} to {wrong[^1] / 4 / w}; painted {string.Join(" / ", fast.LastPlaces ?? new())}");
+                // Now and then out of order, as a drawer that takes every fourth run of frames is asked.
+                if (i % 40 == 39) i += 7;
+                if (i >= timeline.FrameCount) break;
+                var a = await fast.RenderAsync(i);
+                var b = await whole.RenderAsync(i);
+                if (!a.AsSpan().SequenceEqual(b))
+                {
+                    // Seen three times in many thousands of pictures, on a busy computer: the system painted one letter a trace differently
+                    // (seven dots). So the picture is painted again by a new drawer: what is painted in places must be the one that comes out then.
+                    var again = await Whole(i);
+                    var wrong = Enumerable.Range(0, a.Length).Where(k => a[k] != again[k]).ToList();
+                    if (wrong.Count == 0) output.WriteLine($"frame {i}: the picture to compare with was painted differently once, in {Enumerable.Range(0, b.Length).Count(k => b[k] != again[k])} bytes");
+                    // Or the letter was painted in the other way before, and is still there: then the frame before does not come out as it did, either.
+                    else if (before is { } last && wrong.All(k => a[k] == last.Pixels[k]) && await Whole(last.Frame) is var now && wrong.All(k => now[k] == again[k]))
+                    {
+                        output.WriteLine($"frame {i}: {wrong.Count} bytes are painted differently from now on, also in the frame before");
+                        places += fast.InPlaces;
+                        fast.Dispose();
+                        fast = Drawer(timeline, true);
+                        Assert.True((await fast.RenderAsync(i)).AsSpan().SequenceEqual(again), $"frame {i}, painted anew");
+                    }
+                    else
+                    {
+                        int w = timeline.Composition.Size.Width;
+                        Assert.Fail($"frame {i} differs in {wrong.Count} bytes, by up to {wrong.Max(k => Math.Abs(a[k] - again[k]))}, x {wrong.Min(k => k / 4 % w)} to {wrong.Max(k => k / 4 % w)}, y {wrong[0] / 4 / w} to {wrong[^1] / 4 / w}; painted {string.Join(" / ", fast.LastPlaces ?? new())}");
+                    }
+                    b = again;
+                }
+                before = (i, b.ToArray());
             }
+            places += fast.InPlaces;
         }
+        finally { fast.Dispose(); }
         Assert.Equal(0, whole.InPlaces);
-        output.WriteLine($"{fast.InPlaces} of {timeline.FrameCount} frames painted in places");
-        return fast.InPlaces;
+        output.WriteLine($"{places} of {timeline.FrameCount} frames painted in places");
+        return places;
+
+        async Task<byte[]> Whole(int frame)
+        {
+            using var once = Drawer(timeline, false);
+            return (await once.RenderAsync(frame)).ToArray();
+        }
     }
 
     [Fact]

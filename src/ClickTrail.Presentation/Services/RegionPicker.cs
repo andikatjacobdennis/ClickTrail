@@ -19,7 +19,8 @@ public sealed class RegionPicker : IRegionPicker
         var tcs = new TaskCompletionSource<PixelRect?>();
         var monitors = DisplayInfo.GetMonitors();
         if (monitors.Count == 0) return Task.FromResult<PixelRect?>(null);
-        var overlays = monitors.Select(m => new CommentOverlayWindow(m)).ToList();
+        int first = Math.Max(0, monitors.ToList().FindIndex(m => m.IsPrimary));
+        var overlays = monitors.Select((m, i) => new CommentOverlayWindow(m, i == first ? Hint(monitors.Count) : null)).ToList();
         void Finish(PixelRect? r)
         {
             if (!tcs.TrySetResult(r)) return;
@@ -33,9 +34,14 @@ public sealed class RegionPicker : IRegionPicker
             };
             overlay.SelectionCompleted += (_, r) => Finish(r);
             overlay.CancelRequested += (_, _) => Finish(null);
+            overlay.NextRequested += (s, _) => overlays[(overlays.IndexOf((CommentOverlayWindow)s!) + 1) % overlays.Count].TakeKeys();
             overlay.Show();
         }
-        overlays[0].Activate();
+        overlays[first].TakeKeys();
         return tcs.Task;
     }
+
+    internal static string Hint(int screens) =>
+        T("Drag over the part of the screen to record. With the keyboard: the arrow keys move the cross (Ctrl: far, Shift: one point), Enter begins and ends the area") +
+        (screens > 1 ? T(", Tab goes to the next screen") : "") + T(". Esc cancels.");
 }

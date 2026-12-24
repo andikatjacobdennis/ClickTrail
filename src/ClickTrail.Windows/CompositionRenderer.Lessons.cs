@@ -62,8 +62,8 @@ public sealed partial class CompositionRenderer
         dc.DrawLine(signPen, new Point(sign.X + 5 * U, sign.Y + 6 * U), new Point(sign.X + 10 * U, sign.Y + 10 * U));
         dc.DrawLine(signPen, new Point(sign.X + 10 * U, sign.Y + 10 * U), new Point(sign.X + 5 * U, sign.Y + 14 * U));
         dc.DrawLine(signPen, new Point(sign.X + 12 * U, sign.Y + 15 * U), new Point(sign.X + 19 * U, sign.Y + 15 * U));
-        var title = Text(s.Title is { Length: > 0 } n ? TitleMarks.Plain(n) : "Terminal", 20 * U, new SolidColorBrush(chrome), Regular, panel.Width * 0.6, 1);
-        dc.DrawText(title, new Point(sign.Right + 12 * U, panel.Y + (titleBar - title.Height) / 2));
+        var title = Text(s.Title is { Length: > 0 } n ? TitleWords(n) : "Terminal", 20 * U, new SolidColorBrush(chrome), Regular, panel.Width * 0.6, 1);
+        Put(dc, title, new Point(sign.Right + 12 * U, panel.Y + (titleBar - title.Height) / 2));
         var glyph = new Pen(new SolidColorBrush(chrome), 1.4 * U);
         double bw = 46 * U, cy = panel.Y + titleBar / 2, bx = panel.Right - bw * 3 + bw / 2;
         dc.DrawLine(glyph, new Point(bx - 6 * U, cy), new Point(bx + 6 * U, cy));
@@ -74,7 +74,7 @@ public sealed partial class CompositionRenderer
         dc.DrawLine(glyph, new Point(bx - 6 * U, cy + 6 * U), new Point(bx + 6 * U, cy - 6 * U));
 
         // Text large enough to read on a phone: lines wrap at the window's edge rather than shrink.
-        int longest = plan.Rows.Count == 0 ? 40 : plan.Rows.Max(r => r.Prompt.Length + r.Text.Length);
+        int longest = plan.Rows.Where(r => !r.Folded).Select(r => r.Prompt.Length + r.Text.Length).DefaultIfEmpty(40).Max();
         double size = 30 * U;
         int Columns(double at) => Math.Max(20, (int)((screen.Width - 2 * pad) / CharWidth(at)));
         while (size > 24 * U && Columns(size) < Math.Min(longest, 90)) size -= 1 * U;
@@ -82,13 +82,16 @@ public sealed partial class CompositionRenderer
         double charW = CharWidth(size), lineH = size * 1.45;
         int rows = Math.Max(3, (int)((screen.Height - 2 * pad) / lineH));
 
-        // Each line as it shows now: a command line grows as it is typed (and wraps as it grows).
-        var visual = new List<(int Row, string Prompt, string Text, double Arrive)>();
+        // Each line as it shows now: a command line grows as it is typed (and wraps as it grows). High: how much of its
+        // height it has, while lines fold away or come back; From: where its part begins in the line.
+        var visual = new List<(int Row, string Prompt, string Text, double Arrive, double High, double Seen, int From)>();
         int caretRow = -1;
         for (int ri = 0; ri < plan.Rows.Count; ri++)
         {
             var row = plan.Rows[ri];
             if (local < row.Appear && !_poster) break;
+            var (high, seen) = row.Here(_poster ? double.PositiveInfinity : local);
+            if (high <= 0.001) continue;
             string typed = row.Text;
             if (row.Line == 0 && !_poster)
             {
@@ -106,9 +109,14 @@ public sealed partial class CompositionRenderer
                 double arrive = row.Line == 0 && k > 0 && row.Text.Length > 0
                     ? row.TypeStart + (from - row.Prompt.Length) / (double)row.Text.Length * (row.TypeEnd - row.TypeStart)
                     : row.Appear;
-                visual.Add((ri, prompt, text, arrive));
+                visual.Add((ri, prompt, text, arrive, high, seen, Math.Max(0, from - row.Prompt.Length)));
             }
         }
+        // How far down each line stands, in lines: one that folds away takes less and less.
+        var down = new double[visual.Count + 1];
+        for (int v = 0; v < visual.Count; v++) down[v + 1] = down[v] + visual[v].High;
+        var filter = plan.FilterAt(_poster ? double.PositiveInfinity : local);
+        double bar = filter is null ? 0 : lineH * 1.5 * filter.Bar;
         // In focus now: the newest span that has begun and not ended, faded in and out.
         FocusSpan? focus = null;
         double focusShown = 0;
@@ -122,24 +130,25 @@ public sealed partial class CompositionRenderer
 
         // Scrolled so the newest line is on the window, the lines gliding up as each arrives. Lines in focus that have
         // gone up out of the window are scrolled back to, as one scrolls back up a console to read them.
-        double arrived = _poster ? visual.Count : visual.Sum(v => VideoPlan.Ease(Math.Clamp((local - v.Arrive) / 0.12, 0, 1)));
-        double offset = Math.Max(0, arrived - rows);
+        double arrived = _poster ? down[^1] : visual.Sum(v => v.High * VideoPlan.Ease(Math.Clamp((local - v.Arrive) / 0.12, 0, 1)));
+        double fit = Math.Max(2, rows - bar / lineH), offset = Math.Max(0, arrived - fit);
         if (mine.Count > 0)
         {
-            double lowest = Math.Max(0, mine[^1] + 2 - rows), highest = Math.Max(0, mine[0] - 1);
+            double lowest = Math.Max(0, down[mine[^1] + 1] + 1 - fit), highest = Math.Max(0, down[mine[0]] - 1);
             double want = lowest > highest ? highest : Math.Clamp(offset, lowest, highest);
             offset += (want - offset) * VideoPlan.Ease(focusShown);
         }
-        double top = screen.Y + pad;
-        double Y(int v) => top + (v - offset) * lineH;
+        double top = screen.Y + pad + bar;
+        double Y(int v) => top + (down[v] - offset) * lineH;
         Rect? focusBox = null;
         if (mine.Count > 0)
         {
             double widest = mine.Max(i => (visual[i].Prompt.Length + visual[i].Text.Length) * charW);
-            focusBox = new Rect(screen.X + pad - 10 * U, Y(mine[0]) - size * 0.15, Math.Min(screen.Width - pad, widest + 20 * U), mine.Count * lineH);
+            focusBox = new Rect(screen.X + pad - 10 * U, Y(mine[0]) - size * 0.15, Math.Min(screen.Width - pad, widest + 20 * U), (down[mine[^1] + 1] - down[mine[0]]) * lineH);
         }
 
         dc.PushClip(new RectangleGeometry(screen));
+        if (bar > 0) dc.PushClip(new RectangleGeometry(new Rect(screen.X, screen.Y + bar, screen.Width, screen.Height - bar)));
         bool zoomed = focusBox is { } zb && focus!.Zoom && focusShown > 0;
         if (zoomed)
         {
@@ -173,12 +182,23 @@ public sealed partial class CompositionRenderer
         var textTag = light ? TerminalLight : TerminalDark;
         var promptTag = light ? PromptLight : PromptDark;
         // Brought closer, a few lines above the window's top can come into view too.
-        for (int v = Math.Max(0, (int)Math.Floor(offset) - (zoomed ? rows : 1)); v < visual.Count; v++)
+        int newest = 0;
+        while (newest < visual.Count && down[newest] < Math.Floor(offset) - (zoomed ? rows : 1)) newest++;
+        for (int v = newest; v < visual.Count; v++)
         {
             double y = Y(v);
             if (y > screen.Bottom) break;
-            var (_, prompt, text, _) = visual[v];
+            var (row, prompt, text, _, _, seen, from) = visual[v];
             double x = screen.X + pad;
+            if (seen <= 0.01) continue;
+            if (seen < 1) dc.PushOpacity(seen);
+            if (plan.Rows[row].Stands > 0)
+            {
+                DrawFoldLine(dc, text, new Point(x, y), size, light);
+                if (seen < 1) dc.Pop();
+                continue;
+            }
+            if (filter is { Lit: > 0 } && row >= filter.Filter.From && row <= filter.Filter.To) DrawFound(dc, filter.Filter, plan.Rows[row].Text, from, text.Length, new Point(x, y), size, charW, filter.Lit, light);
             if (prompt.Length > 0)
                 x = DrawLaid(dc, Laid((prompt, size, false, promptTag), () => [(TerminalText(prompt, size, promptInk), 0)]), new Point(x, y));
             if (text.Length > 0)
@@ -186,8 +206,14 @@ public sealed partial class CompositionRenderer
             // The caret blinks where the next letter goes.
             if (v == visual.Count - 1 && caretRow == visual[v].Row && ((int)(local * 2.5) % 2 == 0 || _poster))
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0xC0, ink.R, ink.G, ink.B)), null, new Rect(x + 1 * U, y + size * 0.1, charW * 0.9, size * 1.15));
+            if (seen < 1) dc.Pop();
         }
         if (zoomed) dc.Pop();
+        if (bar > 0)
+        {
+            dc.Pop();
+            DrawFilterBar(dc, new Rect(screen.X, screen.Y + bar - lineH * 1.5, screen.Width, lineH * 1.5), filter!, local, size, charW, light);
+        }
         dc.Pop();
         dc.Pop();
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(light ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1.2 * U), panel, corner, corner);
@@ -282,7 +308,7 @@ public sealed partial class CompositionRenderer
             foreach (var cell in state.Statics) stackW = Math.Max(stackW, Row(cell));
             foreach (var o in state.Heap)
             {
-                objectW = Math.Max(objectW, 14 * U + Wide(o.Type, font, Bold) + 24 * U);
+                objectW = Math.Max(objectW, 14 * U + Wide(o.Type, font, Bold) + 24 * U + (s.FadeUnused ? Wide(UnusedWord, font * 0.85, SemiBold) + 14 * U : 0));
                 if (o.Value is { } value) objectW = Math.Max(objectW, Wide(value, font, Code) + 50 * U);
                 foreach (var cell in o.Fields) objectW = Math.Max(objectW, Row(cell));
             }
@@ -381,7 +407,7 @@ public sealed partial class CompositionRenderer
         var note = s.Steps[k].Note;
         double z = lay.K, rowH = 48 * U * z, font = 25 * U * z, gap = 14 * U * z, head = 44 * U * z;
         Rect? codePanel = lay.Code is { } codeBox ? DrawCodeBeside(dc, s, codeBox, s.Steps[k].CodeLine, since, 25 * U * z) : null;
-        var label = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+        var label = new SolidColorBrush(IsLight(Paper) ? Color.FromRgb(0x47, 0x55, 0x69) : Color.FromRgb(0x94, 0xA3, 0xB8));
         var stackBox = lay.Stack;
         var heapBox = lay.Heap;
         double groupTop = lay.Top, slotW = lay.SlotW;
@@ -389,7 +415,7 @@ public sealed partial class CompositionRenderer
         void Heading(string word, Rect box, double at)
         {
             var t = Text(word, 22 * U * z, label, Bold, box.Width, 1);
-            dc.DrawText(t, new Point(box.X, at + (head - t.Height) / 2 - 4 * U * z));
+            Put(dc, t, new Point(box.X, at + (head - t.Height) / 2 - 4 * U * z));
             dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0x94, 0xA3, 0xB8)), 1.5 * U * z), new Point(box.X, at + head - 8 * U * z), new Point(box.Right, at + head - 8 * U * z));
         }
         Heading(needs.StaticRows > 0 ? "STATIC" : "STACK", stackBox, groupTop);
@@ -417,7 +443,7 @@ public sealed partial class CompositionRenderer
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)),
                     new Pen(new SolidColorBrush(Color.FromArgb(0xA0, StaticInk.R, StaticInk.G, StaticInk.B)), 1.5 * U * z) { DashStyle = DashStyles.Dash }, box, 8 * U * z, 8 * U * z);
                 var name = Text("static fields", font, new SolidColorBrush(StaticInk), Bold, box.Width - 24 * U * z, 1);
-                dc.DrawText(name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
+                Put(dc, name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
                 var keys = Named(state.Statics.ToList(), StaticPrefix).ToList();
                 for (int v = 0; v < state.Statics.Count; v++)
                 {
@@ -442,7 +468,7 @@ public sealed partial class CompositionRenderer
             y += h;
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x94, 0xA3, 0xB8)), 1.5 * U * z), box, 8 * U * z, 8 * U * z);
             var name = Text(frame.Name, font, new SolidColorBrush(Accent), Bold, box.Width - 24 * U * z, 1);
-            dc.DrawText(name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
+            Put(dc, name, new Point(box.X + 14 * U * z, box.Y + (rowH - name.Height) / 2));
             for (int v = 0; v < frame.Variables.Count; v++)
             {
                 var cell = frame.Variables[v];
@@ -463,12 +489,14 @@ public sealed partial class CompositionRenderer
             return new Rect(heapBox.X + p % heapCols * (slotW + 30 * U * z), heapBox.Y + lay.BandTops[band], slotW, lay.BandHeights[band] - 24 * U * z);
         }
         var shownObjects = state.Heap.Select(o => (o, Fading: false)).ToList();
-        if (before is not null && since < 0.6)
+        // An object that goes because nothing uses it is marked for a moment first.
+        double marked = s.FadeUnused ? MemoryLife.Marked(plan.Steps, k) : 0;
+        if (before is not null && since < marked + 0.6)
             shownObjects.AddRange(before.Heap.Where(o => state.Heap.All(n => n.Id != o.Id)).Select(o => (o, Fading: true)));
         foreach (var (o, fading) in shownObjects)
         {
             bool fresh = before is not null && before.Heap.All(x => x.Id != o.Id);
-            double appear = fading ? 1 - Math.Clamp(since / 0.6, 0, 1) : fresh ? VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1)) : 1;
+            double appear = fading ? 1 - Math.Clamp((since - marked) / 0.6, 0, 1) : fresh ? VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1)) : 1;
             if (appear <= 0) continue;
             var slot = Slot(o.Id);
             int lines = Math.Max(1, o.Fields.Count + (o.Value is null ? 0 : 1));
@@ -481,7 +509,8 @@ public sealed partial class CompositionRenderer
                 : new Pen(new SolidColorBrush(Color.FromArgb(0x90, Added.R, Added.G, Added.B)), 1.8 * U * z);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0F, 0x17, 0x2A)), edge, box, 8 * U * z, 8 * U * z);
             var type = Text(o.Type, font, new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)), Bold, box.Width - 24 * U * z, 1);
-            dc.DrawText(type, new Point(box.X + 14 * U * z, box.Y + (rowH - type.Height) / 2));
+            Put(dc, type, new Point(box.X + 14 * U * z, box.Y + (rowH - type.Height) / 2));
+            if (fading && marked > 0) DrawUnused(dc, box, rowH, font);
             int r = 1;
             if (o.Value is { } value)
             {
@@ -493,7 +522,7 @@ public sealed partial class CompositionRenderer
             foreach (var (cell, key) in Named(o.Fields, "h:" + o.Id + "."))
             {
                 var row = new Rect(box.X, box.Y + rowH * r++, box.Width, rowH);
-                DrawCell(dc, cell, row, font, !fading && Changed(key, cell.Shown, oldCells) && !fresh ? flash : 0, fading ? null : cellAt, key, z);
+                DrawCell(dc, cell, row, font, !fading && Changed(key, cell.Shown, oldCells) && !fresh ? flash : 0, fading && marked <= 0 ? null : cellAt, key, z);
                 if (!fading) holders[key] = box;
             }
             dc.Pop();
@@ -512,6 +541,7 @@ public sealed partial class CompositionRenderer
             var (dot, exit, c1, c2, end) = ReferenceRoute(from, holder, to, rowH, 50 * U * z);
             DrawReference(dc, dot, exit, c1, c2, end, grow, moved && flash > 0, z);
         }
+        if (marked > 0) DrawArrowsOfUnused(dc, shownObjects.Where(x => x.Fading).Select(x => x.o), cellAt, objectAt, 1 - Math.Clamp((since - marked) / 0.6, 0, 1), rowH, z);
 
         if (note is { Length: > 0 } words)
         {
@@ -523,7 +553,7 @@ public sealed partial class CompositionRenderer
             var box = new Rect(whole.X + (whole.Width - t.Width) / 2 - 22 * U * nz, Math.Min(under, whole.Bottom - t.Height - 18 * U * nz), t.Width + 44 * U * nz, t.Height + 18 * U * nz);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
-            dc.DrawText(t, new Point(box.X + 22 * U * nz, box.Y + 9 * U * nz));
+            Put(dc, t, new Point(box.X + 22 * U * nz, box.Y + 9 * U * nz));
             dc.Pop();
         }
     }
@@ -581,11 +611,11 @@ public sealed partial class CompositionRenderer
                 // ("List<string> all") is shown whole.
                 double nameW = cell.Name.Length > 0 ? Text(cell.Name, font, Brushes.White, Code, 100000, 1).WidthIncludingTrailingWhitespace : 0;
                 var t = Text(type, font * 0.85, grey, Code, Math.Max(row.Width * 0.3, valueBox.X - x - 6 * U - nameW - 8 * U), 1);
-                dc.DrawText(t, new Point(x, row.Y + (row.Height - t.Height) / 2));
+                Put(dc, t, new Point(x, row.Y + (row.Height - t.Height) / 2));
                 x += t.Width + 8 * U;
             }
             var n = Text(cell.Name, font, Brushes.White, Code, Math.Max(10, valueBox.X - x - 6 * U), 1);
-            dc.DrawText(n, new Point(x, row.Y + (row.Height - n.Height) / 2));
+            Put(dc, n, new Point(x, row.Y + (row.Height - n.Height) / 2));
         }
         else valueBox = new Rect(row.X + 14 * U, valueBox.Y, Math.Max(1, row.Width - 28 * U), valueBox.Height);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B)), new Pen(new SolidColorBrush(Color.FromArgb(0x60, 0x94, 0xA3, 0xB8)), 1 * U), valueBox, 5 * U, 5 * U);
@@ -600,7 +630,7 @@ public sealed partial class CompositionRenderer
             dc.DrawLine(pen, cross.TopLeft, cross.BottomRight);
             dc.DrawLine(pen, cross.BottomLeft, cross.TopRight);
             var t = Text("null", font * 0.85, pen.Brush, Code, valueBox.Width, 1);
-            dc.DrawText(t, new Point(cross.Right + 8 * U, mid.Y - t.Height / 2));
+            Put(dc, t, new Point(cross.Right + 8 * U, mid.Y - t.Height / 2));
         }
         else if (cell.IsReference)
         {
@@ -610,7 +640,7 @@ public sealed partial class CompositionRenderer
         else
         {
             var t = Text(cell.Value ?? "", font, new SolidColorBrush(Color.FromRgb(0xF2, 0xCC, 0x60)), Code, valueBox.Width - 12 * U, 1);
-            dc.DrawText(t, new Point(mid.X - t.Width / 2, mid.Y - t.Height / 2));
+            Put(dc, t, new Point(mid.X - t.Width / 2, mid.Y - t.Height / 2));
         }
         if (flash > 0)
         {
@@ -730,7 +760,7 @@ public sealed partial class CompositionRenderer
             var digits = (i + 1).ToString(CultureInfo.InvariantCulture);
             var number = Laid(("#" + digits, size, false, null), () => [(Text(digits, size, LineNumberInk, Code, 200, 1), 0)]);
             DrawLaid(dc, number, new Point(x - number.Width - size, y));
-            DrawCodeLine(dc, lines[i], new Point(x, y), size, keywords);
+            DrawCodeLine(dc, WithMathsInComment(lines[i], keywords), new Point(x, y), size, keywords);
         }
         return panel;
     }
@@ -880,7 +910,7 @@ public sealed partial class CompositionRenderer
 
     /// <summary>The most room a countdown's words take: its own, or each of the words it shows as it runs.</summary>
     private double CountdownWordsHeight(CompositionTimeline.CountdownMark mark, double width, double size) =>
-        (mark.Label is { Length: > 0 } own ? new[] { own } : new[] { "Get ready to think", "Think it through", "Answer next" })
+        (mark.Label is { Length: > 0 } own ? new[] { own } : new[] { C.Phrase("Get ready to think"), C.Phrase("Think it through"), C.Phrase("Answer next") })
             .Max(w => Text(w, size, Brushes.White, SemiBold, width, 2).Height);
 
     /// <summary>What a countdown in a corner covers while it shows: its ring as it pulses, and its words on their band.</summary>
@@ -1128,7 +1158,7 @@ public sealed partial class CompositionRenderer
     /// <summary>Where the first key-term label sits at <paramref name="time"/>: below the chapter sign when one shows, and below the scene's own tag.</summary>
     private double TermsTop(double time, int scene)
     {
-        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
+        bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
         return TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
     }
 
@@ -1174,9 +1204,9 @@ public sealed partial class CompositionRenderer
         }
         string middle = elapsed < 0 ? "?" : running ? seconds.ToString(CultureInfo.InvariantCulture) : "0";
         var number = Text(middle, r * 0.9, new SolidColorBrush(Colors.White), Bold, r * 2, 1);
-        dc.DrawText(number, new Point(centre.X - number.Width / 2, centre.Y - number.Height / 2));
+        Put(dc, number, new Point(centre.X - number.Width / 2, centre.Y - number.Height / 2));
         dc.Pop();
-        string words = label is { Length: > 0 } own ? own : elapsed < 0 ? "Get ready to think" : running ? "Think it through" : "Answer next";
+        string words = label is { Length: > 0 } own ? own : C.Phrase(elapsed < 0 ? "Get ready to think" : running ? "Think it through" : "Answer next");
         var caption = Text(words, labelSize, new SolidColorBrush(running ? colour : Color.FromRgb(0xCB, 0xD5, 0xE1)), SemiBold, labelWidth, 2);
         caption.TextAlignment = TextAlignment.Center;
         double x = Math.Min(centre.X - labelWidth / 2, SafeRight - 30 * U - labelWidth);
@@ -1187,7 +1217,7 @@ public sealed partial class CompositionRenderer
             var band = new Rect(x + (labelWidth - caption.Width) / 2 - 14 * U, y - 4 * U, caption.Width + 28 * U, caption.Height + 8 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, band, 10 * U, 10 * U);
         }
-        dc.DrawText(caption, new Point(x, y));
+        Put(dc, caption, new Point(x, y));
         dc.Pop();
     }
 
@@ -1212,8 +1242,8 @@ public sealed partial class CompositionRenderer
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, box, 12 * U, 12 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X, box.Y, bar, box.Height), 3 * U, 3 * U);
-            dc.DrawText(name, new Point(box.X + bar + pad, box.Y + pad * 0.7));
-            dc.DrawText(meaning, new Point(box.X + bar + pad, box.Y + pad * 0.7 + name.Height + 2 * U));
+            Put(dc, name, new Point(box.X + bar + pad, box.Y + pad * 0.7));
+            Put(dc, meaning, new Point(box.X + bar + pad, box.Y + pad * 0.7 + name.Height + 2 * U));
             dc.Pop();
             y += box.Height + 12 * U;
         }

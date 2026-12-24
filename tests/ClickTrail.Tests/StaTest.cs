@@ -24,6 +24,7 @@ internal static class StaTest
                         // Registers the pack:// scheme and makes Application.Current available for resource lookups.
                         _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                     }
+                    MadeUpWords.UseChosen();
                     action();
                 }
             }

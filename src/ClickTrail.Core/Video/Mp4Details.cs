@@ -102,18 +102,18 @@ public static class Mp4Details
                 Mp4Captions.Copy(src, dst, moovAt + moovSize, length - moovAt - moovSize);
                 dst.Flush(flushToDisk: true);
             }
-            File.Move(temp, path, overwrite: true);
+            Storage.ResilientIO.Run(() => File.Move(temp, path, overwrite: true), Storage.ResilientIO.PatientAttempts);
         }
         catch
         {
-            try { File.Delete(temp); } catch (IOException) { }
+            Storage.ResilientIO.TryDelete(temp);
             throw;
         }
     }
 
     private static void InPlace(string path, long length, long moovAt, byte[] moov)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var fs = Storage.ResilientIO.Run(() => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None), Storage.ResilientIO.PatientAttempts);
         try
         {
             fs.Position = length;

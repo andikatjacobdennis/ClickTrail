@@ -72,13 +72,32 @@ public sealed class EncodingLayer
 
     /// <summary>
     /// 1–100: code to this quality instead of a set bit rate. Each part of the video gets the bits it needs, so calm
-    /// scenes take little room and busy ones stay sharp. Null: a set bit rate.
+    /// scenes take little room and busy ones stay sharp. Null: 90, which keeps text and still frames sharp and steady.
     /// </summary>
     public int? Quality { get; set; }
+
+    /// <summary>
+    /// "auto": the graphics card's own video encoder where there is one (the same picture in a smaller file), and the
+    /// system's otherwise. "software": always the system's, for a graphics card whose videos show faults.
+    /// </summary>
+    public VideoEncoder Encoder { get; set; } = VideoEncoder.Auto;
+
+    /// <summary>
+    /// The most the video's file may take, in megabytes (0.5 or more), such as 25 for a mail. The video is made at its usual quality first; when that is
+    /// too large, a few parts are tried at lower qualities and the picture is coded once more, each part as good as the room allows, never below
+    /// quality 25. The result says what it came to. Null: as large as the quality needs.
+    /// </summary>
+    public double? Megabytes { get; set; }
 }
 
+public enum VideoEncoder { Auto, Software }
+
 /// <summary>Ready-made settings for where a video is going.</summary>
-public sealed record DeliveryPreset(string Id, string Name, VideoShape Shape, int ShortSide, VideoCodec Codec, int? Quality, string About);
+public sealed record DeliveryPreset(string Id, string Name, VideoShape Shape, int ShortSide, VideoCodec Codec, int? Quality, string About)
+{
+    /// <summary>What it changes, for a preset that keeps the video's own size, shape and coding.</summary>
+    public Func<VideoComposition, VideoComposition>? Change { get; init; }
+}
 
 public static class DeliveryPresets
 {
@@ -94,7 +113,41 @@ public static class DeliveryPresets
             "1080 × 1350 (4:5) with larger captions: the tallest shape most feeds show whole."),
         new DeliveryPreset("master", "4K master", VideoShape.Wide, 2160, VideoCodec.Hevc, 90,
             "3840 × 2160, HEVC coded to a high quality: a copy to keep and to make other versions from."),
+        new DeliveryPreset("high-contrast", "High contrast", VideoShape.Wide, 0, VideoCodec.H264, null,
+            "The same video on plain black (or white) with stronger colours and larger captions on a solid box, for viewers with low vision.") { Change = AccessCopies.HighContrast },
+        new DeliveryPreset("slower", "Slower voice", VideoShape.Wide, 0, VideoCodec.H264, null,
+            "The same video with every voice at 85% of its pace, for viewers who are learning the language.") { Change = AccessCopies.SlowerVoice },
+        new DeliveryPreset("email", "For an e-mail", VideoShape.Wide, 0, VideoCodec.H264, null,
+            "The same video, at most 720 pixels on its short side, in a file of at most 18 MB: what a mail of up to 25 MB can carry, because files grow by a third in a mail.") { Change = ForMail },
     };
+
+    /// <summary>The most a file may take to go into a mail of 25 MB, the limit of many mail services: a file grows by a third in a mail.</summary>
+    public const double MailMegabytes = 18;
+
+    /// <summary>Changes a copy so that it can be sent by mail: a smaller picture that plays everywhere, in a small file.</summary>
+    private static VideoComposition ForMail(VideoComposition c)
+    {
+        var (w, h) = c.Size;
+        if (Math.Min(w, h) > 720)
+        {
+            double less = 720.0 / Math.Min(w, h);
+            (c.Canvas.Width, c.Canvas.Height) = ((int)Math.Round(w * less / 2) * 2, (int)Math.Round(h * less / 2) * 2);
+        }
+        c.Encoding ??= new EncodingLayer();
+        (c.Encoding.Codec, c.Encoding.Megabytes) = (VideoCodec.H264, Math.Min(MailMegabytes, c.Encoding.Megabytes ?? MailMegabytes));
+        return c;
+    }
+
+    /// <summary>The presets in a choice such as "short" or "square+high-contrast", in order; null when one of them is not known.</summary>
+    public static IReadOnlyList<DeliveryPreset>? Several(string? choice)
+    {
+        var parts = (choice ?? "").Split(new[] { '+', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var found = parts.Select(Find).OfType<DeliveryPreset>().ToList();
+        return found.Count == 0 || found.Count < parts.Length ? null : found;
+    }
+
+    /// <summary>What the file of a version is called after the video's own name: "square-high-contrast".</summary>
+    public static string FileTag(string choice) => Several(choice) is { } several ? string.Join("-", several.Select(p => p.Id)) : choice.Trim().ToLowerInvariant();
 
     public static DeliveryPreset? Find(string? id) =>
         id is null ? null : All.FirstOrDefault(p => string.Equals(p.Id, id.Trim(), StringComparison.OrdinalIgnoreCase)
@@ -103,8 +156,13 @@ public static class DeliveryPresets
     /// <summary>A copy of the composition made for a destination: its size, shape, captions and coding.</summary>
     public static VideoComposition Apply(VideoComposition composition, DeliveryPreset preset)
     {
+        if (preset.Change is { } change) return change(Copy(composition));
         var c = Reshape(composition, preset.Shape, preset.ShortSide);
-        c.Encoding = new EncodingLayer { Codec = preset.Codec, Quality = preset.Quality ?? composition.Encoding?.Quality };
+        c.Encoding = new EncodingLayer
+        {
+            Codec = preset.Codec, Quality = preset.Quality ?? composition.Encoding?.Quality, Encoder = composition.Encoding?.Encoder ?? VideoEncoder.Auto,
+            Megabytes = composition.Encoding?.Megabytes,
+        };
         if (preset.Shape != VideoShape.Wide) c.Canvas.Captions = true;
         if (preset.Shape == VideoShape.Vertical) c.Canvas.CaptionWords = true;
         return c;
@@ -136,6 +194,7 @@ public static class DeliveryPresets
             {
                 var (from, to) = (composition.Scenes[i], copy.Scenes[i]);
                 to.Number = from.Number;
+                to.InFile = from.InFile;
                 to.ActionFrom = from.ActionFrom;
                 to.CutAt = from.CutAt;
                 to.NoRecording = from.NoRecording;
@@ -280,7 +339,7 @@ public static class Shorts
         {
             if (spoken?.TryGetValue(i, out var s) == true) { seconds[i] = s; continue; }
             if (c.Scenes[i].Narration is not { Length: > 0 } words) continue;
-            int count = words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            int count = VoiceMarks.Words(words).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
             double pace = Math.Clamp(c.Scenes[i].Pace ?? c.Voice.Pace, 0.5, 2);
             seconds[i] = count / (2.5 * pace);
         }

@@ -15,11 +15,13 @@ namespace ClickTrail.Windows;
 public sealed class UiAutomationInspectionService : IUiElementInspectionService, IDisposable
 {
     private const int MaxQueued = 4;
-    private readonly BlockingCollection<(PixelPoint Point, TaskCompletionSource<UiElementInfo> Result)> _queue = new();
+    private readonly BlockingCollection<(PixelPoint Point, TaskCompletionSource<UiElementInfo>? Result)> _queue = new();
     private readonly Thread _thread;
     private readonly int _ownProcessId = Environment.ProcessId;
     private CacheRequest? _cache;
-    private volatile bool _readAddresses, _fullAddresses;
+    private readonly JavaNames _java = new();
+    private readonly ScriptedNames _business = new();
+    private volatile bool _readAddresses, _fullAddresses, _askBusiness;
 
     /// <summary>Programs whose address bar holds the page address (process names, lower case, without ".exe").</summary>
     private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
@@ -31,6 +33,15 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
     {
         _readAddresses = read;
         _fullAddresses = full;
+        // A recording begins.
+        try { if (!_queue.IsAddingCompleted && _queue.Count == 0) _queue.Add((default, null)); }
+        catch (InvalidOperationException) { }
+    }
+
+    public void AskBusinessPrograms(bool ask)
+    {
+        _askBusiness = ask;
+        if (ask) _business.GetReady(); else _business.End();
     }
 
     public UiAutomationInspectionService()
@@ -62,32 +73,40 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
     {
         foreach (var (point, tcs) in _queue.GetConsumingEnumerable())
         {
-            UiElementInfo info;
-            try
-            {
-                info = Inspect(point);
-            }
-            catch (ElementNotAvailableException)
-            {
-                info = UiElementInfo.Unavailable("the element disappeared before it could be inspected");
-            }
-            catch (COMException ex)
-            {
-                info = UiElementInfo.Unavailable($"the element could not be inspected (0x{ex.HResult:X8})");
-            }
-            catch (UnauthorizedAccessException)
-            {
-                info = UiElementInfo.Unavailable("the application runs with higher privileges");
-            }
-            catch (Exception ex)
-            {
-                info = UiElementInfo.Unavailable("the element could not be inspected (" + ex.GetType().Name + ")");
-            }
-            tcs.TrySetResult(info);
+            if (tcs is null) { _java.GetReady(); continue; }
+            tcs.TrySetResult(Safely(Inspect, point));
         }
     }
 
+    private static UiElementInfo Safely(Func<PixelPoint, UiElementInfo> look, PixelPoint point)
+    {
+        try { return look(point); }
+        catch (ElementNotAvailableException) { return UiElementInfo.Unavailable("the element disappeared before it could be inspected"); }
+        catch (COMException ex) { return UiElementInfo.Unavailable($"the element could not be inspected (0x{ex.HResult:X8})"); }
+        catch (UnauthorizedAccessException) { return UiElementInfo.Unavailable("the application runs with higher privileges"); }
+        catch (Exception ex) { return UiElementInfo.Unavailable("the element could not be inspected (" + ex.GetType().Name + ")"); }
+    }
+
     private UiElementInfo Inspect(PixelPoint point)
+    {
+        // Business programs that draw their screens themselves tell more to a script than to anybody else.
+        if (_askBusiness && ScriptedNames.WindowAt(point) is var client && client != IntPtr.Zero)
+        {
+            var answer = _business.At(client, point);
+            var info = answer.Info ?? Safely(Look, point);
+            return info with { Transaction = answer.Transaction, Note = info.Name is null && answer.Note is not null ? answer.Note : info.Note };
+        }
+        // Programs that draw their controls with Java tell nothing here, only to Java's own bridge.
+        if (JavaNames.WindowAt(point) is var java && java != IntPtr.Zero)
+        {
+            var (told, note) = _java.At(java, point);
+            if (told is not null) return told;
+            if (note is not null) return Look(point) is { Name: null } nothing ? nothing with { Note = note } : Look(point);
+        }
+        return Look(point);
+    }
+
+    private UiElementInfo Look(PixelPoint point)
     {
         _cache ??= CreateCacheRequest();
         AutomationElement element;
@@ -148,7 +167,31 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
             try { address = BrowserAddress(element, cached.ProcessId); }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
         }
-        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password, path, state, address);
+        TableCell? cell = null;
+        try { cell = CellOf(element); }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException or ArgumentException) { }
+        return new UiElementInfo(name, typeName, bounds, note, kind == TargetKind.Password, path, state, address, cached.AutomationId, cached.ClassName, cell);
+    }
+
+    /// <summary>The row and column of a cell, when the element or what it stands in is one of a table that can be asked.</summary>
+    private static TableCell? CellOf(AutomationElement element)
+    {
+        var walker = TreeWalker.ControlViewWalker;
+        var current = element;
+        for (int depth = 0; current is not null && depth < 3; depth++, current = walker.GetParent(current))
+        {
+            if (current.TryGetCurrentPattern(TableItemPattern.Pattern, out var inTable) && inTable is TableItemPattern table)
+            {
+                var place = table.Current;
+                string? heading = null;
+                try { heading = place.GetColumnHeaderItems().Select(h => h.Current.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)); }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+                return new TableCell(place.Row + 1, place.Column + 1, heading);
+            }
+            if (current.TryGetCurrentPattern(GridItemPattern.Pattern, out var inGrid) && inGrid is GridItemPattern grid)
+                return new TableCell(grid.Current.Row + 1, grid.Current.Column + 1, null);
+        }
+        return null;
     }
 
     /// <summary>The page address shown in a browser's address bar (the first edit box of the browser window).</summary>
@@ -258,6 +301,8 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
         c.Add(AutomationElement.BoundingRectangleProperty);
         c.Add(AutomationElement.ProcessIdProperty);
         c.Add(AutomationElement.IsPasswordProperty);
+        c.Add(AutomationElement.AutomationIdProperty);
+        c.Add(AutomationElement.ClassNameProperty);
         return c;
     }
 
@@ -265,5 +310,7 @@ public sealed class UiAutomationInspectionService : IUiElementInspectionService,
     {
         _queue.CompleteAdding();
         _thread.Join(TimeSpan.FromSeconds(2));
+        _java.Dispose();
+        _business.Dispose();
     }
 }

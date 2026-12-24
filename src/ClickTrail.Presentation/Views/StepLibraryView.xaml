@@ -1,0 +1,142 @@
+<UserControl x:Class="ClickTrail.Presentation.Views.StepLibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
+             FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}" Foreground="{DynamicResource ReviewTextBrush}"
+             UseLayoutRounding="True" TextOptions.TextFormattingMode="{DynamicResource TextMode}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <DataTemplate x:Key="KeptItem">
+            <StackPanel Margin="2,5">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}" />
+                <TextBlock Text="{Binding Size}" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+                            <Style.Triggers>
+                                <!-- The quiet colour is hard to read on the colour of the chosen row. -->
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="StepRow">
+            <Border BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="0,0,0,1" Padding="2,9,12,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding Use}" VerticalAlignment="Top" VerticalContentAlignment="Top" AutomationProperties.Name="{Binding Text}">
+                        <StackPanel Margin="4,0,12,0">
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="{Binding Number, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=".  " /><Run Text="{Binding Text, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                                       Visibility="{Binding HasNote, Converter={StaticResource Show}}" />
+                        </StackPanel>
+                    </CheckBox>
+                    <Border Grid.Column="1" BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="1" VerticalAlignment="Top"
+                            Visibility="{Binding HasPicture, Converter={StaticResource Show}}">
+                        <Image Source="{Binding Small, IsAsync=True}" MaxWidth="150" MaxHeight="96" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel Margin="18,14,18,14">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Text="{ctl:T 'Steps that come back in many guides, kept once. Tick the ones you need, choose where they go, and put them in with their pictures.'}" />
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Right" Content="{ctl:T 'Close'}" IsCancel="True" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Margin="6,0,0,0"
+                    ToolTip="{ctl:T 'Close. Nothing changes in the guide.'}" />
+            <Button DockPanel.Dock="Right" x:Name="InsertButton" Content="{Binding InsertText}" Command="{Binding InsertCommand}" IsDefault="True" MinHeight="{DynamicResource DialogButtonHeight}" Padding="12,2"
+                    ToolTip="{ctl:T 'Put the ticked steps into the open guide. Undo (Ctrl+Z) takes them out again.'}" />
+            <Label Content="{ctl:T '_Where:'}" Target="{Binding ElementName=PlaceBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="PlaceBox" Width="330" ItemsSource="{Binding Places}" SelectedItem="{Binding Place}" VerticalContentAlignment="Center" AutomationProperties.Name="{ctl:T 'Where the steps go'}"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ComboBox.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </ComboBox.ItemsPanel>
+                <ComboBox.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </DockPanel>
+
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Status}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" MinWidth="180" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="260" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Label Content="{ctl:T '_Find:'}" Target="{Binding ElementName=SearchBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" VerticalContentAlignment="Center" AutomationProperties.Name="{ctl:T 'Find kept steps'}"
+                             ToolTip="{ctl:T 'Words in the name or in the steps'}" />
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button Content="{ctl:T 'From another _guide...'}" Command="{Binding OtherGuideCommand}" Padding="10,3" HorizontalAlignment="Stretch"
+                            ToolTip="{ctl:T 'Choose a ClickTrail project and take steps from it.'}" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <TextBlock Margin="0,0,14,0"><Hyperlink Command="{Binding ShowFolderCommand}" ToolTip="{Binding Folder}"><Run Text="{ctl:T 'Show in its folder'}" /></Hyperlink></TextBlock>
+                        <TextBlock Margin="0,0,14,0" Visibility="{Binding CanChooseFolder, Converter={StaticResource Show}}">
+                            <Hyperlink Command="{Binding OtherFolderCommand}" ToolTip="{ctl:T 'Keep the library in another folder, for example one that your team shares. What is in this folder stays there.'}"><Run Text="{ctl:T 'Other folder...'}" /></Hyperlink>
+                        </TextBlock>
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsUsualFolder}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding CanChooseFolder}" Value="False"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                            <Hyperlink Command="{Binding UsualFolderCommand}" ToolTip="{ctl:T 'Use your own library again.'}"><Run Text="{ctl:T 'My own'}" /></Hyperlink>
+                        </TextBlock>
+                    </WrapPanel>
+                </StackPanel>
+                <Grid>
+                    <ListBox x:Name="KeptList" ItemsSource="{Binding Kept}" SelectedItem="{Binding Chosen}" ItemTemplate="{StaticResource KeptItem}" HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{ctl:T 'Kept steps'}" />
+                    <TextBlock Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="12" Foreground="{DynamicResource ReviewMutedTextBrush}" IsHitTestVisible="False"
+                               Visibility="{Binding IsEmpty, Converter={StaticResource Show}}" />
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Width="14" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" ToolTip="{ctl:T 'Drag to make the list wider or narrower'}" />
+
+            <DockPanel Grid.Column="2" Visibility="{Binding HasChosen, Converter={StaticResource Show}}">
+                <CheckBox DockPanel.Dock="Top" IsThreeState="False" IsChecked="{Binding All}" Margin="2,3,0,9" Content="{ctl:T '_All steps'}" />
+                <Border BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="0,1,0,0">
+                    <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepRow}" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" Focusable="False"><ItemsPresenter /></ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                    </ItemsControl>
+                </Border>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

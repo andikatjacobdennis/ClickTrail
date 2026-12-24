@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ClickTrail.Presentation.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -69,33 +70,45 @@ public partial class ReviewView : UserControl
     /// <summary>The less common step actions, in a menu under the step's "More..." link.</summary>
     private void More_Click(object sender, RoutedEventArgs e)
     {
-        var step = StepOf(sender);
-        if (step is null || Vm is not { } vm) return;
-        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        if (StepOf(sender) is not { } step || Vm is not { } vm) return;
+        var menu = MoreMenu(vm, step);
+        // With the keyboard the pointer can be anywhere: the menu then opens at the link.
+        if (sender is System.Windows.Documents.Hyperlink { IsKeyboardFocused: true, Parent: FrameworkElement link } && System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice)
+            (menu.PlacementTarget, menu.Placement) = (link, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    internal static ContextMenu MoreMenu(RecorderViewModel vm, StepViewModel step)
+    {
+        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint }.Grows();
         void Add(string header, System.Windows.Input.ICommand command, string? tip = null) =>
             menu.Items.Add(new MenuItem { Header = header, Command = command, CommandParameter = step, ToolTip = tip });
-        Add("Move _up", vm.MoveUpCommand);
-        Add("Move _down", vm.MoveDownCommand);
-        Add("Add a _note after this step...", vm.AddNoteCommand, "A text-only tip, warning or explanation");
+        Add(T("Move _up"), vm.MoveUpCommand);
+        Add(T("Move _down"), vm.MoveDownCommand);
+        Add(T("Add a _note after this step..."), vm.AddNoteCommand, T("A text-only tip, warning or explanation"));
         menu.Items.Add(new Separator());
-        Add("_Merge with the next step", vm.MergeWithNextCommand, "One step with both texts and the first screenshot");
-        Add("_Split into two steps", vm.SplitStepCommand, "Two copies of this step, to edit separately");
+        Add(T("Put in steps from the _library..."), vm.StepLibraryCommand, T("Steps that were kept once for many guides, or steps of another guide"));
+        Add(T("_Keep in the step library..."), vm.KeepStepsCommand, T("Keep this step, or several, to put them into other guides"));
         menu.Items.Add(new Separator());
-        Add("Replace screenshot with a _picture...", vm.ReplaceScreenshotCommand, "Use a picture file as this step's screenshot");
-        Add("_Paste screenshot from the clipboard", vm.PasteScreenshotCommand, "Use a copied picture or screen clip");
-        Add("Re_take the screenshot (3-second countdown)", vm.RetakeScreenshotCommand, "ClickTrail hides, counts down, and captures the screen the pointer is on");
-        Add("_Revert image", vm.RevertImageCommand, "Put back the screenshot as it was before the last change");
+        Add(T("_Merge with the next step"), vm.MergeWithNextCommand, T("One step with both texts and the first screenshot"));
+        Add(T("_Split into two steps"), vm.SplitStepCommand, T("Two copies of this step, to edit separately"));
+        menu.Items.Add(new Separator());
+        Add(T("_Open the screenshot in another program"), vm.EditOutsideCommand, T("Change it in your image editor. When you save it there, it comes back here."));
+        Add(T("Replace screenshot with a pi_cture..."), vm.ReplaceScreenshotCommand, T("Use a picture file as this step's screenshot. You can keep the marks you have made on the old one."));
+        Add(T("_Paste screenshot from the clipboard"), vm.PasteScreenshotCommand, T("Use a copied picture or screen clip"));
+        Add(T("Re_take the screenshot (3-second countdown)"), vm.RetakeScreenshotCommand, T("ClickTrail hides, counts down, and captures the screen the pointer is on"));
+        Add(T("_Revert image"), vm.RevertImageCommand, T("Put back the screenshot as it was before the last change"));
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem
         {
-            Header = "_Include in the export",
+            Header = T("_Include in the export"),
             IsCheckable = false,
             IsChecked = step.IsIncluded,
             Command = vm.ToggleIncludeCommand,
             CommandParameter = step,
         });
-        menu.IsOpen = true;
-        e.Handled = true;
+        return menu;
     }
 
     // ------------------------------------------------------------------ thumbnails

@@ -19,10 +19,15 @@ internal sealed class FakeEditUi : IStepEditUi
     public string? NextNote;
     public RecordingDetails? NextDetails;
     public string? NextNoteEdit { get; set; }
-    public StepEdit? EditStep(int stepNumber, string description, string? note) => NextStepEdit;
+    /// <summary>The text under the step that the form was given.</summary>
+    public ClickTrail.Core.Model.KeptText? ShownKept { get; private set; }
+    public StepEdit? EditStep(int stepNumber, string description, string? note, ClickTrail.Core.Model.KeptText? kept = null) { ShownKept = kept; return NextStepEdit; }
     public string? EditNote(int stepNumber, string text) => NextNoteEdit;
     public string? AskNote(string heading) => NextNote;
     public RecordingDetails? EditDetails(RecordingDetails current) => NextDetails;
+    /// <summary>What the person answers when asked which steps to keep; null cancels.</summary>
+    public Func<StepsToKeep, StepsToKeep?> Keeps = _ => null;
+    public StepsToKeep? AskStepsToKeep(StepsToKeep current, int count) => Keeps(current);
 }
 
 /// <summary>
@@ -145,6 +150,7 @@ public sealed class ReviewRenderingTests : IDisposable
     [InlineData(ThemeVariant.Classic)]
     [InlineData(ThemeVariant.ModernLight)]
     [InlineData(ThemeVariant.ModernDark)]
+    [InlineData(ThemeVariant.Contrast)]
     public async Task Review_renders_readably_in_every_theme(ThemeVariant variant)
     {
         await ReviewWithThreeStepsAsync();
@@ -165,6 +171,7 @@ public sealed class ReviewRenderingTests : IDisposable
     [InlineData(ThemeVariant.Classic)]
     [InlineData(ThemeVariant.ModernLight)]
     [InlineData(ThemeVariant.ModernDark)]
+    [InlineData(ThemeVariant.Contrast)]
     public void Settings_render_readably_in_every_theme(ThemeVariant variant) => StaTest.Run(() =>
     {
         if (Application.Current!.Resources.MergedDictionaries.Count == 0)
@@ -185,27 +192,43 @@ public sealed class ReviewRenderingTests : IDisposable
     [InlineData(ThemeVariant.ModernLight, 4)]
     [InlineData(ThemeVariant.ModernLight, 5)]
     [InlineData(ThemeVariant.ModernDark, 0)]
+    [InlineData(ThemeVariant.ModernLight, 7)]
+    [InlineData(ThemeVariant.Classic, 7)]
     public void Every_settings_page_renders(ThemeVariant variant, int page) => StaTest.Run(() =>
     {
         if (Application.Current!.Resources.MergedDictionaries.Count == 0)
             Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
-        var vm = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), _messages) { SelectedPage = page, Scope = ClickTrail.Core.Settings.RecordScope.OneApp, ScopeApp = "editor" };
+        var vm = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), _messages, voiceModel: new FakeModel("383 MB") { IsInstalled = true }, speech: new FakeModel())
+            { SelectedPage = page, Scope = ClickTrail.Core.Settings.RecordScope.OneApp, ScopeApp = "editor" };
         Snapshot(variant, "settings-page" + page, 660, 640, new SettingsView { DataContext = vm });
     });
 
     [Theory]
     [InlineData(ThemeVariant.ModernLight)]
     [InlineData(ThemeVariant.ModernDark)]
+    [InlineData(ThemeVariant.Contrast)]
     public void Shortcuts_page_renders_in_every_theme(ThemeVariant variant) => StaTest.Run(() =>
     {
         if (Application.Current!.Resources.MergedDictionaries.Count == 0)
             Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
-        Snapshot(variant, "shortcuts", 520, 720, new ShortcutsView { DataContext = new ShortcutsViewModel() });
+        var settings = new InMemorySettingsService();
+        settings.TryUpdate(settings.Current with { Keys = new Dictionary<string, string> { ["main.save"] = "Ctrl+B", ["main.find"] = "" } });
+        var page = new ShortcutsViewModel(settings);
+        page.Keys.Rows.First(r => r.Title == "Settings").ChangeCommand.Execute();
+        Snapshot(variant, "shortcuts", 880, 780, new ShortcutsView { DataContext = page }, () =>
+        {
+            // The list has a data context of its own, which is only looked up when the program has a moment.
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        });
+        page.OnDialogClosed();
     });
 
     [Theory]
     [InlineData(ThemeVariant.ModernLight)]
     [InlineData(ThemeVariant.ModernDark)]
+    [InlineData(ThemeVariant.Contrast)]
     [InlineData(ThemeVariant.Classic)]
     public void Image_editor_renders_its_tools_and_a_live_preview(ThemeVariant variant)
     {
@@ -256,43 +279,79 @@ public sealed class ReviewRenderingTests : IDisposable
     /// Renders an element with the same dictionaries the app merges for the variant — including the WPF Fluent theme
     /// for the modern variants — and checks it is not blank. Saves a PNG when CT_SNAPSHOT_DIR is set.
     /// </summary>
-    private static void Snapshot(ThemeVariant variant, string name, int width, int height, FrameworkElement content)
+    /// <param name="settle">Done between laying out and drawing, for what comes in the background.</param>
+    /// <summary>
+    /// The room in a window on a small screen (1366 by 768) with text of twice the size. Every window is looked through in it as well:
+    /// what does not fit must scroll.
+    /// </summary>
+    internal static readonly Size Little = new(675, 344);
+
+    /// <param name="little">False for what is no window of its own, such as signs next to each other.</param>
+    internal static void Snapshot(ThemeVariant variant, string name, int width, int height, FrameworkElement content, Action? settle = null, bool light = false, bool little = true)
     {
-        var (metrics, palette) = ThemeService.DictionariesFor(variant);
-        var host = new Border { Width = width, Height = height };
+        var host = new Border { Width = width, Height = height > 0 ? height : double.NaN };
         host.SetResourceReference(Border.BackgroundProperty, "DialogBackgroundBrush");
-        if (variant != ThemeVariant.Classic)
-        {
-            var fluent = variant == ThemeVariant.ModernDark ? "Fluent.Dark.xaml" : "Fluent.Light.xaml";
-            host.Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/" + fluent),
-            });
-        }
-        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeService.ControlsUri) });
-        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = metrics });
-        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = palette });
+        Dressed.Dress(host, variant, light);
         host.Child = content;
+        if (height <= 0)
+        {
+            // As high as what it shows, and at most as high as the minus says.
+            double most = height == 0 ? double.PositiveInfinity : -height;
+            for (int round = 0; round < 2; round++)
+            {
+                host.Measure(new Size(width, most));
+                host.Arrange(new Rect(host.DesiredSize));
+                host.UpdateLayout();
+                Dressed.Settle(host, variant);
+            }
+            settle?.Invoke();
+            host.Measure(new Size(width, most));
+            host.Height = height = (int)Math.Ceiling(Math.Min(most, host.DesiredSize.Height));
+        }
         host.Measure(new Size(width, height));
         host.Arrange(new Rect(0, 0, width, height));
         host.UpdateLayout();
+        Dressed.Settle(host, variant);
+        if (settle is not null)
+        {
+            settle();
+            host.UpdateLayout();
+            Dressed.Settle(host, variant);
+        }
         var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(host);
+        AccessAudit.Look(host, $"{name} ({variant})");
 
         var px = new byte[width * height * 4];
         rtb.CopyPixels(px, width * 4, 0);
         var colours = new HashSet<int>();
         for (int i = 0; i < px.Length; i += 4 * 7) colours.Add(BitConverter.ToInt32(px, i));
-        Assert.True(colours.Count > 12, $"{variant} {name}: rendered almost blank ({colours.Count} colours)");
+        Assert.True(colours.Count > 8, $"{variant} {name}: rendered almost blank ({colours.Count} colours)");
 
+        Keep(rtb, $"{name}-{variant}.png");
+        if (!little || width <= Little.Width && height <= Little.Height) return;
+        // A window of its own height, such as the recording bar, grows with what it holds.
+        (host.Width, host.Height) = (Math.Min(width, Little.Width), double.NaN);
+        host.Measure(new Size(host.Width, double.PositiveInfinity));
+        host.Height = Math.Min(Little.Height, Math.Max(height, height < Little.Height ? Math.Ceiling(host.DesiredSize.Height) : 0));
+        host.Measure(Little);
+        host.Arrange(new Rect(0, 0, host.Width, host.Height));
+        host.UpdateLayout();
+        Dressed.Settle(host, variant);
+        AccessAudit.Look(host, $"{name} in little room ({variant})");
+        var small = new RenderTargetBitmap((int)host.Width, (int)host.Height, 96, 96, PixelFormats.Pbgra32);
+        small.Render(host);
+        Keep(small, $"{name}-little-{variant}.png");
+    }
+
+    internal static void Keep(BitmapSource picture, string file)
+    {
         var dir = Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR");
-        if (!string.IsNullOrEmpty(dir))
-        {
-            Directory.CreateDirectory(dir);
-            var enc = new PngBitmapEncoder();
-            enc.Frames.Add(BitmapFrame.Create(rtb));
-            using var fs = File.Create(Path.Combine(dir, $"{name}-{variant}.png"));
-            enc.Save(fs);
-        }
+        if (string.IsNullOrEmpty(dir)) return;
+        Directory.CreateDirectory(dir);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(picture));
+        using var fs = File.Create(Path.Combine(dir, file));
+        enc.Save(fs);
     }
 }

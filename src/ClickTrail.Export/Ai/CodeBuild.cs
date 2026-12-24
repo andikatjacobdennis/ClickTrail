@@ -19,10 +19,10 @@ public static partial class CodeBuild
 
     private static readonly HashSet<string> CSharp = new(StringComparer.OrdinalIgnoreCase) { "csharp", "cs", "c#" };
 
-    [GeneratedRegex(@"\((\d+),(\d+)\): error (CS\d+): (.*?)(?: \[[^\]]*\])?\s*$", RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"\((\d+),(\d+)\): error (CS\d+): (.*?)(?: \[[^\]]*\])?\s*$", RegexOptions.CultureInvariant, ClickTrail.Core.Text.PatternTime.Limit)]
     private static partial Regex Error();
 
-    [GeneratedRegex(@"error (CS\d+): (.*?)(?: \[[^\]]*\])?\s*$", RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"error (CS\d+): (.*?)(?: \[[^\]]*\])?\s*$", RegexOptions.CultureInvariant, ClickTrail.Core.Text.PatternTime.Limit)]
     private static partial Regex Whole();
 
     /// <summary>One finding a scene: its errors (up to three), or why it could not be built.</summary>

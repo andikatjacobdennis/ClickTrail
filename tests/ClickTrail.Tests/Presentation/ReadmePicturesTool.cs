@@ -17,8 +17,8 @@ namespace ClickTrail.Tests.Presentation;
 /// <summary>
 /// Draws the app the way a person sees it after a recording, with real step pictures marked as the recorder marks
 /// them, for the README and the tutorial, at twice the size so the text is sharp. Each picture tool runs only when its
-/// folder is named (CT_README_DIR, CT_TUTORIAL_DIR) and CT_README_SCREEN names a 1920 x 1080 picture of a program's
-/// window (at 160, 90, 1600 x 900) to use for the steps.
+/// folder is named (CT_README_DIR, CT_TUTORIAL_DIR) and, for pictures with steps, CT_README_SCREEN names a 1920 x 1080
+/// picture of a program's window (at 160, 90, 1600 x 900) to use for them.
 /// </summary>
 public sealed class ReadmePicturesTool : IDisposable
 {
@@ -66,21 +66,26 @@ public sealed class ReadmePicturesTool : IDisposable
     [Fact]
     public async Task Pictures_for_the_tutorial()
     {
-        if (Environment.GetEnvironmentVariable("CT_TUTORIAL_DIR") is not { Length: > 0 } outDir
-            || Environment.GetEnvironmentVariable("CT_README_SCREEN") is not { Length: > 0 } screen || !File.Exists(screen)) return;
-        var session = await RecordedAsync(screen, hideKey: false);
-
+        if (Environment.GetEnvironmentVariable("CT_TUTORIAL_DIR") is not { Length: > 0 } outDir) return;
         StaTest.Run(() =>
         {
             AddControls();
-            var settings = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), new FakeMessages(), narrator: new NaturalVoiceNames());
+            var settings = new SettingsViewModel(new InMemorySettingsService(), new FakeFiles(), new FakeMessages(), narrator: new NaturalVoiceNames(),
+                voiceModel: new FakeModel("334 MB") { IsInstalled = true }, speech: new FakeModel());
             settings.SelectedPage = 4;
             settings.VideoStyle = nameof(ClickTrail.Core.Video.VideoStyle.Tutorial);
             settings.Narrate = true;
             settings.ClickSounds = true;
             settings.Voice = NaturalVoiceNames.Names[0];
-            Save(ThemeVariant.ModernLight, new SettingsView { DataContext = settings }, 680, 700, Path.Combine(outDir, "settings-video.png"));
+            Save(ThemeVariant.ModernLight, new SettingsView { DataContext = settings }, 680, 720, Path.Combine(outDir, "settings-video.png"));
+        });
 
+        if (Environment.GetEnvironmentVariable("CT_README_SCREEN") is not { Length: > 0 } screen || !File.Exists(screen)) return;
+        var session = await RecordedAsync(screen, hideKey: false);
+
+        StaTest.Run(() =>
+        {
+            AddControls();
             var steps = _vm.ReviewSteps;
             var viewer = new ScreenshotViewerViewModel(steps, steps[1], redact: (_, _) => Task.FromResult(true), startRedacting: true);
             var window = new ScreenshotViewerWindow(viewer);

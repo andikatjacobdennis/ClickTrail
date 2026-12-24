@@ -26,10 +26,18 @@ public partial class App : PrismApplication
 
     protected override void OnInitialized()
     {
-        base.OnInitialized();
+        // The main window is ClickTrail: when it is gone, also before it was ever shown, the program ends.
+        if (MainWindow is { } main) main.Closed += (_, _) => Shutdown(0);
+        // "/edit" opens only the video editor; the recording toolbar stays away until ClickTrail is started again.
+        bool editor = MainWindow is MainWindow && Presentation.Services.InstanceArguments.Parse(_startArgs).EditsOnly;
+        if (editor) ((MainWindow)MainWindow!).StayAway(); else base.OnInitialized();
         _instance?.Listen(args => Dispatcher.BeginInvoke(() => HandleArguments(args)), AppLog.Error);
-        if (_startArgs.Length > 0 && MainWindow is { } shell)
-            shell.ContentRendered += (_, _) => HandleArguments(_startArgs);
+        if (editor) Dispatcher.BeginInvoke(() => HandleArguments(_startArgs));
+        else if (_startArgs.Length > 0 && MainWindow is { } shell)
+        {
+            bool done = false;
+            shell.ContentRendered += (_, _) => { if (done) return; done = true; HandleArguments(_startArgs); };
+        }
         var settingsService = Container.Resolve<Core.Settings.ISettingsService>();
         var fileSettings = ((settingsService as Core.Settings.PolicySettingsService)?.Inner ?? settingsService) as Core.Settings.JsonFileSettingsService;
         if (fileSettings is { LoadProblem: { } problem })
@@ -37,6 +45,7 @@ public partial class App : PrismApplication
             AppLog.Error("Settings could not be loaded", null);
             Container.Resolve<Presentation.Services.IMessageService>().ShowInformation(problem);
         }
+        if (_cannotCarry) Container.Resolve<Presentation.Services.IMessageService>().ShowInformation(Presentation.Services.AppMessages.CannotCarry);
     }
 
     protected override void RegisterTypes(IContainerRegistry containerRegistry)
@@ -46,29 +55,47 @@ public partial class App : PrismApplication
     }
 
     private bool _commandLineOnly;
+    /// <summary>What to tell the user of a portable copy whose folder cannot be written to.</summary>
+    private bool _cannotCarry;
     private Presentation.Services.SingleInstance? _instance;
     private string[] _startArgs = Array.Empty<string>();
 
     /// <summary>Runs what a launch asked for in the window's view model, and brings the window forward.</summary>
     private void HandleArguments(string[] args)
     {
-        if (MainWindow is { } w)
+        var asked = Presentation.Services.InstanceArguments.Parse(args);
+        if (MainWindow is { } w && !asked.EditsOnly)
         {
-            if (!w.IsVisible && args.Length == 0) w.Show();
+            if (!w.IsVisible && (args.Length == 0 || asked.OpenFile is not null)) w.Show();
             if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
             if (w.IsVisible) w.Activate();
         }
         if (args.Length == 0) return;
         var vm = Container.Resolve<Presentation.ViewModels.RecorderViewModel>();
-        _ = vm.HandleArgumentsAsync(Presentation.Services.InstanceArguments.Parse(args));
+        _ = vm.HandleArgumentsAsync(asked);
     }
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // How pictures, letters and shader files of 3D scenes are read has to be known before the first check of a video.
+        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ClickTrail.Windows.PolicyReader).Module.ModuleHandle);
+        // Before anything is read: an organisation may keep ClickTrail's data in a folder of its own, and a portable copy has it beside the program.
+        if (ClickTrail.Windows.PolicyReader.Read().DataFolder is { } asked)
+        {
+            if (!Core.Storage.AppPaths.Use(asked)) AppLog.Error("The data folder set by policy cannot be used", null);
+        }
+        else if (!Core.Storage.AppPaths.UsePortable(AppContext.BaseDirectory))
+        {
+            _cannotCarry = true;
+            AppLog.Error("The folder of the portable copy cannot be written to", null);
+        }
+        // It starts itself once more for work that must not take this one with it: the names in Java programs, and writing down what is said.
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) is { } own && !own.Equals("dotnet", StringComparison.OrdinalIgnoreCase)) ClickTrail.Windows.Helpers.Program = Environment.ProcessPath;
         // "ClickTrail mcp", "ClickTrail export ...": run the command without any window and exit.
         if (CommandLine.IsCommand(e.Args))
         {
             _commandLineOnly = true;
+            if (_cannotCarry) try { Console.Error.WriteLine(Presentation.Services.AppMessages.CannotCarry); } catch (IOException) { }
             int code;
             try { code = CommandLine.Run(e.Args); }
             catch (Exception ex)
@@ -80,6 +107,9 @@ public partial class App : PrismApplication
             Shutdown(code);
             return;
         }
+
+        // Before the first window or message: the language chosen in the settings, or that of the system.
+        Core.Text.AppWords.Use(new Core.Settings.PolicySettingsService(Core.Settings.JsonFileSettingsService.ForReading(), ClickTrail.Windows.PolicyReader.Read()).Current.Language);
 
         // One ClickTrail per user: a second launch (double-click on a project, /start, /stop...) hands over and exits.
         _instance = Presentation.Services.SingleInstance.Claim();
@@ -94,7 +124,7 @@ public partial class App : PrismApplication
         if (!_instance.TakeOver(TimeSpan.FromSeconds(5)))
         {
             _commandLineOnly = true;
-            MessageBox.Show("ClickTrail is already open but is not answering right now. Wait a moment and try again.",
+            MessageBox.Show(Presentation.Services.AppMessages.NotAnswering,
                 "ClickTrail", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(1);
             return;
@@ -102,8 +132,8 @@ public partial class App : PrismApplication
         _startArgs = e.Args;
         // Tooltips: half a second to appear, long enough to read, and shown on greyed-out buttons too.
         Presentation.Controls.Tip.ConfigureDefaults();
-        // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once.
-        if (Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
+        // Data written by versions released before the rename moves to %LOCALAPPDATA%\ClickTrail once. A portable copy leaves the profile alone.
+        if (!Core.Storage.AppPaths.IsPortable && Core.Storage.AppPaths.MigrateLegacyData() == Core.Storage.MigrationResult.Failed)
             AppLog.Error("Legacy data folder could not be moved", null);
         DispatcherUnhandledException += (_, args) =>
         {
@@ -142,8 +172,7 @@ public partial class App : PrismApplication
         var reaction = _errors.Register(DateTime.UtcNow);
         if (reaction == Presentation.Services.ErrorThrottle.Reaction.LogOnly) return;
         string message = reaction == Presentation.Services.ErrorThrottle.Reaction.Storm
-            ? "ClickTrail keeps running into the same problem, so it is stopping the recording to keep the steps recorded so far."
-            : "An unexpected error occurred, but ClickTrail is still running and your steps are kept. " + ex.Message;
+            ? Presentation.Services.AppMessages.StopsRecording : Presentation.Services.AppMessages.GoesOn(ex.Message);
         try
         {
             if (reaction == Presentation.Services.ErrorThrottle.Reaction.Storm && Container.Resolve<Presentation.ViewModels.RecorderViewModel>() is { } vm
@@ -193,6 +222,8 @@ public partial class App : PrismApplication
             var recording = Container.Resolve<IRecordingService>();
             recording.ShutdownAsync().Wait(TimeSpan.FromSeconds(5));
             (Container.Resolve<Core.Recording.IUiElementInspectionService>() as IDisposable)?.Dispose();
+            (Container.Resolve<Core.Recording.IFieldFinder>() as IDisposable)?.Dispose();
+            (Container.Resolve<Core.Recording.IShownTextReader>() as IDisposable)?.Dispose();
             Container.Resolve<Presentation.Services.ILiveClickOverlay>().Dispose();
             (Container.Resolve<Core.Imaging.IClickAnnotationRenderer>() as IDisposable)?.Dispose();
             (Container.Resolve<Presentation.Services.IThemeService>() as IDisposable)?.Dispose();

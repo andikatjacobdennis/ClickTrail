@@ -56,7 +56,7 @@ public sealed class HandoutsTests : IDisposable
     public void A_cheat_sheet_has_the_goals_terms_code_commands_and_questions()
     {
         var sections = Handouts.CheatSheet(Lesson());
-        Assert.Equal(new[] { "By the end you can", "What it covers", "Key terms", "Code", "Commands", "Questions and practice" }, sections.Select(s => s.Heading));
+        Assert.Equal(new[] { "By the end you can", "What it covers", "Key terms", "Code", "Commands", "Questions and practice", "Common mistakes" }, sections.Select(s => s.Heading));
         Assert.Equal(new[] { "• Store money exactly", "• Add a tip" }, sections[0].Items.Select(i => i.Text));
         Assert.Equal(new[] { "1. Store money", "2. Add a tip" }, sections[1].Items.Select(i => i.Text));
         Assert.Equal(("decimal", "keeps every paisa exact"), (sections[2].Items[0].Label, sections[2].Items[0].Text));

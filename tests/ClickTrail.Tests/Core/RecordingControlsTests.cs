@@ -7,6 +7,7 @@ using ClickTrail.Core.Storage;
 using ClickTrail.Presentation.Services;
 using ClickTrail.Presentation.ViewModels;
 using ClickTrail.Tests.Presentation;
+using ClickTrail.Windows;
 using Xunit;
 
 namespace ClickTrail.Tests.Core;
@@ -17,7 +18,7 @@ public sealed class RecordingScopeTests
     private static readonly IReadOnlyList<PixelRect> TwoScreens = new[] { new PixelRect(0, 0, 1920, 1080), new PixelRect(1920, 0, 1280, 1024) };
 
     [Theory]
-    [InlineData("Notepad.exe", "notepad")]
+    [InlineData("Orders.exe", "orders")]
     [InlineData("  \"C:\\Tools\\Mail.EXE\" ", "mail")]
     [InlineData("chat", "chat")]
     [InlineData("", "")]
@@ -330,6 +331,129 @@ public sealed class RecordingControlsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_permission_prompt_pauses_for_as_long_as_it_is_shown_and_leaves_a_step()
+    {
+        await _vm.OnScreenChangedAsync(ScreenShows.Prompt);   // not recording: nothing to pause
+        Assert.Equal(RecorderState.Idle, _vm.State);
+        await _vm.StartAsync();
+        // Gone again before the pause is finished: one after the other all the same.
+        var shown = _vm.OnScreenChangedAsync(ScreenShows.Prompt);
+        var gone = _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        await shown;
+        await gone;
+        Assert.Equal((RecorderState.Recording, null), (_vm.State, _vm.PausedFor));
+        var step = Assert.Single(_rec.Comments);
+        Assert.Equal((RecorderViewModel.PromptStep, "a permission prompt cannot be recorded"), (step.Description, step.CaptureFailure));
+
+        await _vm.OnScreenChangedAsync(ScreenShows.Prompt);
+        Assert.Equal(RecorderState.Paused, _vm.State);
+        Assert.Contains("(permission prompt)", _vm.StatusLine);
+        await _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        Assert.StartsWith("Recording", _vm.StatusLine);
+
+        // Something else than a prompt leaves no step.
+        await _vm.OnScreenChangedAsync(ScreenShows.Other);
+        Assert.Contains("(another screen is shown)", _vm.StatusLine);
+        await _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        Assert.Equal((RecorderState.Recording, 2), (_vm.State, _rec.Comments.Count));
+    }
+
+    [Fact]
+    public async Task What_was_paused_by_hand_or_by_the_lock_stays_paused_after_a_prompt()
+    {
+        await _vm.StartAsync();
+        await _vm.PauseAsync();
+        await _vm.OnScreenChangedAsync(ScreenShows.Prompt);
+        await _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        Assert.Equal(RecorderState.Paused, _vm.State);
+        await _vm.OnSessionLockedAsync();
+        Assert.False(_vm.PausedByLock);
+
+        // Locking shows another screen too, and the two are told in either order.
+        await _vm.ResumeAsync();
+        var other = _vm.OnScreenChangedAsync(ScreenShows.Other);
+        await _vm.OnSessionLockedAsync();
+        await other;
+        Assert.Equal((true, null), (_vm.PausedByLock, _vm.PausedFor));
+        await _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        Assert.Equal(RecorderState.Paused, _vm.State);
+
+        await _vm.ResumeAsync();
+        await _vm.OnSessionLockedAsync();
+        await _vm.OnScreenChangedAsync(ScreenShows.Other);
+        await _vm.OnScreenChangedAsync(ScreenShows.Programs);
+        Assert.Equal((RecorderState.Paused, true), (_vm.State, _vm.PausedByLock));
+        Assert.Empty(_rec.Comments);
+
+        // Turned off.
+        await _vm.ResumeAsync();
+        Use(new RecordingOptions { PauseWhenLocked = false });
+        await _vm.OnScreenChangedAsync(ScreenShows.Prompt);
+        Assert.Equal(RecorderState.Recording, _vm.State);
+    }
+
+    [Fact]
+    public void The_screen_is_watched_only_while_it_is_wanted_and_a_change_is_told_once() => StaTest.Run(() =>
+    {
+        var shows = ScreenShows.Other;   // as it is when the watch begins: no change
+        var told = new List<ScreenShows>();
+        using var watch = new DesktopWatch(() => shows, TimeSpan.FromMilliseconds(15));
+        watch.Changed += (_, s) => told.Add(s);
+        watch.Look();
+        Assert.Empty(told);
+        watch.IsOn = true;
+        Turn(80);
+        Assert.Empty(told);
+        shows = ScreenShows.Programs;
+        Turn(80);
+        shows = ScreenShows.Prompt;
+        Turn(80);
+        shows = ScreenShows.Other;       // the prompt's program ends a moment before its screen goes
+        Turn(80);
+        shows = ScreenShows.Programs;
+        Turn(80);
+        Assert.Equal(new[] { ScreenShows.Programs, ScreenShows.Prompt, ScreenShows.Programs }, told);
+        watch.IsOn = false;
+        shows = ScreenShows.Other;
+        Turn(80);
+        Assert.Equal(3, told.Count);
+
+        static void Turn(int milliseconds)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var end = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+            end.Tick += (_, _) => { end.Stop(); frame.Continue = false; };
+            end.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+    });
+
+    [Fact]
+    public void What_the_screen_shows_now_can_be_told()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 20; i++) Assert.True(Enum.IsDefined(DesktopWatch.Now()));
+        Assert.True(clock.ElapsedMilliseconds < 5000, "Looking 20 times took " + clock.ElapsedMilliseconds + " ms.");
+
+        // For a program on another desktop (one that is made here and never shown), the user's is another screen.
+        var desktop = CreateDesktop("ClickTrail test " + Guid.NewGuid().ToString("N"), null, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+        Assert.NotEqual(IntPtr.Zero, desktop);
+        ScreenShows? there = null;
+        var thread = new Thread(() => there = SetThreadDesktop(desktop) ? DesktopWatch.Now() : null);
+        thread.Start();
+        thread.Join();
+        CloseDesktop(desktop);
+        Assert.True(there is ScreenShows.Other or ScreenShows.Prompt, "It said " + there);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "CreateDesktopW")]
+    private static extern IntPtr CreateDesktop(string name, string? device, IntPtr mode, int flags, uint access, IntPtr security);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetThreadDesktop(IntPtr desktop);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool CloseDesktop(IntPtr desktop);
+
+    [Fact]
     public async Task Save_offers_the_folder_and_type_used_last_time()
     {
         _files.Choice = new SaveChoice(Path.Combine(_dir.Path, "First.pdf"), ClickTrail.Export.ExportFormat.Pdf, false);
@@ -343,13 +467,59 @@ public sealed class RecordingControlsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Business_programs_are_asked_only_when_that_is_ticked()
+    {
+        var settings = new InMemorySettingsService();
+        var page = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages());
+        Assert.False(page.AskBusinessPrograms);
+        page.AskBusinessPrograms = true;
+        Assert.Empty(page.Apply());
+        Assert.True(settings.Current.Recording.AskBusinessPrograms);
+        Assert.NotEqual(new RecordingOptions(), settings.Current.Recording);
+        var reopened = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages());
+        Assert.True(reopened.AskBusinessPrograms);
+        reopened.AskBusinessPrograms = false;
+        Assert.Empty(reopened.Apply());
+        Assert.False(settings.Current.Recording.AskBusinessPrograms);
+    }
+
+    [Fact]
+    public void Settings_page_reads_and_writes_the_largest_file_of_a_video()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            var settings = new InMemorySettingsService();
+            var page = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages());
+            Assert.Equal("", page.LargestFile);
+            Assert.Empty(page.Apply());
+            Assert.Null(settings.Current.Video.Megabytes);
+            page.LargestFile = "small";
+            Assert.Contains("number of megabytes", Assert.Single(page.Apply()));
+            page.LargestFile = "0,1";
+            Assert.Equal("The largest file must be 0,5 MB or more.", Assert.Single(page.Apply()));
+            Assert.Null(settings.Current.Video.Megabytes);
+            page.LargestFile = " 7,5 ";
+            Assert.Empty(page.Apply());
+            Assert.Equal(7.5, settings.Current.Video.Megabytes);
+            var reopened = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages());
+            Assert.Equal("7,5", reopened.LargestFile);
+            reopened.LargestFile = "";
+            Assert.Empty(reopened.Apply());
+            Assert.Null(settings.Current.Video.Megabytes);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
     public void Settings_page_reads_and_writes_the_recording_options()
     {
         var settings = new InMemorySettingsService();
         var page = new SettingsViewModel(settings, new FakeFiles(), new FakeMessages())
         {
             Scope = RecordScope.OneApp,
-            ScopeApp = "Notepad.exe",
+            ScopeApp = "Orders.exe",
             CountdownSeconds = 3,
             MaxSteps = "abc",
             IgnoredApps = "vault, Vault.exe",
@@ -361,7 +531,7 @@ public sealed class RecordingControlsViewModelTests : IDisposable
         Assert.Empty(page.Apply());
         var r = settings.Current.Recording;
         Assert.Equal(RecordScope.OneApp, r.Scope);
-        Assert.Equal("notepad", r.ScopeApp);
+        Assert.Equal("orders", r.ScopeApp);
         Assert.Equal(3, r.CountdownSeconds);
         Assert.Equal(50, r.MaxSteps);
         Assert.Equal(new[] { "vault" }, r.IgnoredApps);

@@ -12,6 +12,8 @@ public enum ActionKind
     Comment,
     /// <summary>A text-only step added in the review (tip, warning, heading). Never has a screenshot.</summary>
     Note,
+    /// <summary>Text typed into a field; recorded only when the user turned that on.</summary>
+    TypeText,
 }
 
 public enum ScreenshotStatus

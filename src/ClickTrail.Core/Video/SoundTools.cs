@@ -418,7 +418,7 @@ public static class TruePeak
     /// The true peak (on the 16-bit scale: 32768 is full scale) of frames [<paramref name="from"/>, <paramref name="to"/>)
     /// of sound with <paramref name="channels"/> channels (interleaved), over all channels.
     /// </summary>
-    public static double Measure<T>(T[] samples, int channels = 1, int from = 0, int to = -1) where T : struct, INumber<T>
+    public static double Measure<T>(ReadOnlySpan<T> samples, int channels = 1, int from = 0, int to = -1) where T : struct, INumber<T>
     {
         int frames = samples.Length / channels;
         if (to < 0 || to > frames) to = frames;
@@ -429,12 +429,12 @@ public static class TruePeak
         // Between two samples the sound only rises a few dB over them, and only where it turns: look closely only at
         // pairs near the top that are not plainly on the way up or down.
         double near = peak / 2.2, top = peak;
-        double At(int i, int c) => i < 0 || i >= frames ? 0 : Math.Abs(double.CreateTruncating(samples[i * channels + c]));
+        static double At(ReadOnlySpan<T> samples, int channels, int frames, int i, int c) => i < 0 || i >= frames ? 0 : Math.Abs(double.CreateTruncating(samples[i * channels + c]));
         for (int c = 0; c < channels; c++)
             for (int i = from; i < to - 1; i++)
             {
-                double a = At(i, c), b = At(i + 1, c);
-                if (Math.Max(a, b) < near || Steady(At(i - 1, c), a, b, At(i + 2, c))) continue;
+                double a = At(samples, channels, frames, i, c), b = At(samples, channels, frames, i + 1, c);
+                if (Math.Max(a, b) < near || Steady(At(samples, channels, frames, i - 1, c), a, b, At(samples, channels, frames, i + 2, c))) continue;
                 top = Math.Max(top, Between(samples, channels, c, i, frames));
             }
         return top;
@@ -448,7 +448,7 @@ public static class TruePeak
         p < a * 0.999 && a < b * 0.999 && b < q * 0.999 || p * 0.999 > a && a * 0.999 > b && b * 0.999 > q;
 
     /// <summary>The highest of the three in-between values after frame <paramref name="i"/> of one channel.</summary>
-    private static double Between<T>(T[] samples, int channels, int channel, int i, int frames) where T : struct, INumber<T>
+    private static double Between<T>(ReadOnlySpan<T> samples, int channels, int channel, int i, int frames) where T : struct, INumber<T>
     {
         int first = i - (Taps / 2 - 1);
         // The samples the filters look at, read once (zero beyond either end).
@@ -480,13 +480,14 @@ public static class TruePeak
     /// </summary>
     public sealed class Finder<T> where T : struct, INumber<T>
     {
-        private readonly T[] _samples;
+        private readonly ReadOnlyMemory<T> _samples;
         private readonly int _channels, _frames, _size;
         private readonly double[] _top, _exact;
 
-        public Finder(T[] samples, int rate, int channels = 1)
+        public Finder(ReadOnlyMemory<T> sound, int rate, int channels = 1)
         {
-            _samples = samples;
+            _samples = sound;
+            var samples = sound.Span;
             _channels = channels;
             _frames = samples.Length / channels;
             _size = Math.Max(1, rate / 10);
@@ -511,7 +512,7 @@ public static class TruePeak
             foreach (int s in Enumerable.Range(from, to - from).OrderByDescending(s => _top[s]))
             {
                 if (Bound(s) <= best) continue;
-                if (double.IsNaN(_exact[s])) _exact[s] = Measure(_samples, _channels, s * _size, Math.Min(_frames, (s + 1) * _size + 1));
+                if (double.IsNaN(_exact[s])) _exact[s] = Measure(_samples.Span, _channels, s * _size, Math.Min(_frames, (s + 1) * _size + 1));
                 best = Math.Max(best, _exact[s]);
             }
             return best;
@@ -525,7 +526,7 @@ public static class TruePeak
     /// level dips smoothly (within 5 ms) and comes back over about 80 ms, so nothing is clipped and nothing pumps.
     /// Channels share one gain, so a sound stays where it was placed. Returns how many peaks were held down.
     /// </summary>
-    public static int Limit(float[] samples, int rate, int channels = 1, double ceilingDb = -1)
+    public static int Limit(Span<float> samples, int rate, int channels = 1, double ceilingDb = -1)
     {
         int frames = samples.Length / channels;
         double ceiling = 32768 * Math.Pow(10, (ceilingDb - 0.1) / 20);
@@ -543,7 +544,7 @@ public static class TruePeak
                 // As in Measure: only pairs near the top that are not plainly on the way up or down.
                 if (Math.Max(a, b) < ceiling / 2.2) continue;
                 double p = i > 0 ? Math.Abs(samples[(i - 1) * channels + c]) : 0, q = i + 2 < frames ? Math.Abs(samples[(i + 2) * channels + c]) : 0;
-                if (!Steady(p, a, b, q)) highest = Math.Max(highest, Between(samples, channels, c, i, frames));
+                if (!Steady(p, a, b, q)) highest = Math.Max(highest, Between<float>(samples, channels, c, i, frames));
             }
             if (highest > ceiling) over.Add((i, ceiling / highest));
         }
@@ -598,7 +599,7 @@ public static class LoudnessMeter
     }
 
     /// <summary>The weighted mean square of each 100 ms of the sound, summed over its channels (full scale = 1).</summary>
-    public static double[] Segments<T>(T[] samples, int rate, int channels = 1) where T : struct, INumber<T>
+    public static double[] Segments<T>(ReadOnlySpan<T> samples, int rate, int channels = 1) where T : struct, INumber<T>
     {
         int frames = samples.Length / channels, size = rate / 10;
         var segments = new double[frames / size];
@@ -637,7 +638,7 @@ public static class LoudnessMeter
         return kept.Count == 0 ? null : Lufs(kept.Average());
     }
 
-    public static double? Integrated<T>(T[] samples, int rate, int channels = 1) where T : struct, INumber<T> =>
+    public static double? Integrated<T>(ReadOnlySpan<T> samples, int rate, int channels = 1) where T : struct, INumber<T> =>
         Integrated(Segments(samples, rate, channels));
 
     /// <summary>
@@ -645,9 +646,11 @@ public static class LoudnessMeter
     /// note where a chapter is much quieter or louder than the rest, or where a peak is high enough to distort once a
     /// video site encodes it again.
     /// </summary>
-    public static string Report(short[] sound, int rate, int channels, IReadOnlyList<(double Start, double End, string Label)> sections, string? title)
+    public static string Report(SoundSamples sound, int rate, int channels, IReadOnlyList<(double Start, double End, string Label)> sections, string? title,
+        CancellationToken ct = default)
     {
-        var segments = Segments(sound, rate, channels);
+        var segments = Segments(sound.Span, rate, channels);
+        ct.ThrowIfCancellationRequested();
         var sb = new System.Text.StringBuilder();
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         sb.Append("Loudness").Append(title is { Length: > 0 } ? ": " + title : "").Append('\n')
@@ -657,12 +660,13 @@ public static class LoudnessMeter
         string Level(double? lufs) => lufs is { } l ? l.ToString("0.0", inv) + " LUFS" : "silent";
         string Peak(double peak) => peak <= 0 ? "" : "peak " + TruePeak.Decibels(peak).ToString("0.0", inv) + " dBTP";
         double? whole = Integrated(segments);
-        var peaks = new TruePeak.Finder<short>(sound, rate, channels);
+        var peaks = new TruePeak.Finder<short>(sound.Memory, rate, channels);
         double PeakOf(double start, double end) => peaks.Peak(start, end);
         double wholePeak = PeakOf(0, sound.Length / (double)channels / rate + 1);
         var rows = new List<(string Name, string Level, string Peak, string Note)> { ("Whole video", Level(whole), Peak(wholePeak), Note(null, wholePeak)) };
         foreach (var (start, end, label) in sections)
         {
+            ct.ThrowIfCancellationRequested();
             int from = (int)Math.Floor(start * 10), to = (int)Math.Ceiling(end * 10);
             double? lufs = Integrated(segments, from, to);
             double peak = PeakOf(start, end);
@@ -693,7 +697,7 @@ public static class LoudnessMeter
 /// <summary>Sound effects made on this computer, by name: nothing to download and nothing to license.</summary>
 public static class SoundEffects
 {
-    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock", "step", "jump", "land", "pickup", "hurt", "build" };
+    public static readonly string[] Names = { "click", "pop", "whoosh", "swish", "riser", "hit", "ding", "chime", "tick", "tock", "step", "jump", "land", "pickup", "hurt", "build", "chalk", "scratch", "marker", "glitch", "page" };
 
     /// <summary>The effect at its normal level (well under the voice), or null for a name not in <see cref="Names"/>.</summary>
     public static float[]? Make(string name, int rate) => name.ToLowerInvariant() switch
@@ -714,8 +718,68 @@ public static class SoundEffects
         "pickup" => Pickup(rate),
         "hurt" => Hurt(rate),
         "build" => Build(rate),
+        "chalk" => HandSounds.Tap(rate),
+        "scratch" => HandSounds.Scratch(rate),
+        "marker" => HandSounds.Marker(rate),
+        "glitch" => Glitch(rate, 0.3, 1),
+        "page" => Page(rate, 0.8),
         _ => null,
     };
+
+    /// <summary>
+    /// A fault in a signal: short pieces of buzz and of rough noise, one after another with gaps, as long as the burst that is
+    /// seen. The same seed is the same sound.
+    /// </summary>
+    public static float[] Glitch(int rate, double seconds, int seed)
+    {
+        int n = Math.Max(rate / 50, (int)(rate * Math.Clamp(seconds, 0.05, 3)));
+        var samples = new float[n];
+        var random = new Random(seed * 31 + 71);
+        var low = Biquad.LowPass(rate, 5200);
+        var high = Biquad.HighPass(rate, 140);
+        for (int at = 0; at < n;)
+        {
+            int piece = Math.Min(n - at, (int)(rate * (0.012 + 0.034 * random.NextDouble()))), what = random.Next(5);
+            double pitch = 90 * Math.Pow(2, random.Next(9) / 2.0), loud = 0.55 + 0.45 * random.NextDouble(), held = 0;
+            int hold = Math.Max(1, (int)(rate / (900 + 5200 * random.NextDouble())));
+            for (int k = 0; k < piece; k++)
+            {
+                // A buzz, rough noise that holds each value for a moment, or nothing for as long.
+                if (k % hold == 0) held = random.NextDouble() * 2 - 1;
+                double v = what switch { 0 or 1 => (k * pitch / rate) % 1 < 0.5 ? 0.6 : -0.6, 2 or 3 => held, _ => 0 };
+                double ends = Math.Min(1, Math.Min(k, piece - 1 - k) / (rate * 0.0012));
+                samples[at + k] = (float)(v * loud * ends);
+            }
+            at += piece;
+        }
+        for (int k = 0; k < n; k++) samples[k] = (float)(high.Next(low.Next(samples[k])) * 3600 * Math.Min(1, Math.Min(k / (rate * 0.002), (n - 1 - k) / (rate * 0.012))));
+        return samples;
+    }
+
+    /// <summary>A page that is turned: paper rustles as it lifts, and falls softly on the other side, over the time given.</summary>
+    public static float[] Page(int rate, double seconds)
+    {
+        seconds = Math.Clamp(seconds, 0.3, 3);
+        int n = (int)(rate * seconds);
+        var samples = new float[n];
+        var random = new Random(83);
+        var band = Biquad.BandPass(rate, 3400, 0.8);
+        var body = Biquad.BandPass(rate, 900, 0.9);
+        double crackle = 0, flutter = 0;
+        for (int k = 0; k < n; k++)
+        {
+            double t = k / (double)rate, u = t / seconds;
+            // It rustles most as it lifts, less as it goes over, and once more as it lies down.
+            double lift = Math.Exp(-Math.Pow((u - 0.2) / 0.13, 2)), over = 0.4 * Math.Exp(-Math.Pow((u - 0.5) / 0.2, 2)), lies = 0.75 * Math.Exp(-Math.Pow((u - 0.82) / 0.06, 2));
+            if (random.NextDouble() < 260.0 / rate) crackle = 0.6 + random.NextDouble();
+            crackle *= Math.Exp(-90.0 / rate * 6);
+            flutter += (random.NextDouble() - flutter) * (1 - Math.Exp(-2 * Math.PI * 45 / rate));
+            double noise = random.NextDouble() * 2 - 1;
+            double ends = Math.Min(1, Math.Min(k / (rate * 0.01), (n - 1 - k) / (rate * 0.03)));
+            samples[k] = (float)((band.Next(noise) * (0.35 + 1.1 * crackle + 0.5 * flutter) + 0.8 * body.Next(noise) * lies) * (lift + over + lies) * ends * 3600);
+        }
+        return samples;
+    }
 
     /// <summary>A soft footstep: a short muffled tap, gone in 60 ms.</summary>
     public static float[] Step(int rate)
@@ -929,6 +993,9 @@ public static class MusicFit
             _tune = tune; _lead = lead; _join = join; _jump = jump; _total = total; _fade = Math.Max(2, fade);
         }
 
+        private readonly Func<long, double>? _played;
+        internal Fitted(Func<long, double> played) : this(Array.Empty<short>(), 0, long.MaxValue, 0, 0, 2) => _played = played;
+
         /// <summary>How far into the music it starts (below 0: a moment of quiet first).</summary>
         public long Lead => _lead;
         /// <summary>How much of the music is left out at the join.</summary>
@@ -938,6 +1005,7 @@ public static class MusicFit
 
         public double At(long k)
         {
+            if (_played is not null) return _played(k);
             long p = k + _lead;
             if (_join == long.MaxValue || p < _join - _fade / 2) return Source(p);
             if (p >= _join + _fade / 2) return Source(p + _jump);
@@ -951,6 +1019,9 @@ public static class MusicFit
 
     /// <summary>The music repeated from its start for as long as it is asked for.</summary>
     public static Fitted Looped(short[] tune) => new(tune, 0, long.MaxValue, 0, long.MaxValue, 2);
+
+    /// <summary>Music that is worked out for each moment.</summary>
+    internal static Fitted Played(Func<long, double> at) => new(at);
 
     /// <summary>The music once, as it is, then quiet.</summary>
     public static Fitted Whole(short[] tune) => new(tune, 0, long.MaxValue, 0, tune.Length, 2);

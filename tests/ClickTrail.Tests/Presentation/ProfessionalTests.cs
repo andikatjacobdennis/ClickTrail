@@ -46,6 +46,16 @@ public sealed class ProfessionalTests : IDisposable
         Assert.Equal(@"C:\guides\Report.ctrail", open.OpenFile);
         Assert.True(InstanceArguments.Parse(Array.Empty<string>()).IsEmpty);
 
+        // The video editor: by itself, with a composition or a script, and beside other options.
+        var edit = InstanceArguments.Parse(new[] { "/edit" });
+        Assert.True(edit is { Edit: true, EditFile: null, EditsOnly: true, IsEmpty: false });
+        edit = InstanceArguments.Parse(new[] { "/edit", @"C:\videos\Loops.video.json" });
+        Assert.True(edit is { Edit: true, EditFile: @"C:\videos\Loops.video.json", EditsOnly: true });
+        Assert.Empty(edit.Problems);
+        edit = InstanceArguments.Parse(new[] { "/edit", "/start" });
+        Assert.True(edit is { Edit: true, EditFile: null, Start: true, EditsOnly: false });
+        Assert.Contains("Loops.mp4", Assert.Single(InstanceArguments.Parse(new[] { "/edit", @"C:\videos\Loops.mp4" }).Problems), StringComparison.Ordinal);
+
         var bad = InstanceArguments.Parse(new[] { "/maxsc", "5000", "/sc", "maybe", "/frobnicate", "/output", "x.md", "notes.txt" });
         Assert.Equal(5, bad.Problems.Count); // maxsc, sc, unknown option, output without stop, unknown file
     }
@@ -92,7 +102,7 @@ public sealed class ProfessionalTests : IDisposable
     {
         var policy = new OrganizationPolicy
         {
-            CheckBeforeSaving = true, HidePasswordFields = true, CustomTerms = new[] { "Project Falcon" },
+            CheckBeforeSaving = true, HidePasswordFields = true, CustomTerms = new[] { "Project Falcon" }, FindAccountNames = false, HideWithoutAsking = true,
             AllowedFormats = new[] { "pdf", "md" }, MaxScreenshots = 10, GlobalHotkeys = false,
         };
         var inner = new InMemorySettingsService();
@@ -104,6 +114,9 @@ public sealed class ProfessionalTests : IDisposable
         }));
         var s = service.Current;
         Assert.True(s.Privacy.CheckBeforeSaving);
+        Assert.Equal((false, true), (s.Privacy.FindAccountNames, s.Privacy.HideWithoutAsking));
+        Assert.Equal((true, false), (inner.Current.Privacy!.FindAccountNames, inner.Current.Privacy.HideWithoutAsking));   // as the user had them
+        Assert.Contains(policy.Describe(), d => d.Contains("without asking", StringComparison.Ordinal));
         Assert.Equal(new[] { "Project Falcon", "mine" }, s.Privacy.CustomTerms);   // the rule's words first, never pushed out
         // The user's own file keeps only what is theirs, so nothing stays behind when the rules are lifted.
         Assert.Equal(new[] { "mine" }, inner.Current.Privacy!.CustomTerms);
@@ -126,6 +139,8 @@ public sealed class ProfessionalTests : IDisposable
             user.SetValue("AllowedFormats", "PDF; md");
             user.SetValue("CustomTerms", new[] { "Falcon", " ", "CUST-1" }, RegistryValueKind.MultiString);
             user.SetValue("DisableAiFeatures", 1, RegistryValueKind.DWord);
+            user.SetValue("HideWithoutAsking", 1, RegistryValueKind.DWord);
+            user.SetValue("FindAccountNames", 0, RegistryValueKind.DWord);
             user.SetValue("MaxScreenshots", 5000, RegistryValueKind.DWord); // out of range: ignored
         }
         var p = PolicyReader.Read(Registry.CurrentUser, Registry.CurrentUser, path);
@@ -133,6 +148,7 @@ public sealed class ProfessionalTests : IDisposable
         Assert.Equal(new[] { "pdf", "md" }, p.AllowedFormats);
         Assert.Equal(new[] { "Falcon", "CUST-1" }, p.CustomTerms);
         Assert.True(p.DisableAiFeatures);
+        Assert.Equal((true, false), (p.HideWithoutAsking, p.FindAccountNames));
         Assert.Equal(0, p.MaxScreenshots);
         Assert.False(PolicyReader.Read(Registry.CurrentUser, Registry.CurrentUser, _keyRoot + @"\Missing").IsManaged);
     }
@@ -152,6 +168,51 @@ public sealed class ProfessionalTests : IDisposable
     }
 
     private static object PromptPacksFirst() => ClickTrail.Export.Ai.PromptPacks.All[0];
+
+    [Fact]
+    public async Task A_new_version_is_told_and_its_page_opened_only_on_yes()
+    {
+        var (vm, _, _, messages, _) = Vm();
+        var shell = new PageShell();
+        var own = new RecorderViewModel(new FakeRecordingService(), new InMemorySettingsService(), new FakeExporter(), new FileRecordingStore(_dir.Path), new FakeCapture(), new FakeCommentUi(), messages,
+            new FakeFiles(), new FakeDialogs(), shell, new FakeClock(), new FakeOverlay(), new FakeEditor()) { OwnVersion = new Version(2, 0, 2, 0) };
+        int asked = 0;
+        var page = ClickTrail.Core.Updates.UpdateCheck.Home + "/releases/tag/v2.1.0";
+        own.NewestVersion = _ => { asked++; return Task.FromResult(new ClickTrail.Core.Updates.PublishedVersion(new Version(2, 1, 0), new[] { "Videos are made faster." }, page, null)); };
+        Assert.Equal(0, asked);   // never by itself
+
+        messages.YesNoAnswer = false;
+        await own.CheckForUpdateAsync();
+        Assert.Equal((1, 0), (asked, shell.Pages.Count));
+        string question = Assert.Single(messages.Questions);
+        Assert.Contains("ClickTrail 2.1.0 is out. You have 2.0.2.", question);
+        Assert.Contains("• Videos are made faster.", question);
+        messages.YesNoAnswer = true;
+        await own.CheckForUpdateAsync();
+        Assert.Equal(new[] { page }, shell.Pages);
+
+        own.OwnVersion = new Version(2, 1, 0, 0);
+        await own.CheckForUpdateAsync();
+        Assert.Contains("newest version of ClickTrail, 2.1.0", Assert.Single(messages.Told));
+        own.NewestVersion = _ => throw new ClickTrail.Core.Updates.UpdateCheckException("The page of versions could not be reached.");
+        await own.CheckForUpdateAsync();
+        Assert.Contains("could not be reached", Assert.Single(messages.Errors));
+        Assert.True(own.CheckForUpdateCommand.CanExecute());
+
+        // An organisation that installs the versions itself turns it off.
+        var (managed, _, _, _, _) = Vm(new OrganizationPolicy { DisableUpdateCheck = true });
+        managed.NewestVersion = _ => throw new InvalidOperationException("asked");
+        Assert.False(managed.CheckForUpdateCommand.CanExecute());
+        await managed.CheckForUpdateAsync();
+        Assert.NotNull(vm);
+    }
+
+    private sealed class PageShell : IShellService
+    {
+        public List<string> Pages { get; } = new();
+        public bool OpenHelp() => true;
+        public bool OpenWebPage(string url) { Pages.Add(url); return true; }
+    }
 
     [Fact]
     public void Diagnostics_hold_versions_and_settings_but_nothing_personal()

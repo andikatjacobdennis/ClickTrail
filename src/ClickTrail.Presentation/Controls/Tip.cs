@@ -15,8 +15,9 @@ public static class Tip
     public static string? GetTitle(DependencyObject o) => (string?)o.GetValue(TitleProperty);
     public static void SetTitle(DependencyObject o, string? value) => o.SetValue(TitleProperty, value);
 
+    /// <summary>The keys, however they are written: the tip shows what stands on this keyboard.</summary>
     public static readonly DependencyProperty ShortcutProperty = DependencyProperty.RegisterAttached(
-        "Shortcut", typeof(string), typeof(Tip), new PropertyMetadata(null));
+        "Shortcut", typeof(string), typeof(Tip), new PropertyMetadata(null, null, (_, keys) => keys is string k ? Services.KeyText.Shown(Services.KeyText.Normal(k) ?? k) : keys));
 
     public static string? GetShortcut(DependencyObject o) => (string?)o.GetValue(ShortcutProperty);
     public static void SetShortcut(DependencyObject o, string? value) => o.SetValue(ShortcutProperty, value);

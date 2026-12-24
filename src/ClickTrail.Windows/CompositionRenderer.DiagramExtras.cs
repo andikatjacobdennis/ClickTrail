@@ -221,7 +221,7 @@ public sealed partial class CompositionRenderer
                 var r = new Rect(x, y + 16 * U - k.Height / 2 - 2 * U, k.Width + 10 * U, k.Height + 4 * U);
                 dc.PushOpacity(Math.Min(1, share * 2));
                 dc.DrawRoundedRectangle(new SolidColorBrush(chip), null, r, 5 * U, 5 * U);
-                dc.DrawText(k, new Point(r.X + 5 * U, r.Y + 2 * U));
+                Put(dc, k, new Point(r.X + 5 * U, r.Y + 2 * U));
                 dc.Pop();
             }
             if (badges) x += 44 * U;
@@ -330,7 +330,7 @@ public sealed partial class CompositionRenderer
                 var tag = new Rect(tip.X - text.Width / 2 - 8 * U, tip.Y - 24 * U - text.Height - 6 * U, text.Width + 16 * U, text.Height + 6 * U);
                 dc.PushOpacity(Math.Clamp(Math.Min(t, 1 - t) * 8, 0, 1));
                 dc.DrawRoundedRectangle(new SolidColorBrush(accent), null, tag, 6 * U, 6 * U);
-                dc.DrawText(text, new Point(tag.X + 8 * U, tag.Y + 3 * U));
+                Put(dc, text, new Point(tag.X + 8 * U, tag.Y + 3 * U));
                 dc.Pop();
             }
         }

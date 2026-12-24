@@ -12,6 +12,8 @@ public enum ThemeVariant
     Classic,
     ModernLight,
     ModernDark,
+    /// <summary>A contrast theme of Windows is on: only its colours are used.</summary>
+    Contrast,
 }
 
 public interface IThemeService
@@ -34,7 +36,7 @@ public sealed class ThemeService : IThemeService, IDisposable
     private static bool _classHandlerRegistered;
 
     private RecorderSettings _settings = new();
-    private bool _listening;
+    private bool _listening, _readAgain;
 
     public ThemeVariant Current { get; private set; } = ThemeVariant.Classic;
     public event EventHandler<ThemeVariant>? Changed;
@@ -53,6 +55,7 @@ public sealed class ThemeService : IThemeService, IDisposable
 
     public static (Uri Metrics, Uri Palette) DictionariesFor(ThemeVariant v) => v switch
     {
+        ThemeVariant.Contrast => (new Uri(Base + "Metrics.xaml"), new Uri(Base + "Contrast.xaml")),
         ThemeVariant.ModernLight => (new Uri(Base + "ModernMetrics.xaml"), new Uri(Base + "ModernLight.xaml")),
         ThemeVariant.ModernDark => (new Uri(Base + "ModernMetrics.xaml"), new Uri(Base + "ModernDark.xaml")),
         _ => (new Uri(Base + "Metrics.xaml"), new Uri(Base + "Colors.xaml")),
@@ -83,12 +86,15 @@ public sealed class ThemeService : IThemeService, IDisposable
             return;
         }
 
-        // High contrast: the classic look uses the system colours, so it follows the user's contrast theme exactly.
-        var variant = SystemParameters.HighContrast ? ThemeVariant.Classic : Resolve(settings.Style, settings.Theme, SystemUsesDarkMode());
-        ApplyTo(app, variant);
-        if (!_listening && settings.Style == UiStyle.Modern && settings.Theme == ThemePreference.System)
+        // A contrast theme is there because its user needs it: it comes before the look that is chosen in the settings.
+        var variant = SystemParameters.HighContrast ? ThemeVariant.Contrast : Resolve(settings.Style, settings.Theme, SystemUsesDarkMode());
+        ApplyTo(app, variant, _readAgain);
+        Controls.TextSize.Follow(app);
+        _readAgain = false;
+        if (!_listening)
         {
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            SystemParameters.StaticPropertyChanged += OnSystemChanged;
             _listening = true;
         }
         if (variant == Current) return;
@@ -96,7 +102,7 @@ public sealed class ThemeService : IThemeService, IDisposable
         Changed?.Invoke(this, variant);
     }
 
-    private void ApplyTo(Application app, ThemeVariant variant)
+    private void ApplyTo(Application app, ThemeVariant variant, bool again)
     {
 #pragma warning disable WPF0001 // ThemeMode (Fluent) is marked experimental in .NET 10.
         app.ThemeMode = variant switch
@@ -112,7 +118,7 @@ public sealed class ThemeService : IThemeService, IDisposable
         if (!merged.Any(d => d.Source?.OriginalString == ControlsUri))
             merged.Add(new ResourceDictionary { Source = new Uri(ControlsUri) });
         Replace(merged, "Metrics", metrics);
-        Replace(merged, "Palette", palette);
+        Replace(merged, "Palette", palette, again);
 
         EnsureWindowHook();
         foreach (Window w in app.Windows) ApplyCaption(w, variant == ThemeVariant.ModernDark);
@@ -122,13 +128,14 @@ public sealed class ThemeService : IThemeService, IDisposable
     /// Puts the dictionary for a slot ("Metrics"/"Palette") at the end of the merged dictionaries. Later dictionaries win,
     /// so this also overrides the system control theme's sizes (compact density) whenever that theme was merged earlier.
     /// </summary>
-    private static void Replace(System.Collections.ObjectModel.Collection<ResourceDictionary> merged, string slot, Uri source)
+    /// <param name="again">Read it anew, although it is the same one: its colours are those of the system, which have changed.</param>
+    internal static void Replace(System.Collections.ObjectModel.Collection<ResourceDictionary> merged, string slot, Uri source, bool again = false)
     {
         var existing = merged.FirstOrDefault(d => IsSlot(d, slot));
-        bool isLast = existing is not null && merged.IndexOf(existing) >= merged.Count - 2;
-        if (existing?.Source == source && isLast) return;
+        bool isLast = existing is not null && merged.IndexOf(existing) >= merged.Count - 2, same = existing?.Source == source && !again;
+        if (same && isLast) return;
         if (existing is not null) merged.Remove(existing);
-        merged.Add(existing?.Source == source ? existing : new ResourceDictionary { Source = source });
+        merged.Add(existing is not null && same ? existing : new ResourceDictionary { Source = source });
     }
 
     private static bool IsSlot(ResourceDictionary d, string slot)
@@ -136,16 +143,31 @@ public sealed class ThemeService : IThemeService, IDisposable
         var name = Path.GetFileName(d.Source?.OriginalString ?? "");
         return slot == "Metrics"
             ? name is "Metrics.xaml" or "ModernMetrics.xaml"
-            : name is "Colors.xaml" or "ModernLight.xaml" or "ModernDark.xaml";
+            : name is "Colors.xaml" or "ModernLight.xaml" or "ModernDark.xaml" or "Contrast.xaml";
+    }
+
+    /// <summary>A contrast theme was switched on or off (Left Alt+Left Shift+Print Screen does it anywhere).</summary>
+    private void OnSystemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) Apply(_settings);
     }
 
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle
-            && _settings.Style == UiStyle.Modern && _settings.Theme == ThemePreference.System)
+        // Another size of text comes together with other measures of the windows' frames.
+        if (e.Category is UserPreferenceCategory.Window or UserPreferenceCategory.General or UserPreferenceCategory.Accessibility && Application.Current is { } app)
+            app.Dispatcher.BeginInvoke(() => Controls.TextSize.Follow(app));
+        if (e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Accessibility)) return;
+        if (Current == ThemeVariant.Contrast)
         {
-            Apply(_settings);
+            // Another contrast theme, or other colours in it. They are read once the system has told everybody about them.
+            Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+            {
+                _readAgain = true;
+                Apply(_settings);
+            });
         }
+        else if (_settings.Style == UiStyle.Modern && _settings.Theme == ThemePreference.System) Apply(_settings);
     }
 
     private void EnsureWindowHook()
@@ -171,7 +193,7 @@ public sealed class ThemeService : IThemeService, IDisposable
 
     public void Dispose()
     {
-        if (_listening) SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        if (_listening) { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; SystemParameters.StaticPropertyChanged -= OnSystemChanged; }
         _listening = false;
     }
 }

@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using ClickTrail.Core.Model;
+using ClickTrail.Core.Recording;
 using ClickTrail.Core.Video;
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
 
@@ -13,10 +15,12 @@ namespace ClickTrail.Windows;
 /// Records an area of the screen as an MP4 while steps are recorded. Frames are copied from the screen with GDI,
 /// scaled into the chosen size (letterboxed), the pointer drawn in, and handed to the encoder built into Windows as
 /// it asks for them, on a fixed frame clock that stops while paused, so the video has no gaps. ClickTrail's own
-/// windows set to be left out of capture do not appear.
+/// windows set to be left out of capture do not appear. A video of one program is made from its windows alone (see
+/// <see cref="ProgramPicture"/>). With the pointer kept apart, it is not drawn, and the video has the size of what is recorded.
 /// </summary>
-public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
+public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IScreenVideoRecorder, IDisposable
 {
+    private readonly IWindowInfoService _windows = windows ?? new Win32WindowInfoService();
     private readonly object _gate = new();
     private readonly Stopwatch _active = new();
     private readonly ManualResetEventSlim _running = new(true);
@@ -24,6 +28,8 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     private Task? _transcode;
     private FileStream? _file;
     private GdiFrameGrabber? _grabber;
+    private ProgramPicture? _program;
+    private PixelRect _area;
     private int _fps;
     private long _frames;
     private bool _finalSent;
@@ -37,17 +43,53 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
     private volatile bool _started;
     public double Seconds => _active.Elapsed.TotalSeconds;
     public event EventHandler<Exception>? Failed;
+    public IReadOnlyList<string> HiddenPrograms { get; set; } = Array.Empty<string>();
 
     /// <summary>How a frame is copied from the screen (tests make it fail part way).</summary>
     internal Func<GdiFrameGrabber, byte[]> GrabFrame { get; init; } = g => g.Grab();
 
     public void Start(string path, PixelRect area, VideoOptions options)
     {
-        if (IsRecording) throw new InvalidOperationException("A screen video is already being recorded.");
+        if (IsRecording) throw new InvalidOperationException(T("A screen video is already being recorded."));
         if (area.IsEmpty) throw new ArgumentException("The area to record is empty.", nameof(area));
-        var res = VideoResolution.Find(options.Resolution);
-        if ((long)res.Width * res.Height > 4096L * 2304)
-            res = VideoResolution.Presets.Single(p => p.Name == "4K UHD"); // live 8K is beyond real-time encoding
+        Start(path, options, () =>
+        {
+            var size = ScreenVideoSize.Of(area.Width, area.Height, options);
+            var hidden = HiddenPrograms;
+            _grabber = new GdiFrameGrabber(area, size.Width, size.Height, options.Pointer == VideoPointer.InPicture,
+                hidden.Count == 0 ? null : () => RecordingScope.Hidden(hidden, area, _windows.VisibleWindows()));
+            _area = area;
+            return size;
+        });
+    }
+
+    public bool TryStartProgram(string path, string program, VideoOptions options)
+    {
+        if (IsRecording) throw new InvalidOperationException(T("A screen video is already being recorded."));
+        Start(path, options, () =>
+        {
+            _program = ProgramOf(program, options);
+            return _program.Video;
+        });
+        return true;
+    }
+
+    /// <summary>How a program's windows are found (tests give a window of their own).</summary>
+    internal Func<string, VideoOptions, ProgramPicture> ProgramOf { get; init; } = (program, options) => new ProgramPicture(program, options);
+
+    public (int Width, int Height) AreaSize => _program?.Area ?? (_area.Width, _area.Height);
+    public string? Notice => _program?.Notice;
+
+    public AreaPlace? PlaceOf(PixelPoint screen)
+    {
+        if (_program is { } program) return program.PlaceOf(screen);
+        var (x, y) = (screen.X - _area.X, screen.Y - _area.Y);
+        return _area.IsEmpty ? null : new AreaPlace(x, y, x >= 0 && y >= 0 && x < _area.Width && y < _area.Height);
+    }
+
+    /// <param name="picture">Makes what the pictures are taken from, and says how large they are.</param>
+    private void Start(string path, VideoOptions options, Func<(int Width, int Height)> picture)
+    {
         _fps = options.FramesPerSecond;
         _frames = 0;
         _finalSent = false;
@@ -58,8 +100,8 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         _file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
         try
         {
-            _grabber = new GdiFrameGrabber(area, res.Width, res.Height, options.ShowCursorInVideo);
-            Begin(res);
+            var (width, height) = picture();
+            Begin(width, height, options.Quality);
         }
         catch
         {
@@ -69,9 +111,9 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         _started = true;
     }
 
-    private void Begin(VideoResolution res)
+    private void Begin(int width, int height, VideoQuality quality)
     {
-        var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)res.Width, (uint)res.Height);
+        var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)width, (uint)height);
         input.FrameRate.Numerator = (uint)_fps;
         input.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(input)) { BufferTime = TimeSpan.Zero, CanSeek = false, IsLive = true };
@@ -79,13 +121,13 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
 
         var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
         profile.Audio = null;
-        profile.Video.Width = (uint)res.Width;
-        profile.Video.Height = (uint)res.Height;
+        profile.Video.Width = (uint)width;
+        profile.Video.Height = (uint)height;
         profile.Video.FrameRate.Numerator = (uint)_fps;
         profile.Video.FrameRate.Denominator = 1;
-        profile.Video.Bitrate = (uint)Math.Clamp((long)res.Width * res.Height * _fps * 8 / 100, 1_000_000, 100_000_000);
+        profile.Video.Bitrate = (uint)Math.Clamp((long)width * height * _fps * 8 / 100, 1_000_000, 100_000_000);
         // Coded to a quality, as rendered videos are: a still part of the screen stays still, with no shimmer on its edges.
-        VideoWriter.ToQuality(profile, VideoWriter.DefaultQuality);
+        VideoWriter.ToQuality(profile, quality.Level());
 
         var output = _file!.AsRandomAccessStream();
         var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
@@ -93,7 +135,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         _transcode = Task.Run(async () =>
         {
             var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile);
-            if (!prepared.CanTranscode) throw new InvalidOperationException("The video encoder could not be started (" + prepared.FailureReason + ").");
+            if (!prepared.CanTranscode) throw new InvalidOperationException(T($"The video encoder could not be started ({prepared.FailureReason})."));
             await prepared.TranscodeAsync();
             await output.FlushAsync();
         });
@@ -110,6 +152,8 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         {
             _grabber?.Dispose();
             _grabber = null;
+            _program?.Dispose();
+            _program = null;
         }
     }
 
@@ -138,7 +182,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 {
                     // Close the video at the stop moment with one last frame, then end the stream.
                     var end = TimeSpan.FromTicks(Math.Max(index * frameTicks, _stoppedAt.Ticks - frameTicks));
-                    if (_finalSent || _grabber is null || end.Ticks < (index - 1) * frameTicks)
+                    if (_finalSent || _grabber is null && _program is null || end.Ticks < (index - 1) * frameTicks)
                     {
                         e.Request.Sample = null;
                         return;
@@ -154,7 +198,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 }
                 _frames = index + 1;
                 byte[] pixels;
-                lock (_gate) pixels = GrabFrame(_grabber!);
+                lock (_gate) pixels = _program?.Grab() ?? GrabFrame(_grabber!);
                 var sample = MediaStreamSample.CreateFromBuffer(pixels.AsBuffer(), due);
                 sample.Duration = TimeSpan.FromTicks(frameTicks);
                 sample.KeyFrame = index % (_fps * 2) == 0;
@@ -231,15 +275,17 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
         private readonly IntPtr _memDc, _bitmap, _old, _bits;
         private readonly int _dx, _dy, _dw, _dh;
         private readonly int _bytes;
+        private readonly Func<IReadOnlyList<PixelRect>>? _hidden;
 
-        public GdiFrameGrabber(PixelRect area, int width, int height, bool cursor)
+        /// <param name="hidden">Says which places of the screen are black right now, in screen pixels.</param>
+        public GdiFrameGrabber(PixelRect area, int width, int height, bool cursor, Func<IReadOnlyList<PixelRect>>? hidden = null)
         {
+            _hidden = hidden;
             _area = area;
             _width = width;
             _height = height;
             _cursor = cursor;
-            var (x, y, w, h) = VideoPlan.Letterbox(area.Width, area.Height, width, height);
-            (_dx, _dy, _dw, _dh) = ((int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(w), (int)Math.Round(h));
+            (_dx, _dy, _dw, _dh) = ScreenVideoSize.Fit(area.Width, area.Height, width, height);
             var screen = GetDC(IntPtr.Zero);
             try
             {
@@ -247,7 +293,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
                 // Positive height: rows bottom first, which is also the order the encoder reads raw RGB in.
                 var info = new BITMAPINFOHEADER { biSize = 40, biWidth = width, biHeight = height, biPlanes = 1, biBitCount = 32 };
                 _bitmap = CreateDIBSection(screen, ref info, 0, out _bits, IntPtr.Zero, 0);
-                if (_bitmap == IntPtr.Zero) throw new InvalidOperationException("Not enough memory for the video frame.");
+                if (_bitmap == IntPtr.Zero) throw new InvalidOperationException(T("Not enough memory for the video frame."));
                 _old = SelectObject(_memDc, _bitmap);
             }
             finally
@@ -259,8 +305,28 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
             _bytes = width * height * 4;
         }
 
+        /// <summary>The places that are black. When that cannot be told, all of the picture is.</summary>
+        private IReadOnlyList<PixelRect> HiddenNow()
+        {
+            try { return _hidden!(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return new[] { _area }; }
+        }
+
+        private void Cover(IReadOnlyList<PixelRect> places)
+        {
+            // A smaller picture mixes neighbouring pixels: one more on each side.
+            int more = _dw == _area.Width && _dh == _area.Height ? 0 : 1;
+            foreach (var place in places)
+            {
+                var p = RecordingScope.OnPicture(place, _area, _dw, _dh);
+                if (!p.IsEmpty) PatBlt(_memDc, _dx + p.X - more, _dy + p.Y - more, p.Width + 2 * more, p.Height + 2 * more, BLACKNESS);
+            }
+        }
+
         public byte[] Grab()
         {
+            // Asked before and after the copy: a window that moves, opens or closes in between is covered in both places.
+            var before = _hidden is null ? null : HiddenNow();
             PatBlt(_memDc, 0, 0, _width, _height, BLACKNESS);
             var screen = GetDC(IntPtr.Zero);
             try
@@ -271,6 +337,7 @@ public sealed class ScreenVideoRecorder : IScreenVideoRecorder, IDisposable
             {
                 ReleaseDC(IntPtr.Zero, screen);
             }
+            if (before is not null) { Cover(before); Cover(HiddenNow()); }
             if (_cursor) DrawCursor();
             // Straight from the screen's pixels into the frame handed out: one copy, not two.
             var frame = GC.AllocateUninitializedArray<byte>(_bytes);

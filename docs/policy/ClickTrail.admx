@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="clicktrail" namespace="ClickTrail.Policies" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_ClickTrail" displayName="$(string.SUPPORTED_ClickTrail)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="ClickTrail" displayName="$(string.ClickTrail)" explainText="$(string.ClickTrail_Help)" />
+  </categories>
+  <policies>
+    <policy name="CheckBeforeSaving" class="Both" displayName="$(string.CheckBeforeSaving)" explainText="$(string.CheckBeforeSaving_Help)" key="Software\Policies\ClickTrail" valueName="CheckBeforeSaving">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="HidePasswordFields" class="Both" displayName="$(string.HidePasswordFields)" explainText="$(string.HidePasswordFields_Help)" key="Software\Policies\ClickTrail" valueName="HidePasswordFields">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="FindAccountNames" class="Both" displayName="$(string.FindAccountNames)" explainText="$(string.FindAccountNames_Help)" key="Software\Policies\ClickTrail" valueName="FindAccountNames">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="HideWithoutAsking" class="Both" displayName="$(string.HideWithoutAsking)" explainText="$(string.HideWithoutAsking_Help)" key="Software\Policies\ClickTrail" valueName="HideWithoutAsking">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="CustomTerms" class="Both" displayName="$(string.CustomTerms)" explainText="$(string.CustomTerms_Help)" presentation="$(presentation.CustomTerms)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <multiText id="CustomTerms" valueName="CustomTerms" required="true" />
+      </elements>
+    </policy>
+    <policy name="HiddenControls" class="Both" displayName="$(string.HiddenControls)" explainText="$(string.HiddenControls_Help)" presentation="$(presentation.HiddenControls)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <multiText id="HiddenControls" valueName="HiddenControls" required="true" />
+      </elements>
+    </policy>
+    <policy name="AllowedFormats" class="Both" displayName="$(string.AllowedFormats)" explainText="$(string.AllowedFormats_Help)" presentation="$(presentation.AllowedFormats)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <text id="AllowedFormats" valueName="AllowedFormats" required="true" maxLength="200" />
+      </elements>
+    </policy>
+    <policy name="DisableAiFeatures" class="Both" displayName="$(string.DisableAiFeatures)" explainText="$(string.DisableAiFeatures_Help)" key="Software\Policies\ClickTrail" valueName="DisableAiFeatures">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="GlobalHotkeys" class="Both" displayName="$(string.GlobalHotkeys)" explainText="$(string.GlobalHotkeys_Help)" key="Software\Policies\ClickTrail" valueName="GlobalHotkeys">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="MaxScreenshots" class="Both" displayName="$(string.MaxScreenshots)" explainText="$(string.MaxScreenshots_Help)" presentation="$(presentation.MaxScreenshots)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <decimal id="MaxScreenshots" valueName="MaxScreenshots" required="true" minValue="1" maxValue="999" />
+      </elements>
+    </policy>
+    <policy name="DisableSoundRecording" class="Both" displayName="$(string.DisableSoundRecording)" explainText="$(string.DisableSoundRecording_Help)" key="Software\Policies\ClickTrail" valueName="DisableSoundRecording">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableCameraRecording" class="Both" displayName="$(string.DisableCameraRecording)" explainText="$(string.DisableCameraRecording_Help)" key="Software\Policies\ClickTrail" valueName="DisableCameraRecording">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableTextRecording" class="Both" displayName="$(string.DisableTextRecording)" explainText="$(string.DisableTextRecording_Help)" key="Software\Policies\ClickTrail" valueName="DisableTextRecording">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableUpdateCheck" class="Both" displayName="$(string.DisableUpdateCheck)" explainText="$(string.DisableUpdateCheck_Help)" key="Software\Policies\ClickTrail" valueName="DisableUpdateCheck">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="SaveFolder" class="Both" displayName="$(string.SaveFolder)" explainText="$(string.SaveFolder_Help)" presentation="$(presentation.SaveFolder)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <text id="SaveFolder" valueName="SaveFolder" required="true" maxLength="240" expandable="true" />
+      </elements>
+    </policy>
+    <policy name="DataFolder" class="Both" displayName="$(string.DataFolder)" explainText="$(string.DataFolder_Help)" presentation="$(presentation.DataFolder)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <text id="DataFolder" valueName="DataFolder" required="true" maxLength="240" expandable="true" />
+      </elements>
+    </policy>
+    <policy name="StepLibrary" class="Both" displayName="$(string.StepLibrary)" explainText="$(string.StepLibrary_Help)" presentation="$(presentation.StepLibrary)" key="Software\Policies\ClickTrail">
+      <parentCategory ref="ClickTrail" />
+      <supportedOn ref="SUPPORTED_ClickTrail" />
+      <elements>
+        <text id="StepLibrary" valueName="StepLibrary" required="true" maxLength="240" expandable="true" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

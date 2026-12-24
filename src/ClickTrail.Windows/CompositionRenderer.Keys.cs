@@ -103,7 +103,7 @@ public sealed partial class CompositionRenderer
         double width = x + pad, height = top + capH + depth + pad;
         FormattedText? command = null;
         var commandAt = new Point(pad + 6 * k, height - pad + 4 * k);
-        if (o.Command is { Length: > 0 } name)
+        if (ClickTrail.Core.Text.ShortcutNames.Under(o) is { } name)
         {
             command = Text(name, 26 * k, Brushes.White, SemiBold, _width * 0.4, 1);
             width = Math.Max(width, commandAt.X + command.Width + pad);
@@ -130,7 +130,7 @@ public sealed partial class CompositionRenderer
         foreach (var (text, place, group) in p.Joins)
         {
             dc.PushOpacity(Shown(group));
-            dc.DrawText(text, new Point(at.X + place.X, at.Y + place.Y));
+            Put(dc, text, new Point(at.X + place.X, at.Y + place.Y));
             dc.Pop();
         }
         var face = dark ? Color.FromRgb(0x1F, 0x29, 0x37) : Color.FromRgb(0xF8, 0xFA, 0xFC);
@@ -156,9 +156,9 @@ public sealed partial class CompositionRenderer
             var top = new Rect(r.X, r.Y + sink, r.Width, r.Height);
             var fill = Color.FromRgb((byte)(face.R + (pressedFace.R - face.R) * down), (byte)(face.G + (pressedFace.G - face.G) * down), (byte)(face.B + (pressedFace.B - face.B) * down));
             dc.DrawRoundedRectangle(new SolidColorBrush(fill), new Pen(new SolidColorBrush(rim), 2 * k), top, radius, radius);
-            dc.DrawText(text, new Point(top.X + (top.Width - text.Width) / 2, top.Y + (top.Height - text.Height) / 2));
+            Put(dc, text, new Point(top.X + (top.Width - text.Width) / 2, top.Y + (top.Height - text.Height) / 2));
             dc.Pop();
         }
-        if (p.Command is { } command) dc.DrawText(command, new Point(at.X + p.CommandAt.X, at.Y + p.CommandAt.Y));
+        if (p.Command is { } command) Put(dc, command, new Point(at.X + p.CommandAt.X, at.Y + p.CommandAt.Y));
     }
 }

@@ -42,12 +42,12 @@ public sealed class ReviewFixesTests : IDisposable
         return new PcmAudio(rate, s);
     }
 
-    private static double Loudness(short[] samples, int channels, double from, double to)
+    private static double Loudness(SoundSamples samples, int channels, double from, double to)
     {
         int rate = SoundTrack.SampleRate;
-        long a = (long)(from * rate) * channels, b = Math.Min(samples.Length, (long)(to * rate) * channels);
+        int a = (int)(from * rate) * channels, b = Math.Min(samples.Length, (int)(to * rate) * channels);
         double sum = 0;
-        for (long k = a; k < b; k++) sum += (double)samples[k] * samples[k];
+        for (int k = a; k < b; k++) sum += (double)samples[k] * samples[k];
         return Math.Sqrt(sum / Math.Max(1, b - a));
     }
 
@@ -116,6 +116,79 @@ public sealed class ReviewFixesTests : IDisposable
         Assert.Equal(1, t.OverlayOpacity(0, blur, 0));
         Assert.Equal(1, t.OverlayOpacity(0, blur, t.Lengths[0]));
         Assert.Equal(0, t.OverlayOpacity(0, text, 0));                 // other overlays still fade in
+    }
+
+    [Fact]
+    public async Task A_text_stands_where_it_is_put_on_a_screenshot_and_on_any_other_scene()
+    {
+        string shot = Path.Combine(_dir.Path, "shot.png");
+        using (var frame = ClickTrail.Core.Imaging.CapturedFrame.Allocate(new PixelRect(0, 0, 1600, 900)))
+        using (var file = File.Create(shot))
+            new WicPngEncoder().EncodePng(frame, file);
+        var onScreen = new Overlay { Type = OverlayType.Text, Text = "Here", X = 400, Y = 675 };
+        var c = Small(
+            new Scene { Kind = SceneKind.Image, Image = shot, Seconds = 3, Overlays = { onScreen } },
+            new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = 3, Overlays = { new Overlay { Type = OverlayType.Text, Text = "Here", X = 0.75, Y = 0.8 } } },
+            new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = 3, Overlays = { new Overlay { Type = OverlayType.Text, Text = "Here", X = 1, Y = 1 } } },
+            new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = 3, Overlays = { new Overlay { Type = OverlayType.Text, Text = "Here", X = 1500, Y = 700 } } },
+            new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = 3, Overlays = { new Overlay { Type = OverlayType.Text, Text = "Here", Place = TextPlace.Center } } });
+        c.Canvas.Padding = 0;
+        c.Canvas.TransitionSeconds = 0.1;
+        Assert.Empty(c.Validate());
+        var t = new CompositionTimeline(c, new Dictionary<int, double>());
+        using var renderer = new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>()) { KeepDrawing = true };
+        async Task<Point> Middle(int scene)
+        {
+            await renderer.RenderAsync((int)((t.Starts[scene] + 1.5) * c.Canvas.Fps));
+            var words = SafeAreaCheck.Texts(renderer.LastDrawing!).Single(x => x.Text == "Here").Box;
+            return new Point(words.X + words.Width / 2, words.Y + words.Height / 2);
+        }
+        // A quarter of the way across the screenshot and three quarters down it; the screen fills the frame here.
+        Assert.InRange((await Middle(0)).X, 300, 340);
+        Assert.InRange((await Middle(0)).Y, 520, 560);
+        Assert.InRange((await Middle(1)).X, 940, 980);
+        Assert.InRange((await Middle(1)).Y, 560, 592);
+        // In the corner it stays whole.
+        var corner = await Middle(2);
+        Assert.InRange(corner.X, 1150, 1250);
+        Assert.InRange(corner.Y, 660, 700);
+        // Pixels mean nothing without a screenshot: it stays at the top, as before, and the check says so.
+        Assert.InRange((await Middle(3)).Y, 30, 110);
+        Assert.InRange((await Middle(3)).X, 620, 660);
+        Assert.InRange((await Middle(4)).Y, 330, 390);
+        var note = Assert.Single(ContentChecks.Overlays(c));
+        Assert.Equal(3, note.Scene);
+        Assert.Contains("shares of the frame", note.Text);
+
+        // A mark for a screenshot in a scene that has none never shows: it is said.
+        c.Scenes[1].Overlays.Add(new Overlay { Type = OverlayType.Box, X = 10, Y = 10, Width = 50, Height = 50 });
+        c.Scenes[0].Overlays.Add(new Overlay { Type = OverlayType.Box, X = 10, Y = 10, Width = 50, Height = 50 });
+        Assert.Contains(ContentChecks.Overlays(c), n => n.Scene == 1 && n.Text.Contains("a box overlay marks a place on a screenshot"));
+        Assert.DoesNotContain(ContentChecks.Overlays(c), n => n.Scene == 0);
+    }
+
+    [Fact]
+    public void Words_that_something_waits_for_and_nobody_says_are_named()
+    {
+        static Overlay Waits(string word, int which = 1, double? seconds = null) =>
+            new() { Type = OverlayType.Text, Text = "Now", At = new Moment { Word = word, Occurrence = which, Seconds = seconds } };
+        var c = Small(
+            new Scene
+            {
+                Kind = SceneKind.Card, Title = "Saving", Narration = "Save your work. Then save it again.",
+                Overlays = { Waits("save", 2), Waits("your work"), Waits("save", 3), Waits("safe"), Waits("safe"), Waits("stop", seconds: 1) },
+                WordTimes = new() { new() { Word = "work", At = 0.6 }, new() { Word = "works", At = 0.9 }, new() { Word = "then", Occurrence = 2, At = 1.4 } },
+            },
+            new Scene { Kind = SceneKind.Card, Title = "Quiet", Seconds = 3, Overlays = { Waits("save") } },
+            new Scene { Kind = SceneKind.Card, Title = "Plain", Seconds = 3, Narration = "Nothing waits here." });
+        var notes = ContentChecks.Unsaid(new CompositionTimeline(c, Pacing.EstimatedNarration(c)));
+        Assert.Equal(5, notes.Count);
+        Assert.Equal(new int?[] { 0, 0, 0, 0, 1 }, notes.Select(n => n.Scene));
+        Assert.Contains(notes, n => n.Text.StartsWith("Scene 1: something waits for \"save\" number 3, but the narration says it only 2 times:", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Text.StartsWith("Scene 1: something waits for \"safe\", but the narration does not say it:", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Text.StartsWith("Scene 1: \"wordTimes\" has a time for \"works\", but the narration does not say it:", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Text.StartsWith("Scene 1: \"wordTimes\" has a time for \"then\" number 2, but the narration says it only once:", StringComparison.Ordinal));
+        Assert.StartsWith("Scene 2: something waits for \"save\", but the scene has no narration:", notes[4].Text);
     }
 
     // ------------------------------------------------------------------ moved and copied scenes

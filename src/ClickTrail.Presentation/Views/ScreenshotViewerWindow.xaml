@@ -6,7 +6,7 @@
         Width="1000" Height="720" MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="{DynamicResource TextMode}"
         Background="{DynamicResource ReviewBackgroundBrush}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
@@ -21,75 +21,78 @@
         <KeyBinding Modifiers="Control" Key="Z" Command="{Binding UndoCommand}" />
         <KeyBinding Modifiers="Control" Key="Enter" Command="{Binding ApplyCommand}" />
     </Window.InputBindings>
-    <DockPanel TextElement.Foreground="{DynamicResource ReviewTextBrush}">
+    <DockPanel TextElement.Foreground="{DynamicResource ReviewTextBrush}" LayoutTransform="{DynamicResource TextScale}">
         <Border DockPanel.Dock="Top" Style="{StaticResource ToolbarStyle}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Previous" Command="{Binding PreviousCommand}" ToolTip="Previous step (Left arrow)" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Next" Command="{Binding NextCommand}" ToolTip="Next step (Right arrow)" />
+                <WrapPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Previous'}" Command="{Binding PreviousCommand}" ToolTip="{ctl:T 'Previous step (Left arrow)'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Next'}" Command="{Binding NextCommand}" ToolTip="{ctl:T 'Next step (Right arrow)'}" />
                     <Separator Margin="6,4" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Redact..." Command="{Binding StartRedactionCommand}"
-                            ToolTip="Hide parts of this screenshot before sharing"
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Redact...'}" Command="{Binding StartRedactionCommand}"
+                            ToolTip="{ctl:T 'Hide parts of this screenshot before sharing'}"
                             Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Edit image..." Command="{Binding StartEditCommand}"
-                            ToolTip="Arrows, boxes, text, numbers, highlights, crop and close-ups"
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Edit image...'}" Command="{Binding StartEditCommand}"
+                            ToolTip="{ctl:T 'Arrows, boxes, text, numbers, highlights, crop and close-ups'}"
                             Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Revert image" Command="{Binding RevertCommand}"
-                            ToolTip="Put back the screenshot as it was before the last change (not after hiding)"
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Revert image'}" Command="{Binding RevertCommand}"
+                            ToolTip="{ctl:T 'Put back the screenshot as it was before the last change (not after hiding)'}"
                             Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Apply" Command="{Binding ApplyCommand}"
-                            ToolTip="Apply the changes to the screenshot (Ctrl+Enter)"
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Apply'}" Command="{Binding ApplyCommand}"
+                            ToolTip="{ctl:T 'Apply the changes to the screenshot (Ctrl+Enter)'}"
                             Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Undo" Command="{Binding UndoCommand}"
-                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" ToolTip="Remove the last thing you added (Ctrl+Z)" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Cancel" Command="{Binding CancelCommand}"
-                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" ToolTip="Leave without changing the screenshot (Esc)" />
-                </StackPanel>
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Undo'}" Command="{Binding UndoCommand}"
+                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" ToolTip="{ctl:T 'Remove the last thing you added (Ctrl+Z)'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Cancel'}" Command="{Binding CancelCommand}"
+                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" ToolTip="{ctl:T 'Leave without changing the screenshot (Esc)'}" />
+                </WrapPanel>
                 <WrapPanel Orientation="Horizontal" Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Hide" ToolTip="Black box: the safe way to hide passwords, names and numbers"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Hide'}" ToolTip="{ctl:T 'Black box: the safe way to hide passwords, names and numbers'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Hide}"
                                  IsEnabled="{Binding CanRedact}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Pixelate" ToolTip="Mosaic over an area (weaker than Hide)"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Pixelate'}" ToolTip="{ctl:T 'Mosaic over an area (weaker than Hide)'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Pixelate}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Blur" ToolTip="Soft blur for faces and backgrounds (the weakest; not for secrets)"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Blur'}" ToolTip="{ctl:T 'Soft blur for faces and backgrounds (the weakest; not for secrets)'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Blur}"
                                  IsEnabled="{Binding CanEdit}" />
                     <Separator Margin="4,4" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Arrow" ToolTip="Drag from the tail to the point"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Arrow'}" ToolTip="{ctl:T 'Drag from the tail to the point'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Arrow}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Box" ToolTip="Draw a rectangle around something"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Box'}" ToolTip="{ctl:T 'Draw a rectangle around something'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Box}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Ellipse" ToolTip="Draw an ellipse around something"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Ellipse'}" ToolTip="{ctl:T 'Draw an ellipse around something'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Ellipse}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Highlight" ToolTip="Translucent yellow marker"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Highlight'}" ToolTip="{ctl:T 'Translucent yellow marker'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Highlight}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Number" ToolTip="Click to place numbered circles 1, 2, 3..."
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Number'}" ToolTip="{ctl:T 'Click to place numbered circles 1, 2, 3...'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Number}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Text" ToolTip="Type the text in the box, then click where it goes"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Text'}" ToolTip="{ctl:T 'Type the text in the box, then click where it goes'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Text}"
                                  IsEnabled="{Binding CanEdit}" />
                     <TextBox Width="150" Margin="2,0,6,0" VerticalAlignment="Center" Text="{Binding CalloutText, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.Name="Callout text" ToolTip="Text for the Text tool"
+                             AutomationProperties.Name="{ctl:T 'Callout text'}" ToolTip="{ctl:T 'Text for the Text tool'}"
                              Visibility="{Binding IsTextTool, Converter={StaticResource BoolToVisibility}}" />
                     <Separator Margin="4,4" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Crop" ToolTip="Drag over the part to keep"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Crop'}" ToolTip="{ctl:T 'Drag over the part to keep'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=Crop}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="Close-up" ToolTip="Drag over a small area to show it magnified"
+                    <RadioButton Style="{StaticResource ToolbarToggleStyle}" GroupName="Tool" Content="{ctl:T 'Close-up'}" ToolTip="{ctl:T 'Drag over a small area to show it magnified'}"
                                  IsChecked="{Binding Tool, Converter={StaticResource EnumEquals}, ConverterParameter=CloseUp}"
                                  IsEnabled="{Binding CanEdit}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Close-up of the click" Command="{Binding CloseUpOfClickCommand}"
-                            ToolTip="Magnify the area around where this step clicked" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Close-up of the click'}" Command="{Binding CloseUpOfClickCommand}"
+                            ToolTip="{ctl:T 'Magnify the area around where this step clicked'}" />
                 </WrapPanel>
             </StackPanel>
         </Border>
-        <TextBlock DockPanel.Dock="Top" Text="{Binding Hint}" TextWrapping="Wrap" Padding="8,4,8,4"
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Hint}" TextWrapping="Wrap" Padding="8,4,8,0" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Padding="8,1,8,4" Foreground="{DynamicResource ReviewMutedTextBrush}"
+                   Text="{ctl:T 'With the keyboard: go to the screenshot with Tab. The arrow keys move the cross (Ctrl: far, Shift: one point), Enter begins and ends.'}"
                    Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding Current.Header}" TextWrapping="Wrap" FontWeight="Bold"
                    Padding="8,4,8,4" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" />
@@ -108,12 +111,13 @@
             <!-- The canvas is exactly the displayed image's size, so drawn rectangles map directly to image pixels. -->
             <Grid x:Name="ImageHost" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Image x:Name="ScreenshotImage" Source="{Binding Image}" Stretch="Uniform" StretchDirection="DownOnly"
-                       RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Screenshot" />
-                <Canvas x:Name="RedactionCanvas" Background="Transparent" ClipToBounds="True"
+                       RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="{ctl:T 'Screenshot'}" />
+                <ctl:DragSurface x:Name="RedactionCanvas" Background="Transparent" ClipToBounds="True" Focusable="{Binding IsEditing}"
                         MouseLeftButtonDown="Redaction_MouseDown" MouseMove="Redaction_MouseMove" MouseLeftButtonUp="Redaction_MouseUp"
-                        AutomationProperties.Name="Redaction area">
-                    <Canvas.Style>
-                        <Style TargetType="Canvas">
+                        AutomationProperties.Name="{ctl:T 'Drawing on the screenshot'}"
+                        AutomationProperties.HelpText="{ctl:T 'The arrow keys move the cross, with Ctrl in large steps and with Shift one point at a time. Enter begins and ends.'}">
+                    <ctl:DragSurface.Style>
+                        <Style TargetType="ctl:DragSurface">
                             <Setter Property="IsHitTestVisible" Value="False" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsEditing}" Value="True">
@@ -122,8 +126,8 @@
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </Canvas.Style>
-                </Canvas>
+                    </ctl:DragSurface.Style>
+                </ctl:DragSurface>
             </Grid>
             <TextBlock Text="{Binding Current.MissingScreenshotText}" TextWrapping="Wrap" FontStyle="Italic"
                        Foreground="{DynamicResource ReviewMutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">

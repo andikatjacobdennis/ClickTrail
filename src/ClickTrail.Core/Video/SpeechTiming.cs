@@ -19,13 +19,14 @@ public static class SpeechTiming
     {
         var spans = new List<(double Start, double End)>();
         int w = Math.Max(1, (int)(audio.SampleRate * Window));
-        int windows = audio.Samples.Length / w;
+        var samples = audio.Samples;
+        int windows = samples.Length / w;
         if (windows == 0) return spans;
         var level = new double[windows];
         for (int i = 0; i < windows; i++)
         {
             double sum = 0;
-            for (int k = i * w; k < (i + 1) * w; k++) sum += (double)audio.Samples[k] * audio.Samples[k];
+            for (int k = i * w; k < (i + 1) * w; k++) sum += (double)samples[k] * samples[k];
             level[i] = Math.Sqrt(sum / w);
         }
         // Speech is what is within 20 dB of the voice's usual loud level (the 90th percentile), and above a floor for silence.
@@ -59,16 +60,43 @@ public static class SpeechTiming
     /// the <paramref name="voiced"/> stretches by how long each word takes to say, or over the whole time when the
     /// stretches are not known (with a little extra time after punctuation, where a speaker pauses).
     /// </summary>
-    public static IReadOnlyList<TimedWord> Words(string text, double seconds, IReadOnlyList<(double Start, double End)>? voiced = null)
+    /// <param name="set">Words whose time is known, set by hand or heard: between two of them the others are spread over what is said there.</param>
+    public static IReadOnlyList<TimedWord> Words(string text, double seconds, IReadOnlyList<(double Start, double End)>? voiced = null, IReadOnlyList<WordTime>? set = null)
     {
-        var words = text.Replace("[pause]", " ", StringComparison.OrdinalIgnoreCase).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0 || seconds <= 0) return Array.Empty<TimedWord>();
-        var spans = voiced is { Count: > 0 } ? voiced.Select(v => (Start: Math.Max(0, v.Start), End: Math.Min(seconds, v.End))).Where(v => v.End > v.Start).ToList() : null;
+        var said = VoiceMarks.WordList(text);
+        if (said.Count == 0 || seconds <= 0) return Array.Empty<TimedWord>();
+        var made = new List<TimedWord>(said.Count);
+        var (first, from, known) = (0, 0.0, false);
+        foreach (var (next, at) in WordTime.Known(said, set, seconds).Append((said.Count, seconds)))
+        {
+            made.AddRange(Spread(said, first, next, from, at, voiced, known));
+            (first, from, known) = (next, at, true);
+        }
+        return made;
+    }
+
+    /// <summary>The words from <paramref name="first"/> to before <paramref name="end"/> of a text, which are said from one moment to another.</summary>
+    /// <param name="begins">The first of them begins right at <paramref name="from"/>.</param>
+    internal static List<TimedWord> Spread(IReadOnlyList<(string Text, bool Code)> text, int first, int end, double from, double to, IReadOnlyList<(double Start, double End)>? voiced, bool begins)
+    {
+        var made = Spread(text.Skip(first).Take(end - first).ToList(), from, to, voiced);
+        if (begins && made.Count > 0) made[0] = made[0] with { Start = from };
+        return made;
+    }
+
+    private static List<TimedWord> Spread(List<(string Text, bool Code)> said, double begin, double end, IReadOnlyList<(double Start, double End)>? voiced)
+    {
+        var words = said.Select(w => w.Text).ToArray();
+        if (words.Length == 0) return new();
+        var spans = voiced?.Select(v => (Start: Math.Max(begin, v.Start), End: Math.Min(end, v.End))).Where(v => v.End > v.Start).ToList();
+        // The edge of a sound that belongs to the words before or after them.
+        if (spans?.Any(v => v.End - v.Start >= ShortestSound) == true) spans.RemoveAll(v => v.End - v.Start < ShortestSound);
         if (spans is { Count: 0 }) spans = null;
         // Time a word takes: its syllables, and with no sound to go by, the pause after its punctuation too.
         // An emoji is shown, not said: it takes almost no time.
-        var weights = words.Select(w => EmojiText.IsEmojiWord(w) ? 0.05 : Syllables(w) + 0.3 + (spans is null ? PauseAfter(w) : 0)).ToArray();
-        spans ??= new List<(double Start, double End)> { (0, seconds) };
+        // Code is said longer than it is written: "i++" is three words.
+        var weights = said.Select(w => EmojiText.IsEmojiWord(w.Text) ? 0.05 : (w.Code ? Spoken(w.Text) : Syllables(w.Text)) + 0.3 + (spans is null ? PauseAfter(w.Text) : 0)).ToArray();
+        spans ??= new List<(double Start, double End)> { (begin, end) };
         // Voice time (seconds of sound, pauses left out) before each pause in the voice.
         var gapAt = new double[spans.Count - 1];
         double speech = 0;
@@ -82,9 +110,9 @@ public static class SpeechTiming
         // stretch belongs to the next one.
         double At(double position, bool isEnd)
         {
-            foreach (var (start, end) in spans)
+            foreach (var (start, stop) in spans)
             {
-                double length = end - start;
+                double length = stop - start;
                 if (position < length - 1e-9 || isEnd && position <= length + 1e-9) return start + Math.Min(position, length);
                 position -= length;
             }
@@ -164,6 +192,12 @@ public static class SpeechTiming
         return anchors;
     }
 
+    private static double Spoken(string code)
+    {
+        var words = SpokenCode.Say(code).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 0 ? 0.3 : words.Sum(w => Syllables(w));
+    }
+
     /// <summary>About how many syllables a written word has: groups of vowels in its letters, one for each digit.</summary>
     public static int Syllables(string word)
     {
@@ -181,6 +215,13 @@ public static class SpeechTiming
         if (count > 1 && letters.EndsWith('e') && !letters.EndsWith("le") && !letters.EndsWith("ee")) count--;
         return Math.Max(1, count);
     }
+
+    /// <summary>
+    /// When a word is over. Where nobody has looked for the pauses in the voice yet, a word before a pause seems to last until the next one: then it is taken to last
+    /// about as long as such a word does.
+    /// </summary>
+    /// <param name="looked">Where somebody speaks is known.</param>
+    internal static double Ends(TimedWord word, bool looked) => looked ? word.End : Math.Min(word.End, word.Start + 0.2 * (Syllables(word.Text) + 0.3));
 
     private static double PauseAfter(string word) =>
         word.EndsWith('.') || word.EndsWith('?') || word.EndsWith('!') ? 1.6

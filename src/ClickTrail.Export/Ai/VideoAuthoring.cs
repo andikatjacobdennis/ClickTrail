@@ -115,11 +115,12 @@ public static class VideoAuthoring
               (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default),
               panEffects (effects heard from where they happen, left or right; stereo), stems (voice, music and effects
               also saved as WAV files). Voice finishing, each off unless the user asks for it: eq, compressor (with a
-              true-peak limiter), deEsser, and for the user's own recordings quietBreaths and gate.
+              true-peak limiter), deEsser, and for the user's own recordings quietBreaths, gate, denoise (0 to 1: a steady
+              noise taken from under the voice; 0.6 is a good start) and longestPause (seconds: longer pauses are shortened to it).
             - brand: accent colour, logo (PNG path), logoCorner, watermark text, watermarkCorner.
             - music: file (16-bit WAV) or style ("calm", "bright", "upbeat", "focused"), volume (0 to 1), duck (lower it
               under the voice), endOnTime (true by default: the music ends with the video), crossfade (seconds).
-            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "plot" | "game" | "step" | "image", with title, subtitle, narration,
+            - scenes: kind "card" | "code" | "diagram" | "terminal" | "memory" | "math" | "chart" | "structure" | "plot" | "game" | "step" | "image", or one of the kinds under "More pages" below, with title, subtitle, narration,
               narrationStart, seconds, caption (a caption bar along the bottom), transition ("fade", "cut", "slide",
               "zoom", "wipe", "focus": the old scene goes soft and the new one comes into focus, "duster": a duster
               wipes the old board away to show the new scene), and per kind:
@@ -159,7 +160,7 @@ public static class VideoAuthoring
                 diagram scene before it: diagram { inside: "Api" } zooms into its box Api and draws this diagram as
                 its insides; { outOf: "Api" } zooms back out to this diagram; { changes: true } is a new version,
                 its boxes gliding to their new places.
-              - step: step; image: image (PNG/JPEG path).
+              - step: step; image: image (PNG/JPEG path). footage: a stretch of a recorded screen's video in their place (see the page "footage").
               - zooms [{ start, end, target: "click" | "region", x, y, width, height, scale, ease }].
               - music: this scene's music instead of the video's ("calm", "bright", "upbeat", "focused" or "none").
               - sounds [{ effect | file, at, volume (0 to 2), pan (-1 left to 1 right) }]: effects placed by hand;
@@ -173,11 +174,14 @@ public static class VideoAuthoring
                 smooth, step or image (the finished drawing), reveal ("stroke", "stretch", "ink", "none"), size (the
                 brush's width in pixels), color, cursor; "start" is when the pen goes down (the hand gets there first),
                 "end" when it lifts.
-                Positions are screenshot pixels and follow the camera; "text" with no x, y sits at "place"
+                Positions are screenshot pixels and follow the camera. "text": x, y is its middle (in a scene without a
+                screenshot, shares of the frame: 0.5, 0.5 is the middle); with no x, y it sits at "place"
                 ("top", "center", "bottom"); "at" (seconds or { word }) starts any overlay on a word of the narration.
                 "keys" shows a shortcut as key caps, each going down in turn with a key sound: text "Ctrl+Shift+P", a
                 sequence "Ctrl+K, Ctrl+C", "Mod+S" for Ctrl or ⌘ by canvas.keyboard; command (its name under the keys,
-                "Comment selection"), place ("top-right", "bottom-right", "bottom", "center", "pointer": beside it),
+                "Comment selection"), or program ("browser", "code-editor", "ide", "files", "terminal", "writing",
+                "tables", "slides", "any") for the known name of the shortcut there,
+                place ("top-right", "bottom-right", "bottom", "center", "pointer": beside it),
                 theme ("light", "dark"), size (0.5 to 2). It stays 2.5 s after its keys come up unless it has an end;
                 up to 3 stack up in one place; leave about a second between shortcuts. "image" places a
                 picture (PNG, JPEG or SVG; x, y its centre and width its width as shares of the frame) that pops in.
@@ -191,7 +195,9 @@ public static class VideoAuthoring
                 question; the right choice is marked after the thinking time (countdown, or 4 s), answerNote adds
                 a few words under it. A code scene's gap { line, text } hides that text in a box until the answer
                 types in. bug: true on a code scene with before shows the code before as a bug to spot, then fixes it.
-                wrong: "the code done the wrong way" on a code scene shows it marked ✗ beside its code marked ✓.
+                wrong: "the code done the wrong way" on a code scene shows it marked ✗ beside its code marked ✓; with
+                rule: "A class has one job", that design rule is the heading over both. codeGlow: true (on the scene, or
+                on the canvas for every code scene; on with style "lively") puts a soft light around the marked lines.
                 try: true on a card holds a task (its title) with hints (points) for its seconds, a bar showing the
                 time left. asked: "Priya" (or "") on a card shows its title as a viewer's question in a bubble.
               - code scenes: image (with imageAt) shows a picture beside the code, such as the screen it produces.
@@ -215,12 +221,22 @@ public static class VideoAuthoring
               Natural voices speak Spanish, French, Italian, Brazilian Portuguese and Hindi; list_voices shows them.
             - Audio description: a scene's description ("A dialog box opens with a green Save button.") is said after
               its narration on a separate sound track (voice.describer picks the voice); the scene waits for it.
+            - "layout": "behind" puts a card's title behind the person or thing in its picture; "titleFill": "sea.mp4" shows a
+              picture or a clip through its letters (page "pictures").
+            - A shaky, grainy or flickering clip is put right with "repair": "steady clean even" on its element; repair also
+              paints things out of it and gives it another sky (page "filmed"). Text, pictures and shapes can lie on a wall, a sign or
+              a screen in a clip and stay on it as the camera moves: "track" with "corners" (the same page). A film of your face
+              can move a stage's character or the presenter: "face": "me.mp4" (the same page).
             - A closing card with "layout": "end-screen" leaves room for the video site's end-screen links (two
               videos and a subscribe button, labelled by the card's first three points) and lasts at least 8 seconds.
             - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star. fix (below) on the presenter: { "key": "green" } makes
               the green screen behind a person see-through.
+            - secrets, on the video or on one scene: ["DB_PASSWORD"] (what stands after that name) or { "DB_PASSWORD": "its value" }
+              (the value wherever it stands, too). Code, consoles, tables and settings then show the name with dots, and nothing
+              made from the video holds the value. The video's own file does when you write it there: names alone are often
+              enough. Use it for every password, key and token, and write invented values, never real ones.
             - Teaching code:
               - A countdown on any scene: an overlay { "type": "countdown", "seconds": 3 to 6, "text": its words,
                 "place": "top-right" | "bottom-right" | "center", "start" } keeps the code or picture on the screen
@@ -230,6 +246,9 @@ public static class VideoAuthoring
                 output: [lines] or outputFile (a saved run; colour codes are taken out), at }]. Each command types with
                 key sounds, then its output prints a few lines at a time and scrolls like a real console. Step N comes
                 with sentence N of the narration unless "at" gives seconds or { "word": "run", "occurrence": 1 }.
+                A long output: keep ["7", "12-14", "-1" or words of a line] on its step leaves the lines that matter once it is
+                printed, with "… 40 lines" for the others. A log: a step { filter: "error" } types it into a bar, and only the
+                lines with these words stay, counted and marked, until the next command or { filter: "" }.
                 focus [{ step, lines ("2" or "1-3"; 0 is the command), at, end, zoom (true) }] marks output lines with a
                 tint, an outline and a bar, and brings them closer; it ends at the next focus or the next command, and
                 scrolls back to lines that have gone up out of the window.
@@ -239,9 +258,11 @@ public static class VideoAuthoring
                 to it) or "null" (a crossed box). Static fields go in a box of their own above the stack: they outlive
                 every frame and keep what they point at alive. A step that leaves out stack, heap or statics keeps the
                 last one. Step N comes with sentence N; what changed flashes
-                with an outline, new objects pop in, objects let go fade out. Show a value type copied by giving the
+                with an outline, new objects pop in, objects let go fade out. With fadeUnused: true on the scene you
+                need not let them go yourself: an object that nothing points to any more is worked out, marked
+                "unused" and fades. Show a value type copied by giving the
                 copy its own value; show boxing as a new heap object.
-              - math scenes: math [{ tex, at, note }], formulae in the usual backslash notation ("x = \frac{-b \pm
+              - math scenes: math [{ tex, at, note, say }], formulae in the usual backslash notation ("x = \frac{-b \pm
                 \sqrt{b^2-4ac}}{2a}"), one line under another with the equals signs lined up; line N comes with
                 sentence N. A line that keeps most of the one before is a step of working and what changed is lit.
                 Name a part with \class{name}{…}: it keeps its colour and underline on every line and moves to its
@@ -250,6 +271,12 @@ public static class VideoAuthoring
                 by symbol, with key sounds), "pen", "chalk", "brush" or "crayon" (written by hand, the tool shown);
                 board: "chalkboard" or "whiteboard" behind it. wipes [{ at, lines }]: a duster wipes those lines,
                 or all the working so far, and later lines start at the top again. In JSON write each backslash twice.
+                sameBoard: true leaves the working of the maths scene before on the board and goes on under it, until a
+                wipe clears it. Title, notes and numbers are in the same handwriting (handwriting: false prints them).
+                A formula can also stand in other words, "so $x^2$ grows": in titles, captions, labels, comments of
+                code. The voice says it in plain words; say on a line, \say{…} in the formula or voice.pronounce
+                ("\hbar": "h bar") changes them. write and board also draw these scenes by hand: diagram, automaton, geometry, logic.
+                write on an arrow, box, highlight, text, callout or draw overlay draws that one by hand.
               - chart scenes: chart { type ("column", "bar", "line", "area", "pie", "donut", "scatter", "histogram"),
                 labels, series [{ name, values, color }] or table ("figures.csv": the first row names the series, the
                 first column holds the labels), stacked, depth (true: columns as boxes on a floor, a tilted pie with
@@ -304,7 +331,9 @@ public static class VideoAuthoring
                 ([1, 2] a phone, [2, 1.3] a layer of a program), apart, together, side ("right" or "left") }. It
                 starts together in the middle, lifts apart while it glides aside, and points out each layer with a
                 numbered mark and a line to its name. Give each layer an "at" word to point it out as it is said.
-                9 layers at most.
+                9 layers at most. For the layers of a program, request { text: "Show my orders", answer: "3 orders",
+                to ("Cache": the layer that answers; the lowest when left out), at, back }: once the layers have been
+                named, a small sign goes down beside them, each layer lit as it stops there, and the answer comes back up.
               - structure scenes: structure { type ("array", "stack", "queue", "list"), items ([5, 2, 9]), name,
                 bars (values drawn as bars too), steps [{ at, compare [i, j] (or [i] against the value looked for),
                 swap [i, j], pointers { "low": 0, "high": 9, "mid": null }, done [i], mark [i], set { index, value },
@@ -361,9 +390,10 @@ public static class VideoAuthoring
             - look (colour and finish), each off unless the user asks for it: preset ("clean", "warm", "cool",
               "cinematic"), exposure (-2 to 2 stops), contrast, saturation and temperature (-1 to 1), cube (a .cube look
               file) with cubeStrength (0 to 1), and for a film feel grain, vignette and lightLeaks (0 to 1; keep them
-              low, 0.1 to 0.3). On the video, or on a scene for that scene alone.
+              low, 0.1 to 0.3). On the video, or on a scene for that scene alone. The dark or bright parts alone, curves, one
+              colour changed, black and white and two pictures matched are in the page "colour".
             - fix (for screenshots and pictures, worked out once as they load), each off unless the user asks for it:
-              sharpen and denoise (0 to 1), key ("green", "blue" or a colour like "#00B140"), auto (true: automatic
+              sharpen and denoise (0 to 1), key ("green", "blue", a colour like "#00B140", or "dark" or "bright"), auto (true: automatic
               exposure and white balance for a webcam or phone picture). On the video, a scene or the presenter.
             - canvas.safeAreas: true for a check render only. It draws the safe areas over the video and saves a list of
               any text that crosses them beside it; turn it off for the finished video.
@@ -372,11 +402,15 @@ public static class VideoAuthoring
               video sites put over it. canvas.reframe (on for every shape but wide): screens are cut to the frame
               around the click, a zoom or what is pointed at, so they fill it; when a scene's clicks are too far apart
               for one cut, the camera moves across to each in time. render_video's preset ("long", "short",
-              "square", "portrait", "master") or shape makes the same video for another place; chapter, first_scene
+              "square", "portrait", "master", "email") or shape makes the same video for another place; chapter, first_scene
               and last_scene, or from and to (seconds), cut a vertical short from part of it with word-by-word
               captions and a closing card pointing to the full lesson.
-            - encoding: codec ("h264", plays everywhere; "hevc", a smaller file for the same picture) and quality (1 to
-              100, 90 unless set: calm scenes take little room and still frames stay still).
+            - encoding: codec ("h264", plays everywhere; "hevc", a smaller file for the same picture), quality (1 to
+              100, 90 unless set: calm scenes take little room and still frames stay still), encoder ("auto": the
+              graphics card's where there is one; "software": the system's own, only when a video shows faults) and
+              megabytes (the most the file may take, such as 25 to send it: when it would be larger, the picture is
+              coded once more, each part as well as fits, and the result says what it came to). render_video takes
+              megabytes too, and its preset "email" makes a small copy for a mail.
             - For the video site: links [{ text, url }] and credits (lines) for the description; credit on the music,
               a scene's picture, an image overlay, a sound or the presenter's picture names who made it; cards
               [{ scene, at, text, link }] say when to show the site's cards (their times are written out to copy);
@@ -389,10 +423,18 @@ public static class VideoAuthoring
             - Pictures: draw your own SVG for each video (simple shapes, the brand colours, one idea per picture)
               rather than generic icons; a picture should show this video's example, not decorate it.
 
+            ## More pages
+
+            Each has a page of its own: ask get_video_guide with "topic" (or "ClickTrail video guide --topic elements"). The first
+            are for any scene; the others are kinds of scene, each { "kind": "bits", "bits": { … } }.
+
+            """);
+        sb.Append('\n').Append(GuideTopics.List()).Append('\n');
+        sb.Append("""
             ## Playlist (clicktrail.playlist.v1)
 
             { "schema": "clicktrail.playlist.v1", "title": …, "description": …, "tags": […],
-              "defaults": { "canvas": {…}, "voice": {…}, "brand": {…}, "music": {…} },
+              "defaults": { "canvas": {…}, "voice": {…}, "brand": {…}, "music": {…}, "encoding": {…} },
               "videos": [ composition, composition, … ] }
 
             ## Compilation (clicktrail.compile.v1)

@@ -132,6 +132,7 @@ public sealed partial class CompositionRenderer
 
     private void DrawDiagramCore(DrawingContext dc, int index, Scene s, double local)
     {
+        if (_tips is null && ByHand.Is(s.Write) && !PrintHands) { DrawDiagramByHand(dc, index, s, local); return; }
         if (s.Diagram?.Type == DiagramType.Sequence)
         {
             DrawSequence(dc, index, s, local);
@@ -139,12 +140,18 @@ public sealed partial class CompositionRenderer
         }
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * this.U, CardText, Bold, _width * 0.8, 1);
-            dc.DrawText(t, new Point((_width - t.Width) / 2, 40 * this.U));
+            var t = Text(TitleWords(heading), 40 * this.U, CardText, Bold, _width * 0.8, 1);
+            Put(dc, t, new Point((_width - t.Width) / 2, s.Board is null ? 40 * this.U : UnderFrame));
         }
         // A diagram with few classes can be drawn larger: every size below grows with it.
         double U = this.U * Math.Clamp(s.Scale ?? 1, 0.5, 2);
         var area = LessonArea(index);
+        // Handwriting hangs lower than print, and on a board the title begins under the frame.
+        if (ByHand.Is(s.Write) && s.Title is { Length: > 0 })
+        {
+            double lower = 14 * this.U + (s.Board is null ? 0 : UnderFrame - 40 * this.U);
+            area = new Rect(area.X, area.Y + lower, area.Width, Math.Max(10, area.Height - lower));
+        }
         var (nodes, edges, _) = Diagrams.Expand(s);
         var times = _timeline.Lesson(index)?.Diagram;
         bool pen = times?.Pen == true && !_poster;
@@ -180,7 +187,7 @@ public sealed partial class CompositionRenderer
                 bool isAbstract = text.TrimEnd().EndsWith("{abstract}", StringComparison.OrdinalIgnoreCase);
                 var shown = isAbstract ? text.TrimEnd()[..^"{abstract}".Length].TrimEnd() : text;
                 var face = note ? Regular : isAbstract ? new Typeface(Mono, FontStyles.Italic, FontWeights.Normal, FontStretches.Normal) : Code;
-                return Text(shown, 21 * U, note ? new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)) : new SolidColorBrush(CodeText), face, _width * 0.32, 2);
+                return Text(MathInText.Held(shown), 21 * U, note ? new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)) : new SolidColorBrush(CodeText), face, _width * 0.32, 2);
             }
             var compartments = new List<List<FormattedText>>();
             if (n.Attributes is not null || n.Operations is not null)
@@ -444,7 +451,8 @@ public sealed partial class CompositionRenderer
             }
             dc.DrawGeometry(null, pen2, geometry);
             // The pen's tip as it draws the line.
-            if (pen && grow < 1) dc.DrawEllipse(brush, null, shown[^1], 4.5 * U, 4.5 * U);
+            if (pen && grow < 1 && _tips is { } tipsHere) tipsHere.Add(shown[^1]);
+            else if (pen && grow < 1) dc.DrawEllipse(brush, null, shown[^1], 4.5 * U, 4.5 * U);
             // The walk: a dot running along the lit arrow.
             if (walked && travel < 1 && grow >= 1) dc.DrawEllipse(brush, null, Along(trimmed, VideoPlan.Ease(travel))[^1], 7 * U, 7 * U);
 
@@ -501,7 +509,7 @@ public sealed partial class CompositionRenderer
                 var t = Text(label, LabelSize(s) * U, ink, SemiBold, _width * 0.25, 1);
                 var tag = new Rect(mid.X - t.Width / 2 - 8 * U, mid.Y - t.Height / 2 - 3 * U, t.Width + 16 * U, t.Height + 6 * U);
                 dc.DrawRoundedRectangle(new SolidColorBrush(lightCanvas ? Color.FromArgb(0xE6, 0xF8, 0xFA, 0xFC) : Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, tag, 6 * U, 6 * U);
-                dc.DrawText(t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
+                Put(dc, t, new Point(tag.X + 8 * U, tag.Y + 3 * U));
                 var role = kindOf.GetValueOrDefault(e.From) == NodeKind.Decision ? LabelRole.Guard : label.StartsWith('«') ? LabelRole.Keyword : LabelRole.Name;
                 record.Labels.Add(new RecordedLabel(label, role, null, ei, null, tag.X, tag.Y, tag.Width, tag.Height));
             }
@@ -511,7 +519,7 @@ public sealed partial class CompositionRenderer
                 var m = Text(text, 19 * U, brush, SemiBold, 200 * U, 1);
                 // Its place was chosen with the routes: beside the end, clear of the arrowhead and of the lines round it.
                 var at = placing is not null && placing.Ends.TryGetValue((ei, atTo), out var chosenEnd) ? chosenEnd : MultiplicityAt(end, inward, m, 1, U);
-                dc.DrawText(m, new Point(at.X - m.Width / 2, at.Y - m.Height / 2));
+                Put(dc, m, new Point(at.X - m.Width / 2, at.Y - m.Height / 2));
                 record.Labels.Add(new RecordedLabel(text, LabelRole.Multiplicity, atTo ? e.To : e.From, ei, atTo, at.X - m.Width / 2, at.Y - m.Height / 2, m.Width, m.Height));
             }
             if (er)
@@ -656,9 +664,10 @@ public sealed partial class CompositionRenderer
             void Write(FormattedText t, Point at, double share)
             {
                 if (share <= 0) return;
-                if (share >= 1) { dc.DrawText(t, at); return; }
+                if (share >= 1) { Put(dc, t, at); return; }
+                _tips?.Add(new Point(at.X + t.Width * share, at.Y + t.Height * (0.6 + 0.12 * Math.Sin(t.Width * share / (7 * U)))));
                 dc.PushClip(new RectangleGeometry(new Rect(at.X - 2 * U, at.Y - 6 * U, t.Width * share + 2 * U, t.Height + 12 * U)));
-                dc.DrawText(t, at);
+                Put(dc, t, at);
                 dc.Pop();
             }
             double folder = n.Kind == NodeKind.Package ? FolderTab * U : 0;
@@ -736,6 +745,7 @@ public sealed partial class CompositionRenderer
         }
         if (times?.Moves is { Count: > 0 } moves) DrawMoves(dc, moves, paths, local, U);
         if (placing is not null) dc.Pop();
+        if (_tips is { } handTips) for (int i = 0; i < handTips.Count; i++) handTips[i] = onFrame.Transform(handTips[i]);
         LastDiagram = record.Mapped(p =>
         {
             var q = onFrame.Transform(new Point(p.X, p.Y));
@@ -1201,6 +1211,14 @@ public sealed partial class CompositionRenderer
             return;
         }
         var flat = shape.GetFlattenedPathGeometry(0.2, ToleranceType.Absolute);
+        if (_tips is not null)
+        {
+            // For a hand: so much of the outline, and where the hand is.
+            dc.DrawGeometry(null, new Pen(brush, thickness), Trimmed(shape, 0, progress));
+            flat.GetPointAtFractionLength(progress, out var here, out _);
+            _tips.Add(here);
+            return;
+        }
         double length = 0;
         foreach (var figure in flat.Figures)
         {

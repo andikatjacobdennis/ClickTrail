@@ -83,7 +83,7 @@ internal static class SafeAreaCheck
                 var box = text.Bounds;
                 if (box.IsEmpty) return;
                 box.Transform(toFrame);
-                string words = run.Characters is { } chars ? new string(chars.ToArray()).Trim() : "";
+                string words = CompositionRenderer.WordsOf(run);
                 if (words.Length == 0) return;
                 found.Add((words.Length > 60 ? words[..57] + "…" : words, box));
                 break;

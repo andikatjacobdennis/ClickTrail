@@ -1,6 +1,9 @@
 namespace ClickTrail.Core.Input;
 
-/// <summary>Virtual-key classification and naming. Names follow a US keyboard layout.</summary>
+/// <summary>
+/// Virtual-key classification and naming. Names follow a US keyboard; what is printed on the keys with signs elsewhere is
+/// told by <see cref="Recording.IKeySigns"/>.
+/// </summary>
 public static class KeyNames
 {
     public const int VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12,
@@ -21,6 +24,9 @@ public static class KeyNames
         vk is VK_RETURN or VK_TAB or VK_ESCAPE or VK_PRIOR or VK_NEXT or VK_END or VK_HOME or VK_LEFT or VK_UP
             or VK_RIGHT or VK_DOWN or VK_INSERT or VK_DELETE or VK_APPS or VK_SNAPSHOT or VK_PAUSE
         || vk is >= VK_F1 and <= VK_F24;
+
+    /// <summary>Keys with a sign: which one is printed on them is another one from country to country.</summary>
+    public static bool IsSign(int vk) => vk is >= 0xBA and <= 0xC2 or >= 0xDB and <= 0xDF or 0xE2;
 
     public static string Name(int vk)
     {

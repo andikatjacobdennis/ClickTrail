@@ -103,7 +103,7 @@ public sealed partial class CompositionRenderer
 
         // The score and the hearts; the score goes under the chapter's name when that shows at the top left.
         double margin = 30 * U;
-        bool signpost = C.Canvas.Signpost && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
+        bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
         double scoreTop = signpost ? TopMargin(90 * U) : margin;
         if (game.Score) HudText(dc, Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1), new Point(margin + 12 * U, scoreTop));
         if (game.Health is int most && GameSamples.SheetNamed("heart") is { } heart)
@@ -125,7 +125,7 @@ public sealed partial class CompositionRenderer
             double a = Math.Clamp(t / 0.3, 0, 1) * Math.Clamp((3.2 - t) / 0.4, 0, 1);
             if (a > 0)
             {
-                var words = Text(TitleMarks.Plain(title), 46 * U, Brushes.White, Bold, _width * 0.7, 2);
+                var words = Text(TitleWords(title), 46 * U, Brushes.White, Bold, _width * 0.7, 2);
                 dc.PushOpacity(a);
                 HudText(dc, words, new Point((_width - words.Width) / 2, margin + 70 * U));
                 dc.Pop();
@@ -329,7 +329,7 @@ public sealed partial class CompositionRenderer
     {
         double pad = words.Height * 0.35;
         dc.DrawRoundedRectangle(HudPlate, null, new Rect(at.X - pad, at.Y - pad * 0.7, words.Width + 2 * pad, words.Height + 1.4 * pad), pad, pad);
-        dc.DrawText(words, at);
+        Put(dc, words, at);
     }
 
     /// <summary>The row most columns' ground starts on (the top of the land), for layers that stand on it.</summary>

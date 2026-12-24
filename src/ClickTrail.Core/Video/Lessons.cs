@@ -14,9 +14,28 @@ public sealed class Moment
     public string? Word { get; set; }
     /// <summary>Which time the word is said, when it is said more than once (1 = the first).</summary>
     public int Occurrence { get; set; } = 1;
+    /// <summary>One of the scene's named "markers", instead of a word.</summary>
+    public string? Marker { get; set; }
+    /// <summary>This many seconds later (below 0: earlier).</summary>
+    public double? After { get; set; }
+    /// <summary>"beat": moved to the nearest beat of the music.</summary>
+    public string? Snap { get; set; }
 }
 
-/// <summary>A moment is written as seconds (2.5) or as the word that marks it ({ "word": "prints", "occurrence": 2 }).</summary>
+/// <summary>The words heard in a scene with when each is said, and what else moments can be set from: its markers and the beat of its music.</summary>
+public sealed class HeardWords : List<TimedWord>
+{
+    public HeardWords(IEnumerable<TimedWord> words) : base(words) { }
+    /// <summary>The scene's markers, in seconds into it.</summary>
+    public Dictionary<string, double> Markers { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A beat of the music, in seconds into the scene, and the time from one to the next.</summary>
+    public (double Origin, double Seconds)? Beat { get; set; }
+}
+
+/// <summary>
+/// A moment is written as seconds (2.5) or as the word that marks it ({ "word": "prints", "occurrence": 2 }), or as one of
+/// the scene's markers ({ "marker": "drop" }); "after" adds seconds and "snap": "beat" moves it to the music's nearest beat.
+/// </summary>
 public sealed class MomentConverter : JsonConverter<Moment>
 {
     public override Moment? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -49,7 +68,16 @@ public sealed class MomentConverter : JsonConverter<Moment>
                         case "occurrence" when reader.TokenType == JsonTokenType.Number:
                             m.Occurrence = reader.GetInt32();
                             break;
-                        case "word" or "seconds" or "occurrence":
+                        case "marker" when reader.TokenType is JsonTokenType.String or JsonTokenType.Null:
+                            m.Marker = reader.GetString();
+                            break;
+                        case "snap" when reader.TokenType is JsonTokenType.String or JsonTokenType.Null:
+                            m.Snap = reader.GetString()?.ToLowerInvariant();
+                            break;
+                        case "after" when reader.TokenType == JsonTokenType.Number:
+                            m.After = reader.GetDouble();
+                            break;
+                        case "word" or "seconds" or "occurrence" or "marker" or "snap" or "after":
                             throw new JsonException($"A moment's \"{name}\" has a value of the wrong kind.");
                         default:
                             reader.Skip();
@@ -64,14 +92,17 @@ public sealed class MomentConverter : JsonConverter<Moment>
 
     public override void Write(Utf8JsonWriter writer, Moment value, JsonSerializerOptions options)
     {
-        if (value.Word is null)
+        if (value.Word is null && value.Marker is null && value.After is null && value.Snap is null)
         {
             writer.WriteNumberValue(value.Seconds ?? 0);
             return;
         }
         writer.WriteStartObject();
-        writer.WriteString("word", value.Word);
+        if (value.Word is not null) writer.WriteString("word", value.Word);
+        if (value.Marker is not null) writer.WriteString("marker", value.Marker);
         if (value.Occurrence != 1) writer.WriteNumber("occurrence", value.Occurrence);
+        if (value.After is { } after) writer.WriteNumber("after", after);
+        if (value.Snap is not null) writer.WriteString("snap", value.Snap);
         // The seconds used when the word is not said, kept through copies and saved compositions.
         if (value.Seconds is { } seconds) writer.WriteNumber("seconds", seconds);
         writer.WriteEndObject();
@@ -82,11 +113,12 @@ public sealed class MomentConverter : JsonConverter<Moment>
 /// A step of a terminal scene (a command and what it printed) or of a memory scene (the stack and heap after a line
 /// of code). Without "at", step N comes with the narration's sentence N.
 /// </summary>
-public sealed class SceneStep
+public sealed partial class SceneStep
 {
     /// <summary>Terminal: the command typed after the prompt; none for output alone.</summary>
     public string? Command { get; set; }
-    /// <summary>Terminal: the lines the command printed.</summary>
+    /// <summary>Terminal: the lines the command printed (a list, or one text with line breaks).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(LinesConverter))]
     public List<string>? Output { get; set; }
     /// <summary>Terminal: a file holding the lines the command printed (captured from a real run), instead of <see cref="Output"/>.</summary>
     public string? OutputFile { get; set; }
@@ -107,13 +139,15 @@ public sealed class SceneStep
     public Moment? At { get; set; }
 
     private IReadOnlyList<string>? _lines;
+    /// <summary>What a secret's value becomes, for lines that are read from a file.</summary>
+    internal Func<string, string>? Hide { get; set; }
 
     /// <summary>The lines printed: <see cref="Output"/>, or the file's lines (colour codes removed, tabs as spaces, blank lines at the end left off).</summary>
     public IReadOnlyList<string> OutputLines()
     {
         if (_lines is { } known) return known;
         IEnumerable<string> raw = (IEnumerable<string>?)Output ?? (OutputFile is { Length: > 0 } f && File.Exists(f)
-            ? File.ReadAllText(f).Replace("\r\n", "\n").Split('\n')
+            ? (Hide ?? (text => text))(File.ReadAllText(f).Replace("\r\n", "\n")).Split('\n')
             : Array.Empty<string>());
         var lines = raw.Select(l => Ansi.Replace(Overwritten(l ?? ""), "").Replace("\t", "    ").TrimEnd()).ToList();
         while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
@@ -282,7 +316,7 @@ public sealed record DiffPlan(IReadOnlyList<DiffLine> Lines, double ChangeAt, do
 /// </summary>
 /// <param name="Step">The step it belongs to (0 = first); -1 for the prompt left waiting at the end.</param>
 /// <param name="Line">0 for the command line, 1 and on for the lines printed.</param>
-public sealed record TerminalRow(string Prompt, string Text, int Step, int Line, double Appear, double TypeStart, double TypeEnd);
+public sealed partial record TerminalRow(string Prompt, string Text, int Step, int Line, double Appear, double TypeStart, double TypeEnd);
 
 /// <summary>A focus on lines of a terminal, as times: rows <see cref="From"/> to <see cref="To"/> (indexes in the rows).</summary>
 public sealed record FocusSpan(int From, int To, double Start, double End, bool Zoom);
@@ -294,7 +328,7 @@ public sealed record PartTimes(string Name, double? Show, double? Mark, double? 
 /// When the parts of a terminal, memory or code-change scene happen, worked out from its narration: each step with
 /// its sentence (or its own moment), a command typed and its output printed, the code changed.
 /// </summary>
-public sealed class LessonSchedule
+public sealed partial class LessonSchedule
 {
     public const double KeySeconds = 0.055;
     private LessonSchedule(IReadOnlyList<double> steps, IReadOnlyList<TerminalRow> rows, IReadOnlyList<FocusSpan> focus, DiffPlan? diff,
@@ -333,11 +367,15 @@ public sealed class LessonSchedule
     public LayerTimes? Layers { get; private init; }
     /// <summary>A flow scene: every item's journey through the stations, and the bottleneck once it shows.</summary>
     public FlowPlan? Flow { get; private init; }
+    /// <summary>A scene of one of the <see cref="SceneFamilies"/>, worked out.</summary>
+    public ScenePlan? Family { get; private init; }
     /// <summary>Maths scenes written symbol by symbol: when each line's writing starts and how long it takes.</summary>
     public IReadOnlyList<(double Start, double Length)> Writing { get; private init; } = Array.Empty<(double, double)>();
     public IReadOnlyList<TerminalRow> Rows { get; }
     public IReadOnlyList<FocusSpan> Focus { get; }
     public DiffPlan? Diff { get; }
+    /// <summary>The space bar and Enter in what is typed.</summary>
+    public IReadOnlyList<(double At, KeyKind Kind)> OtherKeys { get; init; } = Array.Empty<(double, KeyKind)>();
     /// <summary>When keys are heard: commands and code being typed.</summary>
     public IReadOnlyList<double> Keys { get; }
     /// <summary>When the last of it has happened.</summary>
@@ -355,9 +393,15 @@ public sealed class LessonSchedule
     /// <param name="words">The narration's words, with when each is said (seconds into the scene).</param>
     /// <param name="voice">When the voice starts (seconds into the scene).</param>
     /// <param name="previous">The scene before, which a diagram can follow on from.</param>
-    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice, Scene? previous = null, double aspect = 16.0 / 9)
+    public static LessonSchedule? For(Scene s, IReadOnlyList<TimedWord> words, double voice, Scene? previous = null, double aspect = 16.0 / 9, NumberStyle? numbers = null)
     {
         var sentences = SentenceStarts(words);
+        if (SceneFamilies.Of(s.Kind) is { } family)
+        {
+            if (family.Part(s) is null) return null;
+            var plan = family.Plan(s, new PlanInput(words, sentences, voice, previous, aspect) { Numbers = numbers ?? NumberStyle.Plain });
+            return new LessonSchedule(plan.Steps, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, plan.Keys, plan.End) { Family = plan, OtherKeys = plan.OtherKeys };
+        }
         switch (s.Kind)
         {
             case SceneKind.Terminal:
@@ -372,7 +416,12 @@ public sealed class LessonSchedule
             {
                 var times = Diagrams.Times(s, words, previous);
                 return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(), times.End)
-                    { Diagram = times };
+                {
+                    Diagram = times,
+                    HandSounds = ByHand.Is(s.Write) && times.Pen
+                        ? ByHand.Sounds(times.Nodes.Select(t => (t, Diagrams.BoxSeconds)).Concat(times.Edges.Concat(times.Rows).Select(t => (t, Diagrams.ArrowSeconds))).Where(t => t.Item1 >= 0), s.Write!)
+                        : Array.Empty<(double, string)>(),
+                };
             }
             case SceneKind.Flow when s.Flow is { } flow:
             {
@@ -434,6 +483,8 @@ public sealed class LessonSchedule
                 }).ToList();
                 // Written symbol by symbol: typed quickly, or more slowly by hand; each line done before the next starts.
                 var writing = new List<(double Start, double Length)>();
+                var noted = new Dictionary<int, (double Start, double Length)>();
+                var counts = new List<int>();
                 var keys = new List<double>();
                 if (s.Write is { } how)
                 {
@@ -443,17 +494,25 @@ public sealed class LessonSchedule
                         int marks = MathNotation.Problem(formulae[k].Tex) is null ? MathNotation.Marks(MathNotation.Parse(formulae[k].Tex)) : 1;
                         double start = lines[k] + 0.1;
                         double room = k + 1 < formulae.Count ? lines[k + 1] - 0.3 - start : double.PositiveInfinity;
-                        double length = Math.Max(0.4, Math.Min(Math.Max(1, marks) * each, room));
+                        // A note beside the line is written once the line is done, before the next one begins.
+                        double after = Boards.NoteSeconds(s, formulae[k]), share = after <= 0 ? 1 : Math.Min(1, room / (Math.Max(1, marks) * each + after));
+                        double length = Math.Max(0.4, Math.Min(Math.Max(1, marks) * each * share, room));
                         writing.Add((start, length));
+                        counts.Add(marks);
+                        if (after > 0) noted[k] = (start + length + 0.1 * share, Math.Max(0.15, (after - 0.1) * share));
                         if (how == "type")
                             for (int i = 0; i < marks; i++) keys.Add(start + i * length / Math.Max(1, marks));
                     }
                 }
                 double last = Math.Max(lines[^1], parts.Select(p => Math.Max(p.Show ?? 0, p.MarkEnd ?? 0)).DefaultIfEmpty(0).Max());
                 if (writing.Count > 0) last = Math.Max(last, writing[^1].Start + writing[^1].Length);
+                if (noted.Count > 0) last = Math.Max(last, noted.Values.Max(n => n.Start + n.Length));
                 if (wipes.Count > 0) last = Math.Max(last, wipes[^1].At + CompositionTimeline.WipeSeconds);
                 return new LessonSchedule(lines, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, keys, last + 1.2)
-                    { Parts = parts, Writing = writing, Wipes = wipes };
+                {
+                    Parts = parts, Writing = writing, Wipes = wipes, NoteWriting = noted,
+                    HandSounds = Boards.Sounds(s, writing.Select((w, k) => (w.Start, w.Length, counts[k])).ToList(), noted.Select(n => (n.Value.Start, n.Value.Length, formulae[n.Key].Note!))),
+                };
             }
             case SceneKind.Memory:
             {
@@ -466,7 +525,7 @@ public sealed class LessonSchedule
                     steps.Add(at);
                 }
                 return new LessonSchedule(steps, Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), null, Array.Empty<double>(),
-                    steps.Count == 0 ? 0 : steps[^1] + 1.2);
+                    steps.Count == 0 ? 0 : steps[^1] + 1.2 + (s.FadeUnused ? MemoryLife.MarkSeconds : 0));
             }
             case SceneKind.Code when s.Focus.Count > 0 && s.Before is null:
             {
@@ -499,11 +558,15 @@ public sealed class LessonSchedule
                 var lines = CodeDiff.Of(Split(before), CompositionTimeline.CodeLines(s));
                 var plan = CodeDiff.Plan(lines, at);
                 var keys = new List<double>();
+                var others = new List<(double, KeyKind)>();
                 if (s.TypingSound)
                     for (int i = 0; i < lines.Count; i++)
                         if (lines[i].Kind == DiffKind.Added)
+                        {
                             AddKeys(keys, lines[i].Text, plan.Grow[i] + CodeDiff.GrowSeconds, plan.Typed[i]);
-                return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), plan, keys, plan.End);
+                            AddOtherKeys(others, lines[i].Text, plan.Grow[i] + CodeDiff.GrowSeconds, plan.Typed[i], plan.Typed[i] + 0.05);
+                        }
+                return new LessonSchedule(Array.Empty<double>(), Array.Empty<TerminalRow>(), Array.Empty<FocusSpan>(), plan, keys, plan.End) { OtherKeys = others };
             }
             default:
                 return null;
@@ -517,6 +580,8 @@ public sealed class LessonSchedule
         var rows = new List<TerminalRow>();
         var steps = new List<double>();
         var keys = new List<double>();
+        var others = new List<(double, KeyKind)>();
+        var folding = new Folding(rows);
         double ready = 0;   // when the console is ready for the next command
         for (int k = 0; k < s.Steps.Count; k++)
         {
@@ -524,24 +589,35 @@ public sealed class LessonSchedule
             double start = Time(step.At, words) ?? (k < sentences.Count ? sentences[k] : k == 0 ? 0.5 : ready + 0.8);
             start = Math.Max(start, k == 0 ? 0 : ready + 0.3);
             steps.Add(start);
+            if (step.Filter is { } filter)
+            {
+                ready = folding.Type(filter, start);
+                if (s.TypingSound && folding.Open) AddKeys(keys, filter, folding.Filters[^1].TypeStart, folding.Filters[^1].TypeEnd);
+                continue;
+            }
+            // The next command takes a filter away: all the lines are back before it is typed.
+            if (!string.IsNullOrEmpty(step.Command)) start = folding.Close(start);
             double printFrom = start;
             if (!string.IsNullOrEmpty(step.Command))
             {
                 // Typed at a steady pace, then a moment for the key that runs it.
                 double typeEnd = start + Math.Clamp(step.Command.Length * KeySeconds, 0.35, 2.8);
                 rows.Add(new TerminalRow(prompt, step.Command, k, 0, Math.Min(ready, start), start, typeEnd));
-                if (s.TypingSound) AddKeys(keys, step.Command, start, typeEnd);
                 printFrom = typeEnd + 0.3;
+                if (s.TypingSound)
+                {
+                    AddKeys(keys, step.Command, start, typeEnd);
+                    AddOtherKeys(others, step.Command, start, typeEnd, typeEnd + 0.2);
+                }
             }
             // The output comes in a few lines at a time, as a program prints, in at most 2 seconds.
             var output = step.OutputLines();
             int groups = (output.Count + 2) / 3;
             double gap = groups <= 1 ? 0 : Math.Min(0.15, 2.0 / groups);
-            for (int j = 0; j < output.Count; j++) rows.Add(new TerminalRow("", output[j], k, j + 1, printFrom + j / 3 * gap, 0, 0));
-            ready = output.Count > 0 ? printFrom + (groups - 1) * gap : printFrom;
+            ready = output.Count > 0 ? folding.Print(step, k, output, j => printFrom + j / 3 * gap) : printFrom;
         }
-        // The prompt waits for the next command at the end, as a real console does.
-        if (s.Steps.Count > 0) rows.Add(new TerminalRow(prompt.TrimEnd() + " ", "", -1, 0, ready + 0.3, ready + 0.3, ready + 0.3));
+        // The prompt waits for the next command at the end, as a real console does (not while its lines are filtered).
+        if (s.Steps.Count > 0 && !folding.Open) rows.Add(new TerminalRow(prompt.TrimEnd() + " ", "", -1, 0, ready + 0.3, ready + 0.3, ready + 0.3));
         for (int i = 0; i < rows.Count; i++) rows[i] = rows[i] with { TypeStart = Math.Max(rows[i].TypeStart, rows[i].Appear), TypeEnd = Math.Max(rows[i].TypeEnd, rows[i].Appear) };
 
         // Focus: on lines of a step, from just after they appear (or its own moment).
@@ -556,6 +632,8 @@ public sealed class LessonSchedule
             var chosen = lines.Where(x => x.r.Line >= from && x.r.Line <= to).ToList();
             if (chosen.Count == 0) continue;
             double start = Time(f.At, words) ?? Math.Max(chosen.Max(x => x.r.Line == 0 ? x.r.TypeEnd : x.r.Appear) + 0.3, 0);
+            // On an output that folds to the lines that matter, once it has.
+            if (f.At is null && lines.Select(x => x.r).FirstOrDefault(r => r.Stands > 0)?.Changes is { Count: > 1 } folds) start = Math.Max(start, folds[1].At + FoldSeconds + 0.2);
             focus.Add((chosen[0].i, chosen[^1].i, start, f.End, f.Zoom));
         }
         focus.Sort((a, b) => a.Start.CompareTo(b.Start));
@@ -565,7 +643,16 @@ public sealed class LessonSchedule
             f.End ?? Math.Min(i + 1 < focus.Count ? focus[i + 1].Start : double.PositiveInfinity, NextCommand(f.Start)), f.Zoom)).ToList();
         double end = rows.Count == 0 ? 0 : rows.Max(r => Math.Max(r.Appear, r.TypeEnd));
         foreach (var f in spans) end = Math.Max(end, double.IsPositiveInfinity(f.End) ? f.Start + 1.5 : f.End);
-        return new LessonSchedule(steps, rows, spans, null, keys, end);
+        if (folding.Open) end = Math.Max(end, ready + 0.6);
+        return new LessonSchedule(steps, rows, spans, null, keys, end) { OtherKeys = others, Filters = folding.Filters };
+    }
+
+    /// <summary>The space bar between the words of what is typed, and Enter at <paramref name="enter"/>.</summary>
+    private static void AddOtherKeys(List<(double, KeyKind)> keys, string text, double from, double to, double enter)
+    {
+        for (int c = 1; c < text.Length; c++)
+            if (text[c] == ' ' && !char.IsWhiteSpace(text[c - 1]) && text[..c].Any(ch => !char.IsWhiteSpace(ch))) keys.Add((from + (c + 1.0) / text.Length * (to - from), KeyKind.Space));
+        keys.Add((enter, KeyKind.Enter));
     }
 
     /// <summary>A key heard for each letter typed (not spaces), at most about fourteen a second.</summary>
@@ -588,8 +675,14 @@ public sealed class LessonSchedule
     public static double? Time(Moment? at, IReadOnlyList<TimedWord> words)
     {
         if (at is null) return null;
-        if (at.Word is { Length: > 0 } word) return WordTime(words, word, at.Occurrence) ?? at.Seconds;
-        return at.Seconds;
+        var heard = words as HeardWords;
+        double? when = at.Marker is { Length: > 0 } marker && heard is not null && heard.Markers.TryGetValue(marker.Trim(), out double marked) ? marked
+            : at.Word is { Length: > 0 } word ? WordTime(words, word, at.Occurrence) ?? at.Seconds : at.Seconds;
+        if (when is not { } t) return null;
+        t = Math.Max(0, t + (at.After ?? 0));
+        if (at.Snap == "beat" && heard?.Beat is { Seconds: > 0.05 } beat)
+            t = Math.Max(0, beat.Origin + Math.Round((t - beat.Origin) / beat.Seconds) * beat.Seconds);
+        return t;
     }
 
     /// <summary>When <paramref name="phrase"/> starts to be said the <paramref name="occurrence"/>th time, or null if it is not said.</summary>
@@ -622,8 +715,11 @@ public sealed class LessonSchedule
     }
 
     /// <summary>A word as it is compared: small letters, without the punctuation around it.</summary>
-    internal static string Plain(string word) =>
-        word.Trim().Trim('.', ',', '!', '?', ';', ':', '"', '\'', '(', ')', '[', ']', '“', '”', '‘', '’', '«', '»').ToLowerInvariant();
+    internal static string Plain(string word) => Bare(word).ToLowerInvariant();
+
+    /// <summary>A word without the punctuation around it.</summary>
+    internal static string Bare(string word) =>
+        word.Trim().Trim('.', ',', '!', '?', ';', ':', '"', '\'', '(', ')', '[', ']', '“', '”', '‘', '’', '«', '»', '…');
 }
 
 /// <summary>A memory diagram's state at a step: the stack and heap as they stand, carried on from the steps before.</summary>
@@ -646,7 +742,7 @@ public sealed record MemoryState(IReadOnlyList<MemoryFrame> Stack, IReadOnlyList
             statics = step.Statics ?? statics;
             states.Add(new MemoryState(stack, heap) { Statics = statics });
         }
-        return states;
+        return s.FadeUnused ? MemoryLife.LetGo(states) : states;
     }
 
     /// <summary>The ids of every heap object in any step, in the order they first appear (each keeps its place).</summary>

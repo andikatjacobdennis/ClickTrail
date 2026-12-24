@@ -14,6 +14,8 @@ public enum InputDisposition
 
 /// <summary>A meaningful user action derived from one or more raw events.</summary>
 /// <param name="OriginEventId">The raw event that started the action; its capture context belongs to this action.</param>
+/// <param name="KeyChord">The keys by their names on a US keyboard.</param>
+/// <param name="PrintedKeys">The same keys with the signs that are printed on them here; null when they are the same.</param>
 public sealed record GroupedAction(
     ActionKind Kind,
     long OriginEventId,
@@ -23,9 +25,11 @@ public sealed record GroupedAction(
     string? KeyChord = null,
     int RepeatCount = 1,
     bool WheelDown = false,
-    IReadOnlyList<PathPoint>? Path = null);
+    IReadOnlyList<PathPoint>? Path = null,
+    string? PrintedKeys = null);
 
-public readonly record struct GroupingResult(InputDisposition Disposition, IReadOnlyList<GroupedAction> Emitted)
+/// <param name="Typed">The key writes or deletes text. Which one it was is not kept.</param>
+public readonly record struct GroupingResult(InputDisposition Disposition, IReadOnlyList<GroupedAction> Emitted, bool Typed = false)
 {
     public static readonly IReadOnlyList<GroupedAction> None = Array.Empty<GroupedAction>();
 }

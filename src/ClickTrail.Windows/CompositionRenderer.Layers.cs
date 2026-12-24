@@ -75,10 +75,12 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, area.Width, 1);
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
+            var t = Text(TitleWords(heading), 40 * U, CardText, Bold, area.Width, 1);
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
             area = new Rect(area.X, area.Y + t.Height + 20 * U, area.Width, Math.Max(40 * U, area.Height - t.Height - 20 * U));
         }
+        var all = area;
+        area = UnderRequest(stack, area);
         double now = _poster ? times.Shown.LastOrDefault() + LayerTimes.ShowSeconds : local;
         double open = _poster ? 1 : times.Open(now);
         var (lit, litAmount) = _poster ? (-1, 0.0) : times.Lit(now);
@@ -106,8 +108,8 @@ public sealed partial class CompositionRenderer
         double apartTop = apart[0] + thick[0] + BlockTop(stack.Items[0]) + 0.08;
 
         // The stack's room, beside the names, and the scale that fits it when it is all the way apart.
-        double split = area.Width * 0.56;
-        var room = left ? new Rect(area.Right - split, area.Y, split, area.Height) : new Rect(area.X, area.Y, split, area.Height);
+        double sign = RequestRoom(stack, area), split = area.Width * (RequestAbove(stack) ? 0.62 : 0.56);
+        var room = left ? new Rect(area.Right - split, area.Y, split - sign, area.Height) : new Rect(area.X + sign, area.Y, split - sign, area.Height);
         var unit = new LayerView(0, 0, 1);
         var corners = new[] { (-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2) };
         var spots = corners.SelectMany(c => new[] { unit.P(c.Item1, 0, c.Item2), unit.P(c.Item1, apartTop, c.Item2) }).ToList();
@@ -132,7 +134,8 @@ public sealed partial class CompositionRenderer
         double tx = area.X + area.Width / 2 + (room.X + room.Width / 2 - area.X - area.Width / 2) * open;
         double ty = area.Y + area.Height / 2 + (room.Y + room.Height / 2 - area.Y - area.Height / 2) * open;
         var view = new LayerView(tx - sNow * (nowBounds.MinX + nowBounds.MaxX) / 2, ty - sNow * (nowBounds.MinY + nowBounds.MaxY) / 2, sNow);
-        if (lit >= 0) bottoms[lit] += 0.07 * litAmount;
+        bool asked = times.Request is { } request && now >= request.Start;
+        if (lit >= 0) bottoms[lit] += (asked ? 0.02 : 0.07) * litAmount;
         // A name written on a lower layer shows only once the layer above has lifted clear of it.
         double written = Math.Clamp((open - 0.85) / 0.15, 0, 1);
 
@@ -148,7 +151,7 @@ public sealed partial class CompositionRenderer
         for (int k = n - 1; k >= 0; k--)
         {
             var look = LookOfLayer(stack.Items[k], k);
-            double dim = lit >= 0 && k != lit ? 1 - 0.35 * litAmount : 1;
+            double dim = lit >= 0 && k != lit && !asked ? 1 - 0.35 * litAmount : 1;
             if (dim < 1) dc.PushOpacity(dim);
             DrawLayerSlab(dc, view, outline, stack.Items[k], look, k, bottoms[k], bottoms[k] + thick[k], w, d, k == lit ? litAmount : 0, k == 0 ? 1 : written);
             if (dim < 1) dc.Pop();
@@ -158,6 +161,7 @@ public sealed partial class CompositionRenderer
         }
 
         DrawLayerNames(dc, stack, times, now, area, room, left, anchors, lit, litAmount, muted, new LayerView(cx, cyApart, scale), apart, thick, w, d);
+        DrawLayerRequest(dc, stack, times, now, all, left, new LayerView(cx, cyApart, scale), apart, view, bottoms, thick, w, d);
     }
 
     private void DrawLayerSlab(DrawingContext dc, LayerView v, IReadOnlyList<(double X, double Z)> outline, StackLayer layer,
@@ -319,7 +323,7 @@ public sealed partial class CompositionRenderer
         double ox = -(ax * text.Width + dx * text.Height) * f / 2 + dx * toFront, oz = -(az * text.Width + dz * text.Height) * f / 2 + dz * toFront;
         var origin = v.P(ox, y, oz);
         dc.PushTransform(new MatrixTransform(new Matrix(a.X, a.Y, down.X, down.Y, origin.X, origin.Y)));
-        dc.DrawText(text, new Point(0, 0));
+        Put(dc, text, new Point(0, 0));
         dc.Pop();
     }
 
@@ -342,9 +346,9 @@ public sealed partial class CompositionRenderer
         // Rows level with each layer's mark when the stack is all the way apart.
         var (ax, az) = left ? (-w / 2 * 0.86, d / 2 * 0.86) : (w / 2 * 0.86, -d / 2 * 0.86);
         var rowsAt = Enumerable.Range(0, n).Select(k => apartView.P(ax, apart[k] + thick[k], az).Y).ToArray();
-        // Clear the row above; then, if the last runs off the bottom, move them all up.
+        // Clear the row above; then, if the last runs off the bottom, move them all up. Many rows stand closer together.
         var tops = new double[n];
-        double gapY = 16 * U;
+        double gapY = Math.Clamp((area.Height - heights.Sum()) / Math.Max(1, n - 1), 2 * U, 16 * U);
         for (int k = 0; k < n; k++)
         {
             double want = rowsAt[k] - names[k].Height / 2;
@@ -397,18 +401,18 @@ public sealed partial class CompositionRenderer
             var badgeColour = look.Look == "glass" ? Mix(look.Base, Colors.Black, 0.25) : look.Base;
             dc.DrawEllipse(Frozen(new SolidColorBrush(badgeColour)), isLit ? FrozenPen(new Pen(Frozen(new SolidColorBrush(Accent)), 3 * U)) : null, mark, size, size);
             var number = Text((k + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), 20 * U, ContrastOn(badgeColour), Bold, 200 * U, 1);
-            dc.DrawText(number, new Point(mark.X - number.Width / 2, mark.Y - number.Height / 2));
+            Put(dc, number, new Point(mark.X - number.Width / 2, mark.Y - number.Height / 2));
 
             double slide = Math.Clamp((came - 0.6) / 0.4, 0, 1);
             if (slide <= 0) continue;
             double shift = (1 - VideoPlan.Ease(slide)) * 24 * U * (left ? -1 : 1);
             dc.PushOpacity(slide);
             double nx = left ? colX + colW - badge * 2 - 14 * U - names[k].Width : textX;
-            dc.DrawText(names[k], new Point(nx + shift, tops[k]));
+            Put(dc, names[k], new Point(nx + shift, tops[k]));
             if (notes[k] is { } note)
             {
                 if (left) note.TextAlignment = TextAlignment.Right;
-                dc.DrawText(note, new Point((left ? colX + colW - badge * 2 - 14 * U - textW : textX) + shift, tops[k] + names[k].Height + 2 * U));
+                Put(dc, note, new Point((left ? colX + colW - badge * 2 - 14 * U - textW : textX) + shift, tops[k] + names[k].Height + 2 * U));
             }
             dc.Pop();
         }

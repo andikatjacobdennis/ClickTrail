@@ -14,8 +14,16 @@ public sealed class RecordedStep
     public string Description { get; set; } = "";
     /// <summary>True when the description was written or changed in the review; it then also becomes the heading.</summary>
     public bool DescriptionEdited { get; set; }
-    /// <summary>Key chord such as "Ctrl+S" for keyboard steps; never typed text.</summary>
+    /// <summary>The language of the sentences that ClickTrail writes for the step ("de"); null for English.</summary>
+    public string? Language { get; set; }
+    /// <summary>The step's heading when it has one of its own (a guide in another language); otherwise it is made from the action.</summary>
+    public string? Heading { get; set; }
+    /// <summary>Key chord such as "Ctrl+S" for keyboard steps, with the signs that are printed on the keys; never typed text.</summary>
     public string? KeyChord { get; set; }
+    /// <summary>The same keys as they are called on a US keyboard ("Ctrl+;" for "Ctrl+Ü"), where other signs are printed on them; null where they are the same.</summary>
+    public string? UsKeys { get; set; }
+    /// <summary>What the keys do, when it is known, in words that follow "to": "save", "comment the selection".</summary>
+    public string? Command { get; set; }
     /// <summary>Number of grouped repetitions (key repeats, wheel notches). 1 for a single action.</summary>
     public int RepeatCount { get; set; } = 1;
     /// <summary>For mouse-wheel steps: true when scrolling down (towards the user).</summary>
@@ -29,6 +37,8 @@ public sealed class RecordedStep
     public PixelRect? TargetBounds { get; set; }
     /// <summary>Menu or tree path to the clicked element ("File › Save As"), or the list or tab it is in.</summary>
     public string? TargetPath { get; set; }
+    /// <summary>The element's id and kind inside its program, noted only for programs whose names are being collected.</summary>
+    public string? TargetId { get; set; }
     /// <summary>A check box's or toggle's state when it was clicked.</summary>
     public string? TargetState { get; set; }
     public PixelPoint? Pointer { get; set; }
@@ -50,13 +60,22 @@ public sealed class RecordedStep
     public string? ScreenshotNote { get; set; }
     /// <summary>Number of areas permanently blacked out in the screenshot after recording.</summary>
     public int RedactedAreas { get; set; }
+    /// <summary>
+    /// The edits made on the screenshot, in their order, for when the step gets another picture. Never changed in place:
+    /// each edit makes a new list.
+    /// </summary>
+    public List<Editing.MadeEdit>? ImageEdits { get; set; }
     public string? Comment { get; set; }
+    /// <summary>What was typed, or what a code editor or terminal showed; only when the user turned that on.</summary>
+    public KeptText? Kept { get; set; }
     public PixelRect? CommentRegion { get; set; }
     /// <summary>Non-fatal diagnostics, e.g. "UI Automation timed out".</summary>
     public string? InspectionNote { get; set; }
 
     /// <summary>The web page's address when the step happened in a browser (opt-in).</summary>
     public string? PageAddress { get; set; }
+    /// <summary>The transaction of a business program that ran in the window, with its program and screen: "ZOR1 (ZORDERS 0100)" (opt-in).</summary>
+    public string? Transaction { get; set; }
     /// <summary>Version of the program the step happened in (bug-report mode only).</summary>
     public string? ProgramVersion { get; set; }
 

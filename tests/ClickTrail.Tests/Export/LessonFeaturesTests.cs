@@ -64,12 +64,12 @@ public sealed class LessonFeaturesTests : IDisposable
         Scenes = scenes.ToList(),
     };
 
-    private static double Loudness(short[] mix, int channels, double from, double to)
+    private static double Loudness(SoundSamples mix, int channels, double from, double to)
     {
         int rate = SoundTrack.SampleRate;
-        long a = (long)(from * rate) * channels, b = Math.Min(mix.Length, (long)(to * rate) * channels);
+        int a = (int)(from * rate) * channels, b = Math.Min(mix.Length, (int)(to * rate) * channels);
         double sum = 0;
-        for (long k = a; k < b; k++) sum += (double)mix[k] * mix[k];
+        for (int k = a; k < b; k++) sum += (double)mix[k] * mix[k];
         return Math.Sqrt(sum / Math.Max(1, b - a));
     }
 
@@ -87,7 +87,7 @@ public sealed class LessonFeaturesTests : IDisposable
         var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 2 });
         var mark = Assert.Single(t.Countdowns(0));
         Assert.Equal(0.35 + 2 + 0.3, mark.Start, 6);                    // just after the words
-        Assert.Equal(mark.Start + 5 + c.Voice.Pause, t.Lengths[0], 6);   // the scene waits for it
+        Assert.Equal(t.From(mark.Start + 5 + c.Voice.Pause), t.Lengths[0], 6);   // the scene waits for it
         Assert.Equal(5, t.CountdownAt(mark.Start + 0.2)!.Value.Left);
         Assert.Equal(1, t.CountdownAt(mark.Start + 4.5)!.Value.Left);
         // It ticks, and the sound captions say so.

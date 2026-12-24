@@ -71,7 +71,13 @@ public sealed partial class CompositionRenderer
                 var pen = new Pen(new SolidColorBrush(ink), o.Size ?? 6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
                 pen.Freeze();
                 dc.PushTransform(toFrame);
-                dc.DrawGeometry(null, pen, DrawnPath(s.Stroke, t));
+                if (ByHand.Is(o.Write))
+                {
+                    PutMark(dc, o.Write == "pen" ? "plain" : o.Write!, DrawnPath(s.Stroke, t), o.Size ?? 6, ink, 46 * U / scale);
+                    if (o.Write == "chalk" && !_poster)
+                        DrawFallingDust(dc, x => x >= s.Start && x < s.Start + s.Stroke.Seconds && s.Stroke.At(x - s.Start) is var (dustX, dustY, _) ? new Point(dustX, dustY) : null, local, ink, 46 * U / scale, ByHand.Seed("draw"));
+                }
+                else dc.DrawGeometry(null, pen, DrawnPath(s.Stroke, t));
                 dc.Pop();
                 continue;
             }

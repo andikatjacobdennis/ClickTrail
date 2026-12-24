@@ -22,9 +22,9 @@ public static class ExportNaming
     public static string ScreenshotRelativePath(int stepNumber, string extension = ".png") =>
         $"{ScreenshotFolder}/{ScreenshotFileName(stepNumber, extension)}";
 
-    /// <param name="extension">".png" or ".jpg" (see <see cref="ExportImages.Extension"/>).</param>
+    /// <param name="extension">".png", ".jpg" or ".webp" (see <see cref="ExportImages.Extension"/>).</param>
     public static string ScreenshotFileName(int stepNumber, string extension = ".png") =>
-        (stepNumber == 0 ? "logo" : $"step-{stepNumber:D4}") + (extension == ".jpg" ? ".jpg" : ".png");
+        (stepNumber == 0 ? "logo" : $"step-{stepNumber:D4}") + (extension is ".jpg" or ".webp" ? extension : ".png");
 
     /// <summary>
     /// Produces a file-system-safe name: no path separators, invalid or control characters, reserved device names,
@@ -39,7 +39,8 @@ public static class ExportNaming
             if (char.IsControl(c) || invalid.Contains(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|')
                 sb.Append('_');
             else
-                sb.Append(c);
+                // A fixed space of a French title looks like a usual one, and nobody could type it.
+                sb.Append(char.IsWhiteSpace(c) ? ' ' : c);
         }
         var s = sb.ToString().Trim().TrimEnd('.', ' ').TrimStart('.');
         if (s.Length > MaxNameLength) s = s[..MaxNameLength].TrimEnd('.', ' ');

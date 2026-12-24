@@ -1,0 +1,108 @@
+<UserControl x:Class="ClickTrail.Presentation.Views.GuideTextView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
+             FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}" Foreground="{DynamicResource ReviewTextBrush}"
+             UseLayoutRounding="True" TextOptions.TextFormattingMode="{DynamicResource TextMode}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <DataTemplate x:Key="Row">
+            <Border BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="0,0,0,1" Padding="0,10,14,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="132" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding Use}" Visibility="{Binding HasTick, Converter={StaticResource Show}}" VerticalAlignment="Top" ToolTip="{ctl:T 'Use this text'}">
+                        <TextBlock Text="{Binding Where}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </CheckBox>
+                    <TextBlock Text="{Binding Where}" TextWrapping="Wrap" Margin="0,0,10,0" Foreground="{DynamicResource ReviewMutedTextBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasTick}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding Before}" TextWrapping="Wrap" Foreground="{DynamicResource ReviewMutedTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Before}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox Text="{Binding After, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="False" SpellCheck.IsEnabled="False"
+                                 Margin="0,5,0,0" ToolTip="{Binding Note}" AutomationProperties.Name="{Binding Where, StringFormat={ctl:T 'New text of {0}'}}"
+                                 IsReadOnly="{Binding DataContext.IsAsking, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel Margin="18,14,18,14">
+        <TextBlock DockPanel.Dock="Top" Text="{Binding About}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+        <ctl:BesideOrBelow DockPanel.Dock="Top" Margin="0,0,0,10">
+            <WrapPanel>
+            <StackPanel Orientation="Horizontal" Visibility="{Binding IsLanguage, Converter={StaticResource Show}}">
+                <Label Content="{ctl:T '_Language:'}" Target="{Binding ElementName=LanguageBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox x:Name="LanguageBox" MinWidth="240" ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" IsEnabled="{Binding IsIdle}" Margin="0,0,12,0"
+                          AutomationProperties.Name="{ctl:T 'Language'}" ToolTip="{ctl:T 'Type the first letters of its English name to find it.'}" />
+            </StackPanel>
+            <CheckBox Content="{ctl:T 'Also the steps that _I wrote'}" IsChecked="{Binding AlsoMine}" IsEnabled="{Binding IsIdle}" VerticalAlignment="Center" Margin="0,0,16,0"
+                      Visibility="{Binding IsSteps, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Steps whose text you changed yourself are left alone without this.'}" />
+            <Button x:Name="AskButton" Content="{Binding AskText}" Command="{Binding AskCommand}" ToolTip="{Binding AskTip}" Padding="14,2" Margin="0,0,6,0" Visibility="{Binding CanAsk, Converter={StaticResource Show}}" />
+            <Button Content="{ctl:T '_Stop'}" Command="{Binding StopCommand}" Padding="12,2" Visibility="{Binding IsAsking, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Stop asking. What was written so far stays.'}" />
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" Visibility="{Binding IsLanguage, Converter={StaticResource Show}}">
+                <Button Content="{ctl:T '_Words to a file...'}" Command="{Binding SaveWordsCommand}" Padding="10,2" Margin="0,0,6,0" ToolTip="{ctl:T 'Save all texts to one file, for a translator to fill in.'}" />
+                <Button Content="{ctl:T '_Read a file...'}" Command="{Binding ReadWordsCommand}" Padding="10,2" ToolTip="{ctl:T 'Take over the texts of a file that was filled in.'}" />
+            </StackPanel>
+        </ctl:BesideOrBelow>
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Right" Content="{ctl:T 'Cancel'}" IsCancel="True" MinWidth="{DynamicResource DialogButtonWidth}" MinHeight="{DynamicResource DialogButtonHeight}" Margin="6,0,0,0" ToolTip="{ctl:T 'Close. Nothing changes.'}" />
+            <Button DockPanel.Dock="Right" Content="{Binding UseHereText}" Command="{Binding UseHereCommand}" MinHeight="{DynamicResource DialogButtonHeight}" Padding="12,2" Margin="6,0,0,0"
+                    Visibility="{Binding HasUseHere, Converter={StaticResource Show}}" ToolTip="{Binding UseHereTip}" />
+            <Button DockPanel.Dock="Right" Content="{Binding UseCopyText}" Command="{Binding UseCopyCommand}" MinHeight="{DynamicResource DialogButtonHeight}" Padding="12,2"
+                    Visibility="{Binding HasUseCopy, Converter={StaticResource Show}}" ToolTip="{Binding UseCopyTip}" />
+        </DockPanel>
+
+        <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasFailed}" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </ScrollViewer>
+
+        <Border BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="0,1,0,0">
+            <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource Row}" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <!-- The panel remembers the widest it has been, so each row takes the width that is there now. -->
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="Width" Value="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" />
+                        <Setter Property="HorizontalAlignment" Value="Left" />
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" Focusable="False"><ItemsPresenter /></ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+            </ItemsControl>
+        </Border>
+    </DockPanel>
+</UserControl>

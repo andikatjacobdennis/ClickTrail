@@ -5,7 +5,7 @@ namespace ClickTrail.Core.Video;
 /// A point of its art (ax, ay) is on the screen at x = X·width + Facing·Squash.X·(ax − Anchor.X)·scale and
 /// y = Floor·height + Squash.Y·(ay − Anchor.Y)·scale, with scale = Size·height / Rig.Height.
 /// </summary>
-public sealed class StagePose
+public sealed record StagePose
 {
     public required Rig Rig { get; init; }
     public double X { get; init; }
@@ -27,6 +27,10 @@ public sealed class StagePose
     public (double X, double Y) Gaze { get; init; }
     public string Mouth { get; init; } = "rest";
     public bool Talking { get; init; }
+    /// <summary>How far the mouth is open, 0 to 1, when a film moves it (see <see cref="FaceFilm"/>); else <see cref="Mouth"/> tells its shape.</summary>
+    public double? MouthOpen { get; init; }
+    /// <summary>How far the face is turned to the side and down on the head: −1 to 1, as the art is drawn.</summary>
+    public (double X, double Y) Turned { get; init; }
     public IReadOnlyDictionary<string, (byte R, byte G, byte B)> Colours { get; init; } = new Dictionary<string, (byte, byte, byte)>();
 
     /// <summary>Where a point of the art is, as shares of the frame (x of its width, y of its height), for a frame of this shape.</summary>

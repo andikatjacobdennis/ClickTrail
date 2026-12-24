@@ -17,6 +17,8 @@ public sealed class LayerStack
     public Moment? Together { get; set; }
     /// <summary>Where the names are: "right" (the default) or "left" of the stack.</summary>
     public string? Side { get; set; }
+    /// <summary>Something asked of it, that goes down through the layers, and the answer that comes back up.</summary>
+    public LayerRequest? Request { get; set; }
 }
 
 /// <summary>One layer of a <see cref="LayerStack"/>.</summary>
@@ -54,6 +56,8 @@ public sealed class LayerTimes
     public double? Together { get; init; }
     /// <summary>When each layer is pointed out, top first.</summary>
     public IReadOnlyList<double> Shown { get; init; } = Array.Empty<double>();
+    /// <summary>When its request passes each layer; null when it has none.</summary>
+    public LayerRequestTimes? Request { get; init; }
     /// <summary>When the last of it is over.</summary>
     public double End { get; init; }
 
@@ -76,7 +80,8 @@ public sealed class LayerTimes
             if (t < Shown[i]) continue;
             double until = i + 1 < Shown.Count ? Shown[i + 1] : Shown[i] + ShowSeconds + 1.8;
             if (Together is { } close) until = Math.Min(until, close);
-            if (t >= until) return (-1, 0);
+            if (Request is { } ask) until = Math.Min(until, ask.Start);
+            if (t >= until) return Request?.Lit(t) ?? (-1, 0);
             double come = Math.Clamp((t - Shown[i]) / 0.35, 0, 1), go = Math.Clamp((until - t) / 0.35, 0, 1);
             return (i, VideoPlan.Ease(Math.Min(come, go)));
         }
@@ -122,14 +127,18 @@ public static class Layered
         double from = apart + LayerTimes.LiftSeconds + 0.2;
         double said = words.Count > 0 ? words[^1].End : 0;
         double? together = LessonSchedule.Time(s.Together, words);
-        double to = Math.Max(from + 1.6 * Math.Max(0, n - 1), Math.Min(together ?? double.MaxValue, said) - 2.0);
+        // A request comes after the layers have been pointed out, while the narration still goes on.
+        double told = s.Request is null ? said : LessonSchedule.Time(s.Request.At, words) ?? said - LayerRequestTimes.Seconds(s);
+        double to = Math.Max(from + 1.6 * Math.Max(0, n - 1), Math.Min(together ?? double.MaxValue, told) - 2.0);
         var shown = new double[n];
         for (int i = 0; i < n; i++) shown[i] = fixedAt[i] ?? (n == 1 ? from : from + (to - from) * i / (n - 1));
         // Never two at once: each at least a second after the one before it.
         for (int i = 1; i < n; i++) shown[i] = Math.Max(shown[i], shown[i - 1] + 1.0);
         double last = n > 0 ? shown[^1] + LayerTimes.ShowSeconds + 1.8 : apart + LayerTimes.LiftSeconds;
+        var request = n > 0 ? LayerRequestTimes.Plan(s, shown[^1] + LayerTimes.ShowSeconds + 0.6, words) : null;
+        if (request is not null) (last, together) = (request.Done, together is { } closes ? Math.Max(closes, request.Done) : null);
         double end = Math.Max(Math.Max(last, said + 0.4), (together ?? 0) + LayerTimes.LiftSeconds + 0.4);
-        return new LayerTimes { Apart = apart, Together = together, Shown = shown, End = end };
+        return new LayerTimes { Apart = apart, Together = together, Shown = shown, Request = request, End = end };
     }
 
     public static IEnumerable<string> Problems(LayerStack s)
@@ -139,6 +148,7 @@ public static class Layered
         if (s.Shape is { } shape && (shape.Count != 2 || shape.Any(v => v <= 0 || v > 20)))
             yield return "\"shape\" is [width, depth] seen from above, both above 0 ([1, 2] for a phone).";
         if (s.Side is { } side && side.ToLowerInvariant() is not ("left" or "right")) yield return "\"side\" is \"left\" or \"right\": where the names go.";
+        foreach (var problem in LayerRequest.Problems(s)) yield return problem;
         foreach (var (l, k) in s.Items.Select((l, k) => (l, k)))
         {
             string which = $"layer {k + 1}" + (l.Name is { Length: > 0 } n ? $" (\"{n}\")" : "");

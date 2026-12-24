@@ -15,13 +15,13 @@ public static class ImageImport
     public const long MaxFileBytes = 64L * 1024 * 1024;
     public const int MaxSide = 16_384;
     public const long MaxPixels = 120_000_000;
-    public const string OpenFilter = "Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff";
+    public static string OpenFilter => FileKinds.Of(T("Pictures"), "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff");
 
     public static CapturedFrame FromFile(string path)
     {
         var info = new FileInfo(path);
-        if (!info.Exists) throw new FileNotFoundException("The picture no longer exists.", path);
-        if (info.Length > MaxFileBytes) throw new InvalidDataException("The picture is larger than 64 MB.");
+        if (!info.Exists) throw new FileNotFoundException(T("The picture no longer exists."), path);
+        if (info.Length > MaxFileBytes) throw new InvalidDataException(T("The picture is larger than 64 MB."));
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         BitmapDecoder decoder;
         try
@@ -30,9 +30,9 @@ public static class ImageImport
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or System.Runtime.InteropServices.COMException or ArgumentException)
         {
-            throw new InvalidDataException("This file is not a picture ClickTrail can read.", ex);
+            throw new InvalidDataException(T("This file is not a picture ClickTrail can read."), ex);
         }
-        if (decoder.Frames.Count == 0) throw new InvalidDataException("The picture is empty.");
+        if (decoder.Frames.Count == 0) throw new InvalidDataException(T("The picture is empty."));
         return FromBitmap(decoder.Frames[0]);
     }
 
@@ -40,8 +40,8 @@ public static class ImageImport
     public static CapturedFrame FromBitmap(BitmapSource bitmap)
     {
         int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-        if (w < 1 || h < 1) throw new InvalidDataException("The picture is empty.");
-        if (w > MaxSide || h > MaxSide || (long)w * h > MaxPixels) throw new InvalidDataException("The picture is too large.");
+        if (w < 1 || h < 1) throw new InvalidDataException(T("The picture is empty."));
+        if (w > MaxSide || h > MaxSide || (long)w * h > MaxPixels) throw new InvalidDataException(T("The picture is too large."));
         BitmapSource bgra = bitmap.Format == PixelFormats.Bgra32 ? bitmap : new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
         var frame = CapturedFrame.Allocate(new PixelRect(0, 0, w, h));
         try

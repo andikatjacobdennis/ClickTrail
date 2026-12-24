@@ -39,13 +39,13 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(columns[c], size, c == targetColumn ? new SolidColorBrush(ink.Accent) : ink.Muted, SemiBold, w, 1);
             var r = Cell(0, c);
-            dc.DrawText(t, new Point(r.X + (w - t.Width) / 2, y0 - top + (top - t.Height) / 2));
+            Put(dc, t, new Point(r.X + (w - t.Width) / 2, y0 - top + (top - t.Height) / 2));
         }
         for (int row = 0; row < rows.Count && rowLabels; row++)
         {
             var t = Text(rows[row], size, row == targetRow ? new SolidColorBrush(ink.Accent) : ink.Muted, SemiBold, label, 1);
             var r = Cell(row, 0);
-            dc.DrawText(t, new Point(r.X - 20 * U - t.Width, r.Y + (h - t.Height) / 2));
+            Put(dc, t, new Point(r.X - 20 * U - t.Width, r.Y + (h - t.Height) / 2));
         }
 
         // The cells: the one being filled, the ones it comes from, the answer's cells lit.
@@ -71,7 +71,7 @@ public sealed partial class CompositionRenderer
                 var t = Text(v, size, ink.Text, SemiBold, 100000, 1);
                 if (t.Width > w * 0.86) t = Text(v, Math.Max(16 * U, size * w * 0.86 / t.Width), ink.Text, SemiBold, 100000, 1);
                 dc.PushOpacity(alpha);
-                dc.DrawText(t, new Point(r.X + (w - t.Width) / 2, r.Y + (h - t.Height) / 2 + shift));
+                Put(dc, t, new Point(r.X + (w - t.Width) / 2, r.Y + (h - t.Height) / 2 + shift));
                 dc.Pop();
             }
             if (was != value && e < 1)
@@ -105,7 +105,7 @@ public sealed partial class CompositionRenderer
         if (st.Name is { Length: > 0 } name)
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
-            dc.DrawText(t, new Point(x0 - label, y0 - top - t.Height - 10 * U));
+            Put(dc, t, new Point(x0 - label, y0 - top - t.Height - 10 * U));
         }
     }
 
@@ -176,14 +176,14 @@ public sealed partial class CompositionRenderer
             if (remembered) linePen.DashStyle = new DashStyle(new[] { 2.5, 1.5 }, 0);
             dc.DrawRoundedRectangle(new SolidColorBrush(fill), linePen, r, 10 * U, 10 * U);
             var t = Text(item.Value, size, done && !current ? ink.Muted : ink.Text, SemiBold, boxW, 1);
-            dc.DrawText(t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + r.Height * 0.3 - t.Height / 2));
+            Put(dc, t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + r.Height * 0.3 - t.Height / 2));
             // The answer, once the call returns: under its name.
             if (after.Results.TryGetValue(item.Id, out var result))
             {
                 bool now = !before.Results.ContainsKey(item.Id);
                 var v = Text("= " + result, size, new SolidColorBrush(ink.Light ? Mix(ink.Placed, Colors.Black, 0.3) : Mix(ink.Placed, Colors.White, 0.4)), Bold, boxW, 1);
                 dc.PushOpacity(now ? Math.Clamp(e * 2, 0, 1) : 1);
-                dc.DrawText(v, new Point(r.X + (r.Width - v.Width) / 2, r.Y + r.Height * 0.72 - v.Height / 2));
+                Put(dc, v, new Point(r.X + (r.Width - v.Width) / 2, r.Y + r.Height * 0.72 - v.Height / 2));
                 dc.Pop();
             }
             dc.Pop();
@@ -200,7 +200,7 @@ public sealed partial class CompositionRenderer
             var pill = new Rect(at.X - v.Width / 2 - 12 * U, at.Y - v.Height / 2 - 4 * U, v.Width + 24 * U, v.Height + 8 * U);
             dc.PushOpacity(Math.Clamp(Math.Min(e * 4, (1 - e) * 4), 0, 1));
             dc.DrawRoundedRectangle(new SolidColorBrush(ink.Placed), null, pill, pill.Height / 2, pill.Height / 2);
-            dc.DrawText(v, new Point(pill.X + 12 * U, pill.Y + 4 * U));
+            Put(dc, v, new Point(pill.X + 12 * U, pill.Y + 4 * U));
             dc.Pop();
         }
         DrawCallStack(dc, stackArea, before, after, e, ink, Math.Max(size, 26 * U));
@@ -223,7 +223,7 @@ public sealed partial class CompositionRenderer
         double frameW = area.Width * 0.84;
         double bottom = area.Y + (area.Height + most * (frameH + 6 * U)) / 2;
         double x = area.X + (area.Width - frameW) / 2;
-        dc.DrawText(title, new Point(area.X + (area.Width - title.Width) / 2, bottom + 12 * U));
+        Put(dc, title, new Point(area.X + (area.Width - title.Width) / 2, bottom + 12 * U));
         var floor = new Pen(new SolidColorBrush(ink.Edge), 2.5 * U);
         dc.DrawLine(floor, new Point(x - 8 * U, bottom + 4 * U), new Point(x + frameW + 8 * U, bottom + 4 * U));
         Rect Frame(int k) => new(x, bottom - (k + 1) * (frameH + 6 * U), frameW, frameH);
@@ -241,7 +241,7 @@ public sealed partial class CompositionRenderer
             dc.DrawRoundedRectangle(new SolidColorBrush(top ? Mix(ink.Cell, ink.Accent, 0.28) : ink.Cell),
                 new Pen(new SolidColorBrush(top ? ink.Accent : ink.Edge), top ? 3.5 * U : 1.5 * U), r, 8 * U, 8 * U);
             var t = Text(item, Math.Min(size, frameH * 0.5), ink.Text, SemiBold, frameW * 0.9, 1);
-            dc.DrawText(t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2));
+            Put(dc, t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2));
             dc.Pop();
         }
     }
@@ -294,7 +294,7 @@ public sealed partial class CompositionRenderer
             var c = centres[k];
             var away = n == 3 && k == 2 ? new Vector(0, 1) : new Vector(k == 0 ? -0.62 : 0.62, -0.78);
             var at = c + away * (radius + 14 * U);
-            dc.DrawText(t, new Point(at.X - t.Width / 2 + away.X * t.Width * 0.5, at.Y - (away.Y < 0 ? t.Height : 0)));
+            Put(dc, t, new Point(at.X - t.Width / 2 + away.X * t.Width * 0.5, at.Y - (away.Y < 0 ? t.Height : 0)));
         }
         var byRegion = after.Items.GroupBy(x => Structures.RegionOf(st, x.Value)).ToList();
         foreach (var group in byRegion)
@@ -320,7 +320,7 @@ public sealed partial class CompositionRenderer
                 var at = anchor + new Vector((col - (inRow - 1) / 2.0) * dx, (row - (down - 1) / 2.0) * dy);
                 bool lit = after.Lit.Contains(items[i].Id);
                 var t = Text(items[i].Value, 32 * U, lit ? ContrastOn(Mix(ink.Back, ink.Accent, 0.43)) : ink.Text, lit ? Bold : Regular, 300 * U, 1);
-                dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+                Put(dc, t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
             }
         }
     }
@@ -343,12 +343,12 @@ public sealed partial class CompositionRenderer
         double y0 = room.Y + (room.Height - (most + 1) * row) / 2;
         var headKey = Text("key", 26 * U, ink.Muted, SemiBold, keyW, 1);
         var headValue = Text("value", 26 * U, ink.Muted, SemiBold, valueW, 1);
-        dc.DrawText(headKey, new Point(x0 + (keyW - headKey.Width) / 2, y0 + row - headKey.Height - 10 * U));
-        dc.DrawText(headValue, new Point(x0 + keyW + arrow + (valueW - headValue.Width) / 2, y0 + row - headValue.Height - 10 * U));
+        Put(dc, headKey, new Point(x0 + (keyW - headKey.Width) / 2, y0 + row - headKey.Height - 10 * U));
+        Put(dc, headValue, new Point(x0 + keyW + arrow + (valueW - headValue.Width) / 2, y0 + row - headValue.Height - 10 * U));
         if (st.Name is { Length: > 0 } name)
         {
             var t = Text(name, 28 * U, ink.Muted, Code, 400 * U, 1);
-            dc.DrawText(t, new Point(x0 - t.Width - 30 * U, y0 + row - t.Height - 10 * U));
+            Put(dc, t, new Point(x0 - t.Width - 30 * U, y0 + row - t.Height - 10 * U));
         }
         double RowY(int k) => y0 + (k + 1) * row;
         var ids = before.Items.Select(x => x.Id).Union(after.Items.Select(x => x.Id)).ToList();
@@ -376,12 +376,12 @@ public sealed partial class CompositionRenderer
             dc.DrawLine(arrowPen, start, end - new Vector(10 * U, 0));
             DrawHead(dc, arrowPen.Brush, end, new Vector(1, 0), 14 * U);
             var k = Text(key, size, ink.Text, SemiBold, keyW, 1);
-            dc.DrawText(k, new Point(keyBox.X + (keyW - k.Width) / 2, keyBox.Y + (keyBox.Height - k.Height) / 2));
+            Put(dc, k, new Point(keyBox.X + (keyW - k.Width) / 2, keyBox.Y + (keyBox.Height - k.Height) / 2));
             void Value(string v, double opacity, double shift)
             {
                 var t = Text(v, size, ink.Text, SemiBold, valueW, 1);
                 dc.PushOpacity(opacity);
-                dc.DrawText(t, new Point(valueBox.X + (valueW - t.Width) / 2, valueBox.Y + (valueBox.Height - t.Height) / 2 + shift));
+                Put(dc, t, new Point(valueBox.X + (valueW - t.Width) / 2, valueBox.Y + (valueBox.Height - t.Height) / 2 + shift));
                 dc.Pop();
             }
             if (was is not null && e < 1)

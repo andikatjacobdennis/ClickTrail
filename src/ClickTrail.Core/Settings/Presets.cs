@@ -1,15 +1,26 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClickTrail.Core.Storage;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Settings;
 
 /// <summary>A named bundle of settings: built in, or saved by the user (a ".ctpreset" file).</summary>
-public sealed record Preset(string Name, string Description, RecorderSettings Settings, bool BuiltIn = false);
+public sealed record Preset(string Name, string Description, RecorderSettings Settings, bool BuiltIn = false)
+{
+    /// <summary>Applying it turns off keeping typed text and the text of programs. No preset ever turns that on.</summary>
+    public bool KeepsNoTexts { get; init; }
+
+    /// <summary>Its name and what it does, in the language of the windows. A preset of the user's own says what they wrote.</summary>
+    public string Title => BuiltIn ? T(Name) : Name;
+    public string About => BuiltIn ? T(Description) : Description;
+}
 
 /// <summary>
 /// Ready-made profiles for common jobs plus the user's own, stored as files in <c>%LOCALAPPDATA%\ClickTrail\Presets</c>.
-/// Applying a preset never changes the output location (that is the user's folder, not part of a profile).
+/// Applying a preset never changes where files go, what runs after a save or which language model is asked, and it never
+/// turns a microphone, the computer's sound, a camera or the keeping of texts on: those are the user's own, and a preset
+/// from someone else must not be able to set them.
 /// </summary>
 public sealed class PresetStore
 {
@@ -29,39 +40,39 @@ public sealed class PresetStore
 
     public static IReadOnlyList<Preset> BuiltIn { get; } = new[]
     {
-        new Preset("Step-by-step guide (SOP)", "Screenshots with click markers, privacy check before saving, the last 100 screenshots kept.",
+        new Preset(N("Step-by-step guide (SOP)"), N("Screenshots with click markers, privacy check before saving, the last 100 screenshots kept."),
             new RecorderSettings
             {
                 RecentScreenCaptureCount = 100,
                 Clicks = ClickVisualizationSettings.Defaults with { AnnotateScreenshots = true, ShowLiveIndicators = true },
                 Privacy = PrivacyOptions.Defaults with { CheckBeforeSaving = true },
             }, true),
-        new Preset("Bug report", "Every screenshot kept, stops after 15 minutes, no countdown.",
+        new Preset(N("Bug report"), N("Every screenshot kept, stops after 15 minutes, no countdown."),
             new RecorderSettings
             {
                 RecentScreenCaptureCount = RecorderSettings.MaxRecentScreenCaptureCount,
                 Recording = RecordingOptions.Defaults with { MaxMinutes = 15, CountdownSeconds = 0 },
             }, true),
-        new Preset("Coding tutorial", "Big click effects and a halo around the pointer for viewers, 3-second countdown.",
+        new Preset(N("Coding tutorial"), N("Big click effects and a halo around the pointer for viewers, 3-second countdown."),
             new RecorderSettings
             {
                 RecentScreenCaptureCount = RecorderSettings.MaxRecentScreenCaptureCount,
                 Clicks = ClickVisualizationSettings.Defaults with { ShowLiveIndicators = true, ShowCursorHalo = true, Size = 48 },
                 Recording = RecordingOptions.Defaults with { CountdownSeconds = 3 },
             }, true),
-        new Preset("Training material", "Screenshots kept, click markers, 5-second countdown, pause when locked.",
+        new Preset(N("Training material"), N("Screenshots kept, click markers, 5-second countdown, pause when locked."),
             new RecorderSettings
             {
                 RecentScreenCaptureCount = 300,
                 Recording = RecordingOptions.Defaults with { CountdownSeconds = 5, PauseWhenLocked = true },
             }, true),
-        new Preset("Privacy first", "Check before saving, black out password fields, fewer screenshots kept, no global shortcuts.",
+        new Preset(N("Privacy first"), N("Check before saving, black out password fields, keep no typed text, fewer screenshots kept, no global shortcuts."),
             new RecorderSettings
             {
                 RecentScreenCaptureCount = 25,
                 Privacy = PrivacyOptions.Defaults with { CheckBeforeSaving = true, HidePasswordFields = true },
                 Recording = RecordingOptions.Defaults with { GlobalHotkeys = false },
-            }, true),
+            }, true) { KeepsNoTexts = true },
     };
 
     private sealed class PresetFile
@@ -97,7 +108,7 @@ public sealed class PresetStore
             if (file is not { Format: Format, Settings: { } s } || file.Version > 1) return null;
             var name = Text.UntrustedText.SingleLine(file.Name, 80) ?? "";
             if (name.Length == 0) name = Path.GetFileNameWithoutExtension(path);
-            var settings = s with { OutputLocation = null };
+            var settings = Shared(s);
             return SettingsValidator.Validate(settings).Count == 0
                 ? new Preset(name, Text.UntrustedText.SingleLine(file.Description, 200) ?? "", settings)
                 : null;
@@ -117,7 +128,7 @@ public sealed class PresetStore
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new PresetFile
         {
-            Name = clean, Description = description, Settings = settings with { OutputLocation = null },
+            Name = clean, Description = description, Settings = Shared(settings),
         }, Json);
         ResilientIO.WriteAtomic(path, s => s.Write(bytes));
         return path;
@@ -145,7 +156,33 @@ public sealed class PresetStore
         return false;
     }
 
-    /// <summary>The settings after applying a preset: everything from the preset, the output location kept.</summary>
-    public static RecorderSettings Apply(RecorderSettings current, Preset preset) =>
-        preset.Settings with { OutputLocation = current.OutputLocation, Style = current.Style, Theme = current.Theme };
+    /// <summary>The settings without what is the user's own and never part of a preset.</summary>
+    private static RecorderSettings Shared(RecorderSettings s) =>
+        s with
+        {
+            OutputLocation = null, AfterSaveCopyFolder = null, AfterSaveCommand = null, StepLibrary = null, ImageEditor = null, TextHelper = TextHelperOptions.Defaults, Keys = new RecorderSettings().Keys, Language = null, GuideLanguage = null,
+            Video = (s.Video ?? Video.VideoOptions.Defaults) with { Sources = Video.VideoSources.None },
+            Recording = (s.Recording ?? RecordingOptions.Defaults).WithoutTexts(),
+        };
+
+    /// <summary>The settings after applying a preset: everything from the preset, except what is the user's own.</summary>
+    public static RecorderSettings Apply(RecorderSettings current, Preset preset) => preset.Settings with
+    {
+        OutputLocation = current.OutputLocation, Style = current.Style, Theme = current.Theme, Language = current.Language, GuideLanguage = current.GuideLanguage,
+        AfterSaveCopyFolder = current.AfterSaveCopyFolder, AfterSaveCommand = current.AfterSaveCommand, StepLibrary = current.StepLibrary, ImageEditor = current.ImageEditor,
+        TextHelper = current.TextHelper, Keys = current.Keys,
+        Video = (preset.Settings.Video ?? Video.VideoOptions.Defaults) with { Sources = SourcesAfter(current.Video, preset.Settings.Video) },
+        Recording = (preset.Settings.Recording ?? RecordingOptions.Defaults).WithTextsOf(preset.KeepsNoTexts
+            ? (current.Recording ?? RecordingOptions.Defaults) with { KeepTypedText = false, KeepShownText = false } : current.Recording),
+    };
+
+    /// <summary>
+    /// The user's own microphone, sound and camera. A preset that turns on the screen video, which was off, turns none of them on
+    /// with it: they are off then, with the devices remembered.
+    /// </summary>
+    private static Video.VideoSources SourcesAfter(Video.VideoOptions? current, Video.VideoOptions? preset)
+    {
+        var own = current?.Sources ?? Video.VideoSources.None;
+        return preset?.RecordScreen == true && current?.RecordScreen != true ? own.Off() : own;
+    }
 }

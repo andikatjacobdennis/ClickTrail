@@ -53,20 +53,13 @@ public sealed class UnicodePdfTests : IDisposable
         Assert.True(new FileInfo(result.OutputPath).Length < 8 * 1024 * 1024, "only the glyphs used are embedded");
 
         // Render page 1 with the PDF support built into Windows: it must open, and show dark text on the page.
-        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(result.OutputPath);
-        var pdf = await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
+        var pdf = await PdfPages.OpenAsync(result.OutputPath);
         Assert.Equal(1u, pdf.PageCount);
-        using var page = pdf.GetPage(0);
-        using var output = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-        await page.RenderToStreamAsync(output);
-        output.Seek(0);
-        using var png = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(output);
-        var bytes = new MemoryStream();
-        await png.CopyToAsync(bytes);
+        var bytes = await PdfPages.PngAsync(pdf);
         if (Environment.GetEnvironmentVariable("CT_SNAPSHOT_DIR") is { Length: > 0 } dir)
         {
             Directory.CreateDirectory(dir);
-            await File.WriteAllBytesAsync(Path.Combine(dir, "unicode-pdf.png"), bytes.ToArray());
+            await File.WriteAllBytesAsync(Path.Combine(dir, "unicode-pdf.png"), bytes);
         }
         Assert.True(bytes.Length > 5000);
 

@@ -61,8 +61,8 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, area.Width, 1);
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
+            var t = Text(TitleWords(heading), 40 * U, CardText, Bold, area.Width, 1);
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
             area = new Rect(area.X, area.Y + t.Height + 28 * U, area.Width, Math.Max(20 * U, area.Height - t.Height - 28 * U));
         }
         var p = new ChartPaint
@@ -123,7 +123,7 @@ public sealed partial class CompositionRenderer
             var t = Text(p.Figures.Series[i].Name, 28 * U, p.Ink, Regular, room.Width * 0.45, 1);
             if (x > room.X && x + square + 10 * U + t.Width > room.Right) { x = room.X; y = bottom + 8 * U; }
             dc.DrawRoundedRectangle(new SolidColorBrush(p.Colours[i]), null, new Rect(x, y + (t.Height - square) / 2, square, square), 4 * U, 4 * U);
-            dc.DrawText(t, new Point(x + square + 10 * U, y));
+            Put(dc, t, new Point(x + square + 10 * U, y));
             x += square + 10 * U + t.Width + 30 * U;
             bottom = Math.Max(bottom, y + t.Height);
         }
@@ -162,7 +162,7 @@ public sealed partial class CompositionRenderer
         dc.DrawGeometry(fill, null, pointer);
         dc.DrawLine(pen, new Point(px - tip * 0.8, below ? panel.Top - tip * 0 : panel.Bottom), new Point(px, below ? panel.Top - tip : panel.Bottom + tip));
         dc.DrawLine(pen, new Point(px, below ? panel.Top - tip : panel.Bottom + tip), new Point(px + tip * 0.8, below ? panel.Top : panel.Bottom));
-        dc.DrawText(t, new Point(panel.X + pad, panel.Y + pad * 0.6));
+        Put(dc, t, new Point(panel.X + pad, panel.Y + pad * 0.6));
         dc.Pop();
     }
 
@@ -170,8 +170,8 @@ public sealed partial class CompositionRenderer
     private static string CalloutWords(ChartPaint p, ChartCallout c, double value, double? x = null)
     {
         if (c.Text is { Length: > 0 } own) return own;
-        if (x is { } px) return Charts.Format(px, new Chart()) + ", " + Charts.Format(value, p.Chart);
-        return Charts.Format(value, p.Chart);
+        if (x is { } px) return ChartNumber(px, new Chart()) + ", " + ChartNumber(value, p.Chart);
+        return ChartNumber(value, p.Chart);
     }
 
     // ------------------------------------------------------------------ columns, bars, lines, areas, histograms
@@ -227,7 +227,7 @@ public sealed partial class CompositionRenderer
         var (min, max, step) = Charts.Axis(lo, hi, c.Type != ChartKind.Line, 5, c.Min, c.Max);
         var ticks = new List<double>();
         for (double v = min; v <= max + step * 1e-6; v += step) ticks.Add(Math.Round(v, 9));
-        var tickTexts = ticks.Select(v => Text(Charts.Format(v, c, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
+        var tickTexts = ticks.Select(v => Text(ChartNumber(v, c, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
 
         // Names at the ends of a few lines take the legend's place.
         bool endNames = lines && m is >= 2 and <= 4;
@@ -271,30 +271,30 @@ public sealed partial class CompositionRenderer
             if (across)
             {
                 dc.DrawLine(pen, new Point(at, plot.Top), new Point(at, plot.Bottom));
-                dc.DrawText(tickTexts[k], new Point(at - tickTexts[k].Width / 2, plot.Bottom + 10 * U));
+                Put(dc, tickTexts[k], new Point(at - tickTexts[k].Width / 2, plot.Bottom + 10 * U));
             }
             else
             {
                 dc.DrawLine(pen, new Point(plot.Left, at), new Point(plot.Right, at));
-                dc.DrawText(tickTexts[k], new Point(plot.Left - 14 * U - tickTexts[k].Width, at - tickTexts[k].Height / 2));
+                Put(dc, tickTexts[k], new Point(plot.Left - 14 * U - tickTexts[k].Width, at - tickTexts[k].Height / 2));
             }
         }
         if (yTitle is not null)
         {
             dc.PushTransform(new RotateTransform(-90, room.X, plot.Top + plot.Height / 2));
-            dc.DrawText(yTitle, new Point(room.X - yTitle.Width / 2, plot.Top + plot.Height / 2));
+            Put(dc, yTitle, new Point(room.X - yTitle.Width / 2, plot.Top + plot.Height / 2));
             dc.Pop();
         }
-        if (xTitle is not null) dc.DrawText(xTitle, new Point(plot.Left + (plot.Width - xTitle.Width) / 2, room.Bottom - xTitle.Height));
+        if (xTitle is not null) Put(dc, xTitle, new Point(plot.Left + (plot.Width - xTitle.Width) / 2, room.Bottom - xTitle.Height));
 
         double slotSize = (across ? plot.Height : plot.Width) / n;
         double Centre(int i) => (across ? plot.Top : plot.Left) + slotSize * (i + 0.5);
         for (int i = 0; i < n; i++)
         {
             var t = labelTexts[i];
-            if (across) dc.DrawText(t, new Point(plot.Left - 16 * U - t.Width, Centre(i) - t.Height / 2));
+            if (across) Put(dc, t, new Point(plot.Left - 16 * U - t.Width, Centre(i) - t.Height / 2));
             else if (hist) { }   // a histogram's bins are named by their edges, below
-            else dc.DrawText(t, new Point(Centre(i) - t.Width / 2, plot.Bottom + 12 * U));
+            else Put(dc, t, new Point(Centre(i) - t.Width / 2, plot.Bottom + 12 * U));
         }
         if (hist) DrawBinEdges(dc, p, plot, f.Labels, slotSize, labelTexts.Count > 0 ? labelTexts[0].Height : 22 * U);
 
@@ -321,17 +321,17 @@ public sealed partial class CompositionRenderer
                 if (inside)
                 {
                     var colour = p.Dim(p.Colours[series % p.Colours.Length], p.Strength(part, series));
-                    var w = Text(Charts.Format(value, c), 24 * U, ContrastOn(colour), SemiBold, 300 * U, 1);
+                    var w = Text(ChartNumber(value, c), 24 * U, ContrastOn(colour), SemiBold, 300 * U, 1);
                     if (w.Width + 10 * U > box.Width || w.Height + 6 * U > box.Height) continue;
                     var spot = new Point(box.X + (box.Width - w.Width) / 2, box.Y + (box.Height - w.Height) / 2);
-                    dc.DrawText(w, spot);
+                    Put(dc, w, spot);
                     p.Taken.Add(new Rect(spot, new Size(w.Width, w.Height)));
                     continue;
                 }
-                var t = Text(Charts.Format(value, c), 26 * U, p.Ink, SemiBold, 300 * U, 1);
+                var t = Text(ChartNumber(value, c), 26 * U, p.Ink, SemiBold, 300 * U, 1);
                 var place = across ? new Point(at.X + 10 * U, at.Y - t.Height / 2) : new Point(at.X - t.Width / 2, at.Y - t.Height - 8 * U);
                 dc.PushOpacity(p.Strength(part, series));
-                dc.DrawText(t, place);
+                Put(dc, t, place);
                 dc.Pop();
                 p.Taken.Add(new Rect(place, new Size(t.Width, t.Height)));
             }
@@ -340,10 +340,10 @@ public sealed partial class CompositionRenderer
                 {
                     if (p.Grown(stack.Key) < 0.98) continue;
                     var top = stack.MaxBy(x => across ? x.At.X : -x.At.Y);
-                    var t = Text(Charts.Format(stack.Sum(x => Math.Max(0, x.Value)), c), 26 * U, p.Ink, Bold, 300 * U, 1);
+                    var t = Text(ChartNumber(stack.Sum(x => Math.Max(0, x.Value)), c), 26 * U, p.Ink, Bold, 300 * U, 1);
                     var place = across ? new Point(top.At.X + 10 * U, top.At.Y - t.Height / 2) : new Point(top.At.X - t.Width / 2, top.At.Y - t.Height - 8 * U);
                     dc.PushOpacity(p.Strength(stack.Key, -1));
-                    dc.DrawText(t, place);
+                    Put(dc, t, place);
                     dc.Pop();
                 }
         }
@@ -373,7 +373,7 @@ public sealed partial class CompositionRenderer
             var t = Text(edges[k], 24 * U, p.Muted, Regular, 400 * U, 1);
             double x = plot.Left + k * slot;
             dc.DrawLine(p.Base, new Point(x, plot.Bottom), new Point(x, plot.Bottom + 6 * U));
-            dc.DrawText(t, new Point(x - t.Width / 2, plot.Bottom + 10 * U));
+            Put(dc, t, new Point(x - t.Width / 2, plot.Bottom + 10 * U));
         }
     }
 
@@ -528,7 +528,7 @@ public sealed partial class CompositionRenderer
                 var (series, at, text) = names[k];
                 double x = at.X + 22 * U;
                 dc.DrawLine(new Pen(new SolidColorBrush(p.Colours[series % p.Colours.Length]), 2 * U), new Point(at.X + 10 * U, at.Y), new Point(x - 4 * U, ys[k] + text.Height / 2));
-                dc.DrawText(text, new Point(x, ys[k]));
+                Put(dc, text, new Point(x, ys[k]));
                 p.Taken.Add(new Rect(x, ys[k], text.Width, text.Height));
             }
             dc.Pop();
@@ -566,7 +566,7 @@ public sealed partial class CompositionRenderer
                 double cost = p.Taken.Count(k => k.IntersectsWith(Rect.Inflate(r, 6 * U, 6 * U))) * 100 + p.Dots.Count(d => room.Contains(d));
                 if (cost < least) { least = cost; best = r; }
             }
-        if (!best.IsEmpty) dc.DrawText(t, best.TopLeft);
+        if (!best.IsEmpty) Put(dc, t, best.TopLeft);
     }
 
     // ------------------------------------------------------------------ pies and donuts
@@ -646,11 +646,11 @@ public sealed partial class CompositionRenderer
         if (donut)
         {
             double shown = p.Poster ? 1 : Math.Clamp((p.Local - p.Times.BuildEnd) / 0.4, 0, 1);
-            var big = Text(Charts.Format(total, p.Chart), 44 * U, p.Ink, Bold, inner * 1.7, 1);
+            var big = Text(ChartNumber(total, p.Chart), 44 * U, p.Ink, Bold, inner * 1.7, 1);
             var name = Text(p.Figures.Series[0].Name, 26 * U, p.Muted, Regular, inner * 1.6, 1);
             dc.PushOpacity(shown);
-            dc.DrawText(big, new Point(centre.X - big.Width / 2, centre.Y - (big.Height + name.Height) / 2));
-            dc.DrawText(name, new Point(centre.X - name.Width / 2, centre.Y - (big.Height + name.Height) / 2 + big.Height));
+            Put(dc, big, new Point(centre.X - big.Width / 2, centre.Y - (big.Height + name.Height) / 2));
+            Put(dc, name, new Point(centre.X - name.Width / 2, centre.Y - (big.Height + name.Height) / 2 + big.Height));
             dc.Pop();
         }
     }
@@ -670,13 +670,13 @@ public sealed partial class CompositionRenderer
             if (Math.Sin(mid * Math.PI / 180) > 0) { edge.Y += drop; outer.Y += drop; }
             bool right = Math.Cos(mid * Math.PI / 180) >= 0;
             string percent = (share[i] * 100).ToString(share[i] < 0.1 ? "0.#" : "0", CultureInfo.InvariantCulture) + "%";
-            string words = p.Chart.Values ? $"{p.Figures.Labels[i]}  {Charts.Format(p.Figures.Series[0].Values[i] ?? 0, p.Chart)}" : $"{p.Figures.Labels[i]}  {percent}";
+            string words = p.Chart.Values ? $"{p.Figures.Labels[i]}  {ChartNumber(p.Figures.Series[0].Values[i] ?? 0, p.Chart)}" : $"{p.Figures.Labels[i]}  {percent}";
             var t = Text(words, 28 * U, p.Ink, SemiBold, room.Width * 0.3, 1);
             dc.PushOpacity(Math.Clamp((grown - 0.6) / 0.4, 0, 1) * p.Strength(i, -1));
             dc.DrawLine(tick, edge, outer);
             var at = new Point(right ? outer.X + 8 * U : outer.X - 8 * U - t.Width, outer.Y - t.Height / 2);
             at.X = Math.Clamp(at.X, room.Left, Math.Max(room.Left, room.Right - t.Width));
-            dc.DrawText(t, at);
+            Put(dc, t, at);
             dc.Pop();
         }
         foreach (var call in p.Calls)
@@ -770,8 +770,8 @@ public sealed partial class CompositionRenderer
         var xTicks = new List<double>();
         for (double v = x0; v <= x1 + xs * 1e-6; v += xs) xTicks.Add(Math.Round(v, 9));
         var axisChart = new Chart();
-        var yTexts = yTicks.Select(v => Text(Charts.Format(v, c, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
-        var xTexts = xTicks.Select(v => Text(Charts.Format(v, axisChart, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
+        var yTexts = yTicks.Select(v => Text(ChartNumber(v, c, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
+        var xTexts = xTicks.Select(v => Text(ChartNumber(v, axisChart, true), 26 * U, p.Muted, Regular, 400 * U, 1)).ToList();
         var yTitle = c.YTitle is { Length: > 0 } yt ? Text(yt, 26 * U, p.Muted, SemiBold, room.Height * 0.8, 1) : null;
         var xTitle = c.XTitle is { Length: > 0 } xt ? Text(xt, 26 * U, p.Muted, SemiBold, room.Width * 0.8, 1) : null;
         double left = room.X + (yTitle is null ? 0 : yTitle.Height + 16 * U) + yTexts.Max(t => t.Width) + 16 * U;
@@ -782,20 +782,20 @@ public sealed partial class CompositionRenderer
         for (int k = 0; k < yTicks.Count; k++)
         {
             dc.DrawLine(k == 0 ? p.Base : p.Grid, new Point(plot.Left, Y(yTicks[k])), new Point(plot.Right, Y(yTicks[k])));
-            dc.DrawText(yTexts[k], new Point(plot.Left - 14 * U - yTexts[k].Width, Y(yTicks[k]) - yTexts[k].Height / 2));
+            Put(dc, yTexts[k], new Point(plot.Left - 14 * U - yTexts[k].Width, Y(yTicks[k]) - yTexts[k].Height / 2));
         }
         for (int k = 0; k < xTicks.Count; k++)
         {
             dc.DrawLine(k == 0 ? p.Base : p.Grid, new Point(X(xTicks[k]), plot.Top), new Point(X(xTicks[k]), plot.Bottom));
-            dc.DrawText(xTexts[k], new Point(X(xTicks[k]) - xTexts[k].Width / 2, plot.Bottom + 10 * U));
+            Put(dc, xTexts[k], new Point(X(xTicks[k]) - xTexts[k].Width / 2, plot.Bottom + 10 * U));
         }
         if (yTitle is not null)
         {
             dc.PushTransform(new RotateTransform(-90, room.X, plot.Top + plot.Height / 2));
-            dc.DrawText(yTitle, new Point(room.X - yTitle.Width / 2, plot.Top + plot.Height / 2));
+            Put(dc, yTitle, new Point(room.X - yTitle.Width / 2, plot.Top + plot.Height / 2));
             dc.Pop();
         }
-        if (xTitle is not null) dc.DrawText(xTitle, new Point(plot.Left + (plot.Width - xTitle.Width) / 2, room.Bottom - xTitle.Height));
+        if (xTitle is not null) Put(dc, xTitle, new Point(plot.Left + (plot.Width - xTitle.Width) / 2, room.Bottom - xTitle.Height));
         var ring = new SolidColorBrush(p.Surface);
         double r = all.Count > 300 ? 5 * U : 7 * U;
         for (int j = 0; j < f.Series.Count; j++)
@@ -817,7 +817,7 @@ public sealed partial class CompositionRenderer
             {
                 var q = f.Series[call.Series].Points[call.Part];
                 string words = call.Callout.Text is { Length: > 0 } own ? own
-                    : call.Part < f.Labels.Count ? $"{f.Labels[call.Part]}: {Charts.Format(q.Y, c)}" : CalloutWords(p, call.Callout, q.Y, q.X);
+                    : call.Part < f.Labels.Count ? $"{f.Labels[call.Part]}: {ChartNumber(q.Y, c)}" : CalloutWords(p, call.Callout, q.Y, q.X);
                 DrawChartCallout(dc, words, new Point(X(q.X), Y(q.Y) - r), p.Colours[call.Series % p.Colours.Length], call.Share * p.Grown(call.Part), room);
             }
     }
@@ -910,9 +910,9 @@ public sealed partial class CompositionRenderer
             var pen = v == 0 ? p.Base : p.Grid;
             dc.DrawLine(pen, view.At(0, y, rows), view.At(n, y, rows));
             dc.DrawLine(pen, view.At(0, y, 0), view.At(0, y, rows));
-            var t = Text(Charts.Format(v, c, true), 26 * U, p.Muted, Regular, 300 * U, 1);
+            var t = Text(ChartNumber(v, c, true), 26 * U, p.Muted, Regular, 300 * U, 1);
             var at = view.At(0, y, 0);
-            dc.DrawText(t, new Point(at.X - 14 * U - t.Width, at.Y - t.Height / 2));
+            Put(dc, t, new Point(at.X - 14 * U - t.Width, at.Y - t.Height / 2));
         }
         dc.DrawLine(p.Base, view.At(0, 0, rows), view.At(0, height, rows));
 
@@ -948,7 +948,7 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(f.Labels[i], 26 * U, p.Muted, Regular, Math.Max(60 * U, view.Scale * 1.1), 1);
             var at = view.At(i + 0.5, 0, 0);
-            dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y + 10 * U));
+            Put(dc, t, new Point(at.X - t.Width / 2, at.Y + 10 * U));
         }
         if (!stacked && m >= 2)
             for (int j = 0; j < m; j++)
@@ -956,15 +956,15 @@ public sealed partial class CompositionRenderer
                 var t = Text(f.Series[j].Name, 26 * U, p.Ink, SemiBold, 200 * U, 1);
                 var at = view.At(n, 0, j + 0.5);
                 dc.DrawRoundedRectangle(new SolidColorBrush(p.Colours[j % p.Colours.Length]), null, new Rect(at.X + 14 * U, at.Y - 7 * U, 14 * U, 14 * U), 3 * U, 3 * U);
-                dc.DrawText(t, new Point(at.X + 36 * U, at.Y - t.Height / 2));
+                Put(dc, t, new Point(at.X + 36 * U, at.Y - t.Height / 2));
             }
         foreach (var b in boxes)
         {
             if (c.Values && p.Grown(b.I) >= 0.98 && !p.Calls.Any(x => x.Part == b.I && x.Series == b.J))
             {
-                var t = Text(Charts.Format(b.V, c), 24 * U, p.Ink, SemiBold, 200 * U, 1);
+                var t = Text(ChartNumber(b.V, c), 24 * U, p.Ink, SemiBold, 200 * U, 1);
                 var top = view.At((b.X0 + b.X1) / 2, b.Y1, (b.Z0 + b.Z1) / 2);
-                dc.DrawText(t, new Point(top.X - t.Width / 2, top.Y - t.Height - 6 * U));
+                Put(dc, t, new Point(top.X - t.Width / 2, top.Y - t.Height - 6 * U));
             }
         }
         foreach (var call in p.Calls)
@@ -1013,20 +1013,20 @@ public sealed partial class CompositionRenderer
         void Under(string words, Point at, double down = 0, FontWeight? weight = null)
         {
             var t = Text(words, 24 * U, p.Muted, weight == FontWeights.SemiBold ? SemiBold : Regular, 300 * U, 1);
-            dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y + 8 * U + down));
+            Put(dc, t, new Point(at.X - t.Width / 2, at.Y + 8 * U + down));
         }
         void Beside(string words, Point at, bool left, bool above = false, bool named = false)
         {
             var t = Text(words, 24 * U, p.Muted, named ? SemiBold : Regular, 300 * U, 1);
-            dc.DrawText(t, new Point(left ? at.X - 14 * U - t.Width : at.X + 14 * U, above ? at.Y - t.Height : at.Y - t.Height / 2));
+            Put(dc, t, new Point(left ? at.X - 14 * U - t.Width : at.X + 14 * U, above ? at.Y - t.Height : at.Y - t.Height / 2));
         }
-        Under(Charts.Format(x0, axisChart, true), view.At(-1, -1, -1));
-        Under(Charts.Format(x1, axisChart, true), view.At(1, -1, -1));
+        Under(ChartNumber(x0, axisChart, true), view.At(-1, -1, -1));
+        Under(ChartNumber(x1, axisChart, true), view.At(1, -1, -1));
         if (c.XTitle is { Length: > 0 } xt) Under(xt, view.At(0, -1, -1), 30 * U, FontWeights.SemiBold);
-        Beside(Charts.Format(y0, c, true), view.At(-1, -1, -1), left: true, above: true);
-        Beside(Charts.Format(y1, c, true), view.At(-1, 1, -1), left: true);
+        Beside(ChartNumber(y0, c, true), view.At(-1, -1, -1), left: true, above: true);
+        Beside(ChartNumber(y1, c, true), view.At(-1, 1, -1), left: true);
         if (c.YTitle is { Length: > 0 } yt) Beside(yt, view.At(-1, 0, -1), left: true, named: true);
-        Beside(Charts.Format(z1, axisChart, true), view.At(1, -1, 1), left: false);
+        Beside(ChartNumber(z1, axisChart, true), view.At(1, -1, 1), left: false);
         if (c.ZTitle is { Length: > 0 } zt) Beside(zt, view.At(1, -1, 0), left: false, named: true);
         var dots = new List<(int J, int K, Point At, Point Floor, double Far)>();
         for (int j = 0; j < f.Series.Count; j++)

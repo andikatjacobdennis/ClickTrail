@@ -184,10 +184,10 @@ public sealed class HandTrack
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var s = c.Scenes[i];
-            if (s.Kind is not (SceneKind.Step or SceneKind.Image)) continue;
+            if (s.Kind is not (SceneKind.Step or SceneKind.Image or SceneKind.Footage)) continue;
             var size = screenSize?.Invoke(i);
             (double, double, CursorShape)? entry = null;
-            if (c.Canvas.Hand && i > 0 && tracks[i - 1] is { Exit: { } exit } before && sizeBefore == size)
+            if (c.Canvas.Hand && i > 0 && s.Kind != SceneKind.Footage && tracks[i - 1] is { Exit: { } exit } before && sizeBefore == size)
                 entry = (exit.X, exit.Y, before.ExitCursor);
             bool draws = s.Overlays.Any(o => o.Type == OverlayType.Draw);
             bool points = s.Overlays.Any(o => o.Type == OverlayType.Pointer);

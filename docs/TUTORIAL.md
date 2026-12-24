@@ -41,8 +41,8 @@ You do not have to record anything to follow along: the files from this tutorial
 
 Each click is now a step, with a short sentence and a screenshot. The clicked control is marked in green.
 
-> **What is not recorded:** the text you type, passwords and the clipboard. Screenshots show whatever is on the
-> screen, so you check them in the next part.
+> **What is not recorded:** the text you type (unless you turn that on in the settings), passwords and the clipboard.
+> Screenshots show whatever is on the screen, so you check them in the next part.
 
 ## Part 2: Check the steps and hide private details
 

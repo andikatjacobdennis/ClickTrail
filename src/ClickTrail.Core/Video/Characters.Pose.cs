@@ -13,7 +13,7 @@ public sealed partial class StagePlan
     private static double Smooth(double u) => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
 
     /// <summary>Half the width of a sample's head, hair or hat included (0 for the author's own art, whose head is a picture).</summary>
-    internal static double HeadHalfWidth(Rig rig)
+    public static double HeadHalfWidth(Rig rig)
     {
         int head = rig["head"];
         if (!rig.Sample || head < 0) return 0;

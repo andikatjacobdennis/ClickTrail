@@ -53,7 +53,7 @@ public sealed partial class CompositionRenderer
 
     private string FlowRate(FlowPlan plan, double value, Flow f)
     {
-        string number = value >= 10 ? value.ToString("0", CultureInfo.InvariantCulture) : value.ToString("0.#", CultureInfo.InvariantCulture);
+        string number = InViewersWay(value >= 10 ? value.ToString("0", CultureInfo.InvariantCulture) : value.ToString("0.#", CultureInfo.InvariantCulture));
         return f.Unit is { Length: > 0 } unit ? $"{number} {unit} {plan.Per.Name}" : $"{number} {plan.Per.Name}";
     }
 
@@ -63,8 +63,8 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var title = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, area.Width, 1);
-            dc.DrawText(title, new Point(area.X + (area.Width - title.Width) / 2, area.Y));
+            var title = Text(TitleWords(heading), 40 * U, CardText, Bold, area.Width, 1);
+            Put(dc, title, new Point(area.X + (area.Width - title.Width) / 2, area.Y));
             area = new Rect(area.X, area.Y + title.Height + 20 * U, area.Width, Math.Max(40 * U, area.Height - title.Height - 20 * U));
         }
         double t = _poster ? plan.End * 0.6 : local;
@@ -267,8 +267,8 @@ public sealed partial class CompositionRenderer
             slow ? FrozenPen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb((byte)(255 * bottleneck.Amount), FlowRed.R, FlowRed.G, FlowRed.B))), 3 * U)) : FrozenPen(new Pen(Frozen(new SolidColorBrush(Mix(tagBack, Colors.Black, 0.15))), 1 * U)),
             box, 9 * U, 9 * U);
         dc.DrawRectangle(Frozen(new SolidColorBrush(colour)), null, new Rect(box.X + 6 * U, box.Y + 8 * U, 5 * U, box.Height - 16 * U));
-        dc.DrawText(name, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
-        dc.DrawText(rate, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7 + name.Height));
+        Put(dc, name, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7));
+        Put(dc, rate, new Point(box.X + pad + 8 * U, box.Y + pad * 0.7 + name.Height));
         if (!slow) return;
 
         // The bottleneck's mark: a red pill over the tag, which pops in, saying how many wait.
@@ -280,7 +280,7 @@ public sealed partial class CompositionRenderer
         dc.PushOpacity(bottleneck.Amount);
         dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(FlowRedDeep)), null, pill, ph / 2, ph / 2);
         dc.PushTransform(new ScaleTransform(grow, grow, pill.X + pill.Width / 2, pill.Y + pill.Height / 2));
-        dc.DrawText(words, new Point(pill.X + (pill.Width - words.Width) / 2, pill.Y + (pill.Height - words.Height) / 2));
+        Put(dc, words, new Point(pill.X + (pill.Width - words.Width) / 2, pill.Y + (pill.Height - words.Height) / 2));
         dc.Pop();
         dc.Pop();
     }
@@ -294,7 +294,7 @@ public sealed partial class CompositionRenderer
         var muted = Frozen(new SolidColorBrush(Mix(inkColour, cardBack, 0.3)));
         double pad = 26 * U;
         var label = Text(f.Unit is { Length: > 0 } u ? char.ToUpperInvariant(u[0]) + u[1..] + " done" : "Done", 26 * U, muted, SemiBold, room.Width - pad * 2, 1);
-        var count = Text(plan.Done(t).ToString("N0", CultureInfo.InvariantCulture), 76 * U, ink, Bold, room.Width - pad * 2, 1);
+        var count = Text(Numbers.Write(plan.Done(t), 0), 76 * U, ink, Bold, room.Width - pad * 2, 1);
         var rate = plan.Rate(t) is { } r ? Text(FlowRate(plan, r, f) + " now", 27 * U, ink, SemiBold, room.Width - pad * 2, 1) : null;
         string? note = bottleneck.Station > 0
             ? $"Slowest step: {f.Stations[bottleneck.Station].Name} ({FlowRate(plan, plan.Capacity(bottleneck.Station, t), f)})"
@@ -305,14 +305,14 @@ public sealed partial class CompositionRenderer
         dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(30, 0, 0, 0))), null, new Rect(card.X + 3 * U, card.Y + 6 * U, card.Width, card.Height), 16 * U, 16 * U);
         dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(cardBack)), FrozenPen(new Pen(Frozen(new SolidColorBrush(Mix(cardBack, Colors.Black, 0.12))), 1 * U)), card, 16 * U, 16 * U);
         double y = card.Y + pad;
-        dc.DrawText(label, new Point(card.X + pad, y)); y += label.Height;
-        dc.DrawText(count, new Point(card.X + pad, y)); y += count.Height;
-        if (rate is not null) { dc.DrawText(rate, new Point(card.X + pad, y)); y += rate.Height; }
+        Put(dc, label, new Point(card.X + pad, y)); y += label.Height;
+        Put(dc, count, new Point(card.X + pad, y)); y += count.Height;
+        if (rate is not null) { Put(dc, rate, new Point(card.X + pad, y)); y += rate.Height; }
         if (noteText is not null)
         {
             y += 14 * U;
             if (bottleneck.Station > 0) dc.PushOpacity(Math.Max(0.001, bottleneck.Amount));
-            dc.DrawText(noteText, new Point(card.X + pad, y));
+            Put(dc, noteText, new Point(card.X + pad, y));
             if (bottleneck.Station > 0) dc.Pop();
         }
     }

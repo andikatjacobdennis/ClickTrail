@@ -13,7 +13,7 @@ public sealed partial class CompositionRenderer
 {
     /// <summary>Scenes whose drawn content makes room under it for the source line.</summary>
     private static bool KeepsSourceRoom(Scene s) => s.Kind is SceneKind.Code or SceneKind.Diagram or SceneKind.Terminal or SceneKind.Memory
-        or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow;
+        or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow || SceneFamilies.Of(s.Kind) is not null;
 
     private double SourceRoom(Scene s) => s.Source is { Length: > 0 } && KeepsSourceRoom(s) ? 44 * U : 0;
 
@@ -33,11 +33,11 @@ public sealed partial class CompositionRenderer
     }
 
     /// <summary>The words shown: "Source: " and the source, without a "Source:" the author already wrote.</summary>
-    internal static string SourceWords(string source)
+    internal static string SourceWords(string source, VideoComposition? c = null)
     {
         var text = source.Trim();
         if (text.StartsWith("source:", StringComparison.OrdinalIgnoreCase)) text = text[7..].Trim();
-        return "Source: " + text;
+        return c is null ? "Source: " + text : c.Phrase("Source: {0}", text);
     }
 
     private void DrawSource(DrawingContext dc, int index, Scene s, string source, double seen)
@@ -46,11 +46,11 @@ public sealed partial class CompositionRenderer
         double a = _poster ? 1 : Math.Clamp((seen - 0.2) / 0.4, 0, 1) * Math.Clamp((length - seen) / 0.3, 0, 1);
         if (a <= 0) return;
         var whole = ContentArea();
-        bool onPicture = s.Kind is SceneKind.Step or SceneKind.Image or SceneKind.Stage or SceneKind.Game;
+        bool onPicture = s.Kind is SceneKind.Step or SceneKind.Image or SceneKind.Footage or SceneKind.Stage or SceneKind.Game;
         var back = ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
         var textColour = CardText is SolidColorBrush b ? b.Color : Colors.White;
         Brush ink = onPicture ? Brushes.White : Frozen(new SolidColorBrush(Mix(textColour, back, 0.3)));
-        var t = Text(SourceWords(source), 22 * U, ink, Regular, whole.Width * 0.9, 1);
+        var t = Text(SourceWords(source, C), 22 * U, ink, Regular, whole.Width * 0.9, 1);
         double y = KeepsSourceRoom(s) ? ContentAreaFor(s).Bottom + (SourceRoom(s) - t.Height) / 2 : whole.Bottom - t.Height - 14 * U;
         // Over a picture with a caption bar, the source sits just above the bar.
         if (!KeepsSourceRoom(s) && s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card) y = Math.Min(y, CaptionTop(caption) - t.Height - 20 * U);
@@ -61,7 +61,7 @@ public sealed partial class CompositionRenderer
             var box = new Rect(at.X - 14 * U, at.Y - 6 * U, t.Width + 28 * U, t.Height + 12 * U);
             dc.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C))), null, box, box.Height / 2, box.Height / 2);
         }
-        dc.DrawText(t, at);
+        Put(dc, t, at);
         dc.Pop();
     }
 }

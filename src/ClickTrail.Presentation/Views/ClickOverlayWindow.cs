@@ -33,7 +33,7 @@ public sealed class ClickOverlayWindow : Window
         Topmost = true;
         Focusable = false;
         IsHitTestVisible = false;
-        Title = "ClickTrail click overlay";
+        Title = T("ClickTrail click overlay");
         Left = monitor.Bounds.X;
         Top = monitor.Bounds.Y;
         Width = Math.Max(1, monitor.Bounds.Width / monitor.Scale);

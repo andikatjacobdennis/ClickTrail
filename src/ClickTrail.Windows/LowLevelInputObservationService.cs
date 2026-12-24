@@ -5,6 +5,7 @@ using ClickTrail.Core.Input;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Recording;
 using static ClickTrail.Windows.Interop.NativeMethods;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
 
@@ -81,13 +82,13 @@ public sealed class LowLevelInputObservationService : IInputObservationService
             if (!run._ready.Wait(TimeSpan.FromSeconds(5)))
             {
                 run.Stop();
-                throw new InvalidOperationException("Input observation did not start in time.");
+                throw new InvalidOperationException(T("Input observation did not start in time."));
             }
             if (!run.HooksInstalled)
             {
                 int err = run._installError;
                 run.Stop();
-                throw new InvalidOperationException($"Global input hooks could not be installed (system error {err}).");
+                throw new InvalidOperationException(T($"Global input hooks could not be installed (system error {err})."));
             }
             return run;
         }
@@ -157,7 +158,7 @@ public sealed class LowLevelInputObservationService : IInputObservationService
             else if (++_reinstallFailures >= MaxReinstallFailures)
             {
                 _channel.Writer.TryComplete(new InvalidOperationException(
-                    $"Windows removed the input hooks and they could not be reinstalled (system error {Marshal.GetLastWin32Error()})."));
+                    T($"Windows removed the input hooks and they could not be reinstalled (system error {Marshal.GetLastWin32Error()}).")));
             }
         }
 

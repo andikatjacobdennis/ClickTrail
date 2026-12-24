@@ -5,6 +5,7 @@ using Prism.Services.Dialogs;
 using ClickTrail.Core.Editing;
 using ClickTrail.Core.Imaging;
 using ClickTrail.Core.Model;
+using ClickTrail.Core.Privacy;
 using ClickTrail.Core.Recording;
 using ClickTrail.Core.Settings;
 using ClickTrail.Core.State;
@@ -22,7 +23,7 @@ public enum PrimaryAction { Start, Pause, Resume }
 /// <see cref="RecorderStateMachine"/>; commands are disabled while an asynchronous operation is in progress so
 /// rapid repeated clicks cannot start duplicate operations.
 /// </summary>
-public sealed class RecorderViewModel : BindableBase
+public sealed partial class RecorderViewModel : BindableBase
 {
     public const string AppTitle = "ClickTrail";
 
@@ -45,7 +46,6 @@ public sealed class RecorderViewModel : BindableBase
     private readonly ICountdownUi? _countdown;
     private readonly OrganizationPolicy _policy;
     private readonly ClickTrail.Core.Video.IScreenVideoRecorder? _screenVideo;
-    private long _videoStartTimestamp;
     private long _videoPausedAt;
     private readonly List<ClickTrail.Core.Video.VideoPause> _videoPauses = new();
     private string? _videoPath;
@@ -59,28 +59,6 @@ public sealed class RecorderViewModel : BindableBase
 
     private double SecondsSince(long timestamp) => (_clock.Timestamp - timestamp) / (double)_clock.Frequency;
 
-    /// <summary>Starts the screen video when Settings asks for one; failures never stop the step recording.</summary>
-    private void StartScreenVideo()
-    {
-        var options = _settings.Current.Video ?? ClickTrail.Core.Video.VideoOptions.Defaults;
-        if (_screenVideo is null || !options.RecordScreen || _recording.Session is not { } session || _store.FolderOf(session.Id) is not { } folder) return;
-        try
-        {
-            var area = VideoArea();
-            _videoPath = Path.Combine(folder, "screen.mp4");
-            _videoPauses.Clear();
-            _videoStartTimestamp = _clock.Timestamp;
-            _screenVideo.Start(_videoPath, area, options);
-            RaisePropertyChanged(nameof(IsRecordingVideo));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
-                                       or System.Runtime.InteropServices.COMException)
-        {
-            _videoPath = null;
-            _messages.ShowError("The screen video could not be started; the steps are recorded as usual.\n\n" + ex.Message);
-        }
-    }
-
     /// <summary>The area chosen on the Recording page, else the screen the pointer is on.</summary>
     private PixelRect VideoArea()
     {
@@ -90,28 +68,6 @@ public sealed class RecorderViewModel : BindableBase
         if (r.Scope == RecordScope.Monitor && r.ScopeMonitor < monitors.Count) return monitors[r.ScopeMonitor];
         var cursor = _capture.GetCursorPosition() ?? default;
         return monitors.FirstOrDefault(m => m.Contains(cursor), monitors.FirstOrDefault());
-    }
-
-    private async Task StopScreenVideoAsync(RecordingSession? session)
-    {
-        if (_screenVideo is not { IsRecording: true } || _videoPath is null) return;
-        double seconds;
-        try { seconds = await _screenVideo.StopAsync(); }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            _messages.ShowError("The screen video could not be finished.\n\n" + ex.Message);
-            return;
-        }
-        finally
-        {
-            RaisePropertyChanged(nameof(IsRecordingVideo));
-        }
-        if (session is null || !File.Exists(_videoPath) || new FileInfo(_videoPath).Length == 0) return;
-        session.ScreenVideoFile = Path.GetFileName(_videoPath);
-        session.ScreenVideoSeconds = seconds;
-        session.VideoPauses = _videoPauses.ToList();
-        try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        RaisePropertyChanged(nameof(HasScreenVideo));
     }
 
     /// <summary>Saves the screen video with chapters and captions placed where each step happened.</summary>
@@ -124,15 +80,20 @@ public sealed class RecorderViewModel : BindableBase
         if (!File.Exists(source)) return false;
         if (!_policy.AllowsFormat("mp4"))
         {
-            _messages.ShowError("Your organisation does not allow saving videos.");
+            _messages.ShowError(T("Your organisation does not allow saving videos."));
             return false;
         }
-        var target = _files.ShowSaveFileDialog("MP4 video (*.mp4)|*.mp4", ExportNaming.DefaultRecordingName(session.StartedAt) + " - screen.mp4");
+        var target = _files.ShowSaveFileDialog(FileKinds.Of(T("MP4 video"), "*.mp4"), ExportNaming.DefaultRecordingName(session.StartedAt) + " - screen.mp4");
         if (target is null) return false;
         try
         {
-            SetBusy(true);
-            await Task.Run(() => ResilientIO.CopyAtomic(source, target));
+            // What was recorded apart from the picture (the pointer, the sounds, the camera) is put in; without any of it a copy is all it takes.
+            if (_composer is not null && ClickTrail.Core.Video.RecordingVideo.NeedsDrawing(session)) { if (!await DrawScreenVideoAsync(session, folder, target)) return false; }
+            else
+            {
+                SetBusy(true);
+                await Task.Run(() => ResilientIO.CopyAtomic(source, target));
+            }
             var plan = ClickTrail.Core.Video.VideoTimeline.Plan(session, session.ScreenVideoSeconds, session.VideoPauses);
             var stem = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target));
             File.WriteAllText(stem + ".chapters.vtt", ClickTrail.Core.Video.VideoText.Chapters(plan));
@@ -142,9 +103,9 @@ public sealed class RecorderViewModel : BindableBase
             _recent?.Add(target);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (Expected(ex))
         {
-            _messages.ShowError("The video could not be saved.\n\n" + ex.Message);
+            _messages.ShowError(T("The video could not be saved.\n\n") + ex.Message);
             return false;
         }
         finally
@@ -201,11 +162,31 @@ public sealed class RecorderViewModel : BindableBase
         ClickTrail.Core.Privacy.ITextRecognizer? textRecognizer = null,
         IPrivacyUi? privacyUi = null,
         OrganizationPolicy? policy = null,
-        ClickTrail.Core.Video.IScreenVideoRecorder? screenVideo = null)
+        ClickTrail.Core.Video.IScreenVideoRecorder? screenVideo = null,
+        ClickTrail.Presentation.Studio.IStudioUi? videoEditors = null,
+        IGuideTextUi? guideTexts = null,
+        TextHelpers? helpers = null,
+        IStepLibraryUi? stepLibrary = null,
+        NamingProfiles? names = null,
+        INamesUi? namesUi = null,
+        ClickTrail.Core.Video.TrackRecorder? tracks = null,
+        BackgroundWork? work = null,
+        ISaveSeveralUi? several = null,
+        ClickTrail.Export.ICompositionWriter? composer = null,
+        TakenKeys? taken = null)
     {
+        (_tracks, _work, _several, _taken) = (tracks, work, several, taken);
+        (_guideTexts, _helpers, _stepLibrary, _names, _namesUi) = (guideTexts, helpers, stepLibrary, names ?? new NamingProfiles(), namesUi);
+        MakeGuideTextCommands();
+        MakeLibraryCommands();
+        MakeNamesCommand();
+        MakeOutsideCommands();
+        VideoEditors = videoEditors;
+        MakeFootageCommands(composer);
+        VideoEditorCommand = new DelegateCommand(() => VideoEditors?.Show(), () => VideoEditors is not null);
         _screenVideo = screenVideo;
         if (_screenVideo is not null)
-            _screenVideo.Failed += (_, ex) => Post(() => messages.ShowError("The screen video stopped recording; the steps are still being recorded.\n\n" + ex.Message));
+            _screenVideo.Failed += (_, ex) => Post(() => messages.ShowError(T("The screen video stopped recording; the steps are still being recorded.\n\n") + ex.Message));
         _policy = policy ?? (settings as PolicySettingsService)?.Policy ?? OrganizationPolicy.None;
         _ocr = textRecognizer;
         _privacyUi = privacyUi;
@@ -230,12 +211,15 @@ public sealed class RecorderViewModel : BindableBase
         _shell = shell;
         _clock = clock;
         _ui = SynchronizationContext.Current;
+        MakeSeveralCommand();
 
         _machine.StateChanged += (_, _) =>
         {
+            RestWhileRecording();
             UpdateOverlay();
             RaiseStateProperties();
         };
+        ListenToTracks();
         _recording.StepRecorded += (_, _) => Post(() => { RecordedStepCount++; CheckStepLimit(); });
         if (_recording is IResourceAwareRecording resourceAware)
         {
@@ -320,11 +304,12 @@ public sealed class RecorderViewModel : BindableBase
         StatisticsCommand = new DelegateCommand(ShowStatistics, () => State == RecorderState.Review && _recording.Session is not null);
         CompareCommand = new DelegateCommand(() => _ = CompareWithAsync(null), () => State == RecorderState.Review && _recording.Session is not null);
         EmailCommand = new DelegateCommand(() => _ = EmailAsync(), () => State == RecorderState.Review && _recording.Session is not null && !_mailOpen);
-        SaveScreenVideoCommand = new DelegateCommand(() => _ = SaveScreenVideoAsync(), () => CanEdit && HasScreenVideo);
+
         WhatsNewCommand = new DelegateCommand(() => WhatsNewRequested?.Invoke(this, EventArgs.Empty));
         _settings.Changed += (_, _) => Post(() => RaisePropertyChanged(nameof(GlobalHotkeysEnabled)));
         UndoCommand = new DelegateCommand(() => Undo(), () => CanUndo);
         RedoCommand = new DelegateCommand(() => Redo(), () => CanRedo);
+        MakeActions();
     }
 
     // ------------------------------------------------------------------ bindable state
@@ -340,13 +325,13 @@ public sealed class RecorderViewModel : BindableBase
 
     public string Title => State switch
     {
-        RecorderState.Recording => AppTitle + " - Recording Now" + (_resourceNotice is null ? "" : " (" + _resourceNotice + ")"),
-        RecorderState.Paused => AppTitle + " - Recording Paused",
+        RecorderState.Recording => T($"{AppTitle} - Recording Now{(_resourceNotice is null ? "" : " (" + _resourceNotice + ")")}"),
+        RecorderState.Paused => T($"{AppTitle} - Recording Paused"),
         RecorderState.Commenting => _machine.StateBeforeComment == RecorderState.Paused
-            ? AppTitle + " - Recording Paused"
-            : AppTitle + " - Recording Now",
-        RecorderState.Finalizing => AppTitle + " - Preparing Recording",
-        RecorderState.Exporting => AppTitle + " - Saving" + (_saveProgress is null ? "" : " (" + _saveProgress + ")"),
+            ? T($"{AppTitle} - Recording Paused")
+            : T($"{AppTitle} - Recording Now"),
+        RecorderState.Finalizing => T($"{AppTitle} - Preparing Recording"),
+        RecorderState.Exporting => T($"{AppTitle} - Saving{(_saveProgress is null ? "" : " (" + _saveProgress + ")")}"),
         _ => AppTitle + (_busyNote is null ? "" : " - " + _busyNote),
     };
 
@@ -378,31 +363,31 @@ public sealed class RecorderViewModel : BindableBase
 
     public string PrimaryText => PrimaryAction switch
     {
-        PrimaryAction.Pause => "Pause Record",
-        PrimaryAction.Resume => "Resume Record",
-        _ => "Start Record",
+        PrimaryAction.Pause => T("Pause Record"),
+        PrimaryAction.Resume => T("Resume Record"),
+        _ => T("Start Record"),
     };
 
     /// <summary>The main button's tooltip: title, keys and what it does.</summary>
     public string PrimaryTipTitle => PrimaryAction switch
     {
-        PrimaryAction.Pause => "Pause recording",
-        PrimaryAction.Resume => "Resume recording",
-        _ => "Start recording",
+        PrimaryAction.Pause => T("Pause recording"),
+        PrimaryAction.Resume => T("Resume recording"),
+        _ => T("Start recording"),
     };
 
     public string PrimaryShortcut => PrimaryAction switch
     {
-        PrimaryAction.Pause => "Alt+U",
-        PrimaryAction.Resume => "Alt+S",
-        _ => "Alt+A",
+        PrimaryAction.Pause => Keys["pause"],
+        PrimaryAction.Resume => Keys["resume"],
+        _ => Keys["start"],
     };
 
     public string PrimaryToolTip => PrimaryAction switch
     {
-        PrimaryAction.Pause => "Stop adding steps for a moment, for example while you type a password. Resume carries on in the same recording.",
-        PrimaryAction.Resume => "Carry on adding steps to the same recording.",
-        _ => "Each click becomes a step with a screenshot. Select Stop Record when you are done to review the steps.",
+        PrimaryAction.Pause => T("Stop adding steps for a moment, for example while you type a password. Resume carries on in the same recording."),
+        PrimaryAction.Resume => T("Carry on adding steps to the same recording."),
+        _ => T("Each click becomes a step with a screenshot. Select Stop Record when you are done to review the steps."),
     };
 
     public int RecordedStepCount
@@ -429,7 +414,7 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand SettingsCommand { get; }
     public DelegateCommand HelpCommand { get; }
     public DelegateCommand AboutCommand { get; }
-    /// <summary>Opens the Keyboard shortcuts page (toolbar, Help menu, Settings, Ctrl+/).</summary>
+    /// <summary>Opens the Keyboard shortcuts page (toolbar, Help menu, Settings, its own keys).</summary>
     public DelegateCommand ShortcutsCommand { get; }
     public DelegateCommand<object> ShowScreenshotCommand { get; }
     public DelegateCommand<object> RedactCommand { get; }
@@ -438,6 +423,10 @@ public sealed class RecorderViewModel : BindableBase
     public DelegateCommand CaptureNowCommand { get; }
     public DelegateCommand CheckPrivacyCommand { get; }
     public DelegateCommand PaletteCommand { get; }
+    /// <summary>Opens the video editor in a window of its own. It works beside a recording and a review.</summary>
+    public DelegateCommand VideoEditorCommand { get; }
+    /// <summary>The windows of the video editor; null where there is none (tests).</summary>
+    public ClickTrail.Presentation.Studio.IStudioUi? VideoEditors { get; }
     public DelegateCommand TourCommand { get; }
     public DelegateCommand DismissTipCommand { get; }
     public event EventHandler? PaletteRequested;
@@ -463,14 +452,16 @@ public sealed class RecorderViewModel : BindableBase
     {
         var session = _recording.Session;
         Tip = session is null || State != RecorderState.Review ? null
+            : _hiddenTold is { } told && told.Session == session.Id ? new ReviewTip(ReviewTips.Hidden, told.Text)
             : ReviewTips.Choose(session, _privacyChecked, _settings.Current.Privacy?.CheckBeforeSaving ?? true,
-                (_uiState?.Current.DismissedTips ?? Array.Empty<string>()).ToHashSet(StringComparer.Ordinal));
+                (_uiState?.Current.DismissedTips ?? Array.Empty<string>()).ToHashSet(StringComparer.Ordinal), Keys["palette"]);
     }
 
     /// <summary>Hides the current tip for good and shows the next useful one, if any.</summary>
     private void DismissTip()
     {
         if (_tip is not { } tip) return;
+        if (tip.Id == ReviewTips.Hidden) { _hiddenTold = null; RefreshTip(); return; }   // told about this save only
         if (_uiState is null)
         {
             Tip = null;
@@ -480,45 +471,6 @@ public sealed class RecorderViewModel : BindableBase
         RefreshTip();
     }
 
-    /// <summary>Every command for the Ctrl+K palette (the palette shows only those that can run now).</summary>
-    public IReadOnlyList<PaletteEntry> PaletteEntries()
-    {
-        var list = new List<PaletteEntry>
-        {
-            new("Recording", PrimaryText, "Alt+A / Alt+U / Alt+S", PrimaryCommand),
-            new("Recording", "Stop recording and review", "Alt+O", StopCommand),
-            new("Recording", "Highlight an area and add a comment", "Alt+C", AddCommentCommand),
-            new("Recording", "Add a step with a screenshot now", GlobalShortcuts.CaptureNow, CaptureNowCommand),
-            new("Review", "Save as...", "Ctrl+S", SaveCommand),
-            new("Review", "Copy the whole guide", "Ctrl+Shift+C", CopyGuideCommand),
-            new("Review", "Save the screen video", "", SaveScreenVideoCommand),
-            new("Review", "Guide statistics", "", StatisticsCommand),
-            new("Review", "Compare with another recording", "", CompareCommand),
-            new("Review", "E-mail the saved file", "", EmailCommand),
-            new("Review", "Check for private information", "", CheckPrivacyCommand),
-            new("Review", "Replace my user name, computer name and user folder", "", RemoveIdentityCommand),
-            new("Review", "Edit title and details", "", EditDetailsCommand),
-            new("Review", "Add a note at the start", "", AddNoteCommand),
-            new("Review", "Undo", "Ctrl+Z", UndoCommand),
-            new("Review", "Redo", "Ctrl+Y", RedoCommand),
-            new("Review", "Open the saved file", "", OpenSavedCommand),
-            new("Review", "Show the saved file in its folder", "", ShowSavedInFolderCommand),
-            new("Review", "New recording", "", NewRecordingCommand),
-            new("Anywhere", "Open a project", "Ctrl+O", OpenProjectCommand),
-            new("Anywhere", "Settings", "Ctrl+,", SettingsCommand),
-            new("Anywhere", "Keyboard shortcuts", "Ctrl+/", ShortcutsCommand),
-            new("Anywhere", "Help", "F1", HelpCommand),
-            new("Anywhere", "Quick tour", "", TourCommand),
-            new("Anywhere", "About ClickTrail", "", AboutCommand),
-            new("Anywhere", "What's new", "", WhatsNewCommand),
-            new("Anywhere", "Save diagnostics for support", "", DiagnosticsCommand),
-        };
-        foreach (var pack in ClickTrail.Export.Ai.PromptPacks.All)
-            list.Add(new("Copy for AI", pack.Name, "", CopyForAiCommand, pack));
-        foreach (var path in RecentFiles)
-            list.Add(new("Open recent", Path.GetFileName(path), "", OpenRecentCommand, path));
-        return list;
-    }
     public DelegateCommand RemoveIdentityCommand { get; }
     public DelegateCommand<object> CopyForAiCommand { get; }
     public DelegateCommand DiagnosticsCommand { get; }
@@ -532,7 +484,7 @@ public sealed class RecorderViewModel : BindableBase
     private void ShowStatistics()
     {
         if (_recording.Session is { } s)
-            ReportRequested?.Invoke(this, ("Guide statistics", ClickTrail.Core.Text.GuideStats.Of(s.ForExport()).Report()));
+            ReportRequested?.Invoke(this, (T("Guide statistics"), ClickTrail.Core.Text.GuideStats.Of(s.ForExport()).Report()));
     }
 
     /// <summary>Compares this recording with another one (a project or an old recording): what was added, removed or changed.</summary>
@@ -554,11 +506,11 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or TimeoutException)
         {
-            _messages.ShowError("That recording could not be read.\n\n" + ex.Message);
+            _messages.ShowError(T("That recording could not be read.\n\n") + ex.Message);
             return null;
         }
         var report = ClickTrail.Core.Text.GuideCompare.Report(other, current.ForExport());
-        ReportRequested?.Invoke(this, ("Compare recordings", report));
+        ReportRequested?.Invoke(this, (T("Compare recordings"), report));
         return report;
     }
 
@@ -566,8 +518,8 @@ public sealed class RecorderViewModel : BindableBase
     private void OpenHelp()
     {
         if (_shell.OpenHelp()) return;
-        _messages.ShowError("The user guide could not be opened. It is the file Help\\ClickTrailHelp.html in the folder where " +
-                            "ClickTrail is installed; open it with your web browser. If the file is missing, repair or reinstall ClickTrail.");
+        _messages.ShowError(T("The user guide could not be opened. It is the file Help\\ClickTrailHelp.html in the folder where " +
+                            "ClickTrail is installed; open it with your web browser. If the file is missing, repair or reinstall ClickTrail."));
     }
 
     private bool _mailOpen;
@@ -582,11 +534,11 @@ public sealed class RecorderViewModel : BindableBase
         if (session is null || _mailOpen) return false;
         if (_lastSavedPath is not { } path || !File.Exists(path) || path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
         {
-            _messages.ShowInformation("Save the guide first as a single file (PDF, DOCX, web page, ZIP or project), then select E-mail to attach it.");
+            _messages.ShowInformation(T("Save the guide first as a single file (PDF, DOCX, web page, ZIP or project), then select E-mail to attach it."));
             return false;
         }
-        var body = session.DisplayTitle + " — " + session.Steps.Count + " steps, recorded " +
-                   session.StartedAt.ToString("d", System.Globalization.CultureInfo.CurrentCulture) + ". The guide is attached.";
+        string day = session.StartedAt.ToString("d", System.Globalization.CultureInfo.CurrentCulture);
+        var body = T(session.Steps.Count, $"{session.DisplayTitle} — 1 step, recorded {day}. The guide is attached.", $"{session.DisplayTitle} — {session.Steps.Count} steps, recorded {day}. The guide is attached.");
         _mailOpen = true;
         EmailCommand.RaiseCanExecuteChanged();
         try
@@ -598,7 +550,7 @@ public sealed class RecorderViewModel : BindableBase
             _mailOpen = false;
             EmailCommand.RaiseCanExecuteChanged();
         }
-        _messages.ShowError("No mail program is set up on this computer. The file is at:\n\n" + path);
+        _messages.ShowError(T("No mail program is set up on this computer. The file is at:\n\n") + path);
         return false;
     }
 
@@ -622,14 +574,14 @@ public sealed class RecorderViewModel : BindableBase
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _messages.ShowError("The guide was saved, but copying it to " + folder + " failed.\n\n" + ex.Message);
+                _messages.ShowError(T($"The guide was saved, but copying it to {folder} failed.\n\n{ex.Message}"));
             }
         }
         if (s.AfterSaveCommand is { Length: > 0 } command)
         {
             var (program, arguments) = AfterSaveCommandLine(command, output);
             if (!_shell.Run(program, arguments))
-                _messages.ShowError("The guide was saved, but the command to run afterwards could not be started:\n\n" + program);
+                _messages.ShowError(T("The guide was saved, but the command to run afterwards could not be started:\n\n") + program);
         }
     }
 
@@ -665,7 +617,7 @@ public sealed class RecorderViewModel : BindableBase
             : (rest + " " + quoted).Trim();
         return (program, arguments);
     }
-    public DelegateCommand SaveScreenVideoCommand { get; }
+    public DelegateCommand SaveScreenVideoCommand { get; private set; } = null!;
     public DelegateCommand WhatsNewCommand { get; }
     public event EventHandler? WhatsNewRequested;
     /// <summary>A launch asked to show (true) or hide (false) the window (/gui 0|1).</summary>
@@ -677,7 +629,7 @@ public sealed class RecorderViewModel : BindableBase
     /// <summary>Writes a diagnostics ZIP for support (no recordings, texts or file names).</summary>
     public bool SaveDiagnostics()
     {
-        var path = _files.ShowSaveFileDialog("ZIP File (*.zip)|*.zip", "ClickTrail diagnostics.zip");
+        var path = _files.ShowSaveFileDialog(FileKinds.Of(T("ZIP File"), "*.zip"), "ClickTrail diagnostics.zip");
         if (path is null) return false;
         var facts = new Dictionary<string, string>
         {
@@ -699,7 +651,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _messages.ShowError("The diagnostics could not be saved.\n\n" + ex.Message);
+            _messages.ShowError(T("The diagnostics could not be saved.\n\n") + ex.Message);
             return false;
         }
     }
@@ -717,7 +669,7 @@ public sealed class RecorderViewModel : BindableBase
     public async Task HandleArgumentsAsync(InstanceArguments args)
     {
         if (args.Problems.Count > 0)
-            _messages.ShowError("Some of the options could not be used:\n\n" + string.Join("\n", args.Problems));
+            _messages.ShowError(T("Some of the options could not be used:\n\n") + string.Join("\n", args.Problems));
         if (args.ScreenCapture is not null || args.MaxScreenshots is not null)
         {
             var s = _settings.Current;
@@ -727,11 +679,14 @@ public sealed class RecorderViewModel : BindableBase
                 RecentScreenCaptureCount = args.MaxScreenshots ?? s.RecentScreenCaptureCount,
             });
         }
-        if (args.ShowWindow is { } show)
+        if (args.ShowWindow is { } wanted)
         {
+            // A window that says a microphone or a camera is recorded stays.
+            bool show = wanted || TrackLights.Count > 1;
             _windowHidden = !show;
             WindowVisibilityRequested?.Invoke(this, show);
         }
+        if (args.Edit) VideoEditors?.Show(args.EditFile);
         if (args.OpenFile is { } file) await OpenProjectAsync(file);
         if (args.Start && CanFire(RecorderTrigger.Start)) await StartAsync();
         if (args.Stop && IsRecordingOrPaused)
@@ -760,7 +715,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (ExportFormats.ForPath(path) is not { } format)
         {
-            _messages.ShowError($"\"{Path.GetFileName(path)}\" has a file type ClickTrail cannot save. Use .zip, .md, .docx, .pdf, .html, .txt, .json or .ctrail.");
+            _messages.ShowError(T($"\"{Path.GetFileName(path)}\" has a file type ClickTrail cannot save. Use .zip, .md, .docx, .pdf, .html, .txt, .json or .ctrail."));
             return false;
         }
         return await SaveAsync(new SaveChoice(path, format, File.Exists(path)));
@@ -776,7 +731,7 @@ public sealed class RecorderViewModel : BindableBase
         if (session is null || _clipboard is null) return false;
         var text = ClickTrail.Export.Ai.PromptPacks.Build(pack, session, (_settings.Current.Privacy ?? PrivacyOptions.Defaults).CustomTerms);
         bool ok = _clipboard.SetText(text);
-        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        if (!ok) _messages.ShowError(T("The clipboard is in use by another program. Try again in a moment."));
         return ok;
     }
 
@@ -785,6 +740,10 @@ public sealed class RecorderViewModel : BindableBase
 
     /// <summary>The keys chosen for the global shortcuts.</summary>
     public GlobalShortcuts GlobalShortcuts => _settings.Current.Recording?.Shortcuts ?? GlobalShortcuts.Defaults;
+
+    private readonly TakenKeys? _taken;
+    /// <summary>The same as menus and tips show them: null when they are switched off, and one that another program has already is empty.</summary>
+    public GlobalShortcuts? WorkingShortcuts => !GlobalHotkeysEnabled ? null : _taken?.Working(GlobalShortcuts) ?? GlobalShortcuts;
 
     /// <summary>Remembered window positions and the last save location (null in tests).</summary>
     public UiState? UiState => _uiState;
@@ -885,6 +844,8 @@ public sealed class RecorderViewModel : BindableBase
         RaisePropertyChanged(nameof(PrimaryAction));
         RaisePropertyChanged(nameof(PrimaryText));
         RaisePropertyChanged(nameof(StatusLine));
+        RaisePropertyChanged(nameof(TextsNote));
+        RaisePropertyChanged(nameof(TextsTip));
         RaisePropertyChanged(nameof(IsRecordingOrPaused));
         RaisePropertyChanged(nameof(PrimaryToolTip));
         RaisePropertyChanged(nameof(PrimaryTipTitle));
@@ -910,13 +871,21 @@ public sealed class RecorderViewModel : BindableBase
         CaptureNowCommand?.RaiseCanExecuteChanged();
         CheckPrivacyCommand?.RaiseCanExecuteChanged();
         CopyForAiCommand?.RaiseCanExecuteChanged();
+        RaiseGuideTextCommands();
+        RaiseLibraryCommands();
+        NamesCommand?.RaiseCanExecuteChanged();
+        EditOutsideCommand?.RaiseCanExecuteChanged();
+        SaveSeveralCommand?.RaiseCanExecuteChanged();
         PaletteCommand?.RaiseCanExecuteChanged();
         DiagnosticsCommand?.RaiseCanExecuteChanged();
         StatisticsCommand?.RaiseCanExecuteChanged();
         CompareCommand?.RaiseCanExecuteChanged();
         EmailCommand?.RaiseCanExecuteChanged();
-        SaveScreenVideoCommand?.RaiseCanExecuteChanged();
+        SaveTracksCommand.RaiseCanExecuteChanged();
+        RaiseFootage();
         RaisePropertyChanged(nameof(HasScreenVideo));
+        RaisePropertyChanged(nameof(HasRecordedTracks));
+        RaisePropertyChanged(nameof(SaveTracksText));
         RefreshTip();
         RemoveIdentityCommand?.RaiseCanExecuteChanged();
         ReplaceScreenshotCommand?.RaiseCanExecuteChanged();
@@ -945,6 +914,7 @@ public sealed class RecorderViewModel : BindableBase
         _busy = busy;
         RaisePropertyChanged(nameof(IsBusy));
         RaiseCommands();
+        if (!busy) TakeWaiting();
     }
 
     private void Post(Action action)
@@ -981,16 +951,17 @@ public sealed class RecorderViewModel : BindableBase
             _pipelineErrorShown = false;
             _observationFailureHandled = false;
             _autoStopping = false;
-            PausedByLock = false;
+            (PausedByLock, PausedFor) = (false, null);
+            _recording.MayKeepTexts = !_windowHidden;   // nobody would see that a hidden recording keeps them
             _machine.Fire(RecorderTrigger.Start);
             await _recording.StartAsync();
             StartTimeLimit(++_recordingGeneration);
-            StartScreenVideo();
+            await StartScreenVideoAsync();
         }
         catch (Exception ex)
         {
             _machine.TryFire(RecorderTrigger.Fail);
-            _messages.ShowError("ClickTrail could not start recording.\n\n" + ex.Message);
+            _messages.ShowError(T("ClickTrail could not start recording.\n\n") + ex.Message);
             _machine.TryFire(RecorderTrigger.RecoverToIdle);
         }
         finally
@@ -1004,10 +975,28 @@ public sealed class RecorderViewModel : BindableBase
     /// <summary>"Recording · 12 steps" for the floating pill and the tray tooltip.</summary>
     public string StatusLine => State switch
     {
-        RecorderState.Recording => $"Recording · {RecordedStepCount} {(RecordedStepCount == 1 ? "step" : "steps")}",
-        RecorderState.Paused => $"Paused{(PausedByLock ? " (screen locked)" : "")} · {RecordedStepCount} {(RecordedStepCount == 1 ? "step" : "steps")}",
+        RecorderState.Recording => T(RecordedStepCount, $"Recording · {RecordedStepCount} step", $"Recording · {RecordedStepCount} steps") + (TextsNote is null ? "" : T(" · text is kept")),
+        RecorderState.Paused => T(RecordedStepCount, $"Paused{WhyPaused} · {RecordedStepCount} step", $"Paused{WhyPaused} · {RecordedStepCount} steps"),
         _ => "ClickTrail",
     };
+
+    /// <summary>Said beside the buttons while typed text or the text of programs is kept in the steps; null otherwise.</summary>
+    public string? TextsNote => State == RecorderState.Recording && _recording.MayKeepTexts && _settings.Current.Recording is { } r && (r.KeepTypedText || r.KeepShownText) ? T("Text is kept") : null;
+
+    /// <summary>Which texts are kept.</summary>
+    public string TextsTip
+    {
+        get
+        {
+            var r = _settings.Current.Recording ?? RecordingOptions.Defaults;
+            return (r.KeepTypedText, r.KeepShownText) switch
+            {
+                (true, true) => T("What you type into fields and what terminals and code editors show is kept as text in the steps. Passwords are never kept. The Recording page of Settings turns this off."),
+                (true, false) => T("What you type into fields is kept as text in the steps. Passwords are never kept. The Recording page of Settings turns this off."),
+                _ => T("What terminals and code editors show is kept as text in the steps. Passwords are never kept. The Recording page of Settings turns this off."),
+            };
+        }
+    }
 
     public bool IsRecordingOrPaused => State is RecorderState.Recording or RecorderState.Paused;
 
@@ -1024,7 +1013,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         int max = _settings.Current.Recording?.MaxSteps ?? 0;
         if (max > 0 && RecordedStepCount >= max && IsRecordingOrPaused && !_autoStopping)
-            _ = AutoStopAsync(_recordingGeneration, $"the limit of {max} steps");
+            _ = AutoStopAsync(_recordingGeneration, T($"the limit of {max} steps"));
     }
 
     private void StartTimeLimit(int generation)
@@ -1032,7 +1021,7 @@ public sealed class RecorderViewModel : BindableBase
         int minutes = _settings.Current.Recording?.MaxMinutes ?? 0;
         if (minutes <= 0) return;
         _ = Task.Delay(TimeSpan.FromMinutes(minutes)).ContinueWith(
-            _ => Post(() => _ = AutoStopAsync(generation, $"the time limit of {minutes} {(minutes == 1 ? "minute" : "minutes")}")),
+            _ => Post(() => _ = AutoStopAsync(generation, T(minutes, $"the time limit of {minutes} minute", $"the time limit of {minutes} minutes"))),
             TaskScheduler.Default);
     }
 
@@ -1043,7 +1032,7 @@ public sealed class RecorderViewModel : BindableBase
         _autoStopping = true;
         if (State == RecorderState.Paused) await ResumeAsync();
         await StopAsync();
-        if (State == RecorderState.Review) _messages.ShowInformation($"Recording stopped by itself: it reached {reason}.");
+        if (State == RecorderState.Review) _messages.ShowInformation(T($"Recording stopped by itself: it reached {reason}."));
     }
 
     /// <summary>Adds a step with a screenshot of the screen under the pointer right now (Ctrl+Alt+F8).</summary>
@@ -1053,6 +1042,7 @@ public sealed class RecorderViewModel : BindableBase
         long timestamp = _clock.Timestamp;
         ClickTrail.Core.Imaging.CapturedFrame? frame = null;
         string? failure = null;
+        var notes = _recording.Hiding?.Begin();
         if (_settings.Current.EnableScreenCapture)
         {
             try
@@ -1060,6 +1050,7 @@ public sealed class RecorderViewModel : BindableBase
                 var r = _capture.CaptureMonitorAt(_capture.GetCursorPosition() ?? default);
                 frame = r.Frame;
                 failure = r.FailureReason;
+                if (notes is not null && frame is not null) _recording.Hiding!.Taken(notes, frame.Bounds);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -1068,7 +1059,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         try
         {
-            await _recording.AddCommentAsync(new CommentInput("", null, frame, failure, timestamp, "Screenshot taken"));
+            await _recording.AddCommentAsync(new CommentInput("", null, frame, failure, timestamp, "Screenshot taken", notes));
             return true;
         }
         catch (InvalidOperationException)
@@ -1089,14 +1080,6 @@ public sealed class RecorderViewModel : BindableBase
         _ => Task.CompletedTask,
     };
 
-    /// <summary>The computer was locked: pause (when that option is on), since nothing on a locked screen can be recorded.</summary>
-    public async Task OnSessionLockedAsync()
-    {
-        if (State != RecorderState.Recording || _settings.Current.Recording?.PauseWhenLocked == false) return;
-        await PauseAsync();
-        if (State == RecorderState.Paused) PausedByLock = true;
-    }
-
     public async Task PauseAsync()
     {
         if (!CanFire(RecorderTrigger.Pause)) return;
@@ -1104,12 +1087,8 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             _machine.Fire(RecorderTrigger.Pause);
+            PauseVideo();
             await _recording.PauseAsync();
-            if (IsRecordingVideo)
-            {
-                _screenVideo!.Pause();
-                _videoPausedAt = _clock.Timestamp;
-            }
         }
         catch (Exception ex)
         {
@@ -1123,19 +1102,14 @@ public sealed class RecorderViewModel : BindableBase
 
     public async Task ResumeAsync()
     {
-        PausedByLock = false;
+        (PausedByLock, PausedFor) = (false, null);
         if (!CanFire(RecorderTrigger.Resume)) return;
         SetBusy(true);
         try
         {
             _machine.Fire(RecorderTrigger.Resume);
             await _recording.ResumeAsync();
-            if (IsRecordingVideo && _videoPausedAt != 0)
-            {
-                _videoPauses.Add(new ClickTrail.Core.Video.VideoPause((_videoPausedAt - _videoStartTimestamp) / (double)_clock.Frequency, SecondsSince(_videoPausedAt)));
-                _videoPausedAt = 0;
-                _screenVideo!.Resume();
-            }
+            ResumeVideo();
         }
         catch (Exception ex)
         {
@@ -1166,12 +1140,8 @@ public sealed class RecorderViewModel : BindableBase
         _machine.Fire(RecorderTrigger.Stop);
         try
         {
+            HoldVideo();
             var session = await _recording.StopAsync();
-            if (_videoPausedAt != 0)
-            {
-                _videoPauses.Add(new ClickTrail.Core.Video.VideoPause((_videoPausedAt - _videoStartTimestamp) / (double)_clock.Frequency, SecondsSince(_videoPausedAt)));
-                _videoPausedAt = 0;
-            }
             await StopScreenVideoAsync(session);
             BuildReview(session);
             _machine.Fire(RecorderTrigger.Finalized);
@@ -1196,7 +1166,7 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             await HandleRecordingFaultAsync(ex,
-                "Recording stopped because ClickTrail could no longer observe input. The steps recorded so far are shown for review.");
+                T("Recording stopped because ClickTrail could no longer observe input. The steps recorded so far are shown for review."));
         }
         finally
         {
@@ -1204,11 +1174,10 @@ public sealed class RecorderViewModel : BindableBase
         }
     }
 
-    private async Task HandleRecordingFaultAsync(Exception ex,
-        string message = "A problem occurred while recording. The steps recorded so far have been kept.")
+    private async Task HandleRecordingFaultAsync(Exception ex, string? message = null)
     {
         _machine.TryFire(RecorderTrigger.Fail);
-        _messages.ShowError(message + "\n\n" + ex.Message);
+        _messages.ShowError((message ?? T("A problem occurred while recording. The steps recorded so far have been kept.")) + "\n\n" + ex.Message);
         RecordingSession? session = null;
         try
         {
@@ -1218,7 +1187,8 @@ public sealed class RecorderViewModel : BindableBase
         {
             session = _recording.Session;
         }
-        if (session is { Steps.Count: > 0 })
+        await StopScreenVideoAsync(session);
+        if (session is { Steps.Count: > 0 } or { ScreenVideoFile: not null } or { Tracks.Count: > 0 })
         {
             BuildReview(session);
             _machine.TryFire(RecorderTrigger.RecoverToReview);
@@ -1234,7 +1204,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (_pipelineErrorShown || State is RecorderState.Idle) return;
         _pipelineErrorShown = true;
-        _messages.ShowError("Some recording data could not be processed. Recording continues, but some steps or screenshots may be incomplete.\n\n" + ex.Message);
+        _messages.ShowError(T("Some recording data could not be processed. Recording continues, but some steps or screenshots may be incomplete.\n\n") + ex.Message);
     }
 
     // ------------------------------------------------------------------ comments
@@ -1249,16 +1219,23 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             _machine.Fire(RecorderTrigger.BeginComment);
-            if (before == RecorderState.Recording) await _recording.PauseAsync();
+            // The video stands still with the steps: it would show how the comment is typed.
+            if (before == RecorderState.Recording) { PauseVideo(); await _recording.PauseAsync(); }
             long timestamp = _clock.Timestamp;
-            if (_settings.Current.EnableScreenCapture) captures = _capture.CaptureAllMonitors();
+            // What must not be seen is noted with the pictures: while the comment is written, the windows may change.
+            var notes = _recording.Hiding?.Begin();
+            if (_settings.Current.EnableScreenCapture)
+            {
+                captures = _capture.CaptureAllMonitors();
+                if (notes is not null) _recording.Hiding!.Taken(notes);
+            }
 
             var outcome = await _commentUi.RunAsync();
             if (outcome is not null)
             {
                 string? failure;
                 (chosen, failure) = PickCommentFrame(captures, outcome);
-                await _recording.AddCommentAsync(new CommentInput(outcome.Text, outcome.Region, chosen, failure, timestamp));
+                await _recording.AddCommentAsync(new CommentInput(outcome.Text, outcome.Region, chosen, failure, timestamp, Notes: notes));
             }
         }
         catch (Exception ex)
@@ -1266,7 +1243,7 @@ public sealed class RecorderViewModel : BindableBase
             if (!_pipelineErrorShown)
             {
                 _pipelineErrorShown = true;
-                _messages.ShowError("The comment could not be added.\n\n" + ex.Message);
+                _messages.ShowError(T("The comment could not be added.\n\n") + ex.Message);
             }
         }
         finally
@@ -1280,7 +1257,7 @@ public sealed class RecorderViewModel : BindableBase
         try
         {
             _machine.Fire(RecorderTrigger.EndComment);
-            if (State == RecorderState.Recording) await _recording.ResumeAsync();
+            if (State == RecorderState.Recording) { await _recording.ResumeAsync(); ResumeVideo(); }
         }
         catch (Exception ex)
         {
@@ -1323,8 +1300,12 @@ public sealed class RecorderViewModel : BindableBase
             Services.ThumbnailCache.Shared.Clear(); // images of the previous recording are no longer needed
             _cachedImagesFor = session.Id;
         }
+        var outside = _stepItems.Where(s => s.OutsideNote is not null && s.SessionId == session.Id).ToDictionary(s => s.Step.ScreenshotFile ?? "", s => s.OutsideNote);
         _stepItems = session.Steps
-            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile), session.StartedAt) { SessionId = session.Id })
+            .Select(s => new StepViewModel(s, () => _store.ResolveScreenshot(session.Id, s.ScreenshotFile), session.StartedAt)
+            {
+                SessionId = session.Id, OutsideNote = _outside.IsOpen(session.Id, s.ScreenshotFile) ? outside.GetValueOrDefault(s.ScreenshotFile!) : null,
+            })
             .ToList();
         var query = _searchText.Trim();
         var shown = query.Length == 0 ? _stepItems : _stepItems.Where(s => Matches(s.Step, query)).ToList();
@@ -1370,8 +1351,8 @@ public sealed class RecorderViewModel : BindableBase
 
     internal static bool Matches(RecordedStep s, string query)
     {
-        bool In(string? text) => text is not null && text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
-        return In(s.Description) || In(s.Comment) || In(s.ApplicationName) || In(s.WindowTitle) || In(s.TargetName) || In(s.KeyChord)
+        bool In(string? text) => WordSearch.Has(text, query);
+        return In(s.Description) || In(s.Comment) || In(s.Kept?.Text) || In(s.ApplicationName) || In(s.WindowTitle) || In(s.TargetName) || In(s.KeyChord) || In(s.Command)
                || In(StepText.Heading(s));
     }
 
@@ -1384,9 +1365,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         var session = _recording.Session;
         if (!CanEdit || session is null) return false;
-        var question = $"Remove step {step.Number}?\n\n{step.Step.Description}\n\n" +
-                       "The step and its screenshot are removed from this recording and the remaining steps are renumbered. " +
-                       "You can undo this (Ctrl+Z) until you close the review.";
+        var question = T($"Remove step {step.Number}?\n\n{step.Step.Description}\n\nThe step and its screenshot are removed from this recording and the remaining steps are renumbered. You can undo this (Ctrl+Z) until you close the review.");
         if (!_messages.AskYesNo(question)) return false;
         try
         {
@@ -1395,9 +1374,10 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _messages.ShowError("The step could not be removed.\n\n" + ex.Message);
+            _messages.ShowError(T("The step could not be removed.\n\n") + ex.Message);
             return false;
         }
+        HideNamesInTracks(session);
         AfterEdit(session, Math.Min(step.Number, session.Steps.Count));
         return true;
     }
@@ -1407,6 +1387,7 @@ public sealed class RecorderViewModel : BindableBase
     private void AfterEdit(RecordingSession session, int? focusStep)
     {
         _privacyChecked = false;
+        _hiddenTold = null;
         RefreshTip();
         BuildReview(session);
         RaisePropertyChanged(nameof(HasUnsavedRecording));
@@ -1428,8 +1409,8 @@ public sealed class RecorderViewModel : BindableBase
         }
         else
         {
-            var edit = _editUi.EditStep(step.Number, step.Step.Description, step.Step.Comment);
-            changed = edit is not null && _review.EditStep(session, step.Number, edit.Description, edit.Note);
+            var edit = _editUi.EditStep(step.Number, step.Step.Description, step.Step.Comment, step.HasKept ? step.Step.Kept : null);
+            changed = edit is not null && _review.EditStep(session, step.Number, edit.Description, edit.Note, edit.Text);
         }
         if (changed) AfterEdit(session, step.Number);
         return changed;
@@ -1469,7 +1450,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         var session = _recording.Session;
         if (!CanEdit || session is null) return false;
-        var text = _editUi.AskNote(after is null ? "Add a note at the start" : $"Add a note after step {after.Number}");
+        var text = _editUi.AskNote(after is null ? T("Add a note at the start") : T($"Add a note after step {after.Number}"));
         if (text is null) return false;
         int position = (after?.Number ?? 0) + 1;
         if (_review.InsertNote(session, position, text) is null) return false;
@@ -1514,7 +1495,7 @@ public sealed class RecorderViewModel : BindableBase
         if (session is null) return null;
         if (step.SessionId != Guid.Empty && step.SessionId != session.Id)
         {
-            _messages.ShowError("This screenshot belongs to a recording that is no longer open, so it was not changed.");
+            _messages.ShowError(T("This screenshot belongs to a recording that is no longer open, so it was not changed."));
             return null;
         }
         return session;
@@ -1526,8 +1507,8 @@ public sealed class RecorderViewModel : BindableBase
     public Task<bool> RedactAsync(StepViewModel step, IReadOnlyList<PixelRect> imageRects)
     {
         if (!CanEdit || imageRects.Count == 0 || SessionOf(step) is not { } session) return Task.FromResult(false);
-        var question = $"Permanently hide {imageRects.Count} {(imageRects.Count == 1 ? "area" : "areas")} of the screenshot for step {step.Number}?\n\n" +
-                       "The covered pixels are replaced with black in this recording and in everything you save from it. This cannot be undone.";
+        var question = T(imageRects.Count, $"Permanently hide {imageRects.Count} area of the screenshot for step {step.Number}?\n\n", $"Permanently hide {imageRects.Count} areas of the screenshot for step {step.Number}?\n\n") +
+                       T("The covered pixels are replaced with black in this recording and in everything you save from it. This cannot be undone.");
         if (!_messages.AskYesNo(question)) return Task.FromResult(false);
         try
         {
@@ -1536,11 +1517,12 @@ public sealed class RecorderViewModel : BindableBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
                                        or System.Runtime.InteropServices.COMException or FileFormatException)
         {
-            _messages.ShowError("The screenshot could not be redacted.\n\n" + ex.Message);
+            _messages.ShowError(T("The screenshot could not be redacted.\n\n") + ex.Message);
             return Task.FromResult(false);
         }
         // Pixels are gone for good; older snapshots would no longer match the image, so history starts again.
         _review.ClearHistory(session);
+        ForgetOutside(step);
         RaiseCommands();
         step.ReloadScreenshot();
         RaisePropertyChanged(nameof(HasUnsavedRecording));
@@ -1557,9 +1539,8 @@ public sealed class RecorderViewModel : BindableBase
         int hidden = edit.RedactionCount;
         if (hidden > 0)
         {
-            var question = $"Permanently hide {hidden} {(hidden == 1 ? "area" : "areas")} of the screenshot for step {step.Number}?\n\n" +
-                           "The hidden pixels are replaced in this recording and in everything you save from it. This cannot be undone, " +
-                           "and earlier versions of this screenshot are deleted.";
+            var question = T(hidden, $"Permanently hide {hidden} area of the screenshot for step {step.Number}?\n\n", $"Permanently hide {hidden} areas of the screenshot for step {step.Number}?\n\n")
+                + T("The hidden pixels are replaced in this recording and in everything you save from it. This cannot be undone, and earlier versions of this screenshot are deleted.");
             if (!_messages.AskYesNo(question)) return Task.FromResult(false);
         }
         try
@@ -1569,10 +1550,14 @@ public sealed class RecorderViewModel : BindableBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or TimeoutException
                                        or System.Runtime.InteropServices.COMException or FileFormatException)
         {
-            _messages.ShowError("The screenshot could not be changed.\n\n" + ex.Message);
+            _messages.ShowError(T("The screenshot could not be changed.\n\n") + ex.Message);
             return Task.FromResult(false);
         }
-        if (hidden > 0) _review.ClearHistory(session);
+        if (hidden > 0)
+        {
+            _review.ClearHistory(session);
+            ForgetOutside(step);
+        }
         AfterImageChange(step);
         return Task.FromResult(true);
     }
@@ -1589,7 +1574,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _messages.ShowError("The earlier screenshot could not be restored.\n\n" + ex.Message);
+            _messages.ShowError(T("The earlier screenshot could not be restored.\n\n") + ex.Message);
             return Task.FromResult(false);
         }
         AfterImageChange(step);
@@ -1617,7 +1602,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            _messages.ShowError("The picture could not be used.\n\n" + ex.Message);
+            _messages.ShowError(T("The picture could not be used.\n\n") + ex.Message);
             return false;
         }
         return ReplaceScreenshot(step, frame);
@@ -1630,7 +1615,7 @@ public sealed class RecorderViewModel : BindableBase
         var image = _clipboard?.GetImage();
         if (image is null)
         {
-            _messages.ShowError("There is no picture on the clipboard. Copy a picture or a screen clip first.");
+            _messages.ShowError(T("There is no picture on the clipboard. Copy a picture or a screen clip first."));
             return false;
         }
         ClickTrail.Core.Imaging.CapturedFrame frame;
@@ -1640,7 +1625,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (InvalidDataException ex)
         {
-            _messages.ShowError("The picture could not be used.\n\n" + ex.Message);
+            _messages.ShowError(T("The picture could not be used.\n\n") + ex.Message);
             return false;
         }
         return ReplaceScreenshot(step, frame);
@@ -1653,12 +1638,15 @@ public sealed class RecorderViewModel : BindableBase
         {
             try
             {
-                if (!_editor.ReplaceScreenshot(session, step.Number, frame)) return false;
+                bool keep = _editor.KeptFor(session, step.Number, frame.Width, frame.Height) is { } kept
+                            && _messages.AskYesNo(T(kept.Count, $"The screenshot of step {step.Number} has {kept.Says}.\n\nPut it on the new picture too, at the same place?", $"The screenshot of step {step.Number} has {kept.Says}.\n\nPut them on the new picture too, at the same places?"));
+                if (!(keep ? _editor.ReplaceAndKeep(session, step.Number, frame) : _editor.ReplaceScreenshot(session, step.Number, frame))) return false;
+                EndOutside(step);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
                                            or System.Runtime.InteropServices.COMException)
             {
-                _messages.ShowError("The screenshot could not be replaced.\n\n" + ex.Message);
+                _messages.ShowError(T("The screenshot could not be replaced.\n\n") + ex.Message);
                 return false;
             }
         }
@@ -1687,7 +1675,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _messages.ShowError("The step could not be split.\n\n" + ex.Message);
+            _messages.ShowError(T("The step could not be split.\n\n") + ex.Message);
             return false;
         }
         AfterEdit(session, step.Number + 1);
@@ -1716,11 +1704,12 @@ public sealed class RecorderViewModel : BindableBase
         var options = _settings.Current.Privacy ?? PrivacyOptions.Defaults;
         IReadOnlyList<ClickTrail.Core.Privacy.PrivacyFinding> findings;
         bool screenshotsRead = _ocr?.IsAvailable == true;
+        var steps = new List<int>();
         SetBusy(true);
         try
         {
-            var progress = new Progress<int>(p => { _busyNote = $"Checking for private information ({p}%)"; RaisePropertyChanged(nameof(Title)); });
-            findings = await Task.Run(() => ClickTrail.Core.Privacy.PrivacyScanner.ScanAsync(session, _store, screenshotsRead ? _ocr : null, options, progress));
+            var progress = new Progress<int>(p => { _busyNote = T($"Checking for private information ({p}%)"); RaisePropertyChanged(nameof(Title)); });
+            findings = await Task.Run(() => ClickTrail.Core.Privacy.PrivacyScanner.ScanAsync(session, _store, _ocr, options, progress, unseen: steps));
         }
         finally
         {
@@ -1728,16 +1717,27 @@ public sealed class RecorderViewModel : BindableBase
             SetBusy(false);
             RaisePropertyChanged(nameof(Title));
         }
-        if (findings.Count == 0)
+        string? unseen = PrivacyHiding.Unseen(steps, screenshotsRead);
+        if (beforeSave && options.HideWithoutAsking && (findings.Count > 0 || unseen is not null))
         {
-            _privacyChecked = true;
-            if (!beforeSave)
-                _messages.ShowInformation(screenshotsRead
-                    ? "No private information was found in the step texts or the screenshots."
-                    : "No private information was found in the step texts. Text inside screenshots could not be read on this computer, so look through them yourself.");
+            // Something that could not be hidden was told: the guide is not saved with it.
+            if (findings.Count > 0 && !HideFindings(session, findings)) return false;
+            _hidden = string.Join(' ', new[] { findings.Count == 0 ? null : T($"Hidden before saving: {PrivacyHiding.Places(findings)}."), unseen }.OfType<string>());
             return true;
         }
-        var decision = _privacyUi.Review(findings, beforeSave, screenshotsRead);
+        if (findings.Count == 0)
+        {
+            // Some screenshots could not be looked at, though others can: only the person knows what is on them.
+            if (beforeSave && screenshotsRead && unseen is not null && !_messages.AskYesNo(unseen + "\n\n" + T("Save the guide anyway?"))) return false;
+            _privacyChecked = true;
+            if (!beforeSave)
+                _messages.ShowInformation(!screenshotsRead
+                    ? T("No private information was found in the step texts. Text inside screenshots could not be read on this computer, so look through them yourself.")
+                    : unseen is null ? T("No private information was found in the step texts or the screenshots.")
+                    : T("No private information was found in what could be looked at.") + "\n\n" + unseen);
+            return true;
+        }
+        var decision = _privacyUi.Review(findings, beforeSave, unseen);
         switch (decision.Action)
         {
             case PrivacyAction.Cancel:
@@ -1751,42 +1751,30 @@ public sealed class RecorderViewModel : BindableBase
         return true;
     }
 
-    /// <summary>Hides chosen findings: black boxes in screenshots, "[hidden]" in texts.</summary>
-    internal void HideFindings(RecordingSession session, IReadOnlyList<ClickTrail.Core.Privacy.PrivacyFinding> selected)
+    /// <summary>What was hidden without asking for the save that goes on now; told when it is done, until the guide is changed.</summary>
+    private string? _hidden;
+    private (Guid Session, string Text)? _hiddenTold;
+
+    /// <summary>Hides chosen findings: black boxes in screenshots, "[hidden]" in texts. False when some could not be hidden.</summary>
+    internal bool HideFindings(RecordingSession session, IReadOnlyList<PrivacyFinding> selected)
     {
-        if (selected.Count == 0) return;
-        bool pixels = false;
-        var failures = new List<string>();
-        foreach (var group in selected.Where(f => f.Area is not null).GroupBy(f => f.StepNumber))
+        if (selected.Count == 0) return true;
+        var done = PrivacyHiding.Hide(session, selected, _editor, (s, rewrite) =>
         {
-            var marks = group.Select(f => new ImageMark(MarkKind.Hide, new PixelPoint(f.Area!.Value.X, f.Area.Value.Y),
-                new PixelPoint(f.Area.Value.Right, f.Area.Value.Bottom))).ToList();
-            try
-            {
-                if (_editor.EditImage(session, group.Key, new ImageEdit(marks)))
-                {
-                    pixels = true;
-                    session.Steps.FirstOrDefault(s => s.Number == group.Key)?.NoteHidden(group.Select(f => f.KindText));
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
-                                           or System.Runtime.InteropServices.COMException or FileFormatException)
-            {
-                failures.Add($"step {group.Key}: {ex.Message}");
-            }
-        }
-        if (pixels)
+            int changed = _review.ReplaceText(s, rewrite);
+            HideNamesInTracks(s);
+            return changed;
+        }, pictured: () =>
         {
+            // The screenshots that undo could bring back show what is hidden now. The texts can still be brought back.
             _review.ClearHistory(session);
             _store.Save(session);
-        }
-        var texts = selected.Where(f => f.Area is null).Select(f => f.Match).Where(m => m.Length > 0).Distinct().OrderByDescending(m => m.Length).ToList();
-        if (texts.Count > 0)
-            _review.ReplaceText(session, t => t is null ? null : texts.Aggregate(t, (acc, m) => acc.Replace(m, "[hidden]", StringComparison.Ordinal)));
+        });
         Services.ThumbnailCache.Shared.Clear();
         AfterEdit(session, null);
-        _privacyChecked = true;
-        if (failures.Count > 0) _messages.ShowError("Some screenshots could not be changed:\n\n" + string.Join("\n", failures));
+        _privacyChecked = done.Failed.Count == 0;
+        if (done.Failed.Count > 0) _messages.ShowError(T("Some screenshots could not be changed:\n\n") + string.Join("\n", done.Failed));
+        return done.Failed.Count == 0;
     }
 
     /// <summary>Replaces this computer's user name, computer name and user folder in all texts (undoable).</summary>
@@ -1799,59 +1787,13 @@ public sealed class RecorderViewModel : BindableBase
         int changed = _review.ReplaceText(session, t => ClickTrail.Core.Privacy.PrivacyScanner.StripIdentity(t, user, machine, profile));
         if (changed == 0)
         {
-            _messages.ShowInformation("Your user name, computer name and user folder do not appear in the step texts.");
+            _messages.ShowInformation(T("Your user name, computer name and user folder do not appear in the step texts."));
             return 0;
         }
+        HideNamesInTracks(session);
         AfterEdit(session, null);
-        _messages.ShowInformation($"Replaced in {changed} {(changed == 1 ? "text" : "texts")}: user name → [user], computer name → [computer], user folder → %USERPROFILE%. Undo (Ctrl+Z) puts them back.");
+        _messages.ShowInformation(T(changed, $"Replaced in {changed} text: user name → [user], computer name → [computer], user folder → %USERPROFILE%. Undo (Ctrl+Z) puts them back.", $"Replaced in {changed} texts: user name → [user], computer name → [computer], user folder → %USERPROFILE%. Undo (Ctrl+Z) puts them back."));
         return changed;
-    }
-
-    /// <summary>
-    /// A recording from the old step recorder becomes a new, unsaved ClickTrail recording: steps, times and texts as
-    /// they were, JPEG screenshots stored as PNG.
-    /// </summary>
-    private RecordingSession ImportOldRecording(string path)
-    {
-        var imported = OldRecorderImport.Read(path);
-        var session = imported.Session;
-        _store.Create(session);
-        try
-        {
-            foreach (var (number, jpeg) in imported.Images)
-            {
-                ClickTrail.Core.Imaging.CapturedFrame frame;
-                try
-                {
-                    var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(jpeg),
-                        System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-                    frame = ImageImport.FromBitmap(decoder.Frames[0]);
-                }
-                catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidDataException or ArgumentException
-                                               or System.Runtime.InteropServices.COMException)
-                {
-                    var step = session.Steps.First(s => s.Number == number);
-                    step.ScreenshotStatus = ScreenshotStatus.Failed;
-                    step.ScreenshotNote = "the screenshot in the imported file could not be read";
-                    continue;
-                }
-                using (frame)
-                {
-                    var bounds = session.Steps.First(s => s.Number == number).ScreenshotBounds;
-                    _editor.PutScreenshot(session, number, frame); // saved once, below, not once per picture
-                    session.Steps.First(s => s.Number == number).ScreenshotBounds = bounds; // keep the click position usable
-                }
-            }
-            session.FailedCaptures = session.Steps.Count(s => s.ScreenshotStatus is ScreenshotStatus.Failed);
-            session.IsSaved = false;
-            _store.Save(session);
-            return session;
-        }
-        catch
-        {
-            try { _store.Delete(session.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw;
-        }
     }
 
     /// <summary>Takes a new screenshot for a step: ClickTrail hides, counts down 3 seconds, captures the screen with the pointer.</summary>
@@ -1863,13 +1805,25 @@ public sealed class RecorderViewModel : BindableBase
         {
             if (_countdown is not null && !await _countdown.RunAsync(3)) return false;
             await Task.Delay(250); // let the windows underneath repaint
+            var notes = _recording.Hiding?.Begin();
             var result = _capture.CaptureMonitorAt(_capture.GetCursorPosition() ?? default);
             if (result.Frame is null)
             {
-                _messages.ShowError("The screen could not be captured" + (result.FailureReason is { } r ? ": " + r : "."));
+                _messages.ShowError(result.FailureReason is { } reason ? T($"The screen could not be captured: {reason}") : T("The screen could not be captured."));
                 return false;
             }
-            return ReplaceScreenshot(step, result.Frame);
+            if (notes is null) return ReplaceScreenshot(step, result.Frame);
+            _recording.Hiding!.Taken(notes, result.Frame.Bounds);
+            var hidden = await _recording.Hiding.HideAsync(result.Frame, notes);
+            if (!ReplaceScreenshot(step, result.Frame)) return false;
+            if (hidden.Places > 0 && _recording.Session is { } session && session.Steps.FirstOrDefault(s => s.Number == step.Number) is { } taken)
+            {
+                taken.RedactedAreas += hidden.Places;
+                taken.NoteHidden(hidden.Kinds);
+                _store.Save(session);
+                AfterEdit(session, taken.Number);
+            }
+            return true;
         }
         finally
         {
@@ -1884,6 +1838,7 @@ public sealed class RecorderViewModel : BindableBase
         var session = _recording.Session;
         if (session is null) return false;
 
+        _hidden = null;
         if ((_settings.Current.Privacy?.CheckBeforeSaving ?? true) && !_privacyChecked && _privacyUi is not null
             && !await CheckPrivacyAsync(beforeSave: true))
             return false;
@@ -1891,11 +1846,11 @@ public sealed class RecorderViewModel : BindableBase
         var defaultName = ExportNaming.DefaultRecordingName(session.StartedAt);
         // The saved location only when its folder can be reached now (it may be on a drive that is not connected).
         var saved = _settings.Current.OutputLocation is { } o && Directory.Exists(Path.GetDirectoryName(o)) ? o : null;
-        var choice = preset ?? _files.ShowSaveDialog(defaultName, saved ?? _uiState?.SuggestSavePath(defaultName));
+        var choice = preset ?? _files.ShowSaveDialog(defaultName, saved ?? _uiState?.SuggestSavePath(defaultName, _policy.SaveFolder));
         if (choice is null) return false;
         if (!_policy.AllowsFormat(ExportFormats.Name(choice.Format)))
         {
-            _messages.ShowError($"Your organisation does not allow saving as {ExportFormats.Name(choice.Format)}. Allowed: {string.Join(", ", _policy.AllowedFormats)}.");
+            _messages.ShowError(T($"Your organisation does not allow saving as {ExportFormats.Name(choice.Format)}. Allowed: {string.Join(", ", _policy.AllowedFormats)}."));
             return false;
         }
 
@@ -1930,12 +1885,12 @@ public sealed class RecorderViewModel : BindableBase
                 _saveProgress = text;
                 RaisePropertyChanged(nameof(Title));
             });
-            IProgress<int> progress = choice.Format is ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav
+            IProgress<int> progress = choice.Format is ExportFormat.Mp4 or ExportFormat.Gif or ExportFormat.Wav or ExportFormat.M4a
                 ? new ClickTrail.Core.Video.RenderProgressText(title.Report)
-                : new Progress<int>(done => title.Report(total == 0 ? null : $"{Math.Min(done, total)} of {total} screenshots"));
+                : new Progress<int>(done => title.Report(total == 0 ? null : T($"{Math.Min(done, total)} of {total} screenshots")));
             var result = await _exporter.ExportAsync(new ExportRequest(session, choice.Path, choice.Format, choice.OverwriteConfirmed,
                 _settings.Current.Video, _settings.Current.LogoPath, _settings.Current.MaxImageWidth, _settings.Current.Markdown,
-                JpegQuality: _settings.Current.JpegQuality), progress, ct);
+                JpegQuality: _settings.Current.JpegQuality, Look: _settings.Current.Look, WebP: _settings.Current.WebPImages), progress, ct);
             session.IsSaved = true;
             LastSavedPath = result.OutputPath;
             _recent?.Add(result.OutputPath);
@@ -1945,6 +1900,7 @@ public sealed class RecorderViewModel : BindableBase
             _editor.PurgeRemovedScreenshots(session, _review.FilesInHistory(session));
             try { _store.Save(session); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             RaisePropertyChanged(nameof(HasUnsavedRecording));
+            if (_hidden is { } told) { _hiddenTold = (session.Id, told); RefreshTip(); }
             return true;
         }
         catch (OperationCanceledException)
@@ -1958,7 +1914,7 @@ public sealed class RecorderViewModel : BindableBase
         }
         catch (Exception ex)
         {
-            _messages.ShowError("The recording could not be saved.\n\n" + ex.Message);
+            _messages.ShowError(T("The recording could not be saved.\n\n") + ex.Message);
             return false;
         }
     }
@@ -1966,7 +1922,7 @@ public sealed class RecorderViewModel : BindableBase
     public async Task NewRecordingAsync()
     {
         if (_busy || State != RecorderState.Review) return;
-        if (!await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before starting a new recording?")) return;
+        if (!await ConfirmDiscardOrSaveAsync(T("Do you want to save the current recording before starting a new recording?"))) return;
         TryCloseSession(deleteData: true);
         ReviewItems.Clear();
         _machine.Fire(RecorderTrigger.Reset);
@@ -1984,6 +1940,7 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (State != RecorderState.Idle || _busy) return false;
         var candidates = new List<RecordingSession>();
+        var lost = new HashSet<Guid>();
         foreach (var id in _store.ListSessions())
         {
             if (_store.IsLocked(id)) continue;
@@ -1994,7 +1951,9 @@ public sealed class RecorderViewModel : BindableBase
                 continue; // unreadable: left untouched for manual inspection
             }
             if (s is null) continue;
-            if (s.IsSaved || s.Steps.Count == 0)
+            // What was recorded beside the steps: sounds can be used up to their last second.
+            if (!s.IsSaved && _store.FolderOf(id) is { } left && ClickTrail.Core.Video.TrackFiles.Recover(left, s)) lost.Add(id);
+            if (s.IsSaved || s.Steps.Count == 0 && s.ScreenVideoFile is null && s.Tracks.All(t => t.Kind == TrackKind.Pointer))
             {
                 TryDelete(id);
                 continue;
@@ -2006,8 +1965,8 @@ public sealed class RecorderViewModel : BindableBase
         {
             string when = s.StartedAt.ToString("f", System.Globalization.CultureInfo.CurrentCulture);
             var answer = _messages.AskYesNoCancel(
-                $"A recording started on {when} ({s.Steps.Count} {(s.Steps.Count == 1 ? "step" : "steps")}) was not saved because ClickTrail closed unexpectedly.\n\n" +
-                "Yes: open it so you can review and save it.\nNo: delete it, including its screenshots.\nCancel: keep it and ask again next time.");
+                T(s.Steps.Count, $"A recording started on {when} ({s.Steps.Count} step) was not saved because ClickTrail closed unexpectedly.\n\n", $"A recording started on {when} ({s.Steps.Count} steps) was not saved because ClickTrail closed unexpectedly.\n\n") + RecoveredWords(s, lost.Contains(s.Id)) +
+                T("Yes: open it so you can review and save it.\nNo: delete it, including its screenshots.\nCancel: keep it and ask again next time."));
             if (answer == PromptResult.Cancel) return false;
             if (answer == PromptResult.No)
             {
@@ -2024,6 +1983,7 @@ public sealed class RecorderViewModel : BindableBase
             }
             BuildReview(s);
             _machine.Fire(RecorderTrigger.OpenRecovered);
+            KeepRecovered(s);
             await Task.CompletedTask;
             return true;
         }
@@ -2049,7 +2009,7 @@ public sealed class RecorderViewModel : BindableBase
             .ToDictionary(x => x.Number, x => new Uri(x.Path!).AbsoluteUri);
         var html = HtmlDocumentWriter.Write(session, images);
         bool ok = _clipboard.SetGuide(html, PlainTextDocumentWriter.Write(session));
-        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        if (!ok) _messages.ShowError(T("The clipboard is in use by another program. Try again in a moment."));
         return ok;
     }
 
@@ -2058,17 +2018,21 @@ public sealed class RecorderViewModel : BindableBase
     {
         if (_clipboard is null) return false;
         var s = step.Step;
+        var words = _recording.Session is { } session ? GuideWords.Of(session) : GuideWords.OfWindows;
         var text = new System.Text.StringBuilder().Append(s.Number).Append(". ").Append(StepText.Heading(s));
         if (!s.IsNote && s.Action != ActionKind.Comment) text.Append("\r\n").Append(s.Description);
+        var kept = step.HasKept ? s.Kept : null;
+        if (kept is not null) text.Append("\r\n").Append(words[kept.Title]).Append(":\r\n").Append(string.Join("\r\n", kept.Lines()));
         if (s.IsNote) text.Append("\r\n").Append(s.Description);
-        else if (s.Comment is { Length: > 0 } c) text.Append("\r\nNote: ").Append(c);
+        else if (s.Comment is { Length: > 0 } c) text.Append("\r\n").Append(words["Note"]).Append(": ").Append(c);
         var path = step.ScreenshotPath;
         var image = path is null ? null : StepViewModel.LoadImage(path, maxWidth: 0);
         var html = "<p><b>" + System.Net.WebUtility.HtmlEncode(s.Number + ". " + StepText.Heading(s)) + "</b><br>"
                    + System.Net.WebUtility.HtmlEncode(s.Description) + "</p>"
-                   + (path is null ? "" : $"<img src=\"{new Uri(path).AbsoluteUri}\" alt=\"Screenshot for step {s.Number}\">");
+                   + (kept is null ? "" : $"<p>{System.Net.WebUtility.HtmlEncode(words[kept.Title])}:</p><pre>{System.Net.WebUtility.HtmlEncode(kept.Text)}</pre>")
+                   + (path is null ? "" : $"<img src=\"{new Uri(path).AbsoluteUri}\" alt=\"{System.Net.WebUtility.HtmlEncode(words.With("Screenshot for step {0}", s.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)))}\">");
         bool ok = _clipboard.SetStep(image, html, text.ToString());
-        if (!ok) _messages.ShowError("The clipboard is in use by another program. Try again in a moment.");
+        if (!ok) _messages.ShowError(T("The clipboard is in use by another program. Try again in a moment."));
         return ok;
     }
 
@@ -2085,23 +2049,21 @@ public sealed class RecorderViewModel : BindableBase
         if (!File.Exists(path))
         {
             _recent?.Remove(path);
-            _messages.ShowError($"The file \"{path}\" no longer exists.");
+            _messages.ShowError(T($"The file \"{path}\" no longer exists."));
             return false;
         }
         bool closeCurrent = State == RecorderState.Review;
-        if (closeCurrent && !await ConfirmDiscardOrSaveAsync("Do you want to save the current recording before opening another one?")) return false;
+        if (closeCurrent && !await ConfirmDiscardOrSaveAsync(T("Do you want to save the current recording before opening another one?"))) return false;
         RecordingSession session;
         try
         {
             SetBusy(true);
-            session = OldRecorderImport.CanRead(path)
-                ? await Task.Run(() => ImportOldRecording(path))
-                : await Task.Run(() => ProjectFile.Import(path, _store));
+            session = await Task.Run(() => GuideFiles.Open(path, _store));
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
         {
             // Whatever is wrong with the file, the recording open now stays open.
-            _messages.ShowError("The project could not be opened.\n\n" + ex.Message);
+            _messages.ShowError(T("The project could not be opened.\n\n") + ex.Message);
             return false;
         }
         finally
@@ -2158,6 +2120,8 @@ public sealed class RecorderViewModel : BindableBase
     private void LetGo(RecordingSession session, bool purge)
     {
         _review.ClearHistory(session);
+        _outside.End(session.Id);
+        _waiting.Clear();
         if (purge) _editor.PurgeRemovedScreenshots(session);
         _editor.Forget(session);
         if (ReferenceEquals(_reviewed, session)) _reviewed = null;
@@ -2166,7 +2130,16 @@ public sealed class RecorderViewModel : BindableBase
     /// <summary>Called when the window is asked to close. Returns true when closing may proceed.</summary>
     public async Task<bool> RequestCloseAsync()
     {
+        if (!await LeavesFilmAsync()) return false;
         if (_busy && State is not RecorderState.Exporting) return false;
+        if (!LeavesWork(out bool working)) return false;
+        if (!await CloseRecordingAsync()) return false;
+        if (working) await _work!.EndAsync();
+        return true;
+    }
+
+    private async Task<bool> CloseRecordingAsync()
+    {
         switch (State)
         {
             case RecorderState.Idle:
@@ -2176,18 +2149,18 @@ public sealed class RecorderViewModel : BindableBase
             case RecorderState.Faulted:
                 return false;
             case RecorderState.Exporting:
-                if (!_messages.AskYesNo("The recording is being saved. Do you want to cancel saving and close ClickTrail?")) return false;
+                if (!_messages.AskYesNo(T("The recording is being saved. Do you want to cancel saving and close ClickTrail?"))) return false;
                 _exportCts?.Cancel();
                 if (_exportTask is { } t)
                 {
                     try { await t; } catch { /* reported by the save flow */ }
                 }
                 while (State == RecorderState.Exporting) await Task.Yield();
-                return await RequestCloseAsync();
+                return await CloseRecordingAsync();
             case RecorderState.Recording:
             case RecorderState.Paused:
             {
-                var answer = _messages.AskYesNoCancel("Steps are still being recorded. Do you want to save the recorded steps before closing ClickTrail?");
+                var answer = _messages.AskYesNoCancel(T("Steps are still being recorded. Do you want to save the recorded steps before closing ClickTrail?"));
                 if (answer == PromptResult.Cancel) return false;
                 SetBusy(true);
                 try { await StopCoreAsync(); }
@@ -2206,12 +2179,24 @@ public sealed class RecorderViewModel : BindableBase
                 return false;
             }
             case RecorderState.Review:
-                if (!await ConfirmDiscardOrSaveAsync("Do you want to save the recorded steps before closing ClickTrail?")) return false;
+                if (!await ConfirmDiscardOrSaveAsync(T("Do you want to save the recorded steps before closing ClickTrail?"))) return false;
                 TryCloseSession(deleteData: true);
                 return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// After <see cref="RequestCloseAsync"/>, when only the toolbar goes away because a video is still being edited: the
+    /// recorder is as it was at the start, for when the toolbar comes back.
+    /// </summary>
+    public void LeaveReview()
+    {
+        if (State != RecorderState.Review || _recording.Session is not null) return;
+        ReviewItems.Clear();
+        _machine.Fire(RecorderTrigger.Reset);
+        RaiseCommands();
     }
 
     // ------------------------------------------------------------------ settings

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ClickTrail.Core.Storage;
 
 namespace ClickTrail.Presentation.Services;
 
@@ -39,7 +40,9 @@ public sealed class SingleInstance : IDisposable
     /// <param name="name">A name of its own instead of the user's, so tests never meet a running copy.</param>
     internal static SingleInstance Claim(string? name)
     {
-        var id = name ?? Environment.UserDomainName + "\\" + Environment.UserName + "|" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        // A portable copy has recordings of its own, so it may run beside the installed one.
+        var id = name ?? Environment.UserDomainName + "\\" + Environment.UserName + "|" + System.Diagnostics.Process.GetCurrentProcess().SessionId
+            + (AppPaths.IsPortable ? "|" + AppPaths.Root.ToUpperInvariant() : "");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..16];
         var mutex = new Mutex(initiallyOwned: true, @"Local\ClickTrail-" + hash, out bool created);
         return new SingleInstance(mutex, "ClickTrail-" + hash, created);

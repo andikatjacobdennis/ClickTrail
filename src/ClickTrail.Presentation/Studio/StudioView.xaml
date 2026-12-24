@@ -1,0 +1,942 @@
+<UserControl x:Class="ClickTrail.Presentation.Studio.StudioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
+             xmlns:st="clr-namespace:ClickTrail.Presentation.Studio"
+             xmlns:core="clr-namespace:ClickTrail.Core.Studio;assembly=ClickTrail.Core"
+             x:Name="Root"
+             FontFamily="{DynamicResource UiFontFamily}"
+             FontSize="{DynamicResource UiFontSize}"
+             Foreground="{DynamicResource ReviewTextBrush}"
+             Background="{DynamicResource ToolbarBackgroundBrush}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             AllowDrop="True"
+             TextOptions.TextFormattingMode="{DynamicResource TextMode}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <ctl:InverseBooleanToVisibilityConverter x:Key="Hide" />
+        <ctl:TextToVisibilityConverter x:Key="ShowText" />
+        <ctl:EnumEqualsConverter x:Key="Is" />
+        <st:ShowWhen x:Key="When" />
+        <st:ShowWhenEmpty x:Key="Empty" />
+        <st:TemplateInk x:Key="TemplateInk" />
+        <st:Not x:Key="Not" />
+        <st:MoveName x:Key="MoveName" />
+        <st:ColourBrush x:Key="Colour" />
+
+        <!-- Small line drawings for buttons, in the colour of the button's text. -->
+        <Style x:Key="Ico" TargetType="Path">
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}" />
+            <Setter Property="StrokeThickness" Value="1.4" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="IcoFull" TargetType="Path" BasedOn="{StaticResource Ico}">
+            <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}" />
+        </Style>
+
+        <Style x:Key="FocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Margin="1" SnapsToDevicePixels="True" Stroke="{DynamicResource FocusStrokeBrush}" StrokeThickness="1" StrokeDashArray="1 2" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A flat button; as a toggle it stays pressed. -->
+        <Style x:Key="Flat" TargetType="ButtonBase">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Foreground" Value="{DynamicResource ToolbarTextBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource ToolbarButtonCornerRadius}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ToolbarHotBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="ToggleButton.IsChecked" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource ReviewLinkBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ToolbarDisabledTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FlatIcon" TargetType="ButtonBase" BasedOn="{StaticResource Flat}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <!-- The one button that matters most in its place. -->
+        <Style x:Key="Main" TargetType="ButtonBase" BasedOn="{StaticResource Flat}">
+            <Setter Property="BorderBrush" Value="{DynamicResource ReviewLinkBrush}" />
+            <Setter Property="Padding" Value="10,0" />
+        </Style>
+
+        <!-- The strip at the left: a drawing with its name under it. -->
+        <Style x:Key="Rail" TargetType="RadioButton">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+            <Setter Property="GroupName" Value="StudioTabs" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Chrome" Background="Transparent" Padding="2,9,2,8">
+                            <Grid>
+                                <StackPanel>
+                                    <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Style="{StaticResource Ico}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontSize="11" Margin="0,4,0,0" HorizontalAlignment="Center" />
+                                </StackPanel>
+                                <Border x:Name="Stripe" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-2,2,0,2" Background="{DynamicResource ReviewLinkBrush}" Visibility="Hidden" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource ToolbarTextBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Stripe" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource ToolbarTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Muted" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Head" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,4" />
+        </Style>
+        <Style x:Key="Gap" TargetType="Rectangle">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Margin" Value="5,4,7,4" />
+            <Setter Property="Fill" Value="{DynamicResource ToolbarSeparatorBrush}" />
+        </Style>
+        <Style x:Key="Splitter" TargetType="GridSplitter">
+            <Setter Property="Background" Value="{DynamicResource ToolbarSeparatorBrush}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+        </Style>
+
+        <!-- A row of a list that is pressed like a button, over its whole width. -->
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource Flat}">
+            <Setter Property="Height" Value="NaN" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Margin" Value="0,0,0,1" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="PlainList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource ReviewTextBrush}" />
+            <Setter Property="IsTextSearchEnabled" Value="False" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        </Style>
+
+        <!-- A ready-made scene, in the gallery and on the start page. -->
+        <DataTemplate x:Key="GalleryCard" DataType="{x:Type core:GalleryScene}">
+            <Button Style="{StaticResource RowButton}" Click="Gallery_Click" ToolTip="{Binding About}" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Stretch" VerticalContentAlignment="Top">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Group}" Style="{StaticResource Muted}" FontSize="11" Margin="8,0,0,0" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ReviewTextBrush}" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding About}" Style="{StaticResource Muted}" FontSize="11.5" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <!-- A video on the start page. -->
+        <DataTemplate x:Key="StartRow" DataType="{x:Type st:StartEntry}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource FlatIcon}" Width="24" Height="24" Click="Forget_Click" ToolTip="{ctl:T 'Take it off this list. The file stays where it is.'}" AutomationProperties.Name="{ctl:T 'Take it off this list'}">
+                    <Path Style="{StaticResource Ico}" Data="M4.5,4.5 L11.5,11.5 M11.5,4.5 L4.5,11.5" />
+                </Button>
+                <Button Style="{StaticResource RowButton}" Click="Entry_Click" ToolTip="{Binding Where}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ReviewTextBrush}" />
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Muted}" FontSize="11.5" Margin="8,0,0,0" />
+                            <TextBlock Text="{Binding Where}" Style="{StaticResource Muted}" TextWrapping="NoWrap" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
+        </DataTemplate>
+
+        <!-- A text box that says what belongs in it while it is empty. -->
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+            <Setter Property="Margin" Value="9,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <ctl:Underneath IsCovered="{Binding IsCovered}">
+            <!-- Menus: made from the list of actions. -->
+            <Menu x:Name="Menus" DockPanel.Dock="Top" Background="Transparent" Foreground="{DynamicResource ToolbarTextBrush}" Padding="4,1" />
+
+            <Border DockPanel.Dock="Top" Padding="8,2,6,5" Visibility="{Binding IsOpen, Converter={StaticResource Show}}">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button st:Does.Action="check" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M2,8.5 L6,12.5 L14,3.5" /><TextBlock Text="{ctl:T 'Check'}" Margin="6,0,0,0" /></StackPanel>
+                        </Button>
+                        <Button st:Does.Action="make" Style="{StaticResource Main}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M1.5,3 H14.5 V13 H1.5 Z M6.5,5.5 L10.5,8 L6.5,10.5 Z" /><TextBlock Text="{ctl:T 'Make video'}" Margin="7,0,0,0" /></StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Button st:Does.Action="new" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M3.5,1.5 H9.5 L12.5,4.5 V14.5 H3.5 Z M9.5,1.5 V4.5 H12.5" /></Button>
+                        <Button st:Does.Action="open" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M1.5,13.5 V3.5 H6 L7.5,5.5 H14.5 V13.5 Z" /></Button>
+                        <Button st:Does.Action="save" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M2,2 H11.5 L14,4.5 V14 H2 Z M5,2 V6 H10.5 V2 M4.5,14 V9.5 H11.5 V14" /></Button>
+                        <Rectangle Style="{StaticResource Gap}" />
+                        <Button st:Does.Action="undo" Style="{StaticResource FlatIcon}" ctl:Tip.Title="{Binding UndoTip}"><Path Style="{StaticResource Ico}" Data="M3,6 H10 A3.75,3.75 0 0 1 10,13.5 H6 M6,2.5 L2.5,6 L6,9.5" /></Button>
+                        <Button st:Does.Action="redo" Style="{StaticResource FlatIcon}" ctl:Tip.Title="{Binding RedoTip}"><Path Style="{StaticResource Ico}" Data="M13,6 H6 A3.75,3.75 0 0 0 6,13.5 H10 M10,2.5 L13.5,6 L10,9.5" /></Button>
+                        <Rectangle Style="{StaticResource Gap}" />
+                        <Button st:Does.Action="addScene" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M1.5,3 H14.5 V13 H1.5 Z M8,5.5 V10.5 M5.5,8 H10.5" /><TextBlock Text="{ctl:T 'New scene'}" Margin="6,0,0,0" /></StackPanel>
+                        </Button>
+                        <Button st:Does.Action="split" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M8,1.5 V14.5 M5.5,4 H1.5 V12 H5.5 M10.5,4 H14.5 V12 H10.5" /><TextBlock Text="{ctl:T 'Split'}" Margin="6,0,0,0" /></StackPanel>
+                        </Button>
+                        <Button st:Does.Action="join" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M1.5,4 H14.5 V12 H1.5 Z M4,8 H7 M5.5,6.5 L7,8 L5.5,9.5 M12,8 H9 M10.5,6.5 L9,8 L10.5,9.5" /><TextBlock Text="{ctl:T 'Join'}" Margin="6,0,0,0" /></StackPanel>
+                        </Button>
+                        <Button st:Does.Action="marker" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M4,14.5 V2 L12.5,5 L4,8.5" /><TextBlock Text="{ctl:T 'Marker'}" Margin="4,0,0,0" /></StackPanel>
+                        </Button>
+                        <Button st:Does.Action="ripple" Style="{StaticResource Flat}">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Ico}" Data="M2,2.5 V13.5 M14,2.5 V13.5 M4.5,8 H7 M5.5,6.5 L7,8 L5.5,9.5 M11.5,8 H9 M10.5,6.5 L9,8 L10.5,9.5" /><TextBlock Text="{ctl:T 'Cut marked part'}" Margin="6,0,0,0" /></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- The file was changed by another program too. -->
+            <Border DockPanel.Dock="Top" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" BorderBrush="#FFD29A1E" BorderThickness="4,0,0,0" Padding="12,7" Visibility="{Binding ChangedOutside, Converter={StaticResource Show}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="{ctl:T 'Keep mine'}" Style="{StaticResource Main}" Click="KeepMine_Click" ctl:Tip.Title="{ctl:T 'Keep mine'}" ToolTip="{ctl:T 'Your changes stay. Saving writes them over the other program\'s.'}" />
+                        <Button Content="{ctl:T 'Take the other'}" Style="{StaticResource Flat}" Click="TakeOther_Click" ctl:Tip.Title="{ctl:T 'Take the other'}" ToolTip="{ctl:T 'The file is read again. Undo brings your changes back.'}" />
+                    </StackPanel>
+                    <TextBlock Text="{ctl:T 'Another program changed this file while you changed it here. Which one do you want to keep?'}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Top" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" BorderBrush="#FFD1453B" BorderThickness="4,0,0,0" Padding="12,7" Visibility="{Binding Problem, Converter={StaticResource ShowText}}">
+                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"><Run Text="{ctl:T 'This cannot be made into a video yet.'}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Problem, Mode=OneWay}" /></TextBlock>
+            </Border>
+
+            <!-- What was just done; what is being made. -->
+            <Border DockPanel.Dock="Bottom" Padding="12,3,12,4" BorderBrush="{DynamicResource ToolbarSeparatorBrush}" BorderThickness="0,1,0,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="22" Visibility="{Binding HasRenders, Converter={StaticResource Show}}" Click="ShowRenders_Click"
+                            ToolTip="{ctl:T 'Show the list of videos that are made one after another.'}" AutomationProperties.Name="{ctl:T 'Videos being made'}">
+                        <TextBlock Text="{Binding RendersText}" />
+                    </Button>
+                    <TextBlock DockPanel.Dock="Right" Text="{ctl:T 'Making the preview...'}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0" Visibility="{Binding IsMaking, Converter={StaticResource Show}}" />
+                    <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MinHeight="18" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding StatusIsBad}" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
+            </Border>
+
+            <Grid>
+                <!-- ================================================================== the video that is open -->
+                <Grid Visibility="{Binding IsOpen, Converter={StaticResource Show}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="220" />
+                        <RowDefinition Height="5" />
+                        <RowDefinition x:Name="BottomRow" Height="262" MinHeight="110" />
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="66" />
+                            <ColumnDefinition x:Name="LeftColumn" Width="344" MinWidth="230" />
+                            <ColumnDefinition Width="5" />
+                            <ColumnDefinition Width="*" MinWidth="280" />
+                            <ColumnDefinition Width="5" />
+                            <ColumnDefinition x:Name="RightColumn" Width="348" MinWidth="250" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Margin="0,4,0,0" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Once">
+                            <RadioButton x:Name="RailScenes" Style="{StaticResource Rail}" Content="{ctl:T 'Scenes'}" Tag="M1.5,2 H7 V7 H1.5 Z M9,2 H14.5 V7 H9 Z M1.5,9 H7 V14 H1.5 Z M9,9 H14.5 V14 H9 Z" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=Scenes}" ToolTip="{ctl:T 'The storyboard: a picture of every scene. Drag one to another place.'}" />
+                            <RadioButton x:Name="RailWords" Style="{StaticResource Rail}" Content="{ctl:T 'Words'}" Tag="M1.5,3.5 H14.5 M1.5,7 H10.5 M1.5,10.5 H13 M1.5,14 H8" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=Words}" ToolTip="{ctl:T 'The whole narration: take words out of the text and they are gone from the video.'}" />
+                            <RadioButton x:Name="RailChecks" Style="{StaticResource Rail}" Content="{ctl:T 'Checks'}" Tag="M2,8.5 L6,12.5 L14,3.5" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=Checks}" ToolTip="{ctl:T 'What to look at before the video is made.'}" />
+                            <RadioButton x:Name="RailGallery" Style="{StaticResource Rail}" Content="{ctl:T 'Gallery'}" Tag="M1.5,2.5 H14.5 V13.5 H1.5 Z M8,5 V11 M5,8 H11" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=Gallery}" ToolTip="{ctl:T 'Ready-made scenes to start from.'}" />
+                            <RadioButton x:Name="RailHistory" Style="{StaticResource Rail}" Content="{ctl:T 'History'}" Tag="M8,1.8 A6.2,6.2 0 1 1 7.99,1.8 M8,4.8 V8 L10.6,9.8" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=History}" ToolTip="{ctl:T 'Every change, and the versions that were saved.'}" />
+                            <RadioButton x:Name="RailRenders" Style="{StaticResource Rail}" Content="{ctl:T 'Videos'}" Tag="M1.5,3 H14.5 V13 H1.5 Z M6.5,5.5 L10.5,8 L6.5,10.5 Z" IsChecked="{Binding Tab, Converter={StaticResource Is}, ConverterParameter=Renders}" ToolTip="{ctl:T 'Videos that are being made, one after another.'}" />
+                        </StackPanel>
+
+                        <Border Grid.Column="1" Background="{DynamicResource ReviewBackgroundBrush}">
+                            <Grid>
+                                <!-- Scenes -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=Scenes}">
+                                    <DockPanel DockPanel.Dock="Top" Margin="12,8,8,4" LastChildFill="False">
+                                        <TextBlock Text="{Binding SceneCount, StringFormat={ctl:T 'Scenes ({0})'}}" Style="{StaticResource Head}" VerticalAlignment="Center" />
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button st:Does.Action="addScene" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M8,3 V13 M3,8 H13" /></Button>
+                                            <Button st:Does.Action="copyScene" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M5.5,5.5 H13.5 V13.5 H5.5 Z M10.5,5.5 V2.5 H2.5 V10.5 H5.5" /></Button>
+                                            <Button st:Does.Action="up" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M8,13 V3 M4,7 L8,3 L12,7" /></Button>
+                                            <Button st:Does.Action="down" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M8,3 V13 M4,9 L8,13 L12,9" /></Button>
+                                            <Button st:Does.Action="delete" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M3,4.5 H13 M6,4.5 V2.5 H10 V4.5 M4.5,4.5 L5.2,13.5 H10.8 L11.5,4.5" /></Button>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Grid>
+                                        <ListBox x:Name="Storyboard" Style="{StaticResource PlainList}" ItemsSource="{Binding Cards}" Padding="6,0" AutomationProperties.Name="{ctl:T 'Storyboard'}"
+                                                 SelectionChanged="Storyboard_SelectionChanged"
+                                                 PreviewMouseLeftButtonDown="Storyboard_Down" PreviewMouseMove="Storyboard_Move" PreviewMouseLeftButtonUp="Storyboard_Up" LostMouseCapture="Storyboard_Lost">
+                                            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                            <ListBox.ItemContainerStyle>
+                                                <Style TargetType="ListBoxItem">
+                                                    <Setter Property="OverridesDefaultStyle" Value="True" />
+                                                    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+                                                    <Setter Property="IsSelected" Value="{Binding IsChosen, Mode=OneWay}" />
+                                                    <Setter Property="AutomationProperties.Name" Value="{Binding Told}" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="ListBoxItem">
+                                                                <Border x:Name="Card" Width="150" Margin="2" Padding="4" CornerRadius="6" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent">
+                                                                    <ContentPresenter />
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="Background" Value="{DynamicResource ReviewStepTitleBackgroundBrush}" /></Trigger>
+                                                                    <Trigger Property="IsSelected" Value="True">
+                                                                        <Setter TargetName="Card" Property="Background" Value="{DynamicResource ReviewStepTitleBackgroundBrush}" />
+                                                                        <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource ReviewLinkBrush}" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type st:SceneCard}">
+                                                    <StackPanel ToolTip="{Binding Told}">
+                                                        <Grid Height="80">
+                                                            <Border Background="#FF17191C" CornerRadius="3" />
+                                                            <Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#C8000000" CornerRadius="3" Padding="4,0,4,1" Margin="3">
+                                                                <TextBlock Text="{Binding Length}" Foreground="White" FontSize="10.5" />
+                                                            </Border>
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Heading}" TextTrimming="CharacterEllipsis" Margin="1,4,0,0" FontSize="12" />
+                                                        <TextBlock Text="{Binding Kind}" TextTrimming="CharacterEllipsis" Margin="1,0,0,0" FontSize="11" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <Canvas x:Name="DropLayer" IsHitTestVisible="False" ClipToBounds="True">
+                                            <Rectangle x:Name="DropLine" Fill="{DynamicResource ReviewLinkBrush}" RadiusX="1.5" RadiusY="1.5" Visibility="Collapsed" />
+                                        </Canvas>
+                                    </Grid>
+                                </DockPanel>
+
+                                <!-- Words -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=Words}">
+                                    <DockPanel DockPanel.Dock="Top" Margin="12,8,8,4" LastChildFill="False">
+                                        <TextBlock Text="{ctl:T 'Words'}" Style="{StaticResource Head}" VerticalAlignment="Center" />
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button st:Does.Action="writeDown" Style="{StaticResource Flat}" Content="{ctl:T 'Write down'}" />
+                                            <Button st:Does.Action="tidy" Style="{StaticResource Flat}" Content="{ctl:T 'Find filler words'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,0,12,6" Text="{ctl:T 'Click a word to go there. Drag over words and press Delete to take them out of the video.'}" />
+                                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" Padding="12,8" Visibility="{Binding SelectedWordsText, Converter={StaticResource ShowText}}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" st:Does.Action="delete" Style="{StaticResource Main}" Content="{ctl:T 'Delete'}" Margin="8,0,0,0" />
+                                            <TextBlock Text="{Binding SelectedWordsText}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                                        </DockPanel>
+                                    </Border>
+                                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource ReviewStepTitleBackgroundBrush}" Padding="12,8" MaxHeight="260" Visibility="{Binding TidyText, Converter={StaticResource ShowText}}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Top" Text="{Binding TidyText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                                                <Button x:Name="TidyTake" Style="{StaticResource Main}" Content="{ctl:T 'Take these out'}" Click="TidyTake_Click" Visibility="{Binding HasTidyRows, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Takes everything with a tick out of the words and out of your recordings.'}" />
+                                                <Button Style="{StaticResource Flat}" Content="{ctl:T 'Close'}" Click="TidyClose_Click" ToolTip="{ctl:T 'Leave everything as it is.'}" Margin="4,0,0,0" />
+                                            </StackPanel>
+                                            <ListBox Style="{StaticResource PlainList}" ItemsSource="{Binding TidyRows}" AutomationProperties.Name="{ctl:T 'What was found'}" KeyboardNavigation.TabNavigation="Continue">
+                                                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type st:TidyRow}">
+                                                        <CheckBox IsChecked="{Binding Take}" Margin="0,1" ToolTip="{Binding Where}"><TextBlock TextWrapping="Wrap"><Run Text="{Binding Text, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Where, Mode=OneWay}" Foreground="{DynamicResource ReviewMutedTextBrush}" /></TextBlock></CheckBox>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </DockPanel>
+                                    </Border>
+                                    <ListBox x:Name="Transcript" Style="{StaticResource PlainList}" ItemsSource="{Binding Transcript}" Padding="6,0" AutomationProperties.Name="{ctl:T 'The narration'}" AutomationProperties.HelpText="{ctl:T 'Left and Right go from word to word, Up and Down from scene to scene. With Shift more words are selected. Delete takes them out.'}"
+                                             KeyboardNavigation.IsTabStop="True" FocusVisualStyle="{StaticResource FocusRing}" GotKeyboardFocus="Words_Focus" VirtualizingPanel.ScrollUnit="Pixel"
+                                             PreviewMouseLeftButtonDown="Words_Down" PreviewMouseMove="Words_Move" PreviewMouseLeftButtonUp="Words_Up" LostMouseCapture="Words_Lost">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Focusable" Value="False" />
+                                                <Setter Property="AutomationProperties.Name" Value="{Binding Heading}" />
+                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Padding="6,2,6,10" Background="Transparent"><ContentPresenter /></Border></ControlTemplate></Setter.Value></Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type st:TranscriptScene}">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,2">
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource Muted}" FontSize="11" />
+                                                        <TextBlock DockPanel.Dock="Right" Text="{ctl:T 'your voice'}" Style="{StaticResource Muted}" FontSize="11" Margin="6,0,8,0" Visibility="{Binding Recorded, Converter={StaticResource Show}}" />
+                                                        <TextBlock Text="{Binding Heading}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                    <TextBlock Text="{ctl:T 'Nothing is said.'}" Style="{StaticResource Muted}" Visibility="{Binding IsSilent, Converter={StaticResource Show}}" />
+                                                    <ItemsControl ItemsSource="{Binding Words}" Focusable="False">
+                                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type st:TranscriptWord}">
+                                                                <Border x:Name="Around" Background="Transparent" CornerRadius="3" Padding="2,1" Cursor="Hand">
+                                                                    <TextBlock x:Name="Word" Text="{Binding Text}" />
+                                                                </Border>
+                                                                <DataTemplate.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsFiller}" Value="True"><Setter TargetName="Word" Property="TextDecorations" Value="Underline" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsSaid}" Value="True"><Setter TargetName="Around" Property="Background" Value="{DynamicResource ToolbarPressedBackgroundBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsChosen}" Value="True"><Setter TargetName="Around" Property="Background" Value="{DynamicResource ReviewLinkBrush}" /><Setter TargetName="Word" Property="Foreground" Value="{DynamicResource ReviewBackgroundBrush}" /></DataTrigger>
+                                                                </DataTemplate.Triggers>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+
+                                <!-- Checks -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=Checks}">
+                                    <DockPanel DockPanel.Dock="Top" Margin="12,8,8,4" LastChildFill="False">
+                                        <TextBlock Text="{ctl:T 'Checks'}" Style="{StaticResource Head}" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" st:Does.Action="check" Style="{StaticResource Main}" Content="{ctl:T 'Check now'}" />
+                                    </DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding CheckText}" Style="{StaticResource Muted}" Margin="12,2,12,4" AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock DockPanel.Dock="Top" Text="{ctl:T 'The video was changed since this check.'}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="12,0,12,6" Visibility="{Binding IsCheckOld, Converter={StaticResource Show}}" />
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                        <ItemsControl x:Name="FindingList" ItemsSource="{Binding Findings}" Margin="6,0,6,12" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type st:FindingGroup}">
+                                                    <StackPanel Margin="0,0,0,8">
+                                                        <DockPanel Margin="8,4,8,2">
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{StaticResource Muted}" />
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        </DockPanel>
+                                                        <TextBlock Text="{Binding None}" Style="{StaticResource Muted}" Margin="8,0,8,2" Visibility="{Binding IsGood, Converter={StaticResource Show}}" />
+                                                        <ItemsControl ItemsSource="{Binding Found}" Focusable="False">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate DataType="{x:Type st:StudioFinding}">
+                                                                    <Button Style="{StaticResource RowButton}" Click="Finding_Click" IsEnabled="{Binding HasPlace}" ToolTip="{ctl:T 'Go to this place in the video.'}" ToolTipService.ShowOnDisabled="False" AutomationProperties.Name="{Binding Told}">
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource ReviewTextBrush}" />
+                                                                            <TextBlock Text="{Binding Where}" Style="{StaticResource Muted}" FontSize="11.5" Visibility="{Binding Where, Converter={StaticResource ShowText}}" />
+                                                                        </StackPanel>
+                                                                    </Button>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+
+                                <!-- Ready-made scenes -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=Gallery}">
+                                    <TextBlock DockPanel.Dock="Top" Text="{ctl:T 'Ready-made scenes'}" Style="{StaticResource Head}" Margin="12,12,8,6" />
+                                    <Grid DockPanel.Dock="Top" Margin="10,0,10,6">
+                                        <TextBox x:Name="GalleryFind" Text="{Binding GalleryFilter, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Find a ready-made scene'}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Find: quiz, code, diagram...'}" Visibility="{Binding Text, ElementName=GalleryFind, Converter={StaticResource Empty}}" />
+                                    </Grid>
+                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,0,12,6" Text="{ctl:T 'A click puts one after the selected scene. Then change its words.'}" />
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                        <ItemsControl x:Name="GalleryList" ItemsSource="{Binding Gallery}" Margin="6,0,6,12" Focusable="False" ItemTemplate="{StaticResource GalleryCard}" />
+                                    </ScrollViewer>
+                                </DockPanel>
+
+                                <!-- History -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=History}">
+                                    <TextBlock DockPanel.Dock="Top" Text="{ctl:T 'History'}" Style="{StaticResource Head}" Margin="12,12,8,2" />
+                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,0,12,6" Text="{ctl:T 'Click a change to go back to it, or forward again.'}" />
+                                    <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding HasKept, Converter={StaticResource Show}}" Margin="0,4,0,10">
+                                        <TextBlock Text="{ctl:T 'Saved before'}" Style="{StaticResource Head}" Margin="12,6,8,2" />
+                                        <TextBlock Style="{StaticResource Muted}" Margin="12,0,12,4" Text="{ctl:T 'Each time the video is saved, that version is kept. Bringing one back can be undone.'}" />
+                                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                            <ItemsControl x:Name="KeptList" ItemsSource="{Binding Kept}" Margin="6,0" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type st:VersionRow}">
+                                                        <Button Style="{StaticResource RowButton}" Click="Version_Click" ToolTip="{ctl:T 'Bring this version back. Undo returns to what you have now.'}" AutomationProperties.Name="{Binding Told}">
+                                                            <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Muted}" /><TextBlock Text="{Binding Number, StringFormat={ctl:T 'Version {0}'}}" /></DockPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                    <ListBox x:Name="EditList" Style="{StaticResource PlainList}" ItemsSource="{Binding Edits}" Padding="6,0" AutomationProperties.Name="{ctl:T 'Changes since the video was opened'}" KeyboardNavigation.TabNavigation="Continue">
+                                        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type st:HistoryRow}">
+                                                <Button Style="{StaticResource RowButton}" Click="Edit_Click" AutomationProperties.Name="{Binding Told}">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Muted}" Margin="8,0,0,0" />
+                                                        <TextBlock x:Name="Name" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ReviewTextBrush}" />
+                                                    </DockPanel>
+                                                </Button>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsNow}" Value="True"><Setter TargetName="Name" Property="FontWeight" Value="Bold" /></DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsUndone}" Value="True"><Setter TargetName="Name" Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" /><Setter TargetName="Name" Property="TextDecorations" Value="Strikethrough" /></DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+
+                                <!-- Videos being made -->
+                                <DockPanel Visibility="{Binding Tab, Converter={StaticResource When}, ConverterParameter=Renders}">
+                                    <DockPanel DockPanel.Dock="Top" Margin="12,8,8,4" LastChildFill="False">
+                                        <TextBlock Text="{ctl:T 'Videos'}" Style="{StaticResource Head}" VerticalAlignment="Center" />
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button st:Does.Action="pauseRenders" Style="{StaticResource Flat}">
+                                                <TextBlock><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="{ctl:T 'Pause'}" /><Style.Triggers><DataTrigger Binding="{Binding RendersPaused}" Value="True"><Setter Property="Text" Value="{ctl:T 'Go on'}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                            </Button>
+                                            <Button st:Does.Action="make" Style="{StaticResource Main}" Content="{ctl:T 'Make this video'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,2,12,6" Text="{ctl:T 'Videos, and guides saved in the background, are made one after another while you go on working. The list is kept when ClickTrail is closed.'}" />
+                                    <Button DockPanel.Dock="Bottom" Style="{StaticResource Flat}" Content="{ctl:T 'Clear the finished ones'}" HorizontalAlignment="Left" Margin="8,4,8,8" Click="ClearRenders_Click" Visibility="{Binding HasRenders, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Takes finished videos off the list. The files stay where they are.'}" />
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                        <ItemsControl x:Name="RenderList" ItemsSource="{Binding Renders}" Margin="6,0,6,12" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type st:RenderRow}">
+                                                    <StackPanel Margin="8,5,6,8">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Where}" />
+                                                        <TextBlock Text="{Binding State}" Style="{StaticResource Muted}" />
+                                                        <ProgressBar Value="{Binding Share, Mode=OneWay}" Maximum="1" Height="5" Margin="0,4,0,2" Visibility="{Binding IsWorking, Converter={StaticResource Show}}" AutomationProperties.Name="{ctl:T 'How far it is'}" />
+                                                        <WrapPanel Margin="-4,2,0,0">
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Play'}" Click="RenderPlay_Click" Visibility="{Binding IsDone, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Play the finished video.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Show in folder'}" Click="RenderShow_Click" Visibility="{Binding IsDone, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Open the folder with the finished video.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Save anyway'}" Click="RenderAnyway_Click" Visibility="{Binding IsHeld, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Saves the guide as it is. Use this when you have looked at these places.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Try again'}" Click="RenderAgain_Click" Visibility="{Binding CanAgain, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Put it back on the list.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Sooner'}" Click="RenderSooner_Click" Visibility="{Binding CanMove, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Make it before the one above it.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Stop'}" Click="RenderStop_Click" Visibility="{Binding IsWorking, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Stop making this video.'}" />
+                                                            <Button Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Remove'}" Click="RenderStop_Click" Visibility="{Binding IsWorking, Converter={StaticResource Hide}}" ToolTip="{ctl:T 'Take it off the list. A finished file stays where it is.'}" />
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Grid>
+                        </Border>
+
+                        <GridSplitter Grid.Column="2" Style="{StaticResource Splitter}" />
+
+                        <!-- The picture -->
+                        <DockPanel Grid.Column="3">
+                            <Border DockPanel.Dock="Bottom" Padding="8,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding TimeText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{ctl:T 'Time'}" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button st:Does.Action="previous" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M12.5,3 L7.5,8 L12.5,13 M7.5,3 L2.5,8 L7.5,13" /></Button>
+                                        <Button st:Does.Action="frameBack" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M11,3 L6,8 L11,13 M4,3 V13" /></Button>
+                                        <Button st:Does.Action="play" Style="{StaticResource FlatIcon}" Width="40">
+                                            <Path>
+                                                <Path.Style>
+                                                    <Style TargetType="Path" BasedOn="{StaticResource IcoFull}">
+                                                        <Setter Property="Data" Value="M4.5,2.5 L13,8 L4.5,13.5 Z" />
+                                                        <Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Data" Value="M4.5,3 H6 V13 H4.5 Z M10,3 H11.5 V13 H10 Z" /></DataTrigger></Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                        </Button>
+                                        <Button st:Does.Action="frame" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M5,3 L10,8 L5,13 M12,3 V13" /></Button>
+                                        <Button st:Does.Action="next" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M3.5,3 L8.5,8 L3.5,13 M8.5,3 L13.5,8 L8.5,13" /></Button>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <ToggleButton x:Name="LoopButton" st:Does.Action="loop" Style="{StaticResource FlatIcon}" IsChecked="{Binding Loop, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M3,6 A5.2,5.2 0 0 1 12.6,5.2 M12.8,1.8 V5.4 H9.2 M13,10 A5.2,5.2 0 0 1 3.4,10.8 M3.2,14.2 V10.6 H6.8" /></ToggleButton>
+                                        <ToggleButton x:Name="VoiceButton" st:Does.Action="voice" Style="{StaticResource FlatIcon}" IsChecked="{Binding Voice, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M2,6 H4.5 L8,3 V13 L4.5,10 H2 Z M10.5,6 A3,3 0 0 1 10.5,10 M12.5,4 A6,6 0 0 1 12.5,12" /></ToggleButton>
+                                        <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedIndex="{Binding Quality}" MinWidth="104" VerticalAlignment="Center" Margin="4,0,0,0" AutomationProperties.Name="{ctl:T 'How sharp the preview is'}"
+                                                  ctl:Tip.Title="{ctl:T 'Sharpness of the preview'}" ctl:Tip.Shortcut="{Binding Keys[sharper], Mode=OneWay}" ToolTip="{ctl:T 'Quick plays more smoothly. The finished video is always as sharp as it is set to be.'}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <TextBlock DockPanel.Dock="Bottom" Text="{Binding PreviewNote}" Style="{StaticResource Muted}" Margin="12,4,12,0" MaxHeight="54" TextTrimming="CharacterEllipsis" ToolTip="{Binding PreviewNote}" Visibility="{Binding PreviewNote, Converter={StaticResource ShowText}}" />
+                            <Border Background="#FF101113">
+                                <Grid>
+                                    <st:PreviewView x:Name="Preview" Margin="10" />
+                                    <TextBlock x:Name="PreviewWait" Foreground="#FFB9BEC4" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="30" TextAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="{ctl:T 'The picture is on its way...'}" />
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Laid}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions><Condition Binding="{Binding Laid}" Value="{x:Null}" /><Condition Binding="{Binding IsMaking}" Value="False" /></MultiDataTrigger.Conditions>
+                                                        <Setter Property="Text" Value="{ctl:T 'The picture is shown here when the video can be made.'}" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
+                        </DockPanel>
+
+                        <GridSplitter Grid.Column="4" Style="{StaticResource Splitter}" />
+
+                        <!-- The selected scene -->
+                        <Border Grid.Column="5" Background="{DynamicResource ReviewBackgroundBrush}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="12,8,10,4">
+                                    <TextBlock Text="{Binding SceneHeading}" Style="{StaticResource Head}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="-2,6,0,0">
+                                        <RadioButton x:Name="SideScene" GroupName="StudioSide" Style="{StaticResource Flat}" Content="{ctl:T 'Scene'}" IsChecked="{Binding Side, Converter={StaticResource Is}, ConverterParameter=Scene}" ToolTip="{ctl:T 'The scene\'s title, words and length.'}" />
+                                        <RadioButton x:Name="SideSettings" GroupName="StudioSide" Style="{StaticResource Flat}" Content="{ctl:T 'Settings'}" IsChecked="{Binding Side, Converter={StaticResource Is}, ConverterParameter=Settings}" ctl:Tip.Shortcut="{Binding Keys[settings], Mode=OneWay}" ToolTip="{ctl:T 'Every setting of the scene, of what is selected and of the whole video, each with what it does.'}" />
+                                        <RadioButton x:Name="SideText" GroupName="StudioSide" Style="{StaticResource Flat}" Content="{ctl:T 'As text'}" IsChecked="{Binding Side, Converter={StaticResource Is}, ConverterParameter=Text}" ctl:Tip.Shortcut="{Binding Keys[asText], Mode=OneWay}" ToolTip="{ctl:T 'The scene as it is written in the file.'}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Grid>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding Side, Converter={StaticResource When}, ConverterParameter=Scene}">
+                                        <StackPanel Margin="12,0,12,16">
+                                            <TextBlock Text="{ctl:T 'Title'}" Style="{StaticResource FieldLabel}" />
+                                            <TextBox x:Name="TitleBox" Text="{Binding SceneTitle}" AutomationProperties.Name="{ctl:T 'Title of the scene'}" ToolTip="{ctl:T '*Words between stars* are shown in the colour of the video.'}" />
+                                            <DockPanel Margin="0,12,0,4">
+                                                <Button DockPanel.Dock="Right" st:Does.Action="symbol" Style="{StaticResource Flat}" Height="24" Content="{ctl:T 'Ω  Symbol'}" />
+                                                <TextBlock Text="{ctl:T 'What is said'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <TextBox x:Name="WordsBox" Text="{Binding SceneWords}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="112" MaxHeight="280" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" AutomationProperties.Name="{ctl:T 'What is said in the scene'}" />
+
+                                            <TextBlock Text="{ctl:T 'Your own voice'}" Style="{StaticResource FieldLabel}" />
+                                            <ctl:InRows LastFills="True">
+                                                <Button st:Does.Action="record" Style="{StaticResource Main}" Margin="0,0,8,0">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FFD1453B" VerticalAlignment="Center" /><TextBlock Text="{ctl:T 'Record'}" Margin="7,0,0,0" /></StackPanel>
+                                                </Button>
+                                                <ComboBox x:Name="MicrophoneBox" ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone, Mode=OneWay}" SelectionChanged="Choice_Changed" DropDownOpened="Microphone_Opened" VerticalAlignment="Center" AutomationProperties.Name="{ctl:T 'Microphone'}" ctl:Tip.Title="{ctl:T 'Microphone'}" ToolTip="{ctl:T 'Which microphone your voice is recorded with.'}" />
+                                            </ctl:InRows>
+                                            <ItemsControl x:Name="TakeList" ItemsSource="{Binding Takes}" Margin="0,6,0,0" Focusable="False" Visibility="{Binding HasTakes, Converter={StaticResource Show}}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type st:TakeRow}">
+                                                        <RadioButton GroupName="Takes" IsChecked="{Binding IsUsed, Mode=OneWay}" Click="Take_Click" ToolTip="{ctl:T 'Use this take.'}">
+                                                            <TextBlock><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding About, Mode=OneWay}" Foreground="{DynamicResource ReviewMutedTextBrush}" /></TextBlock>
+                                                        </RadioButton>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Style="{StaticResource Muted}" FontSize="11.5" Margin="0,4,0,0" Text="{ctl:T 'Without a recording, the voice of the computer reads the words.'}" Visibility="{Binding HasTakes, Converter={StaticResource Hide}}" />
+
+                                            <TextBlock Text="{ctl:T 'Length in seconds'}" Style="{StaticResource FieldLabel}" />
+                                            <Grid>
+                                                <TextBox x:Name="LengthBox" Text="{Binding SceneSeconds}" AutomationProperties.Name="{ctl:T 'Length in seconds'}" />
+                                                <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'As long as its words and steps need'}" Visibility="{Binding Text, ElementName=LengthBox, Converter={StaticResource Empty}}" />
+                                            </Grid>
+                                            <TextBlock Text="{ctl:T 'Starts a chapter'}" Style="{StaticResource FieldLabel}" />
+                                            <Grid>
+                                                <TextBox x:Name="ChapterBox" Text="{Binding SceneChapter}" AutomationProperties.Name="{ctl:T 'Chapter that starts here'}" />
+                                                <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'The chapter\'s name, if one starts here'}" Visibility="{Binding Text, ElementName=ChapterBox, Converter={StaticResource Empty}}" />
+                                            </Grid>
+                                            <TextBlock Text="{ctl:T 'Note for yourself'}" Style="{StaticResource FieldLabel}" />
+                                            <Grid>
+                                                <TextBox x:Name="NoteBox" Text="{Binding SceneNote}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="46" MaxHeight="140" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" AutomationProperties.Name="{ctl:T 'Note for yourself'}" />
+                                                <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Never shown in the video'}" VerticalAlignment="Top" Margin="9,5,4,0" Visibility="{Binding Text, ElementName=NoteBox, Converter={StaticResource Empty}}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </ScrollViewer>
+
+                                    <DockPanel Visibility="{Binding Side, Converter={StaticResource When}, ConverterParameter=Settings}">
+                                        <Button DockPanel.Dock="Top" st:Does.Action="draw" Style="{StaticResource Main}" HorizontalAlignment="Left" Margin="12,8,12,2" Content="{ctl:T 'Go on drawing...'}" Visibility="{Binding HasDrawing, Converter={StaticResource Show}}" />
+                                        <ComboBox DockPanel.Dock="Top" x:Name="PartBox" ItemsSource="{Binding Parts}" SelectedItem="{Binding Part, Mode=OneWay}" SelectionChanged="Choice_Changed" DisplayMemberPath="Name" Margin="12,6,12,6" AutomationProperties.Name="{ctl:T 'Which part\'s settings'}" />
+                                        <Grid DockPanel.Dock="Top" Margin="12,0,12,6">
+                                            <TextBox x:Name="SettingFind" Text="{Binding SettingsFilter, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Find a setting'}" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Find a setting'}" Visibility="{Binding Text, ElementName=SettingFind, Converter={StaticResource Empty}}" />
+                                        </Grid>
+                                        <ListBox x:Name="SettingList" Style="{StaticResource PlainList}" ItemsSource="{Binding Settings}" Padding="6,0" AutomationProperties.Name="{ctl:T 'Settings'}" VirtualizingPanel.ScrollUnit="Pixel" KeyboardNavigation.TabNavigation="Continue">
+                                            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Background="Transparent" Padding="6,5,6,7"><ContentPresenter /></Border></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type st:SettingRow}">
+                                                    <StackPanel>
+                                                        <DockPanel MinHeight="22">
+                                                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatIcon}" Width="22" Height="20" Margin="0" Click="SettingClear_Click" Visibility="{Binding Given, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Back to what it usually is.'}" AutomationProperties.Name="{ctl:T 'Back to what it usually is'}">
+                                                                <Path Style="{StaticResource Ico}" Data="M4.5,4.5 L11.5,11.5 M11.5,4.5 L4.5,11.5" />
+                                                            </Button>
+                                                            <TextBlock x:Name="Label" Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                        </DockPanel>
+                                                        <CheckBox IsChecked="{Binding On}" Content="{ctl:T 'Yes'}" Visibility="{Binding IsYesNo, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Label}" />
+                                                        <Grid Visibility="{Binding IsChoice, Converter={StaticResource Show}}">
+                                                            <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Value}" AutomationProperties.Name="{Binding Label}" />
+                                                            <TextBlock Style="{StaticResource Hint}" Text="{Binding Usual}" Visibility="{Binding Value, Converter={StaticResource Empty}}" />
+                                                        </Grid>
+                                                        <DockPanel Visibility="{Binding IsLine, Converter={StaticResource Show}}">
+                                                            <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="26" Margin="4,0,0,0" Content="..." Click="SettingBrowse_Click" Visibility="{Binding IsFile, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Choose the file.'}" AutomationProperties.Name="{ctl:T 'Choose the file'}" />
+                                                            <Border DockPanel.Dock="Right" Width="24" Height="24" CornerRadius="4" Margin="5,0,0,0" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Background="{Binding Value, Converter={StaticResource Colour}}">
+                                                                <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Kind}" Value="Colour"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Border.Style>
+                                                            </Border>
+                                                            <Grid>
+                                                                <TextBox x:Name="Line" Text="{Binding Value}" AutomationProperties.Name="{Binding Label}" />
+                                                                <TextBlock Style="{StaticResource Hint}" Text="{Binding Usual}" Visibility="{Binding Text, ElementName=Line, Converter={StaticResource Empty}}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                        <Grid Visibility="{Binding IsPart, Converter={StaticResource Show}}">
+                                                            <TextBox x:Name="PartText" Text="{Binding Value}" FontFamily="Consolas" AcceptsReturn="True" MaxHeight="160" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{Binding Label}" />
+                                                            <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Nothing yet; written as text'}" Visibility="{Binding Text, ElementName=PartText, Converter={StaticResource Empty}}" />
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding About}" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,3,0,0" MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding About}" Visibility="{Binding About, Converter={StaticResource ShowText}}" />
+                                                    </StackPanel>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Given}" Value="True"><Setter TargetName="Label" Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
+
+                                    <DockPanel Visibility="{Binding Side, Converter={StaticResource When}, ConverterParameter=Text}">
+                                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,6,12,6" Text="{ctl:T 'The scene as it is written in the file. A change is taken over when you leave the box; press Esc to do that.'}" />
+                                        <TextBox x:Name="TextBoxOfScene" Text="{Binding SceneText}" Margin="12,0,12,12" FontFamily="Consolas" FontSize="12.5" AcceptsReturn="True" AcceptsTab="True" VerticalContentAlignment="Top"
+                                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{ctl:T 'The scene as text'}" />
+                                    </DockPanel>
+                                </Grid>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+
+                    <GridSplitter Grid.Row="1" Style="{StaticResource Splitter}" ResizeDirection="Rows" />
+
+                    <!-- ============================================================== timeline and movement -->
+                    <DockPanel Grid.Row="2">
+                        <DockPanel DockPanel.Dock="Top" Margin="8,3,8,3" LastChildFill="True">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                <RadioButton x:Name="ShowTimeline" GroupName="StudioBottom" Style="{StaticResource Flat}" Content="{ctl:T 'Timeline'}" IsChecked="{Binding ShowMovement, Converter={StaticResource Not}}" ToolTip="{ctl:T 'The whole video on its tracks.'}" />
+                                <RadioButton x:Name="ShowMoves" GroupName="StudioBottom" Style="{StaticResource Flat}" Content="{ctl:T 'Movement'}" IsChecked="{Binding ShowMovement}" ctl:Tip.Shortcut="{Binding Keys[movement], Mode=OneWay}" ToolTip="{ctl:T 'Every key of the scene, and how each value and its speed change.'}" />
+                                <Rectangle Style="{StaticResource Gap}" />
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Visibility="{Binding ShowMovement, Converter={StaticResource Hide}}">
+                                <ToggleButton st:Does.Action="select" Style="{StaticResource FlatIcon}" IsChecked="{Binding Tool, Converter={StaticResource Is}, ConverterParameter=Select, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M4,1.8 V12.6 L6.8,10 L8.6,14.2 L10.4,13.4 L8.6,9.4 H12.4 Z" /></ToggleButton>
+                                <ToggleButton st:Does.Action="rippleTool" Style="{StaticResource FlatIcon}" IsChecked="{Binding Tool, Converter={StaticResource Is}, ConverterParameter=Ripple, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M3,3 V13 M6,8 H13.5 M11,5.5 L13.5,8 L11,10.5" /></ToggleButton>
+                                <ToggleButton st:Does.Action="rollTool" Style="{StaticResource FlatIcon}" IsChecked="{Binding Tool, Converter={StaticResource Is}, ConverterParameter=Roll, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M8,2 V14 M5.2,5.5 L2.7,8 L5.2,10.5 M10.8,5.5 L13.3,8 L10.8,10.5" /></ToggleButton>
+                                <ToggleButton st:Does.Action="slipTool" Style="{StaticResource FlatIcon}" IsChecked="{Binding Tool, Converter={StaticResource Is}, ConverterParameter=Slip, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M1.5,3.5 H14.5 V12.5 H1.5 Z M6,6 L4,8 L6,10 M10,6 L12,8 L10,10" /></ToggleButton>
+                                <ToggleButton st:Does.Action="slideTool" Style="{StaticResource FlatIcon}" IsChecked="{Binding Tool, Converter={StaticResource Is}, ConverterParameter=Slide, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M5,4 H11 V12 H5 Z M3,6 L1,8 L3,10 M13,6 L15,8 L13,10" /></ToggleButton>
+                                <Rectangle Style="{StaticResource Gap}" />
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Visibility="{Binding ShowMovement, Converter={StaticResource Show}}">
+                                <TextBlock Text="{ctl:T 'Graph of'}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox x:Name="GraphBox" ItemsSource="{Binding Changing}" SelectedItem="{Binding Graphed, Mode=OneWay}" SelectionChanged="Choice_Changed" MinWidth="112" MinHeight="24" VerticalAlignment="Center" AutomationProperties.Name="{ctl:T 'Which value is drawn as a graph'}">
+                                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={StaticResource MoveName}}" /></DataTemplate></ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Button st:Does.Action="moveRecord" Style="{StaticResource Flat}" Margin="8,0,2,0">
+                                    <StackPanel Orientation="Horizontal"><Ellipse Width="9" Height="9" Fill="#FFD1453B" VerticalAlignment="Center" /><TextBlock Text="{ctl:T 'Record by hand'}" Margin="7,0,0,0" /></StackPanel>
+                                </Button>
+                                <Rectangle Style="{StaticResource Gap}" />
+                            </StackPanel>
+                            <ToggleButton DockPanel.Dock="Left" x:Name="SnapButton" st:Does.Action="snap" Style="{StaticResource FlatIcon}" IsChecked="{Binding Snaps, Mode=OneWay}" Click="Toggle_Click"><Path Style="{StaticResource Ico}" Data="M3,2 V8 A5,5 0 0 0 13,8 V2 H10 V8 A2,2 0 0 1 6,8 V2 Z M3,5 H6 M10,5 H13" /></ToggleButton>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding ShowMovement, Converter={StaticResource Hide}}">
+                                <Button st:Does.Action="zoomOut" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M7,2 A5,5 0 1 1 6.99,2 M10.7,10.7 L14.5,14.5 M4.7,7 H9.3" /></Button>
+                                <Button st:Does.Action="zoomIn" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M7,2 A5,5 0 1 1 6.99,2 M10.7,10.7 L14.5,14.5 M4.7,7 H9.3 M7,4.7 V9.3" /></Button>
+                                <Button st:Does.Action="zoomAll" Style="{StaticResource FlatIcon}"><Path Style="{StaticResource Ico}" Data="M1.5,5 V2.5 H4.5 M11.5,2.5 H14.5 V5 M14.5,11 V13.5 H11.5 M4.5,13.5 H1.5 V11 M4,8 H12" /></Button>
+                            </StackPanel>
+                            <TextBlock Text="{Binding SelectedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedText}" />
+                        </DockPanel>
+                        <Grid>
+                            <Grid Visibility="{Binding ShowMovement, Converter={StaticResource Hide}}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <st:TimelineView x:Name="Timeline" Ink="{DynamicResource ReviewTextBrush}" Paper="{DynamicResource ReviewBackgroundBrush}" Header="{DynamicResource ToolbarBackgroundBrush}" Muted="{DynamicResource ReviewMutedTextBrush}"
+                                                 Line="{DynamicResource ToolbarSeparatorBrush}" Accent="{DynamicResource ReviewLinkBrush}" ViewChanged="Timeline_ViewChanged" />
+                                <ScrollBar x:Name="TimelineDown" Grid.Column="1" Orientation="Vertical" ValueChanged="TimelineDown_ValueChanged" Focusable="False" />
+                                <ScrollBar x:Name="TimelineAlong" Grid.Row="1" Orientation="Horizontal" ValueChanged="TimelineAlong_ValueChanged" Focusable="False" />
+                            </Grid>
+                            <st:MovementView x:Name="Movement" Ink="{DynamicResource ReviewTextBrush}" Paper="{DynamicResource ReviewBackgroundBrush}" Header="{DynamicResource ToolbarBackgroundBrush}" Muted="{DynamicResource ReviewMutedTextBrush}"
+                                             Line="{DynamicResource ToolbarSeparatorBrush}" Accent="{DynamicResource ReviewLinkBrush}" Visibility="{Binding ShowMovement, Converter={StaticResource Show}}" />
+                        </Grid>
+                    </DockPanel>
+                </Grid>
+
+                <!-- ================================================================== the start page -->
+                <Grid x:Name="StartPage" Background="{DynamicResource ReviewBackgroundBrush}" Visibility="{Binding IsStart, Converter={StaticResource Show}}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="380" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel Margin="26,22,20,24">
+                            <TextBlock Text="{ctl:T 'Videos'}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ReviewHeadingBrush}" />
+                            <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,14" Text="{ctl:T 'Lessons and how-to videos, made from scenes, words and pictures. ClickTrail reads the words aloud, or you do.'}" />
+                            <WrapPanel>
+                                <Button x:Name="StartNew" st:Does.Action="new" Style="{StaticResource Main}" Height="32" Content="{ctl:T 'New video'}" Margin="0,0,8,8" />
+                                <Button st:Does.Action="open" Style="{StaticResource Main}" Height="32" Content="{ctl:T 'Open...'}" Margin="0,0,8,8" />
+                                <Button st:Does.Action="script" Style="{StaticResource Main}" Height="32" Content="{ctl:T 'From a script...'}" Margin="0,0,8,8" />
+                                <Button st:Does.Action="fromVideo" Style="{StaticResource Main}" Height="32" Content="{ctl:T 'From a video...'}" Margin="0,0,8,8" />
+                            </WrapPanel>
+
+                            <StackPanel Visibility="{Binding HasUnsaved, Converter={StaticResource Show}}">
+                                <TextBlock Text="{ctl:T 'Not saved last time'}" Style="{StaticResource Head}" Margin="0,16,0,4" />
+                                <ItemsControl x:Name="UnsavedList" ItemsSource="{Binding Unsaved}" Focusable="False" Margin="-8,0,0,0" ItemTemplate="{StaticResource StartRow}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasRecent, Converter={StaticResource Show}}">
+                                <TextBlock Text="{ctl:T 'Opened lately'}" Style="{StaticResource Head}" Margin="0,16,0,4" />
+                                <ItemsControl x:Name="RecentList" ItemsSource="{Binding Recent}" Focusable="False" Margin="-8,0,0,0" ItemTemplate="{StaticResource StartRow}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Muted}" Margin="0,18,0,0" Text="{ctl:T 'You can also drop a composition (.json), a script (.txt, .md) or a video (.mp4) on this window.'}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False" Background="{DynamicResource ToolbarBackgroundBrush}">
+                        <StackPanel Margin="24,24,24,24">
+                            <TextBlock Text="{ctl:T 'Start with a look'}" Style="{StaticResource Head}" FontSize="15" />
+                            <TextBlock Style="{StaticResource Muted}" Margin="0,2,0,8" Text="{ctl:T 'Colours, cards and sizes for the whole video. Everything can be changed later.'}" />
+                            <ItemsControl x:Name="TemplateList" ItemsSource="{Binding Templates}" Focusable="False" Margin="-4,0,0,0">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource RowButton}" Width="206" Margin="4" Padding="8" Click="Template_Click" ToolTip="{Binding About}" AutomationProperties.Name="{Binding Title}">
+                                            <StackPanel>
+                                                <Border Height="84" CornerRadius="5" ClipToBounds="True" BorderThickness="1" BorderBrush="{DynamicResource ControlBorderBrush}" Background="{Binding Canvas.Background, Converter={StaticResource Colour}}">
+                                                    <Grid>
+                                                        <Border Background="{Binding Canvas.Background2, Converter={StaticResource Colour}}" Height="42" VerticalAlignment="Bottom" CornerRadius="0,0,4,4" Opacity="0.75" />
+                                                        <StackPanel VerticalAlignment="Center" Margin="16,0">
+                                                            <Border Height="6" Width="34" CornerRadius="3" HorizontalAlignment="Left" Background="{Binding Brand.Accent, Converter={StaticResource Colour}}" />
+                                                            <Border Height="9" Width="112" CornerRadius="3" HorizontalAlignment="Left" Margin="0,8,0,0" Background="{Binding Converter={StaticResource TemplateInk}}" />
+                                                            <Border Height="5" Width="76" CornerRadius="2.5" HorizontalAlignment="Left" Margin="0,7,0,0" Opacity="0.55" Background="{Binding Converter={StaticResource TemplateInk}}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="1,7,0,0" Foreground="{DynamicResource ReviewTextBrush}" />
+                                                <TextBlock Text="{Binding About}" Style="{StaticResource Muted}" FontSize="11.5" Height="46" TextTrimming="CharacterEllipsis" Margin="1,1,0,0" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{ctl:T 'Ready-made scenes'}" Style="{StaticResource Head}" FontSize="15" Margin="0,22,0,0" />
+                            <TextBlock Style="{StaticResource Muted}" Margin="0,2,0,8" Text="{ctl:T 'A new video that begins with one of these. More can be added at any time.'}" />
+                            <ItemsControl x:Name="StartGallery" ItemsSource="{Binding Gallery}" Focusable="False" Margin="-4,0,0,0">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate><DataTemplate><ContentControl Content="{Binding}" ContentTemplate="{StaticResource GalleryCard}" Width="272" MinHeight="58" Focusable="False" /></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+        </ctl:Underneath>
+
+        <!-- ================================================================== reading a scene aloud -->
+        <Grid x:Name="TakeLayer" AutomationProperties.Name="{ctl:T 'Recording your voice'}" Background="#C8000000" Visibility="{Binding IsRecordingTake, Converter={StaticResource Show}}" KeyboardNavigation.TabNavigation="Cycle">
+            <Border MaxWidth="900" MaxHeight="620" Margin="40" CornerRadius="10" Background="{DynamicResource DialogBackgroundBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Padding="28,22" VerticalAlignment="Center">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding TakeTime}" FontSize="18" Typography.NumeralAlignment="Tabular" />
+                        <Ellipse Width="12" Height="12" Fill="#FFD1453B" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock Text="{Binding SceneHeading, StringFormat={ctl:T 'Recording: {0}'}}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                        <Button x:Name="TakeKeep" st:Does.Action="record" Style="{StaticResource Main}" Height="34" Content="{ctl:T 'Stop and keep (R)'}" AutomationProperties.Name="{ctl:T 'Stop and keep the take'}" />
+                        <Button st:Does.Action="cancelTake" Style="{StaticResource Flat}" Height="34" Content="{ctl:T 'Throw away (Esc)'}" Margin="8,0,0,0" />
+                    </DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                        <ProgressBar Value="{Binding TakeLevel, Mode=OneWay}" Maximum="1" Height="10" AutomationProperties.Name="{ctl:T 'How loud you are'}" />
+                        <TextBlock Margin="0,5,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{ctl:T 'Read the words aloud. The bar moves with your voice.'}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" />
+                                    <Style.Triggers><DataTrigger Binding="{Binding TakeTooLoud}" Value="True"><Setter Property="Text" Value="{ctl:T 'Too loud: move a little away from the microphone.'}" /><Setter Property="Foreground" Value="{DynamicResource ReviewTextBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <TextBlock Text="{Binding WordsToRead}" FontSize="30" LineHeight="44" TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ================================================================== drawing by hand -->
+        <st:DrawingView x:Name="DrawLayer" DataContext="{Binding Drawing}" Visibility="{Binding DataContext.IsDrawing, ElementName=Root, Converter={StaticResource Show}}" />
+
+        <!-- ================================================================== signs to pick -->
+        <Popup x:Name="Symbols" StaysOpen="False" Placement="Bottom" AllowsTransparency="True" Closed="Symbols_Closed">
+            <Border Width="372" Height="380" Margin="6" CornerRadius="8" Background="{DynamicResource DialogBackgroundBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Padding="10">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top">
+                        <TextBox x:Name="SymbolFind" TextChanged="SymbolFind_TextChanged" PreviewKeyDown="SymbolFind_KeyDown" AutomationProperties.Name="{ctl:T 'Find a symbol'}" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Find: alpha, arrow, not equal...'}" Visibility="{Binding Text, ElementName=SymbolFind, Converter={StaticResource Empty}}" />
+                    </Grid>
+                    <CheckBox x:Name="SymbolAsFormula" DockPanel.Dock="Bottom" Content="{ctl:T 'As it is written in a formula (\\alpha)'}" Margin="2,8,0,0" ToolTip="{ctl:T 'For formulae: the sign\'s name with a backslash, instead of the sign.'}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" Focusable="False">
+                        <ItemsControl x:Name="SymbolGroups" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,4,0,4">
+                                        <TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" FontSize="11.5" Margin="2,0,0,2" />
+                                        <ItemsControl ItemsSource="{Binding}" Focusable="False">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource FlatIcon}" Width="32" Height="30" Margin="0" Click="Symbol_Click" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                                                        <TextBlock Text="{Binding Text}" FontFamily="Cambria Math, Segoe UI Symbol" FontSize="17" LineHeight="22" LineStackingStrategy="BlockLineHeight" />
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

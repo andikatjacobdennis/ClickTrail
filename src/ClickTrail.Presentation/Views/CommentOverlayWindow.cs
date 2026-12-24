@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using Path = System.Windows.Shapes.Path;
 using ClickTrail.Core.Model;
+using ClickTrail.Presentation.Controls;
 using ClickTrail.Windows;
 
 namespace ClickTrail.Presentation.Views;
@@ -13,7 +14,8 @@ namespace ClickTrail.Presentation.Views;
 /// <summary>
 /// Translucent "fog" covering one monitor while the user highlights a region for a comment. One overlay is
 /// created per monitor and placed with physical coordinates, so mixed-DPI layouts and negative coordinates work.
-/// The selection is reported in physical virtual-desktop pixels.
+/// The selection is reported in physical virtual-desktop pixels. It is made with the mouse, or with the keyboard once the
+/// window has it (<see cref="TakeKeys"/>).
 /// </summary>
 public sealed class CommentOverlayWindow : Window
 {
@@ -21,9 +23,11 @@ public sealed class CommentOverlayWindow : Window
     private readonly Path _fog;
     private readonly Rectangle _border;
     private readonly RectangleGeometry _hole = new();
+    private readonly DragSurface _surface;
     private Point? _dragStart;
 
-    public CommentOverlayWindow(MonitorInfo monitor)
+    /// <param name="hint">What to do, in the middle of the upper edge.</param>
+    public CommentOverlayWindow(MonitorInfo monitor, string? hint = null)
     {
         _monitor = monitor;
         WindowStyle = WindowStyle.None;
@@ -34,7 +38,7 @@ public sealed class CommentOverlayWindow : Window
         Topmost = true;
         ShowActivated = false;
         Cursor = Cursors.Cross;
-        Title = "Highlight Problem";
+        Title = T("Highlight Problem");
         // Initial placement in DIPs relative to the primary monitor; corrected in physical pixels on SourceInitialized.
         Left = monitor.Bounds.X;
         Top = monitor.Bounds.Y;
@@ -42,25 +46,48 @@ public sealed class CommentOverlayWindow : Window
         Height = Math.Max(1, monitor.Bounds.Height / monitor.Scale);
 
         var full = new RectangleGeometry(new Rect(0, 0, 100000, 100000));
-        _fog = new Path
-        {
-            Fill = (Brush)Application.Current.FindResource("OverlayFogBrush"),
-            Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, _hole),
-        };
+        _fog = new Path { Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, _hole) };
+        _fog.SetResourceReference(Shape.FillProperty, "OverlayFogBrush");
         _border = new Rectangle
         {
-            Stroke = (Brush)Application.Current.FindResource("OverlaySelectionBrush"),
             StrokeThickness = 2,
             Visibility = Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
         };
-        var canvas = new Canvas { Background = Brushes.Transparent };
-        canvas.Children.Add(_fog);
-        canvas.Children.Add(_border);
-        Content = canvas;
-        AutomationPropertiesHelper.SetName(this, "Highlight area overlay");
+        _border.SetResourceReference(Shape.StrokeProperty, "OverlaySelectionBrush");
+        _surface = new DragSurface { Background = Brushes.Transparent, Focusable = true };
+        _surface.Children.Add(_fog);
+        _surface.Children.Add(_border);
+        _surface.Began += Begin;
+        _surface.Moved += Update;
+        _surface.Ended += End;
+        _surface.GivenUp += ClearSelection;
+        AutomationPropertiesHelper.SetName(_surface, hint ?? T("The screen, to highlight an area. The arrow keys move the cross, Enter begins and ends, Esc cancels."));
+        AutomationPropertiesHelper.SetName(this, T("Highlight area overlay"));
+        if (hint is null) Content = _surface;
+        else
+            Content = new Grid
+            {
+                Children =
+                {
+                    _surface,
+                    new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F)), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 9, 16, 10), Margin = new Thickness(24),
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false,
+                        Child = new TextBlock { Text = hint, Foreground = Brushes.White, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxWidth = 560, TextAlignment = TextAlignment.Center },
+                    }.Grows(),
+                },
+            };
+    }
+
+    /// <summary>The keyboard goes to this screen: a cross shows where it is.</summary>
+    public void TakeKeys()
+    {
+        Activate();
+        _surface.Focus();
     }
 
     public MonitorInfo Monitor => _monitor;
@@ -71,6 +98,8 @@ public sealed class CommentOverlayWindow : Window
     public event EventHandler<PixelRect?>? SelectionCompleted;
     /// <summary>Raised when the user presses Escape.</summary>
     public event EventHandler? CancelRequested;
+    /// <summary>Raised when the keyboard is to go on to the next screen, or back to the comment (F6 or Tab).</summary>
+    public event EventHandler? NextRequested;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -89,10 +118,15 @@ public sealed class CommentOverlayWindow : Window
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        _dragStart = e.GetPosition(this);
         CaptureMouse();
+        Begin(e.GetPosition(this));
+    }
+
+    private void Begin(Point at)
+    {
+        _dragStart = at;
         SelectionStarted?.Invoke(this, EventArgs.Empty);
-        Update(_dragStart.Value);
+        Update(at);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -104,9 +138,14 @@ public sealed class CommentOverlayWindow : Window
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (_dragStart is not { } start) return;
+        if (_dragStart is null) return;
         ReleaseMouseCapture();
-        var end = e.GetPosition(this);
+        End(e.GetPosition(this));
+    }
+
+    private void End(Point end)
+    {
+        if (_dragStart is not { } start) return;
         Update(end);
         _dragStart = null;
         var r = new Rect(start, end);
@@ -125,6 +164,12 @@ public sealed class CommentOverlayWindow : Window
         {
             e.Handled = true;
             CancelRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        if (e.Key is Key.F6 or Key.Tab)
+        {
+            e.Handled = true;
+            NextRequested?.Invoke(this, EventArgs.Empty);
             return;
         }
         base.OnKeyDown(e);

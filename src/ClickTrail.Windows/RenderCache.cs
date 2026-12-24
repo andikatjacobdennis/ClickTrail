@@ -1,4 +1,5 @@
 using System.Globalization;
+using ClickTrail.Core.Storage;
 
 namespace ClickTrail.Windows;
 
@@ -12,8 +13,9 @@ namespace ClickTrail.Windows;
 internal sealed class RenderCache
 {
     /// <summary>Where pieces are kept unless a writer is given another folder; tests point it at a folder of their own.</summary>
-    internal static string? DefaultFolder { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClickTrail", "Cache", "Video");
+    internal static string? DefaultFolder { get => _chosen ? _own : Path.Combine(ClickTrail.Core.Storage.AppPaths.Local, "Cache", "Video"); set => (_own, _chosen) = (value, true); }
+    private static string? _own;
+    private static bool _chosen;
 
     /// <summary>The most the pieces may take up: the least recently used go first.</summary>
     internal long Limit { get; init; } = 8L << 30;
@@ -52,7 +54,7 @@ internal sealed class RenderCache
         var path = PathOf(key);
         try
         {
-            File.Move(piece, path, overwrite: true);
+            ResilientIO.Run(() => File.Move(piece, path, overwrite: true));
             return path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return piece; }
@@ -69,29 +71,44 @@ internal sealed class RenderCache
     public Dictionary<int, string> Record(string render)
     {
         var made = new Dictionary<int, string>();
-        try
-        {
-            var file = Path.Combine(_records, render + ".txt");
-            if (!File.Exists(file)) return made;
-            string[] lines;
-            lock (Writing) lines = File.ReadAllLines(file);
-            foreach (var line in lines)
-            {
-                var parts = line.Split(' ');
-                if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && parts[1].Length == 64)
-                    made[n] = parts[1];
-            }
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        foreach (var parts in Notes(render))
+            if (int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && parts[1].Length == 64) made[n] = parts[1];
         return made;
     }
 
     /// <summary>Notes that piece <paramref name="number"/> of render <paramref name="render"/> is made and kept under <paramref name="key"/>.</summary>
-    public void Note(string render, int number, string key)
+    public void Note(string render, int number, string key) => Add(render, number.ToString(CultureInfo.InvariantCulture) + " " + key);
+
+    /// <summary>What was found when a piece was tried at another quality (<paramref name="trial"/>): its bytes, and whether it could be joined to the others. Null when it was not.</summary>
+    public (long Bytes, bool Joins)? Tried(string trial)
     {
-        var file = Path.Combine(_records, render + ".txt");
-        var line = number.ToString(CultureInfo.InvariantCulture) + " " + key + "\n";
+        foreach (var parts in Notes(trial))
+            if (long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long bytes)) return (bytes, parts[1] == "joins");
+        return null;
+    }
+
+    /// <summary>Notes what a trial came to.</summary>
+    public void NoteTrial(string trial, long bytes, bool joins) => Add(trial, bytes.ToString(CultureInfo.InvariantCulture) + (joins ? " joins" : " alone"));
+
+    /// <summary>The notes of a record, each of two words; it is marked as just used.</summary>
+    private List<string[]> Notes(string record)
+    {
+        try
+        {
+            var file = Path.Combine(_records, record + ".txt");
+            if (!File.Exists(file)) return new();
+            string[] lines;
+            lock (Writing) lines = File.ReadAllLines(file);
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+            return lines.Select(line => line.Split(' ')).Where(parts => parts.Length == 2).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    private void Add(string record, string note)
+    {
+        var file = Path.Combine(_records, record + ".txt");
+        var line = note + "\n";
         // Pieces are coded side by side and note themselves when done: one at a time, or two finishing together would
         // find the file in use and one note would be lost. Another program (a virus scanner, say) may hold the file
         // for a moment too, so a busy file is tried again a few times.

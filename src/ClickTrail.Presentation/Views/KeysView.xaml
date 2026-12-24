@@ -1,0 +1,105 @@
+<UserControl x:Class="ClickTrail.Presentation.Views.KeysView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:ClickTrail.Presentation.Controls"
+             FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}" Foreground="{DynamicResource ReviewTextBrush}"
+             UseLayoutRounding="True" TextOptions.TextFormattingMode="{DynamicResource TextMode}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <ctl:InverseBooleanToVisibilityConverter x:Key="Hide" />
+        <!-- A key cap; one that can be changed is a button. -->
+        <Style x:Key="Cap" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource ReviewTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="MinWidth" Value="24" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Edge" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" BorderThickness="1" CornerRadius="3" Padding="6,1">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Focus" BorderBrush="{DynamicResource FocusStrokeBrush}" BorderThickness="2" CornerRadius="4" Margin="-2" Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Edge" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                                <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource ToolbarHotBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Visibility" Value="Visible" /></Trigger>
+                            <DataTrigger Binding="{Binding IsListening}" Value="True">
+                                <Setter TargetName="Edge" Property="Background" Value="{DynamicResource ToolbarHotBackgroundBrush}" />
+                                <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="Row">
+            <!-- Long names and long keys: the keys stand below the name where there is no room for both. -->
+            <ctl:BesideOrBelow Margin="0,2" MinHeight="22" Least="96" ToolTip="{Binding About}">
+              <StackPanel>
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Margin="0,1,0,0" />
+                <TextBlock Text="{ctl:T 'Another program uses these keys.'}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ReviewMutedTextBrush}" Visibility="{Binding IsTaken, Converter={StaticResource Show}}" />
+              </StackPanel>
+              <DockPanel HorizontalAlignment="Right" LastChildFill="False">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Cap}" Command="{Binding ChangeCommand}" VerticalAlignment="Top" Margin="8,0,2,0"
+                        AutomationProperties.Name="{Binding Spoken}" ToolTip="{ctl:T 'Choose other keys.'}" Visibility="{Binding CanChange, Converter={StaticResource Show}}">
+                    <TextBlock Text="{Binding Shown}" FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEmpty}" Value="True"><Setter Property="Foreground" Value="{DynamicResource ReviewMutedTextBrush}" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Button>
+                <Border DockPanel.Dock="Right" Padding="7,2" Margin="8,0,2,0" VerticalAlignment="Top" Visibility="{Binding IsFixed, Converter={StaticResource Show}}">
+                    <TextBlock Text="{Binding Keys}" FontSize="12" Foreground="{DynamicResource ReviewMutedTextBrush}" />
+                </Border>
+                <TextBlock DockPanel.Dock="Right" Margin="8,1,0,0" FontSize="12" VerticalAlignment="Top" Visibility="{Binding IsOwn, Converter={StaticResource Show}}">
+                    <Hyperlink Command="{Binding UsualCommand}" Foreground="{DynamicResource ReviewLinkBrush}" ToolTip="{Binding UsualTip}" AutomationProperties.Name="{Binding UsualSpoken}"><Run Text="{ctl:T 'Put back'}" /></Hyperlink>
+                </TextBlock>
+              </DockPanel>
+            </ctl:BesideOrBelow>
+        </DataTemplate>
+        <DataTemplate x:Key="Group">
+            <StackPanel Margin="0,0,0,14">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,5" AutomationProperties.HeadingLevel="Level2" />
+                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource Row}" Focusable="False" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel PreviewKeyDown="Page_PreviewKeyDown" PreviewMouseDown="Page_PreviewMouseDown" LostKeyboardFocus="Page_LostKeyboardFocus">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <CheckBox DockPanel.Dock="Right" Content="{ctl:T 'Also commands _without keys'}" IsChecked="{Binding ShowsAll}" VerticalAlignment="Center" Margin="18,0,2,0"
+                      ToolTip="{ctl:T 'Lists every command, so that you can give keys to those that have none.'}" />
+            <Label DockPanel.Dock="Left" Content="{ctl:T '_Find:'}" Target="{Binding ElementName=FindBox}" Padding="0,0,8,0" VerticalAlignment="Center" />
+            <TextBox x:Name="FindBox" Text="{Binding Find, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Find a command'}" ToolTip="{ctl:T 'Part of a command\'s name, or its keys.'}" />
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <Button DockPanel.Dock="Right" Content="{ctl:T 'Put all _back'}" Command="{Binding AllUsualCommand}" MinHeight="{DynamicResource DialogButtonHeight}" Padding="12,2" Margin="12,0,0,0" VerticalAlignment="Center"
+                    Visibility="{Binding HasOwn, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Every command gets its usual keys again.'}" />
+            <TextBlock x:Name="SaidText" Text="{Binding Said}" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Assertive" />
+        </DockPanel>
+        <Grid>
+            <TextBlock Text="{ctl:T 'No command has these words.'}" Foreground="{DynamicResource ReviewMutedTextBrush}" Visibility="{Binding HasFound, Converter={StaticResource Hide}}" />
+            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Columns}" Focusable="False" AutomationProperties.Name="{ctl:T 'Keyboard shortcuts'}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource Group}" Focusable="False" Margin="0,0,26,0" /></DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

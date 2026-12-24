@@ -38,7 +38,7 @@ public sealed partial class CompositionRenderer
             if (plan.PropAt(name, t).Holder < 0 && prop.At is { Count: 2 } at)
                 DrawProp(dc, prop, new Point(at[0] * _width, at[1] * _height), prop.Size * _height);
 
-        var poses = Enumerable.Range(0, plan.Names.Count).Select(i => plan.Pose(i, t)).ToList();
+        var poses = Enumerable.Range(0, plan.Names.Count).Select(i => Faced(plan.Pose(i, t), stage.Characters.Values.ElementAt(i).Face, t, _timeline.Lengths[index])).ToList();
         var shadow = new SolidColorBrush(Color.FromArgb(0x30, 0x10, 0x10, 0x18));
         foreach (var pose in poses)
         {
@@ -53,7 +53,7 @@ public sealed partial class CompositionRenderer
             double a = Math.Clamp(t / 0.3, 0, 1) * Math.Clamp((3.2 - t) / 0.4, 0, 1);
             if (a > 0)
             {
-                var words = Text(TitleMarks.Plain(title), 46 * U, Brushes.White, Bold, _width * 0.7, 2);
+                var words = Text(TitleWords(title), 46 * U, Brushes.White, Bold, _width * 0.7, 2);
                 dc.PushOpacity(a);
                 HudText(dc, words, new Point((_width - words.Width) / 2, 30 * U + 30 * U));
                 dc.Pop();
@@ -155,7 +155,7 @@ public sealed partial class CompositionRenderer
                 foreach (var shape in shapes)
                     if (rig.Toon) DrawToonShape(dc, shape, pose, m);
                     else DrawRigShape(dc, shape, pose);
-                if (part.Name == "head") DrawFace(dc, pose);
+                if (part.Name == "head") DrawTurnedFace(dc, pose);
             }
             else
             {
@@ -330,6 +330,12 @@ public sealed partial class CompositionRenderer
         string shape = pose.Mouth;
         if (shape == "rest" && pose.Face.MouthO > 0.3) shape = pose.Face.MouthO > 0.7 ? "o" : "u";
         var pen = new Pen(RigDark, 1.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        if (pose.MouthOpen is { } open)
+        {
+            // As far open as the filmed mouth is.
+            if (open >= 0.08) { Open(w * (0.3 + 0.1 * open), 0.55 + 2.75 * open, open < 0.45, open > 0.3, false); return; }
+            if (pose.Face.MouthO <= 0.3) shape = "rest";
+        }
         void Open(double rx, double ry, bool teeth, bool tongue, bool tongueUp)
         {
             var hole = new EllipseGeometry(at, rx, ry);

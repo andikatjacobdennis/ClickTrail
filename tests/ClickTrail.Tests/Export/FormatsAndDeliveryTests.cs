@@ -106,14 +106,18 @@ public sealed class FormatsAndDeliveryTests : IDisposable
             ["square"] = (1080, 1080, VideoCodec.H264, null, true),
             ["portrait"] = (1080, 1350, VideoCodec.H264, null, true),
             ["master"] = (3840, 2160, VideoCodec.Hevc, 90, true),
+            // Copies for viewers who need them (Access.cs) keep the video's own size and quality.
+            ["high-contrast"] = (1920, 1080, VideoCodec.H264, null, true),
+            ["slower"] = (1920, 1080, VideoCodec.H264, null, true),
+            ["email"] = (1280, 720, VideoCodec.H264, null, true),
         };
         foreach (var preset in DeliveryPresets.All)
         {
             var c = DeliveryPresets.Apply(original, preset);
             var want = expected[preset.Id];
             Assert.Equal((want.W, want.H), c.Size);
-            Assert.Equal(want.Codec, c.Encoding!.Codec);
-            Assert.Equal(want.Quality, c.Encoding.Quality);
+            Assert.Equal(want.Codec, c.Encoding?.Codec ?? VideoCodec.H264);
+            Assert.Equal(want.Quality, c.Encoding?.Quality);
             Assert.Empty(c.Validate());
             // Only wide videos keep the end-screen layout: other shapes end on a plain closing card.
             Assert.Equal(preset.Shape == VideoShape.Wide, c.Scenes[^1].Layout == CardLayout.EndScreen);

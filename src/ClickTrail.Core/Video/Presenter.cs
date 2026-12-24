@@ -194,7 +194,8 @@ public sealed class PresenterDirector
                 SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow => (PresenterAction.PointRight, Emotion.Focused),
                 SceneKind.Game => (PresenterAction.PointRight, Emotion.Playful),
                 SceneKind.Stage => (PresenterAction.Idle, Emotion.Happy),
-                SceneKind.Step or SceneKind.Image => (PresenterAction.PointRight, Emotion.Attentive),
+                SceneKind.Step or SceneKind.Image or SceneKind.Footage => (PresenterAction.PointRight, Emotion.Attentive),
+                _ when SceneFamilies.Of(scene.Kind) is not null => (PresenterAction.PointRight, Emotion.Focused),
                 _ => (PresenterAction.Talk, Emotion.Happy),
             },
         };
@@ -208,7 +209,7 @@ public sealed class PresenterDirector
         // Sentence by sentence, at the moment each is spoken (by its share of the narration).
         if (!string.IsNullOrWhiteSpace(scene.Narration) && spokenSeconds is > 0)
         {
-            var phrases = SpeechPhrasing.Phrases(scene.Narration.Replace("[pause]", " [pause] ", StringComparison.OrdinalIgnoreCase));
+            var phrases = SpeechPhrasing.Phrases(VoiceMarks.Read(scene.Narration).Text);
             double total = phrases.Sum(p => p.Text.Length + 1.0), at = voiceStart ?? scene.NarrationStart;
             int talkAfter = 0;
             foreach (var (text, _) in phrases)

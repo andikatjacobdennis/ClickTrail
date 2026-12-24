@@ -10,13 +10,14 @@ namespace ClickTrail.App;
 /// <summary>
 /// Commands that run without the recorder window:
 /// <c>mcp</c> (server for AI assistants), <c>export</c> (save a project in another format), <c>index</c> (write an
-/// llms.txt index of a folder of guides), <c>video</c> (draft and render narrated videos and playlists) and <c>help</c>.
+/// llms.txt index of a folder of guides), <c>guide</c> (a guide's words: another language, clearer steps), <c>video</c>
+/// (draft and render narrated videos and playlists), <c>language</c> (the languages of the windows) and <c>help</c>.
 /// </summary>
 internal static class CommandLine
 {
     public const int Ok = 0, Usage = 1, Failed = 2;
 
-    private static readonly string[] Commands = { "mcp", "export", "index", "video", "help", "--help", "-h", "/?", "--version" };
+    private static readonly string[] Commands = { Windows.JavaNames.Command, Windows.SpeechToText.Command, "mcp", "export", "index", "guide", "video", "language", "help", "--help", "-h", "/?", "--version" };
 
     public static bool IsCommand(string[] args) =>
         args.Length > 0 && Commands.Contains(args[0], StringComparer.OrdinalIgnoreCase);
@@ -34,6 +35,9 @@ internal static class CommandLine
     {
         var command = args[0].ToLowerInvariant();
         if (command == "mcp") return RunMcp(args.Skip(1).ToArray());
+        // A second ClickTrail that another one starts by itself: it reads names in the windows of Java programs, or writes down what is said.
+        if (command == Windows.JavaNames.Command) return Windows.Helpers.Serve(Windows.JavaNames.Serve);
+        if (command == Windows.SpeechToText.Command) return Windows.Helpers.Serve(Windows.SpeechToText.Serve);
         AttachToParentConsole();
         try
         {
@@ -42,7 +46,9 @@ internal static class CommandLine
             {
                 "export" => Export(args.Skip(1).ToArray()),
                 "index" => Index(args.Skip(1).ToArray()),
+                "guide" => Guide(args.Skip(1).ToArray()),
                 "video" => Video(args.Skip(1).ToArray()),
+                "language" => new LanguageTools().Run(args.Skip(1).ToArray()) is var (said, code) ? Print(said, code) : Failed,
                 "--version" => Print(Version()),
                 _ => Print(HelpText),
             };
@@ -72,22 +78,23 @@ internal static class CommandLine
           ClickTrail mcp [--allow-unchecked-screenshots] [--allow-ui-control]
               Serves recordings to AI assistants over standard input/output (Model Context Protocol).
               Tools: list_recordings, get_recording, search_steps, get_step_screenshot, read_screen_text,
-              get_video_guide, list_personas, list_voices, draft_video, check_video, render_video, render_playlist.
+              get_video_guide, list_personas, list_templates, save_template, list_voices, draft_video, rough_cut,
+              check_video, render_video, render_playlist, compile_video, video_files.
               Private information is masked; screenshots are only sent after a privacy check on this computer.
               --allow-ui-control also lets the assistant operate this computer (ui_list_windows, ui_find, ui_click,
               ui_type, ui_keys, ui_scroll, ui_screenshot, ui_launch, ui_wait, start_recording, stop_recording) to
               record demos itself. A banner shows while it is in control; move the pointer to the top-left corner
               of the screen to stop it. It never types into password fields.
 
-          ClickTrail export <project.ctrail> [--format md|mdzip|docx|pdf|html|htmlzip|mht|txt|json|mp4|gif|wav] [--out <path>] [--overwrite]
-              Saves a project in another format without opening the window (default: md next to the project).
-
+        """ + "\n" + ExportTool.Help + "\n\n" + """
           ClickTrail index <folder>
               Writes llms.txt in the folder: a list of the guides in it, for AI assistants.
 
-          ClickTrail video guide [--persona <id>] | personas | voices | templates
+        """ + "\n" + GuideTools.Help + "\n\n" + """
+          ClickTrail video guide [--persona <id>] [--topic <page>] | personas | voices | templates
               How to write videos for ClickTrail (format, recipes, personas), the personas, the voices here,
               the video templates (designs with opening, closing, section cards and transitions).
+              --topic elements (or movement, effects, clips, shots, sound, files, or a kind of scene): one page on that.
           ClickTrail video script <composition.json> [--out <file.md>]
               What to read for each scene when you narrate the video yourself (scene-01.m4a, scene-02.m4a, …).
           ClickTrail video match-voice <your-recording.m4a>
@@ -101,14 +108,19 @@ internal static class CommandLine
               colours, too much at once, how the text reads on a phone (from drawn frames) and the code.
               --out also writes every finding, with a still of its moment, to a page; --build also builds the C#
               code of code scenes with this computer's C# build tools.
-          ClickTrail video render <composition.json> --out <file.mp4|file.wav> [--preset <id>] [--shape <shape>] [--overwrite]
-                 [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>]
+          ClickTrail video render <composition.json> --out <file.mp4|file.m4a|file.wav> [--preset <id>] [--shape <shape>] [--overwrite]
+                 [--chapter <name> | --scenes <first>-<last> | --from <time> --to <time>] [--megabytes <n>] [--low-priority]
               Renders a composition: MP4 with chapters, subtitles, its details and cover inside, thumbnails, a
               description to paste and a publishing sheet (checks, card times, credits).
-              --preset long | short | square | portrait | master: the size, shape and coding for where it goes.
+              --preset long | short | square | portrait | master: the size, shape and coding for where it goes;
+              high-contrast (plain black or white behind everything, bigger captions), slower (the voice at 85 %) and email (at
+              most 720 pixels on the short side and 18 MB) can be added to one: --preset square+high-contrast.
               --shape wide | square | portrait | vertical: the same video in another shape.
               --chapter, --scenes, --from/--to: a vertical short cut from that part (times as 80 or 1:20);
               add --shape wide to keep the video's own shape.
+              --megabytes: the most the file may take, such as 25. When it would be larger, the picture is coded once more,
+              each part as well as fits.
+              --low-priority (also for playlist and compile): other programs go first, so the computer stays usable.
           ClickTrail video playlist <playlist.json> --out <folder> [--overwrite]
               Renders every video of a playlist with thumbnails, descriptions, playlist.md and glossary.md.
           ClickTrail video sheet <composition.json> --out <file.pdf> [--overwrite]
@@ -122,6 +134,7 @@ internal static class CommandLine
               Joins chapters or scenes of several videos into one long video (a whole course, every recap),
               each part's chapters named with its id.
 
+        """ + "\n" + VideoTools.Help + "\n\n" + LanguageTools.Help + "\n\n" + """
           ClickTrail <project.ctrail>
               Opens the project in ClickTrail (in the running copy if there is one).
 
@@ -136,15 +149,75 @@ internal static class CommandLine
     // ------------------------------------------------------------------ video
 
     private static Windows.VideoWriter VideoWriter() =>
-        new(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator()));
+        new(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator()), new Windows.SpeechToText());
+
+    private static VideoStudio Studio() => new(VideoWriter()) { Fonts = new Windows.SystemPdfFonts() };
 
     private static IReadOnlyList<Core.Video.Persona> AllPersonas() =>
         Core.Video.Personas.BuiltIn.Concat(Core.Video.Personas.Load(Core.Video.Personas.DefaultFolder)).ToList();
 
+    /// <summary>The text helper of Settings; says why when it cannot be used.</summary>
+    private static ITextHelper Helper()
+    {
+        var policy = Windows.PolicyReader.Read();
+        if (policy.DisableAiFeatures) throw new TextHelperException("Your organisation has turned off the text helper.");
+        var settings = Settings(policy).Current;
+        var options = settings.TextHelper ?? TextHelperOptions.Defaults;
+        return new TextHelper(options, new Windows.ProtectedTextHelperKey().Read(options.Target), (settings.Privacy ?? PrivacyOptions.Defaults).CustomTerms);
+    }
+
+    /// <summary>
+    /// The user's settings under the organisation's rules. When their file cannot be read, the usual settings are used, and the terminal says so
+    /// once: a guide saved without the chosen look, or without the user's own private words, must not look like the right one.
+    /// </summary>
+    private static PolicySettingsService Settings(OrganizationPolicy policy)
+    {
+        var own = JsonFileSettingsService.ForReading();
+        if (own.LoadProblem is { } problem && !_toldSettings)
+        {
+            _toldSettings = true;
+            try { Console.Error.WriteLine($"{problem}: {own.FilePath}"); } catch (IOException) { }
+        }
+        return new PolicySettingsService(own, policy);
+    }
+
+    private static bool _toldSettings;
+
+    private static PrivacyOptions? Privacy() => Settings(Windows.PolicyReader.Read()).Current.Privacy;
+
+    private static SupportFacts Facts() => SupportFacts.Basic(Settings(Windows.PolicyReader.Read()).Current, Core.Storage.AppPaths.Logs, Core.Storage.AppPaths.Sessions);
+
+    internal static int Guide(string[] args)
+    {
+        try
+        {
+            var policy = Windows.PolicyReader.Read();
+            var (text, code) = new GuideTools
+            {
+                Helper = Helper, Tell = Console.Error.WriteLine, Allows = policy.AllowsFormat,
+                Library = () => Settings(policy).Current.StepLibrary,
+                Names = () => new Core.Text.StepNaming(new NamingProfiles().All(out _)),
+            }.Run(args, StopOnCtrlC());
+            return Print(text, code);
+        }
+        catch (OperationCanceledException) { return Print("Stopped.", Failed); }
+    }
+
     internal static int Video(string[] args)
     {
         if (args.Length == 0) return Print(HelpText, Usage);
-        string? input = null, output = null, persona = null, voice = null, preset = null, shape = null, chapter = null, scenes = null, from = null, to = null;
+        if (VideoTools.Has(args[0]))
+        {
+            try
+            {
+                var (text, code) = new VideoTools(() => Studio()) { Helper = Helper, Tell = Console.Error.WriteLine, Allows = Windows.PolicyReader.Read().AllowsFormat, Facts = Facts, Privacy = Privacy }
+                    .Run(args[0], args.Skip(1).ToArray(), new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC());
+                return Print(text, code);
+            }
+            catch (OperationCanceledException) { return Print("Stopped.", Failed); }
+        }
+        string? input = null, output = null, persona = null, voice = null, preset = null, shape = null, chapter = null, scenes = null, from = null, to = null, topic = null;
+        double? megabytes = null;
         bool overwrite = false, build = false;
         for (int i = 1; i < args.Length; i++)
         {
@@ -152,6 +225,7 @@ internal static class CommandLine
             {
                 case "--out" or "-o" when i + 1 < args.Length: output = args[++i]; break;
                 case "--persona" when i + 1 < args.Length: persona = args[++i]; break;
+                case "--topic" when i + 1 < args.Length: topic = args[++i]; break;
                 case "--voice" when i + 1 < args.Length: voice = args[++i]; break;
                 case "--preset" when i + 1 < args.Length: preset = args[++i]; break;
                 case "--shape" when i + 1 < args.Length: shape = args[++i]; break;
@@ -159,14 +233,24 @@ internal static class CommandLine
                 case "--scenes" when i + 1 < args.Length: scenes = args[++i]; break;
                 case "--from" when i + 1 < args.Length: from = args[++i]; break;
                 case "--to" when i + 1 < args.Length: to = args[++i]; break;
+                case "--megabytes" when i + 1 < args.Length:
+                    if (!double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var most))
+                        return Print("Give --megabytes as a number, such as 25 or 7.5.", Usage);
+                    megabytes = most;
+                    break;
                 case "--overwrite": overwrite = true; break;
                 case "--build": build = true; break;
+                // Other programs go first: the computer stays usable during a long render.
+                case "--low-priority": GoLast(); break;
                 default:
                     if (input is null && !args[i].StartsWith('-')) input = args[i];
                     else return Print("Unknown option: " + args[i] + "\n\n" + HelpText, Usage);
                     break;
             }
         }
+        // The file as it is now is kept, so a later change can be compared with it or taken back.
+        if (args[0].ToLowerInvariant() is "check" or "render" && input is not null && File.Exists(input))
+            new VideoTools(() => Studio()).KeepVersion(input);
         var personas = AllPersonas();
         var chosen = Core.Video.Personas.Find(persona, personas);
         if (persona is not null && chosen is null) return Print($"Unknown persona \"{persona}\". Use one of: {string.Join(", ", personas.Select(p => p.Id))}.", Usage);
@@ -175,6 +259,8 @@ internal static class CommandLine
         {
             switch (args[0].ToLowerInvariant())
             {
+                case "guide" when topic is not null:
+                    return Print(GuideTopics.Read(topic), GuideTopics.Find(topic) is null ? Usage : Ok);
                 case "guide":
                     return Print(VideoAuthoring.Guide(personas, VideoWriter().Voices, chosen, Core.Video.VideoTemplates.All()));
                 case "personas":
@@ -200,7 +286,7 @@ internal static class CommandLine
                 case "script":
                 {
                     if (input is null || !File.Exists(input)) return Print("Name a composition (.json) to write the narration script for.", Usage);
-                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    var c = Core.Video.VideoComposition.FromFile(input);
                     if (output is null) return Print(c.RecordingScript());
                     File.WriteAllText(output, c.RecordingScript(), new UTF8Encoding(false));
                     return Print("Saved " + Path.GetFullPath(output));
@@ -213,7 +299,7 @@ internal static class CommandLine
                     // From a composition (its look, cards and transitions), or a template file written by hand.
                     if (input is null || !File.Exists(input)) return Print("Name a composition or template (.json) to save as a template.", Usage);
                     var json = File.ReadAllText(input);
-                    var node = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
+                    var node = Core.Video.JsonFault.Nodes(json, "The file") as System.Text.Json.Nodes.JsonObject;
                     Core.Video.VideoTemplate template;
                     if (node?["scenes"] is not null)
                     {
@@ -250,16 +336,15 @@ internal static class CommandLine
                     if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to check.", Usage);
                     if (output is not null && !output.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                         return Print("Give --out as an .html file for the page of checks.", Usage);
-                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
-                    c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
-                    return Print(new VideoStudio(VideoWriter()).Check(c, measure: false, build: build, page: output is null ? null : Path.GetFullPath(output)).TrimEnd());
+                    var c = Core.Video.VideoComposition.FromFile(input);
+                    return Print(Studio().Check(c, measure: false, build: build, page: output is null ? null : Path.GetFullPath(output)).TrimEnd());
                 }
                 case "sheet":
                 {
                     if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to make a cheat sheet from.", Usage);
                     if (output is null || !output.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return Print("Add --out <file.pdf>.", Usage);
                     if (!policy.AllowsFormat("pdf")) return Print("Your organisation does not allow saving this type.", Failed);
-                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    var c = Core.Video.VideoComposition.FromFile(input);
                     var path = Path.GetFullPath(output);
                     if (File.Exists(path) && !overwrite) return Print($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
                     var sections = Core.Video.Handouts.CheatSheet(c);
@@ -272,7 +357,7 @@ internal static class CommandLine
                 {
                     if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to make practice files from.", Usage);
                     if (output is null) return Print("Add --out <folder>.", Usage);
-                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
+                    var c = Core.Video.VideoComposition.FromFile(input);
                     var files = Core.Video.Handouts.Practice(c);
                     if (files.Count == 0) return Print("This video has no gaps, bugs, tasks to try or questions to practise.", Failed);
                     var folder = Path.GetFullPath(output);
@@ -291,10 +376,10 @@ internal static class CommandLine
                     if (input is null || !File.Exists(input)) return Print("Name an existing playlist or composition (.json) to make a glossary from.", Usage);
                     if (output is null || !output.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return Print("Add --out <glossary.md>.", Usage);
                     var json = File.ReadAllText(input);
-                    bool isPlaylist = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new System.Text.Json.JsonDocumentOptions
-                        { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true }) is System.Text.Json.Nodes.JsonObject o && o["videos"] is not null;
+                    bool isPlaylist = Core.Video.JsonFault.Nodes(json, "The file") is System.Text.Json.Nodes.JsonObject o && o["videos"] is not null;
                     var playlist = isPlaylist ? Core.Video.VideoPlaylist.FromJson(json) : null;
                     var videos = playlist?.Videos ?? new List<Core.Video.VideoComposition> { Core.Video.VideoComposition.FromJson(json) };
+                    foreach (var video in videos) video.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
                     var entries = Core.Video.Handouts.Glossary(videos);
                     if (entries.Count == 0) return Print("No video here has key terms (\"terms\").", Failed);
                     var path = Path.GetFullPath(output);
@@ -305,11 +390,10 @@ internal static class CommandLine
                 case "render":
                 {
                     if (input is null || !File.Exists(input)) return Print("Name an existing composition (.json) to render.", Usage);
-                    if (output is null) return Print("Add --out <file.mp4> (or .wav).", Usage);
+                    if (output is null) return Print("Add --out <file.mp4> (or .m4a or .wav for its sound).", Usage);
                     if (!policy.AllowsFormat(Path.GetExtension(output).TrimStart('.').ToLowerInvariant()))
                         return Print("Your organisation does not allow saving this type.", Failed);
-                    var c = Core.Video.VideoComposition.FromJson(File.ReadAllText(input));
-                    c.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
+                    var c = Core.Video.VideoComposition.FromFile(input);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The composition has problems:\n• " + string.Join("\n• ", problems), Failed);
                     Core.Video.VideoShape? reshape = null;
@@ -332,10 +416,10 @@ internal static class CommandLine
                     }
                     if (cut is not null && reshape is null && preset is null)
                         Console.Error.WriteLine("A cut is made as a vertical short (1080 × 1920) with large captions and a closing card. Add --shape wide to keep the video's own shape.");
-                    var studio = new VideoStudio(VideoWriter());
+                    var studio = Studio();
                     var notes = new List<string>();
-                    if (preset is not null || reshape is not null || cut is not null)
-                        c = studio.ForDelivery(c, new DeliveryChoice(preset, reshape, cut), out notes);
+                    if (preset is not null || reshape is not null || cut is not null || megabytes is not null)
+                        c = studio.ForDelivery(c, new DeliveryChoice(preset, reshape, cut, Megabytes: megabytes), out notes);
                     var result = studio.RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
                         new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC(), source: Path.GetFullPath(input)).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
@@ -351,7 +435,7 @@ internal static class CommandLine
                     var c = Core.Video.Compiler.Join(list, Path.GetDirectoryName(Path.GetFullPath(input))!, notes);
                     var problems = c.Validate().ToList();
                     if (problems.Count > 0) return Print("The joined video has problems:\n• " + string.Join("\n• ", problems), Failed);
-                    var result = new VideoStudio(VideoWriter()).RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
+                    var result = Studio().RenderVideoAsync(c, Path.GetFullPath(output), overwrite,
                         new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC()).GetAwaiter().GetResult();
                     return Print("Saved " + result.OutputPath + string.Concat(notes.Select(n => "\n" + n)) + (result.Note is { } note ? "\n" + note : ""));
                 }
@@ -360,10 +444,8 @@ internal static class CommandLine
                     if (input is null || !File.Exists(input)) return Print("Name an existing playlist (.json) to render.", Usage);
                     if (output is null) return Print("Add --out <folder>.", Usage);
                     if (!policy.AllowsFormat("mp4")) return Print("Your organisation does not allow saving videos.", Failed);
-                    var playlist = Core.Video.VideoPlaylist.FromJson(File.ReadAllText(input));
-                    // Pictures and recordings named in the playlist are found next to it, as for a single video.
-                    foreach (var video in playlist.Videos) video.ResolvePaths(Path.GetDirectoryName(Path.GetFullPath(input))!);
-                    var made = new VideoStudio(VideoWriter()).RenderPlaylistAsync(playlist, output, overwrite,
+                    var playlist = Core.Video.VideoPlaylist.FromFile(input);
+                    var made = Studio().RenderPlaylistAsync(playlist, output, overwrite,
                         new Progress<string>(m => Console.Error.WriteLine(m)), new Core.Video.RenderProgressWriter(Console.Error.WriteLine), StopOnCtrlC()).GetAwaiter().GetResult();
                     return Print($"Saved {made.Count} videos in {Path.GetFullPath(output)}");
                 }
@@ -426,14 +508,14 @@ internal static class CommandLine
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
         // The organisation's words are hidden too, not only the user's own.
-        var settings = new PolicySettingsService(JsonFileSettingsService.ForReading(), Windows.PolicyReader.Read());
+        var settings = Settings(Windows.PolicyReader.Read());
         var recent = new RecentFiles();
         // Operating the computer is never on by default: the user adds --allow-ui-control to the assistant's settings.
         bool allowUi = args.Contains("--allow-ui-control", StringComparer.OrdinalIgnoreCase);
         using var ui = allowUi ? new Windows.UiController() : null;
         var server = new McpServer(new Windows.SystemTextRecognizer(), () => recent.Items,
             (settings.Current.Privacy ?? PrivacyOptions.Defaults).CustomTerms, allowUnchecked, Version(),
-            new VideoStudio(VideoWriter()), AllPersonas, Core.Video.VideoTemplates.DefaultFolder,
+            Studio(), AllPersonas, Core.Video.VideoTemplates.DefaultFolder,
             ui, allowUi ? RunRecorderAsync : null, Windows.PolicyReader.Read());
         try
         {
@@ -448,76 +530,24 @@ internal static class CommandLine
 
     // ------------------------------------------------------------------ export
 
-    private static readonly Dictionary<string, (ExportFormat Format, string Extension)> Formats = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["md"] = (ExportFormat.Markdown, ".md"),
-        ["markdown"] = (ExportFormat.Markdown, ".md"),
-        ["mdzip"] = (ExportFormat.MarkdownZip, ".zip"),
-        ["docx"] = (ExportFormat.Docx, ".docx"),
-        ["pdf"] = (ExportFormat.Pdf, ".pdf"),
-        ["html"] = (ExportFormat.Html, ".html"),
-        ["htmlzip"] = (ExportFormat.HtmlZip, ".zip"),
-        ["mht"] = (ExportFormat.MhtmlZip, ".zip"),
-        ["zip"] = (ExportFormat.MhtmlZip, ".zip"),
-        ["txt"] = (ExportFormat.Text, ".txt"),
-        ["text"] = (ExportFormat.Text, ".txt"),
-        ["json"] = (ExportFormat.Json, ".json"),
-        ["mp4"] = (ExportFormat.Mp4, ".mp4"),
-        ["gif"] = (ExportFormat.Gif, ".gif"),
-        ["wav"] = (ExportFormat.Wav, ".wav"),
-    };
-
     internal static int Export(string[] args)
     {
-        string? project = null, format = "md", output = null;
-        bool overwrite = false;
-        for (int i = 0; i < args.Length; i++)
-        {
-            switch (args[i].ToLowerInvariant())
-            {
-                case "--format" or "-f" when i + 1 < args.Length: format = args[++i]; break;
-                case "--out" or "-o" when i + 1 < args.Length: output = args[++i]; break;
-                case "--overwrite": overwrite = true; break;
-                default:
-                    if (project is null && !args[i].StartsWith('-')) project = args[i];
-                    else return Print("Unknown option: " + args[i] + "\n\n" + HelpText, Usage);
-                    break;
-            }
-        }
-        if (project is null) return Print("Name the project to export.\n\n" + HelpText, Usage);
-        if (!Formats.TryGetValue(format, out var f)) return Print($"Unknown format \"{format}\". Use one of: {string.Join(", ", Formats.Keys)}.", Usage);
+        // Other programs go first: the computer stays usable while many files are made.
+        if (args.Contains("--low-priority", StringComparer.OrdinalIgnoreCase)) GoLast();
         var policy = Windows.PolicyReader.Read();
-        if (!policy.AllowsFormat(ExportFormats.Name(f.Format)))
-            return Print($"Your organisation does not allow saving as {ExportFormats.Name(f.Format)}. Allowed: {string.Join(", ", policy.AllowedFormats)}.", Failed);
-        if (!File.Exists(project)) return Print("The project does not exist: " + project, Failed);
-
-        output ??= Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!, Path.GetFileNameWithoutExtension(project) + f.Extension);
-        if (File.Exists(output) && !overwrite && f.Format != ExportFormat.Markdown)
-            return Print($"\"{output}\" already exists. Add --overwrite to replace it.", Failed);
-
-        // The project is imported into a private working folder that is removed afterwards.
-        var work = Path.Combine(Path.GetTempPath(), "ClickTrail-export-" + Guid.NewGuid().ToString("N"));
+        var saver = new GuideSaver(Presentation.Services.GuideFiles.Open, new Windows.VideoWriter(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator())),
+            new Windows.ImageResizer(), new Windows.SystemPdfFonts(), new Windows.SystemTextRecognizer(), Presentation.Services.GuideFiles.Editor);
         try
         {
-            var store = new FileRecordingStore(work);
-            var session = ProjectFile.Import(project, store);
-            var userSettings = new PolicySettingsService(JsonFileSettingsService.ForReading(), policy).Current;
-            var result = new RecordingExporter(store, new Windows.VideoWriter(new Windows.ComputerVoices(new Windows.NaturalVoices(), new Windows.SystemNarrator())), new Windows.ImageResizer(), new Windows.SystemPdfFonts())
-                .ExportAsync(new ExportRequest(session, output, f.Format, overwrite, userSettings.Video ?? Core.Video.VideoOptions.Defaults,
-                    userSettings.LogoPath, userSettings.MaxImageWidth, userSettings.Markdown, JpegQuality: userSettings.JpegQuality)).GetAwaiter().GetResult();
-            return Print($"Saved {result.OutputPath} ({session.Steps.Count} steps, {result.ScreenshotsWritten} screenshots).");
+            var (text, code) = new ExportTool(saver, Settings(policy).Current, policy, Core.Video.VideoTemplates.DefaultFolder) { Tell = Console.Error.WriteLine }
+                .Run(args.Where(a => !a.Equals("--low-priority", StringComparison.OrdinalIgnoreCase)).ToArray(), StopOnCtrlC());
+            return Print(text, code);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ExportException
-                                       or System.Text.Json.JsonException or NotSupportedException)
-        {
-            return Print("The export failed: " + ex.Message, Failed);
-        }
-        finally
-        {
-            try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        catch (OperationCanceledException) { return Print("Stopped.", Failed); }
     }
+
+    /// <summary>Until this command is done, other programs go first.</summary>
+    private static void GoLast() => _ = new Core.Video.LowPriority();
 
     // ------------------------------------------------------------------ index
 

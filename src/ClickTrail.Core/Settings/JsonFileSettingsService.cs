@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Settings;
 
@@ -74,7 +75,7 @@ public sealed class JsonFileSettingsService : ISettingsService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return new[] { "The settings could not be saved: " + ex.Message };
+                return new[] { T("The settings could not be saved: ") + ex.Message };
             }
             Volatile.Write(ref _current, normalized);
         }
@@ -119,13 +120,13 @@ public sealed class JsonFileSettingsService : ISettingsService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            problem = "The saved settings could not be read just now, so the defaults are used this time (" + ex.Message + ")";
+            problem = T($"The saved settings could not be read just now, so the defaults are used this time ({ex.Message})");
             return new RecorderSettings();
         }
         try
         {
             var doc = JsonSerializer.Deserialize<SettingsDocument>(text, Json);
-            var s = doc?.Settings ?? throw new JsonException("The file has no settings.");
+            var s = doc?.Settings ?? throw new JsonException(T("The file has no settings."));
             s = s with { Clicks = s.Clicks ?? ClickVisualizationSettings.Defaults };
             // A save location whose folder is out of reach is kept (see ForChecking); everything else must be valid.
             var errors = SettingsValidator.Validate(ForChecking(s, s.OutputLocation?.Trim()));
@@ -134,7 +135,7 @@ public sealed class JsonFileSettingsService : ISettingsService
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            problem = "The saved settings could not be read and the defaults are used instead (" + ex.Message + ")";
+            problem = T($"The saved settings could not be read and the defaults are used instead ({ex.Message})");
             if (moveBadFile)
                 try { File.Move(path, BadName(path), overwrite: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return new RecorderSettings();

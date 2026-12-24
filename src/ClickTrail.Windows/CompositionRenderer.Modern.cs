@@ -140,6 +140,7 @@ public sealed partial class CompositionRenderer
             t.SetFontStyle(FontStyles.Italic, a, b - a);
             t.SetFontWeight(FontWeights.Medium, a, b - a);
             t.SetForegroundBrush(accent, a, b - a);
+            InkFormulae(t, accent, a, b - a);
         }
         return t;
     }
@@ -285,7 +286,7 @@ public sealed partial class CompositionRenderer
             double y = top + line * lineHeight;
             dc.PushClip(new RectangleGeometry(new Rect(lineLeft + x - size * 0.2, y - size * 0.1, word.Width + size * 0.4, lineHeight + size * 0.2)));
             dc.PushOpacity(p);
-            dc.DrawText(word, new Point(lineLeft + x, y + Drop(word) + (1 - p) * lineHeight * 0.75));
+            Put(dc, word, new Point(lineLeft + x, y + Drop(word) + (1 - p) * lineHeight * 0.75));
             dc.Pop();
             dc.Pop();
         }
@@ -293,6 +294,29 @@ public sealed partial class CompositionRenderer
     }
 
     // ------------------------------------------------------------------ the end screen
+
+    /// <summary>
+    /// Where a video site puts its links over an end screen: a video, a round subscribe button and another video, in a
+    /// picture of a size.
+    /// </summary>
+    private static Rect[] EndScreenPlaces(double width, double height)
+    {
+        double slotW = width * 0.30, slotH = slotW * 9 / 16, round = width * 0.13, gap = width * 0.05, left = width * 0.085, rowY = height * 0.58 - slotH / 2;
+        return new[]
+        {
+            new Rect(left, rowY, slotW, slotH),
+            new Rect(left + slotW + gap, rowY + (slotH - round) / 2, round, round),
+            new Rect(left + slotW + round + gap * 2, rowY, slotW, slotH),
+        };
+    }
+
+    /// <summary>The places a site's links will cover while a scene shows, in pixels of the frame; none for other scenes.</summary>
+    internal IReadOnlyList<Rect> LinkPlaces(int scene)
+    {
+        if (Vertical || C.Scenes[scene] is not { Kind: SceneKind.Card, Layout: CardLayout.EndScreen }) return Array.Empty<Rect>();
+        double k = (double)_place.Width / _width;
+        return EndScreenPlaces(_width, _height).Select(r => new Rect(_place.X + r.X * k, _place.Y + r.Y * k, r.Width * k, r.Height * k)).ToList();
+    }
 
     /// <summary>
     /// The closing card made for a video site's end screen: the title at the top, then two video-sized frames and a round
@@ -308,36 +332,40 @@ public sealed partial class CompositionRenderer
         {
             var eyebrow = Text(sub, 30 * U, AccentOn(4.5), SemiBold, _width * 0.83, 1);   // small: it needs 4.5 : 1
             dc.PushOpacity(In(0));
-            dc.DrawText(eyebrow, new Point(left, y + (1 - In(0)) * 14 * U));
+            Put(dc, eyebrow, new Point(left, y + (1 - In(0)) * 14 * U));
             dc.Pop();
             y += eyebrow.Height + 8 * U;
         }
-        if (C.Canvas.CardAnimation == CardAnimation.Words || s.Animation == CardAnimation.Words)
-            DrawRisingWords(dc, TitleMarks.Plain(s.Title), 64 * U, text, Bold, _width * 0.83, false, left, y, local - 0.1, 1,
-                TitleMarks.Parse(s.Title).Spans, new SolidColorBrush(Accent));
+        var (plain, marks) = MarkedTitle(s.Title);
+        var accentInk = new SolidColorBrush(Accent);
+        var face = TitleFillOf(s) is null ? Bold : HeavyFace;
+        var title = Marked(Text(plain, 64 * U, text, face, _width * 0.83, 1), marks, accentInk);
+        bool words = C.Canvas.CardAnimation == CardAnimation.Words || s.Animation == CardAnimation.Words;
+        double titleTop = y + (words ? 0 : (1 - In(0.05)) * 20 * U);
+        var ink = FillTitle(s, title, new Point(left, titleTop), 64 * U, local, title, marks, accentInk) ?? text;
+        if (words) DrawRisingWords(dc, plain, 64 * U, ink, face, _width * 0.83, false, left, y, local - 0.1, 1, marks, accentInk);
         else
         {
             dc.PushOpacity(In(0.05));
-            var (plain, marks) = TitleMarks.Parse(s.Title);
-            dc.DrawText(Marked(Text(plain, 64 * U, text, Bold, _width * 0.83, 1), marks, new SolidColorBrush(Accent)), new Point(left, y + (1 - In(0.05)) * 20 * U));
+            Put(dc, title, new Point(left, titleTop));
             dc.Pop();
         }
 
-        double slotW = _width * 0.30, slotH = slotW * 9 / 16, round = _width * 0.13, gap = _width * 0.05;
-        double rowY = _height * 0.58 - slotH / 2;
+        var places = EndScreenPlaces(_width, _height);
+        double slotH = places[0].Height, gap = places[1].X - places[0].Right;
+        double rowY = places[0].Y;
         var labels = new[] { "Watch next", "Subscribe", "More videos" };
         for (int i = 0; i < 3 && i < s.Points.Count; i++) labels[i] = s.Points[i].Text;
         var fill = new SolidColorBrush(light ? Color.FromArgb(0x10, 0, 0, 0) : Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
         var edge = new Pen(new SolidColorBrush(light ? Color.FromArgb(0x40, 0, 0, 0) : Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF)), 2 * U);
         var mark = new SolidColorBrush(light ? Color.FromArgb(0x38, 0, 0, 0) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
         var accent = Accent;
-        double x = left;
         for (int i = 0; i < 3; i++)
         {
             double p = In(0.35 + 0.15 * i);
             bool video = i != 1;
-            double w = video ? slotW : round, h = video ? slotH : round;
-            double top = rowY + (slotH - h) / 2 + (1 - p) * 30 * U;
+            double x = places[i].X, w = places[i].Width, h = places[i].Height;
+            double top = places[i].Y + (1 - p) * 30 * U;
             dc.PushOpacity(p);
             if (video)
             {
@@ -361,10 +389,9 @@ public sealed partial class CompositionRenderer
             }
             var label = Text(labels[i], 30 * U, text, SemiBold, w + gap, 1);
             dc.PushOpacity(0.85);
-            dc.DrawText(label, new Point(x + (w - label.Width) / 2, rowY + slotH + 22 * U + (1 - p) * 30 * U));
+            Put(dc, label, new Point(x + (w - label.Width) / 2, rowY + slotH + 22 * U + (1 - p) * 30 * U));
             dc.Pop();
             dc.Pop();
-            x += w + gap;
         }
     }
 

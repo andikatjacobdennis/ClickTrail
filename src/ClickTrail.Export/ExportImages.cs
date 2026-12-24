@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace ClickTrail.Export;
 
-/// <summary>What kind of picture a screenshot file is (PNG or JPEG), told from its first bytes, not its name.</summary>
+/// <summary>What kind of picture a screenshot file is (PNG, JPEG or WebP), told from its first bytes, not its name.</summary>
 public static class ExportImages
 {
     /// <summary>The quality used when the user turns JPEG on without choosing one.</summary>
@@ -10,33 +10,45 @@ public static class ExportImages
 
     public static bool IsJpeg(ReadOnlySpan<byte> data) => data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
 
-    public static bool IsJpeg(string path)
+    public static bool IsJpeg(string path) => Extension(path) == ".jpg";
+
+    public static bool IsWebP(ReadOnlySpan<byte> data) => data.Length >= 12 && data[..4].SequenceEqual("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8);
+
+    /// <summary>".jpg" for a JPEG file, ".webp" for a WebP file, otherwise ".png".</summary>
+    public static string Extension(string path)
     {
         try
         {
             using var fs = File.OpenRead(path);
-            Span<byte> head = stackalloc byte[3];
-            return fs.Read(head) == 3 && IsJpeg(head);
+            Span<byte> head = stackalloc byte[12];
+            head = head[..fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)];
+            return IsJpeg(head) ? ".jpg" : IsWebP(head) ? ".webp" : ".png";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return ".png";
         }
     }
 
-    /// <summary>".jpg" for a JPEG file, otherwise ".png".</summary>
-    public static string Extension(string path) => IsJpeg(path) ? ".jpg" : ".png";
+    public static string MimeType(string path) => Extension(path) switch { ".jpg" => "image/jpeg", ".webp" => "image/webp", _ => "image/png" };
 
-    public static string MimeType(string path) => IsJpeg(path) ? "image/jpeg" : "image/png";
+    /// <summary>Whether a file's name says that it is a picture that is already packed.</summary>
+    internal static bool IsPacked(string name) => Path.GetExtension(name) is ".png" or ".jpg" or ".webp";
 
-    /// <summary>Width and height of a PNG (IHDR) or JPEG (start-of-frame marker).</summary>
-    /// <exception cref="InvalidDataException">The data is neither a readable PNG nor a readable JPEG.</exception>
+    /// <summary>Width and height of a PNG (IHDR), a JPEG (start-of-frame marker) or a lossless WebP.</summary>
+    /// <exception cref="InvalidDataException">The data is no picture of these kinds that can be read.</exception>
     public static (int Width, int Height) Size(ReadOnlySpan<byte> data)
     {
         if (IsJpeg(data))
         {
             var (w, h, _) = JpegFrame(data);
             return (w, h);
+        }
+        if (IsWebP(data))
+        {
+            if (data.Length < 25 || !data[12..16].SequenceEqual("VP8L"u8) || data[20] != 0x2F) throw new InvalidDataException("The WebP image has no readable size.");
+            uint both = BinaryPrimitives.ReadUInt32LittleEndian(data[21..]);
+            return ((int)(both & 0x3FFF) + 1, (int)(both >> 14 & 0x3FFF) + 1);
         }
         if (data.Length < 24 || data[12] != (byte)'I' || data[13] != (byte)'H' || data[14] != (byte)'D' || data[15] != (byte)'R')
             throw new InvalidDataException("The screenshot is neither a PNG nor a JPEG image.");

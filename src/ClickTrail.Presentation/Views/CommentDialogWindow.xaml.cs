@@ -11,10 +11,21 @@ public partial class CommentDialogWindow : Window
     public CommentDialogWindow()
     {
         InitializeComponent();
+        Controls.TextSize.Fit(this);
     }
 
     public event EventHandler<string>? Confirmed;
     public event EventHandler? Cancelled;
+    /// <summary>An area is to be highlighted with the keyboard (F6).</summary>
+    public event EventHandler? HighlightRequested;
+
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.Handled || e.Key != System.Windows.Input.Key.F6) return;
+        e.Handled = true;
+        HighlightRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {

@@ -2,6 +2,7 @@ using ClickTrail.Core.Imaging;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Recording;
 using ClickTrail.Core.Storage;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Core.Editing;
 
@@ -49,6 +50,18 @@ public interface ISessionEditor
     /// <summary>Uses another picture as the step's screenshot (the previous one can be restored with <see cref="RevertImage"/>).</summary>
     bool ReplaceScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => false;
     /// <summary>
+    /// What a picture of this size could keep of the step's screenshot (its marks, hidden areas, crop, close-up and the
+    /// place of the click); null when there is nothing to keep or the picture has another shape.
+    /// </summary>
+    KeptEdits? KeptFor(RecordingSession session, int stepNumber, int width, int height) => null;
+    /// <summary>As <see cref="ReplaceScreenshot"/>, with everything on the new picture that <see cref="KeptFor"/> names.</summary>
+    bool ReplaceAndKeep(RecordingSession session, int stepNumber, CapturedFrame image) => ReplaceScreenshot(session, stepNumber, image);
+    /// <summary>
+    /// Takes the step's own screenshot back after it was changed in another program. What is hidden stays counted, and the
+    /// place of the click stays when the picture has the same shape. The one before can be restored with <see cref="RevertImage"/>.
+    /// </summary>
+    bool TakeBack(RecordingSession session, int stepNumber, CapturedFrame image) => false;
+    /// <summary>
     /// For a session being built (an import): puts the picture in place for the step without keeping a version to
     /// go back to and without saving the session; the caller saves once when every picture is in.
     /// </summary>
@@ -68,7 +81,7 @@ public sealed class SessionEditor : ISessionEditor
 
     private readonly Dictionary<Guid, HashSet<string>> _removedFiles = new();
 
-    private sealed record ImageVersion(string Backup, PixelRect? Bounds, int Redacted);
+    private sealed record ImageVersion(string Backup, PixelRect? Bounds, int Redacted, List<MadeEdit>? Edits);
 
     /// <summary>Earlier versions of edited screenshots, newest last, per session and screenshot file.</summary>
     private readonly Dictionary<(Guid Session, string File), List<ImageVersion>> _versions = new();
@@ -131,7 +144,7 @@ public sealed class SessionEditor : ISessionEditor
         var step = session.Steps.FirstOrDefault(s => s.Number == stepNumber);
         if (step is not { HasScreenshot: true } || imageRects.Count == 0) return false;
         var path = _store.ResolveScreenshot(session.Id, step.ScreenshotFile)
-                   ?? throw new FileNotFoundException("The screenshot file is missing from the session store.");
+                   ?? throw new FileNotFoundException(T("The screenshot file is missing from the session store."));
 
         CapturedFrame frame;
         using (var fs = File.OpenRead(path)) frame = _decoder.DecodePng(fs);
@@ -141,6 +154,7 @@ public sealed class SessionEditor : ISessionEditor
             if (applied == 0) return false;
             _store.ReplaceScreenshot(session.Id, step.ScreenshotFile!, s => _encoder.EncodePng(frame, s));
             step.RedactedAreas += applied;
+            Remember(step, new ImageEdit(imageRects.Select(r => new ImageMark(MarkKind.Hide, new PixelPoint(r.X, r.Y), new PixelPoint(r.Right, r.Bottom))).ToList()), frame, step.ScreenshotBounds);
         }
         DropVersions(session.Id, step.ScreenshotFile!);
         session.IsSaved = false;
@@ -152,54 +166,30 @@ public sealed class SessionEditor : ISessionEditor
     {
         var step = session.Steps.FirstOrDefault(s => s.Number == stepNumber);
         if (step is not { HasScreenshot: true } || edit.IsEmpty) return false;
-        var drawn = edit.Marks.Where(m => !m.IsRedaction && m.IsUsable).ToList();
-        if ((drawn.Count > 0 || edit.CloseUp is not null) && _annotator is null)
-            throw new NotSupportedException("Drawing on screenshots is not available.");
         var path = _store.ResolveScreenshot(session.Id, step.ScreenshotFile)
-                   ?? throw new FileNotFoundException("The screenshot file is missing from the session store.");
+                   ?? throw new FileNotFoundException(T("The screenshot file is missing from the session store."));
 
         CapturedFrame frame;
         using (var fs = File.OpenRead(path)) frame = _decoder.DecodePng(fs);
         using (frame)
         {
-            int hidden = 0;
-            // Hiding first, so a close-up or a crop can never show what was hidden.
-            foreach (var m in edit.Marks.Where(m => m.IsRedaction && m.IsUsable))
+            if (Make(frame, edit) is not { } made) return false;
+            if (made.Hidden == 0) KeepVersion(session.Id, step, path);
+            var before = step.ScreenshotBounds;
+            if (made.Cut is { } cut)
             {
-                bool done = m.Kind switch
-                {
-                    MarkKind.Hide => Redaction.Apply(frame, new[] { m.Area }) > 0,
-                    MarkKind.Pixelate => ImageOps.Pixelate(frame, m.Area),
-                    _ => ImageOps.Blur(frame, m.Area),
-                };
-                if (done) hidden++;
-            }
-            if (drawn.Count > 0 || edit.CloseUp is not null) _annotator!.Draw(frame, drawn, edit.CloseUp);
-
-            var whole = new PixelRect(0, 0, frame.Width, frame.Height);
-            PixelRect? crop = edit.Crop?.Intersect(whole);
-            if (crop is { } c && (c.Width < 8 || c.Height < 8 || c == whole)) crop = null;
-            if (hidden == 0 && drawn.Count == 0 && edit.CloseUp is null && crop is null) return false;
-
-            if (hidden == 0) KeepVersion(session.Id, step, path);
-            if (crop is { } cr)
-            {
-                using var cropped = frame.Crop(cr);
+                using var cropped = frame.Crop(cut);
                 _store.ReplaceScreenshot(session.Id, step.ScreenshotFile!, s => _encoder.EncodePng(cropped, s));
-                if (step.ScreenshotBounds is { Width: > 0, Height: > 0 } b)
-                {
-                    double sx = b.Width / (double)frame.Width, sy = b.Height / (double)frame.Height;
-                    step.ScreenshotBounds = new PixelRect(b.X + (int)Math.Round(cr.X * sx), b.Y + (int)Math.Round(cr.Y * sy),
-                        Math.Max(1, (int)Math.Round(cr.Width * sx)), Math.Max(1, (int)Math.Round(cr.Height * sy)));
-                }
+                step.ScreenshotBounds = MadeEdit.Cut(before, cut, frame.Width, frame.Height);
             }
             else
             {
                 _store.ReplaceScreenshot(session.Id, step.ScreenshotFile!, s => _encoder.EncodePng(frame, s));
             }
-            if (hidden > 0)
+            Remember(step, edit, frame, before);
+            if (made.Hidden > 0)
             {
-                step.RedactedAreas += hidden;
+                step.RedactedAreas += made.Hidden;
                 DropVersions(session.Id, step.ScreenshotFile!);
             }
         }
@@ -208,11 +198,121 @@ public sealed class SessionEditor : ISessionEditor
         return true;
     }
 
+    /// <summary>
+    /// Puts hidden areas, marks and a close-up on the picture in memory. Gives how many areas were hidden and where the
+    /// picture is still to be cut; null when the edit changes nothing.
+    /// </summary>
+    private (int Hidden, PixelRect? Cut)? Make(CapturedFrame frame, ImageEdit edit)
+    {
+        var drawn = edit.Marks.Where(m => !m.IsRedaction && m.IsUsable).ToList();
+        if ((drawn.Count > 0 || edit.CloseUp is not null) && _annotator is null)
+            throw new NotSupportedException(T("Drawing on screenshots is not available."));
+        int hidden = 0;
+        // Hiding first, so a close-up or a crop can never show what was hidden.
+        foreach (var m in edit.Marks.Where(m => m.IsRedaction && m.IsUsable))
+        {
+            bool done = m.Kind switch
+            {
+                MarkKind.Hide => Redaction.Apply(frame, new[] { m.Area }) > 0,
+                MarkKind.Pixelate => ImageOps.Pixelate(frame, m.Area),
+                _ => ImageOps.Blur(frame, m.Area),
+            };
+            if (done) hidden++;
+        }
+        if (drawn.Count > 0 || edit.CloseUp is not null) _annotator!.Draw(frame, drawn, edit.CloseUp);
+
+        var whole = new PixelRect(0, 0, frame.Width, frame.Height);
+        PixelRect? cut = edit.Crop?.Intersect(whole);
+        if (cut is { } c && (c.Width < 8 || c.Height < 8 || c == whole)) cut = null;
+        return hidden == 0 && drawn.Count == 0 && edit.CloseUp is null && cut is null ? null : (hidden, cut);
+    }
+
+    /// <summary>Keeps an edit with what the picture was before it. Past the most, nothing more is kept: a part of them would be wrong.</summary>
+    private static void Remember(RecordedStep step, ImageEdit edit, CapturedFrame before, PixelRect? bounds)
+    {
+        var made = step.ImageEdits ?? new();
+        if (made.Count < MadeEdit.Most) step.ImageEdits = made.Append(new MadeEdit(edit, before.Width, before.Height, bounds)).ToList();
+    }
+
+    /// <summary>
+    /// Where a picture of this size fits in: before which edit the old picture was like it. Exactly its size comes first,
+    /// then its shape; the earliest edit wins, because then all of them can be made again. -1 when it fits nowhere.
+    /// </summary>
+    private int FitsBefore(RecordingSession session, RecordedStep step, int width, int height)
+    {
+        var sizes = (step.ImageEdits ?? new()).Select(m => (m.Width, m.Height)).ToList();
+        if (_store.ResolveScreenshot(session.Id, step.ScreenshotFile) is { } path && PngSize(path) is { } now) sizes.Add(now);
+        int exact = sizes.FindIndex(s => s == (width, height));
+        return exact >= 0 ? exact : sizes.FindIndex(s => MadeEdit.SameShape(s.Item1, s.Item2, width, height));
+    }
+
+    /// <summary>A picture's size from the first bytes of its file.</summary>
+    private static (int Width, int Height)? PngSize(string path)
+    {
+        Span<byte> head = stackalloc byte[24];
+        using var file = File.OpenRead(path);
+        if (file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length || !head[12..16].SequenceEqual("IHDR"u8)) return null;
+        return (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..]), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[20..]));
+    }
+
+    public KeptEdits? KeptFor(RecordingSession session, int stepNumber, int width, int height)
+    {
+        if (session.Steps.FirstOrDefault(s => s.Number == stepNumber) is not { HasScreenshot: true } step) return null;
+        int from = FitsBefore(session, step, width, height);
+        if (from < 0) return null;
+        var made = step.ImageEdits ?? new();
+        var edits = made.Skip(from).Select(m => m.Edit).ToList();
+        var marks = edits.SelectMany(e => e.Marks).Where(m => m.IsUsable).ToList();
+        var bounds = from < made.Count ? made[from].Bounds : step.ScreenshotBounds;
+        var kept = new KeptEdits(from, marks.Count(m => !m.IsRedaction), marks.Count(m => m.IsRedaction), edits.Any(e => e.Crop is not null), edits.Any(e => e.CloseUp is not null),
+            step.Pointer is { } p && bounds is { } b && b.Contains(p));
+        return kept.Count == 0 ? null : kept;
+    }
+
+    public bool ReplaceAndKeep(RecordingSession session, int stepNumber, CapturedFrame image)
+    {
+        if (KeptFor(session, stepNumber, image.Width, image.Height) is not { } kept) return Put(session, stepNumber, image, building: false);
+        var step = session.Steps.First(s => s.Number == stepNumber);
+        var made = step.ImageEdits ?? new();
+        var bounds = kept.From < made.Count ? made[kept.From].Bounds : step.ScreenshotBounds;
+        var again = new List<MadeEdit>();
+        int hidden = 0;
+        // All in memory: the new picture is never stored without what has to be hidden on it.
+        var frame = image.Crop(new PixelRect(0, 0, image.Width, image.Height));
+        try
+        {
+            foreach (var m in made.Skip(kept.From))
+            {
+                var edit = m.For(frame.Width, frame.Height);
+                again.Add(new MadeEdit(edit, frame.Width, frame.Height, bounds));
+                if (Make(frame, edit) is not { } done) continue;
+                hidden += done.Hidden;
+                if (done.Cut is not { } cut) continue;
+                bounds = MadeEdit.Cut(bounds, cut, frame.Width, frame.Height);
+                var part = frame.Crop(cut);
+                frame.Dispose();
+                frame = part;
+            }
+            return Put(session, stepNumber, frame, building: false, s => (s.ScreenshotBounds, s.RedactedAreas, s.ImageEdits) = (bounds, hidden, again.Count == 0 ? null : again));
+        }
+        finally { frame.Dispose(); }
+    }
+
+    public bool TakeBack(RecordingSession session, int stepNumber, CapturedFrame image)
+    {
+        if (session.Steps.FirstOrDefault(s => s.Number == stepNumber) is not { HasScreenshot: true } step) return false;
+        var now = _store.ResolveScreenshot(session.Id, step.ScreenshotFile) is { } path ? PngSize(path) : null;
+        var bounds = now is { } n && MadeEdit.SameShape(n.Width, n.Height, image.Width, image.Height) ? step.ScreenshotBounds : null;
+        var (hidden, edits) = (step.RedactedAreas, step.ImageEdits);
+        return Put(session, stepNumber, image, building: false, s => (s.ScreenshotBounds, s.RedactedAreas, s.ImageEdits) = (bounds, hidden, edits));
+    }
+
     public bool ReplaceScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => Put(session, stepNumber, image, building: false);
 
     public bool PutScreenshot(RecordingSession session, int stepNumber, CapturedFrame image) => Put(session, stepNumber, image, building: true);
 
-    private bool Put(RecordingSession session, int stepNumber, CapturedFrame image, bool building)
+    /// <param name="keep">Says what the new picture has of the old one, before the session is saved.</param>
+    private bool Put(RecordingSession session, int stepNumber, CapturedFrame image, bool building, Action<RecordedStep>? keep = null)
     {
         var step = session.Steps.FirstOrDefault(s => s.Number == stepNumber);
         if (step is null || step.IsNote || image.Width < 1 || image.Height < 1) return false;
@@ -233,6 +333,8 @@ public sealed class SessionEditor : ISessionEditor
         step.ScreenshotNote = null;
         step.ScreenshotBounds = null; // a picture from elsewhere: the click position no longer applies
         step.RedactedAreas = 0;
+        step.ImageEdits = null;
+        keep?.Invoke(step);
         session.IsSaved = false;
         if (!building) _store.Save(session);
         return true;
@@ -255,6 +357,7 @@ public sealed class SessionEditor : ISessionEditor
         TryDelete(session.Id, last.Backup);
         step.ScreenshotBounds = last.Bounds;
         step.RedactedAreas = last.Redacted;
+        step.ImageEdits = last.Edits;
         step.ScreenshotStatus = ScreenshotStatus.Captured;
         session.IsSaved = false;
         _store.Save(session);
@@ -269,7 +372,7 @@ public sealed class SessionEditor : ISessionEditor
             source.CopyTo(target);
         var key = (sessionId, step.ScreenshotFile!);
         if (!_versions.TryGetValue(key, out var list)) _versions[key] = list = new();
-        list.Add(new ImageVersion(rel, step.ScreenshotBounds, step.RedactedAreas));
+        list.Add(new ImageVersion(rel, step.ScreenshotBounds, step.RedactedAreas, step.ImageEdits));
         while (list.Count > MaxVersions)
         {
             TryDelete(sessionId, list[0].Backup);

@@ -233,7 +233,7 @@ public sealed partial class VideoTests
         var relative = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = "x.mp4" });
         Assert.Contains("full path", TextOf(relative));
         var wrongType = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = Path.Combine(_dir.Path, "x.exe") });
-        Assert.Contains(".mp4 or .wav", TextOf(wrongType));
+        Assert.Contains(".mp4, .m4a or .wav", TextOf(wrongType));
         var wrongShape = await Call("render_video", new JsonObject { ["composition"] = draft, ["output"] = Path.Combine(_dir.Path, "x.mp4"), ["shape"] = "round" });
         Assert.Contains("wide, square, portrait or vertical", TextOf(wrongShape));
         Assert.False(File.Exists(Path.Combine(_dir.Path, "x.mp4")));

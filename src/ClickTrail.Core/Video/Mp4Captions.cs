@@ -68,7 +68,8 @@ public static partial class Mp4Captions
     /// number, the movie's timescale, the picture's size and where its <paramref name="samples"/> will be in the file
     /// (the box's size must not depend on that place). The samples go in a media box at the end.
     /// </summary>
-    internal static void AddTrack(string path, byte[] samples, string what, Func<uint, uint, (uint Width, uint Height), long, byte[]> track)
+    /// <param name="header">Changes the movie header before the track goes in (it is given the new track's number).</param>
+    internal static void AddTrack(string path, byte[] samples, string what, Func<uint, uint, (uint Width, uint Height), long, byte[]> track, Func<byte[], uint, byte[]>? header = null)
     {
         long length = new FileInfo(path).Length;
         var (moovAt, moovSize) = FindMoov(path, length);
@@ -84,18 +85,26 @@ public static partial class Mp4Captions
         uint trackId = BinaryPrimitives.ReadUInt32BigEndian(moov.AsSpan(nextTrackAt));
         if (trackId is 0 or uint.MaxValue) trackId = HighestTrackId(moov) + 1;
         var picture = PictureSize(moov);
+        int grown = 0;
+        if (header is not null)
+        {
+            var changed = header(moov, trackId);
+            grown = changed.Length - moov.Length;
+            moov = changed;
+            nextTrackAt = MovieHeader(moov).NextTrackAt;
+        }
 
         bool inPlace = length > RewriteUpTo;
         // The track's size doesn't depend on where its samples land, so it is built once to measure, then for real.
         // The samples follow the larger header: in place, the whole new header goes after the file's end.
         int trakLength = track(trackId, timescale, picture, 0).Length;
-        long textAt = length + trakLength + 8 + (inPlace ? moov.Length : 0);
+        long textAt = length + trakLength + 8 + (inPlace ? moov.Length : grown);
         byte[] trak = track(trackId, timescale, picture, textAt);
         if (trak.Length != trakLength) throw new InvalidOperationException("A track's size changed with where its samples are.");
 
         BinaryPrimitives.WriteUInt32BigEndian(moov.AsSpan(nextTrackAt), trackId + 1);
         // In place, the movie's own data stays where it is; rewritten, everything after the header moves on.
-        if (!inPlace) ShiftChunkOffsets(moov, 8, moov.Length, moovAt, trak.Length);
+        if (!inPlace) ShiftChunkOffsets(moov, 8, moov.Length, moovAt, trak.Length + grown);
         long newSize = (long)moov.Length + trak.Length;
         if (newSize > uint.MaxValue) throw new InvalidDataException("The movie header is too large to extend.");
         BinaryPrimitives.WriteUInt32BigEndian(moov, (uint)newSize);
@@ -132,13 +141,116 @@ public static partial class Mp4Captions
                 dst.Write(samples);
                 dst.Flush(flushToDisk: true);
             }
-            File.Move(temp, path, overwrite: true);
+            Storage.ResilientIO.Run(() => File.Move(temp, path, overwrite: true), Storage.ResilientIO.PatientAttempts);
         }
         catch
         {
-            try { File.Delete(temp); } catch (IOException) { }
+            Storage.ResilientIO.TryDelete(temp);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Adds the chapters as a track of their names, which every other track points to: how phones, tablets and players
+    /// for listening find them (the chapter list in the file's details serves the others).
+    /// </summary>
+    public static void EmbedChapters(string path, IReadOnlyList<(double Start, string Title)> chapters, double seconds)
+    {
+        var list = chapters.Where(c => c.Start < seconds).OrderBy(c => c.Start).ToList();
+        if (list.Count == 0) return;
+        var data = new MemoryStream();
+        var sizes = new List<uint>();
+        var durations = new List<uint>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            // The first name starts with the video, whatever its own time says: a track cannot start late.
+            long from = i == 0 ? 0 : (long)Math.Round(list[i].Start * 1000), to = (long)Math.Round((i + 1 < list.Count ? list[i + 1].Start : seconds) * 1000);
+            if (to <= from) continue;
+            var name = Encoding.UTF8.GetBytes(list[i].Title.Trim());
+            if (name.Length > 1000) name = Encoding.UTF8.GetBytes(list[i].Title.Trim()[..250]);
+            // The name's length, the name, and a note that it is UTF-8.
+            var sample = new Writer().U16((ushort)name.Length).Bytes(name).U32(12).Ascii("encd").U32(0x100).ToArray();
+            data.Write(sample);
+            sizes.Add((uint)sample.Length);
+            durations.Add((uint)Math.Min(uint.MaxValue, to - from));
+        }
+        long milliseconds = durations.Sum(d => (long)d);
+        AddTrack(path, data.ToArray(), "chapters", (trackId, timescale, _, textAt) => ChapterTrack(trackId, textAt, (uint)Math.Min(uint.MaxValue, milliseconds * (long)timescale / 1000), sizes, durations), PointToChapters);
+    }
+
+    /// <summary>The movie header with each picture and sound track pointing to track <paramref name="chapters"/> for its chapters.</summary>
+    private static byte[] PointToChapters(byte[] moov, uint chapters)
+    {
+        var made = new Writer();
+        for (int at = 8; at < moov.Length;)
+        {
+            var (size, type) = Header(moov, at, moov.Length);
+            made.Bytes(type == "trak" && Handler(moov, at + 8, at + size) is "vide" or "soun" ? Pointed(moov, at, size, chapters) : moov.AsSpan(at, size));
+            at += size;
+        }
+        return new Writer().Box("moov", made).ToArray();
+
+        static string? Handler(byte[] b, int start, int end)
+        {
+            string? found = null;
+            // After the box's size and name: its version and flags, an unused number, then what the track is.
+            Walk(b, start, end, (type, at, size) => { if (type == "hdlr" && size >= 20) found ??= Encoding.ASCII.GetString(b, at + 16, 4); });
+            return found;
+        }
+        static byte[] Pointed(byte[] b, int at, int size, uint chapters)
+        {
+            var body = new Writer();
+            var mark = new Writer().Box("chap", new Writer().U32(chapters));
+            bool placed = false;
+            for (int inner = at + 8; inner < at + size;)
+            {
+                var (s, t) = Header(b, inner, at + size);
+                // The references go before the media, after the track's own header (and its edits).
+                if (t == "mdia" && !placed) { body.Box("tref", mark); placed = true; }
+                if (t == "tref")
+                {
+                    // References it has already stay; one to other chapters is replaced.
+                    var kept = new Writer();
+                    for (int k = inner + 8; k < inner + s;)
+                    {
+                        var (ks, kt) = Header(b, k, inner + s);
+                        if (kt != "chap") kept.Bytes(b.AsSpan(k, ks));
+                        k += ks;
+                    }
+                    body.Box("tref", kept.Bytes(mark.ToArray()));
+                    placed = true;
+                }
+                else body.Bytes(b.AsSpan(inner, s));
+                inner += s;
+            }
+            return new Writer().Box("trak", body).ToArray();
+        }
+    }
+
+    private static byte[] ChapterTrack(uint id, long textAt, uint movieDuration, List<uint> sizes, List<uint> durations)
+    {
+        uint mediaDuration = (uint)Math.Min(uint.MaxValue, durations.Sum(d => (long)d));
+        // In the movie but not enabled: a list to jump by, never shown over the picture.
+        var tkhd = new Writer().Full(0, 2).U32(0).U32(0).U32(id).U32(0).U32(movieDuration).Zero(8).U16(0).U16(0).U16(0).U16(0).Matrix().U32(0).U32(0);
+        var mdhd = new Writer().Full(0, 0).U32(0).U32(0).U32(1000).U32(mediaDuration).U16(Language("und")).U16(0);
+        var hdlr = new Writer().Full(0, 0).U32(0).Ascii("text").Zero(12).Bytes("Chapters"u8).Zero(1);
+        var gmhd = new Writer()
+            .Box("gmin", new Writer().Full(0, 0).U16(0x40).U16(0x8000).U16(0x8000).U16(0x8000).U16(0).U16(0))
+            .Box("text", new Writer().U16(1).U32(0).U32(0).U32(0).U32(1).U32(0).U32(0).U32(0).U32(0x4000).U16(0));
+        var dinf = new Writer().Box("dref", new Writer().Full(0, 0).U32(1).Box("url ", new Writer().Full(0, 1)));
+        // Display flags, alignment, colours, box and font: all plain, as nothing is drawn.
+        var entry = new Writer().Zero(6).U16(1).U32(0).U32(1).Zero(6).Zero(8).Zero(8).U16(0).U16(0).U8(0).U16(0).Zero(6).U8(0);
+        var stsd = new Writer().Full(0, 0).U32(1).Box("text", entry);
+        var stts = new Writer().Full(0, 0).U32((uint)durations.Count);
+        foreach (var d in durations) stts.U32(1).U32(d);
+        var stsc = new Writer().Full(0, 0).U32(1).U32(1).U32((uint)sizes.Count).U32(1);
+        var stsz = new Writer().Full(0, 0).U32(0).U32((uint)sizes.Count);
+        foreach (var s in sizes) stsz.U32(s);
+        var co64 = new Writer().Full(0, 0).U32(1).U64((ulong)textAt);
+        var stbl = new Writer().Box("stsd", stsd).Box("stts", stts).Box("stsc", stsc).Box("stsz", stsz).Box("co64", co64);
+        var minf = new Writer().Box("gmhd", gmhd).Box("dinf", dinf).Box("stbl", stbl);
+        var mdia = new Writer().Box("mdhd", mdhd).Box("hdlr", hdlr).Box("minf", minf);
+        return new Writer().Box("trak", new Writer().Box("tkhd", tkhd).Box("mdia", mdia)).ToArray();
     }
 
     /// <summary>
@@ -147,7 +259,7 @@ public static partial class Mp4Captions
     /// </summary>
     private static void AddInPlace(string path, long length, long moovAt, byte[] moov, int insertAt, byte[] trak, byte[] samples)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var fs = Storage.ResilientIO.Run(() => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None), Storage.ResilientIO.PatientAttempts);
         try
         {
             fs.Position = length;

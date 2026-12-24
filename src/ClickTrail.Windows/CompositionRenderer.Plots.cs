@@ -39,8 +39,8 @@ public sealed partial class CompositionRenderer
         var area = LessonArea(index);
         if (s.Title is { Length: > 0 } heading)
         {
-            var t = Text(TitleMarks.Plain(heading), 40 * U, CardText, Bold, area.Width, 1);
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
+            var t = Text(TitleWords(heading), 40 * U, CardText, Bold, area.Width, 1);
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Y));
             area = new Rect(area.X, area.Y + t.Height + 24 * U, area.Width, Math.Max(40 * U, area.Height - t.Height - 24 * U));
         }
         var back = ColourOf(C.Canvas.Background, Color.FromRgb(0x1E, 0x29, 0x3B));
@@ -56,7 +56,7 @@ public sealed partial class CompositionRenderer
         {
             var t = Text(note, 32 * U, CardText, Regular, area.Width * 0.9, 2);
             dc.PushOpacity(_poster ? 1 : Math.Clamp((local - noted.Start) / 0.3, 0, 1));
-            dc.DrawText(t, new Point(area.X + (area.Width - t.Width) / 2, area.Bottom + 76 * U - t.Height));
+            Put(dc, t, new Point(area.X + (area.Width - t.Width) / 2, area.Bottom + 76 * U - t.Height));
             dc.Pop();
         }
 
@@ -66,7 +66,7 @@ public sealed partial class CompositionRenderer
         else
         {
             // Room for the tick labels on the left and below, the axes' names, and the curves' labels on the right.
-            double left = Plots.Ticks(plan.Y.Min, plan.Y.Max, plan.YStep).Select(v => Text(Plots.Show(v), tick, muted, Regular, 400 * U, 1).Width).DefaultIfEmpty(0).Max() + 24 * U;
+            double left = Plots.Ticks(plan.Y.Min, plan.Y.Max, plan.YStep).Select(v => Text(PlotNumber(v), tick, muted, Regular, 400 * U, 1).Width).DefaultIfEmpty(0).Max() + 24 * U;
             double right = plan.Items.Where(i => i.Step.Curve is not null).Select(i => Text(CurveLabel(i), 28 * U, CardText, SemiBold, 500 * U, 1).Width + 56 * U)
                 .Append(50 * U).Max();
             box = new Rect(area.X + left, area.Y + 44 * U, Math.Max(40 * U, area.Width - left - right), Math.Max(40 * U, area.Height - 44 * U - tick - 24 * U));
@@ -116,7 +116,7 @@ public sealed partial class CompositionRenderer
         r.Y = Math.Clamp(r.Y, p.Box.Y - 30 * U, Math.Max(p.Box.Y - 30 * U, p.Box.Bottom - r.Height));
         dc.PushOpacity(alpha);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, p.Back.R, p.Back.G, p.Back.B)), null, r, 6 * U, 6 * U);
-        dc.DrawText(t, new Point(r.X + 8 * U, r.Y + 3 * U));
+        Put(dc, t, new Point(r.X + 8 * U, r.Y + 3 * U));
         dc.Pop();
     }
 
@@ -151,35 +151,35 @@ public sealed partial class CompositionRenderer
         foreach (double v in xs)
         {
             if (Math.Abs(v) < 1e-9 && ay > box.X + 1) continue;
-            var t = Text(Plots.Show(v), size, p.Muted, Regular, 300 * U, 1);
+            var t = Text(PlotNumber(v), size, p.Muted, Regular, 300 * U, 1);
             double x = p.X(v) - t.Width / 2;
             if (x < lastRight + 10 * U) continue;
             dc.DrawLine(p.Base, new Point(p.X(v), ax - 6 * U), new Point(p.X(v), ax + 6 * U));
-            dc.DrawText(t, new Point(x, Math.Min(ax + 10 * U, box.Bottom + 8 * U)));
+            Put(dc, t, new Point(x, Math.Min(ax + 10 * U, box.Bottom + 8 * U)));
             lastRight = x + t.Width;
         }
         double lastTop = double.MaxValue;
         foreach (double v in ys)
         {
             if (Math.Abs(v) < 1e-9 && ax < box.Bottom - 1) continue;
-            var t = Text(Plots.Show(v), size, p.Muted, Regular, 300 * U, 1);
+            var t = Text(PlotNumber(v), size, p.Muted, Regular, 300 * U, 1);
             double y = p.Y(v) - t.Height / 2;
             if (y + t.Height > lastTop - 4 * U) continue;
             dc.DrawLine(p.Base, new Point(ay - 6 * U, p.Y(v)), new Point(ay + 6 * U, p.Y(v)));
-            dc.DrawText(t, new Point(Math.Max(box.X - t.Width - 12 * U, ay - t.Width - 12 * U), y));
+            Put(dc, t, new Point(Math.Max(box.X - t.Width - 12 * U, ay - t.Width - 12 * U), y));
             lastTop = y;
         }
         if (ay > box.X + 1 && ax < box.Bottom - 1)
         {
             var zero = Text("0", size, p.Muted, Regular, 100 * U, 1);
-            dc.DrawText(zero, new Point(ay - zero.Width - 10 * U, ax + 6 * U));
+            Put(dc, zero, new Point(ay - zero.Width - 10 * U, ax + 6 * U));
         }
         // The axes' names at their ends: the curves' letter when not given.
         char letter = plan.Items.Select(i => i.Curve?.Variable).FirstOrDefault(v => v is not null) ?? 'x';
         var xName = Text(plot.XTitle ?? letter.ToString(), 28 * U, p.Ink, SemiBold, 600 * U, 1);
-        dc.DrawText(xName, new Point(box.Right + 30 * U, ax - xName.Height / 2));
+        Put(dc, xName, new Point(box.Right + 30 * U, ax - xName.Height / 2));
         var yName = Text(plot.YTitle ?? "y", 28 * U, p.Ink, SemiBold, 600 * U, 1);
-        dc.DrawText(yName, new Point(ay + 16 * U, box.Y - 30 * U - yName.Height / 2));
+        Put(dc, yName, new Point(ay + 16 * U, box.Y - 30 * U - yName.Height / 2));
         dc.Pop();
     }
 
@@ -258,7 +258,7 @@ public sealed partial class CompositionRenderer
                 dc.PushOpacity(alpha);
                 dc.DrawLine(new Pen(brush, 5 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, new Point(x, y + t.Height / 2), new Point(x + 22 * U, y + t.Height / 2));
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, p.Back.R, p.Back.G, p.Back.B)), null, new Rect(x + 28 * U, y, t.Width + 8 * U, t.Height), 6 * U, 6 * U);
-                dc.DrawText(t, new Point(x + 32 * U, y));
+                Put(dc, t, new Point(x + 32 * U, y));
                 dc.Pop();
             }
             return;
@@ -279,7 +279,7 @@ public sealed partial class CompositionRenderer
             }
             double r = 10 * U * Math.Min(1, g * 1.4) * (g < 0.7 ? 1 + 0.25 * Math.Sin(Math.PI * g / 0.7) : 1);
             dc.DrawEllipse(brush, new Pen(new SolidColorBrush(p.Back), 3 * U), at, r, r);
-            PlotTag(dc, p, s.Label ?? $"({Plots.Show(px)}, {Plots.Show(py)})", new Point(at.X + 16 * U, at.Y - 26 * U), Math.Clamp((g - 0.4) / 0.4, 0, 1), 26 * U);
+            PlotTag(dc, p, s.Label ?? $"({PlotNumber(px)}, {PlotNumber(py)})", new Point(at.X + 16 * U, at.Y - 26 * U), Math.Clamp((g - 0.4) / 0.4, 0, 1), 26 * U);
             return;
         }
         if (s.Tangent is { } a && item.Curve is { } curve)
@@ -300,7 +300,7 @@ public sealed partial class CompositionRenderer
             way.Normalize();
             // Along the line a little, on the side away from the curve there (a curve that bends up lies above its
             // tangent, so the words go below it), far enough out that the whole tag clears the line.
-            var words = s.Label ?? $"slope {Plots.Show(m)}";
+            var words = s.Label ?? $"slope {PlotNumber(m)}";
             var size = Text(words, 26 * U, p.Ink, SemiBold, 700 * U, 1);
             var normal = new Vector(way.Y, -way.X);
             if (normal.Y > 0) normal = -normal;
@@ -334,7 +334,7 @@ public sealed partial class CompositionRenderer
             dc.Pop();
             double mid = (from + to) / 2, high = under.At(mid);
             if (double.IsFinite(high))
-                PlotTag(dc, p, s.Label ?? $"area ≈ {Plots.Show(under.Area(from, to))}", new Point(p.X(mid), (baseY + Math.Clamp(p.Y(high), box.Y, box.Bottom)) / 2),
+                PlotTag(dc, p, s.Label ?? $"area ≈ {PlotNumber(under.Area(from, to))}", new Point(p.X(mid), (baseY + Math.Clamp(p.Y(high), box.Y, box.Bottom)) / 2),
                     Math.Clamp((g - 0.8) / 0.2, 0, 1), 26 * U, centred: true);
             return;
         }
@@ -383,10 +383,10 @@ public sealed partial class CompositionRenderer
         {
             bool whole = Math.Abs(v - Math.Round(v)) < 1e-9;
             dc.DrawLine(p.Base, new Point(p.X(v), y - (whole ? 12 : 7) * U), new Point(p.X(v), y + (whole ? 12 : 7) * U));
-            var t = Text(Plots.Show(v), 28 * U, p.Muted, Regular, 300 * U, 1);
+            var t = Text(PlotNumber(v), 28 * U, p.Muted, Regular, 300 * U, 1);
             double x = p.X(v) - t.Width / 2;
             if (x < lastRight + 10 * U) continue;
-            dc.DrawText(t, new Point(x, y + 20 * U));
+            Put(dc, t, new Point(x, y + 20 * U));
             lastRight = x + t.Width;
         }
         dc.Pop();
@@ -406,7 +406,7 @@ public sealed partial class CompositionRenderer
             // Above the point; to the side away from a jump that starts or lands there, so that its arc stays clear.
             var other = p.Plan.Items.Select(i => i.Step.Jump).OfType<List<double>>().Where(j => j.Count == 2)
                 .SelectMany(j => Math.Abs(j[1] - v) < 1e-9 ? new[] { j[0] } : Math.Abs(j[0] - v) < 1e-9 ? new[] { j[1] } : Array.Empty<double>()).ToList();
-            var words = s.Label ?? Plots.Show(v);
+            var words = s.Label ?? PlotNumber(v);
             double alpha = Math.Clamp((g - 0.4) / 0.4, 0, 1);
             if (other.Count == 0) PlotTag(dc, p, words, new Point(at.X, y - 46 * U), alpha, 28 * U, centred: true);
             else if (other[0] < v) PlotTag(dc, p, words, new Point(at.X + 18 * U, y - 40 * U), alpha, 28 * U);
@@ -433,7 +433,7 @@ public sealed partial class CompositionRenderer
             dc.DrawGeometry(null, new Pen(brush, 4.5 * U) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, geo);
             if (g > 0.99) DrawHead(dc, brush, b, b - On(0.97), 18 * U);
             double size = to - from;
-            PlotTag(dc, p, s.Label ?? (size > 0 ? "+" : "−") + Plots.Show(Math.Abs(size)), new Point((a.X + b.X) / 2, y - height - 26 * U), Math.Clamp((g - 0.5) / 0.4, 0, 1), 28 * U, centred: true);
+            PlotTag(dc, p, s.Label ?? (size > 0 ? "+" : "−") + PlotNumber(Math.Abs(size)), new Point((a.X + b.X) / 2, y - height - 26 * U), Math.Clamp((g - 0.5) / 0.4, 0, 1), 28 * U, centred: true);
         }
         else if (s.Interval is [var lo, var hi])
         {
@@ -453,9 +453,9 @@ public sealed partial class CompositionRenderer
             if (hi is not null && g > 0.99) End(right, openRight);
             string Words()
             {
-                if (lo is { } a && hi is { } b) return $"{Plots.Show(a)} {(openLeft ? "<" : "≤")} x {(openRight ? "<" : "≤")} {Plots.Show(b)}";
-                if (lo is { } only) return $"x {(openLeft ? ">" : "≥")} {Plots.Show(only)}";
-                return $"x {(openRight ? "<" : "≤")} {Plots.Show(hi!.Value)}";
+                if (lo is { } a && hi is { } b) return $"{PlotNumber(a)} {(openLeft ? "<" : "≤")} x {(openRight ? "<" : "≤")} {PlotNumber(b)}";
+                if (lo is { } only) return $"x {(openLeft ? ">" : "≥")} {PlotNumber(only)}";
+                return $"x {(openRight ? "<" : "≤")} {PlotNumber(hi!.Value)}";
             }
             PlotTag(dc, p, s.Label ?? Words(), new Point(Math.Clamp((left + right) / 2, p.Box.X + 60 * U, p.Box.Right - 60 * U), y - 52 * U), Math.Clamp((g - 0.5) / 0.4, 0, 1), 28 * U, centred: true);
         }

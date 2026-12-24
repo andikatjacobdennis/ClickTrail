@@ -8,6 +8,7 @@
     -->
     <FontFamily x:Key="UiFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
     <sys:Double x:Key="UiFontSize">13</sys:Double>
+    <TextFormattingMode x:Key="TextMode">Display</TextFormattingMode>
 
     <Thickness x:Key="ToolbarPadding">4,3,4,3</Thickness>
     <sys:Double x:Key="ToolbarButtonHeight">30</sys:Double>

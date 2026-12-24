@@ -29,13 +29,27 @@ public static class PolicyReader
                 string one => one.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
                 _ => Array.Empty<string>(),
             };
+            // A folder is written in full, and may name parts of the system's environment ("%USERPROFILE%\Guides").
+            string? Folder(string name) => Get(name) is string text && Environment.ExpandEnvironmentVariables(text.Trim()) is { Length: > 2 } full && Path.IsPathFullyQualified(full)
+                && full.IndexOfAny(Path.GetInvalidPathChars()) < 0 && !full.Contains('%', StringComparison.Ordinal) ? Path.TrimEndingDirectorySeparator(full) : null;
             return new OrganizationPolicy
             {
+                DisableUpdateCheck = Flag("DisableUpdateCheck") ?? false,
+                DataFolder = Folder("DataFolder"),
+                SaveFolder = Folder("SaveFolder"),
+                StepLibrary = Folder("StepLibrary"),
                 CheckBeforeSaving = Flag("CheckBeforeSaving"),
                 HidePasswordFields = Flag("HidePasswordFields"),
+                FindAccountNames = Flag("FindAccountNames"),
+                HideWithoutAsking = Flag("HideWithoutAsking"),
                 CustomTerms = List("CustomTerms").Take(PrivacyOptions.MaxTerms).ToList(),
+                HiddenControls = List("HiddenControls").Where(h => Core.Recording.HiddenControl.Parse(h) is not null && h.Length <= Core.Recording.HiddenControl.MaxLength)
+                    .Take(PrivacyOptions.MaxHiddenControls).ToList(),
                 AllowedFormats = List("AllowedFormats").Select(f => f.ToLowerInvariant()).ToList(),
                 DisableAiFeatures = Flag("DisableAiFeatures") ?? false,
+                DisableSoundRecording = Flag("DisableSoundRecording") ?? false,
+                DisableCameraRecording = Flag("DisableCameraRecording") ?? false,
+                DisableTextRecording = Flag("DisableTextRecording") ?? false,
                 GlobalHotkeys = Flag("GlobalHotkeys"),
                 MaxScreenshots = Get("MaxScreenshots") is int n && n is > 0 and <= RecorderSettings.MaxRecentScreenCaptureCount ? n : 0,
             };

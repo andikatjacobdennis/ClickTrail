@@ -11,6 +11,7 @@ using ClickTrail.Export;
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
+using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
 
@@ -19,7 +20,7 @@ namespace ClickTrail.Windows;
 /// keys badge, click ripple) and encoded as MP4 with the encoder built into Windows, or as an animated GIF. MP4s can
 /// have a sound track: each step's text read aloud by a voice on this computer, and click sounds.
 /// </summary>
-public sealed class VideoWriter : IVideoWriter, ICompositionWriter
+public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
 {
     private readonly INarrator? _narrator;
 
@@ -50,10 +51,10 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var c = timeline.Composition;
         // Drawn without screenshots (a check has no recording), so the colours behind the text of a step scene are not known.
         using var renderer = new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
-        return LookCheck.Find(timeline, renderer, ct)
+        return FootageNotes(timeline, renderer).Concat(LookCheck.Find(timeline, renderer, ct)
             .Where(p => !(p.Kind == "contrast" && c.Scenes[p.Scene].Kind == SceneKind.Step))
             .Select(p => new ContentNote(p.Scene, p.Kind, string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Scene {p.Scene + 1} ({(int)(p.Time / 60)}:{(int)(p.Time % 60):00}): {p.Text}"), p.Time))
+                $"Scene {p.Scene + 1} ({(int)(p.Time / 60)}:{(int)(p.Time % 60):00}): {p.Text}"), p.Time)))
             .ToList();
     }
 
@@ -80,6 +81,54 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         return made;
     }
 
+    /// <summary>Pictures for the page of checks: the way each moving element takes, and each element of a scene alone.</summary>
+    public IReadOnlyList<LayerPicture> LayerPictures(CompositionTimeline timeline, int most, int width, CancellationToken ct)
+    {
+        var made = new List<LayerPicture>();
+        int fps = timeline.Composition.Canvas.Fps;
+        using var renderer = new CompositionRenderer(timeline, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>());
+        byte[] Draw(double time)
+        {
+            var (w, h) = timeline.Composition.Size;
+            var pixels = renderer.RenderAsync(Math.Clamp((int)Math.Floor(time * fps), 0, Math.Max(0, timeline.FrameCount - 1))).GetAwaiter().GetResult();
+            double k = Math.Min(1, width / (double)w);
+            var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
+            encoder.Frames.Add(BitmapFrame.Create(new TransformedBitmap(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, pixels, w * 4), new ScaleTransform(k, k))));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            return ms.ToArray();
+        }
+        for (int i = 0; i < timeline.Composition.Scenes.Count && made.Count < most; i++)
+        {
+            if (timeline.Elements(i) is not { Items.Count: > 0 } plan) continue;
+            double length = timeline.Lengths[i];
+            for (int e = 0; e < plan.Items.Count && made.Count < most; e++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var p = plan.Items[e];
+                if (p.Element.Moves?.Any(m => m.X is not null || m.Y is not null || m.Path is not null) != true && p.Element.Track is null && p.Element.With is null) continue;
+                renderer.WayOf = (i, e);
+                double end = Math.Min(length - 0.05, double.IsInfinity(p.End) ? Math.Max(p.Motion.End, p.Start + 0.5) : p.End - 0.05);
+                made.Add(new LayerPicture(i, "way", CompositionRenderer.NameOf(p.Element), timeline.Starts[i] + timeline.SeenTime(i, end), Draw(timeline.Starts[i] + timeline.SeenTime(i, end))));
+                renderer.WayOf = null;
+            }
+            if (plan.Items.Count < 2) continue;
+            for (int e = 0; e < plan.Items.Count && made.Count < most; e++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var p = plan.Items[e];
+                if (p.Element.Type == ElementType.Adjust) continue;
+                double middle = Math.Min(length - 0.05, double.IsInfinity(p.End) ? Math.Max(p.Busy, p.Start + 0.6) : (p.Start + p.End) / 2);
+                renderer.Alone = (i, e);
+                made.Add(new LayerPicture(i, "layer", CompositionRenderer.NameOf(p.Element), timeline.Starts[i] + timeline.SeenTime(i, middle), Draw(timeline.Starts[i] + timeline.SeenTime(i, middle))));
+                renderer.Alone = null;
+            }
+        }
+        return made;
+    }
+
+    public (string? Accent, string Note) AccentOf(VideoComposition composition) => LogoColour.For(composition);
+
     public Func<string, IReadOnlyList<Misspelling>>? Spelling(string? language) => SystemSpelling.For(language);
 
     /// <summary>The thumbnails the composition asks for: big words beside the screen of the scene named, cropped round its click.</summary>
@@ -92,13 +141,20 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             string? picture = spec.Image;
             PixelPoint? focus = null;
             List<Rect>? hidden = null;
+            string? still = null;
             if (picture is null && spec.Scene is int n && n >= 1 && n <= composition.Scenes.Count)
             {
                 var scene = composition.Scenes[n - 1];
                 picture = scene.Kind == SceneKind.Step ? (scene.Step is int step && screenshots.TryGetValue(step, out var shot) ? shot : null) : scene.Image;
-                // Whatever the scene blurs at any moment stays blurred in its thumbnail.
-                hidden = scene.Overlays.Where(o => o.Type == OverlayType.Blur && o.Width is > 0 && o.Height is > 0)
-                    .Select(o => new Rect(o.X ?? 0, o.Y ?? 0, o.Width!.Value, o.Height!.Value)).ToList();
+                if (scene.Kind == SceneKind.Footage) picture = still = FootageStill(timeline ??= new CompositionTimeline(composition), n - 1, out _);
+                // Whatever the scene blurs at any moment stays blurred in its thumbnail, everywhere a moving blur goes.
+                hidden = scene.Overlays.Where(o => o.Type is OverlayType.Blur or OverlayType.Cover && o.Width is > 0 && o.Height is > 0).SelectMany(o =>
+                {
+                    if (o.Moves is not { Count: > 0 } && o.Points is null) return new[] { o };
+                    timeline ??= new CompositionTimeline(composition);
+                    double length = timeline.Lengths[n - 1];
+                    return Enumerable.Range(0, 61).Select(k => timeline.Moved(o, length * k / 60).Overlay);
+                }).Where(o => o.Width is > 0 && o.Height is > 0).Select(o => new Rect(o.X ?? 0, o.Y ?? 0, o.Width!.Value, o.Height!.Value)).Distinct().ToList();
                 if (picture is not null && ImageSize(picture) is { } size)
                 {
                     PixelPoint? click = scene.Step is int s && session?.Steps.FirstOrDefault(x => x.Number == s) is { } recorded
@@ -107,7 +163,9 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                     focus = timeline.Focus(n - 1, new ViewRect(0, 0, size.Width, size.Height), click);
                 }
             }
-            made.Add(ThumbnailMaker.Make(composition, spec, picture, focus, out var note, hidden));
+            string? note;
+            try { made.Add(ThumbnailMaker.Make(composition, spec, picture, focus, out note, hidden)); }
+            finally { if (still is not null) try { File.Delete(still); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
             if (note is not null) notes.Add($"Thumbnail {made.Count}: {note}");
         }
         return made;
@@ -119,13 +177,40 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     public IReadOnlyDictionary<int, double>? NarrationSeconds(VideoComposition composition, CancellationToken ct) =>
         Narrations(composition, null, null, ct).All.ToDictionary(n => n.Key, n => n.Value.Seconds);
 
+    /// <summary>Your own recording of each scene that has one, its best takes joined, before any edit.</summary>
+    public double? ClipSeconds(string path)
+    {
+        using var clips = new ClipFrames();
+        return clips.Facts(path)?.Seconds;
+    }
+
+    public IReadOnlyDictionary<int, PcmAudio>? Recordings(VideoComposition composition, CancellationToken ct)
+    {
+        var found = new Dictionary<int, PcmAudio>();
+        for (int i = 0; i < composition.Scenes.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (composition.RecordingParts(i) is not { Count: > 0 } parts) continue;
+            int number = composition.Scenes[i].Number ?? i + 1;
+            try { found[i] = Retakes.Join(Retakes.Choose(parts, composition.Scenes[i].Narration, file => AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), number, null)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new ExportException(ExportError.WriteFailed, $"The recording for scene {number} could not be read ({ex.Message}).");
+            }
+        }
+        return found;
+    }
+
     /// <summary>
     /// The narration of every scene that has some: your own recording when a scene has one, otherwise the computer's
     /// voice at the scene's pace (kept, so asking again is quick). Where a recording stops dead in the middle of a
     /// sound, the moment before is faded so it does not click. <c>Recorded</c>: the scenes read from your recordings.
     /// </summary>
     /// <param name="takes">Is told which take was kept of each recording with more than one, for the render's notes.</param>
-    private (Dictionary<int, PcmAudio> All, HashSet<int> Recorded) Narrations(VideoComposition composition, IProgress<int>? progress, List<string>? takes, CancellationToken ct)
+    /// <param name="maps">Gets, for each recording, which part of it each moment of the finished voice is.</param>
+    /// <param name="room">Where the speech of a long video is laid down, so it does not all stay in memory.</param>
+    private (Dictionary<int, PcmAudio> All, HashSet<int> Recorded) Narrations(VideoComposition composition, IProgress<int>? progress, List<string>? takes, CancellationToken ct, Dictionary<int, RecordingMap>? maps = null,
+        SoundRoom? room = null)
     {
         var narrations = new Dictionary<int, PcmAudio>();
         for (int i = 0; i < composition.Scenes.Count; i++)
@@ -136,13 +221,16 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             {
                 // One file, or a sentence a file: the best take of each, joined with a short natural gap.
                 var kept = Retakes.Choose(parts, composition.Scenes[i].Narration, file => AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(), number, takes);
-                narrations[i] = Cleaned(Retakes.Join(kept), composition.Voice).SoftCuts();
+                var (edited, map) = RecordingEdits.Apply(Retakes.Join(kept), composition.Scenes[i], composition.Voice);
+                if (maps is not null) maps[i] = map.Paced(composition.Voice.RecordingPace ?? 1);
+                narrations[i] = Rested(room, VoiceShaping.Paced(Cleaned(edited, composition.Voice).SoftCuts(), composition.Voice.RecordingPace ?? 1));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 throw new ExportException(ExportError.WriteFailed, $"The recording for scene {number} could not be read ({ex.Message}).");
             }
         }
+        FootageVoices(composition, narrations, ct, room);
         var recorded = narrations.Keys.ToHashSet();
         var toSpeak = Enumerable.Range(0, composition.Scenes.Count)
             .Where(i => !narrations.ContainsKey(i) && !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
@@ -157,23 +245,63 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             foreach (var i in toSpeak)
             {
                 ct.ThrowIfCancellationRequested();
-                if (SpeakScene(composition, composition.Scenes[i], voice, _narrator, ct) is { Samples.Length: > 0 } speech) narrations[i] = speech;
+                if (SpeakScene(composition, composition.Scenes[i], voice, _narrator, ct) is { Length: > 0 } speech) narrations[i] = Rested(room, speech);
                 steps?.Report(++spoken);
             }
         }
         return (narrations, recorded);
     }
 
+    private static PcmAudio Rested(SoundRoom? room, PcmAudio speech) => room?.Rest(speech) ?? speech;
+
     /// <summary>The voice that reads the video: the one it names, or its presenter's when this computer has it.</summary>
     private static string? VoiceOf(VideoComposition c, INarrator narrator) =>
-        c.Voice.Name ?? (Personas.Find(c.Voice.Persona)?.Voice is { } preferred && narrator.Voices.Contains(preferred) ? preferred : null);
+        c.Voice.Name
+        // A video in another language is read by a voice that speaks it, when this computer has one.
+        ?? (c.Language is { Length: > 0 } language && !LanguageCodes.Same(language, "en") ? narrator.VoicesFor(language).FirstOrDefault() : null)
+        ?? (Personas.Find(c.Voice.Persona)?.Voice is { } preferred && narrator.Voices.Contains(preferred) ? preferred : null);
 
     /// <summary>A scene's narration read aloud. One spoken by one of the video's speakers is read in that speaker's voice and pace.</summary>
-    private static PcmAudio? SpeakScene(VideoComposition composition, Scene scene, string? voice, INarrator narrator, CancellationToken ct)
+    /// <param name="slower">What the pace is multiplied by (0.85 for the slower track).</param>
+    private static PcmAudio? SpeakScene(VideoComposition composition, Scene scene, string? voice, INarrator narrator, CancellationToken ct, double slower = 1)
     {
         var speaker = SpeakerOf(composition, scene);
-        double pace = scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace;
-        return SpeechCache.Speak(narrator, VideoText.ForSpeech(composition.Voice.Spoken(scene.Narration!), composition.Language), speaker?.Voice ?? voice, pace, ct);
+        double pace = (scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace) * slower;
+        return Spoken(scene.Narration!, composition, composition.Language, scene.Language, speaker?.Voice ?? voice, pace, narrator, ct);
+    }
+
+    /// <summary>The narration once more, slower, for a sound track of its own: read again by the voice, and your own recordings slowed.</summary>
+    private Dictionary<int, PcmAudio> SlowerNarration(VideoComposition composition, Dictionary<int, PcmAudio> narrations, IReadOnlySet<int> recorded, IProgress<int>? progress, CancellationToken ct, SoundRoom room)
+    {
+        var made = new Dictionary<int, PcmAudio>();
+        if (composition.Voice.SlowTrack is not { } slower) return made;
+        var voice = _narrator is { IsAvailable: true } ? VoiceOf(composition, _narrator) : null;
+        var steps = progress as IRenderProgress;
+        steps?.Begin("slower voice", "scenes", narrations.Count);
+        foreach (var (i, said) in narrations.OrderBy(n => n.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            // A voice recorded with a screen stays in step with its picture, so it is not slowed.
+            if (Footages.Speaks(composition, i)) made[i] = said;
+            else if (recorded.Contains(i)) made[i] = room.Rest(VoiceShaping.Paced(said, slower));
+            else if (_narrator is { IsAvailable: true } && SpeakScene(composition, composition.Scenes[i], voice, _narrator, ct, slower) is { Length: > 0 } speech) made[i] = room.Rest(speech);
+            steps?.Report(made.Count);
+        }
+        return made;
+    }
+
+    /// <summary>
+    /// Words read by the computer's voice, with the marks written in them: the voice says the plain words, then the marked
+    /// stretches are slowed, sped up, leaned on or softened where they are said.
+    /// </summary>
+    private static PcmAudio? Spoken(string words, VideoComposition composition, string? language, string? code, string? voice, double pace, INarrator narrator, CancellationToken ct)
+    {
+        var (text, marks) = VoiceMarks.Read(words, composition.Voice.CodePace ?? 1);
+        var speech = SpeechCache.Speak(narrator, VideoText.ForSpeech(composition.Voice.Spoken(text, code), language), voice, pace, ct);
+        if (speech is not { Samples.Length: > 0 } || marks.Count == 0) return speech;
+        var times = SpeechTiming.Words(words, speech.Seconds, SpeechTiming.Voiced(speech));
+        return VoiceShaping.Apply(speech, marks.Where(m => m.First < times.Count)
+            .Select(m => (times[m.First].Start, times[Math.Min(times.Count, m.First + m.Words) - 1].End, m.Pace, m.Decibels)).ToList());
     }
 
     /// <summary>
@@ -189,7 +317,11 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             ct.ThrowIfCancellationRequested();
             var scene = composition.Scenes[i];
-            if (!string.IsNullOrWhiteSpace(scene.Narration) && composition.RecordingParts(i).Count == 0) SpeakScene(composition, scene, voice, narrator, ct);
+            if (!string.IsNullOrWhiteSpace(scene.Narration) && composition.RecordingParts(i).Count == 0 && !Footages.Speaks(composition, i))
+            {
+                SpeakScene(composition, scene, voice, narrator, ct);
+                if (composition.Voice.SlowTrack is { } slower) SpeakScene(composition, scene, voice, narrator, ct, slower);
+            }
         }
         var notes = new List<string>();
         OtherLanguages(composition, null, notes, ct);
@@ -208,7 +340,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     /// without its words, are noted and left quiet on its track.
     /// </summary>
     private List<(LanguageLayer Layer, Dictionary<int, PcmAudio> Speech)> OtherLanguages(VideoComposition composition, IProgress<int>? progress,
-        List<string> notes, CancellationToken ct)
+        List<string> notes, CancellationToken ct, SoundRoom? room = null)
     {
         var made = new List<(LanguageLayer, Dictionary<int, PcmAudio>)>();
         foreach (var layer in composition.Languages ?? new List<LanguageLayer>())
@@ -233,8 +365,8 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 ct.ThrowIfCancellationRequested();
                 if (TranslationOf(composition.Scenes[i], layer.Code) is not { } words) continue;
                 double pace = composition.Scenes[i].Pace ?? layer.Pace ?? composition.Voice.Pace;
-                if (SpeechCache.Speak(_narrator!, VideoText.ForSpeech(words, layer.Code), voice, pace, ct) is { Samples.Length: > 0 } said)
-                    speech[i] = said;
+                if (Spoken(words, composition, layer.Code, composition.Scenes[i].Language, voice, pace, _narrator!, ct) is { Length: > 0 } said)
+                    speech[i] = Rested(room, said);
                 steps?.Report(++done);
             }
             made.Add((layer, speech));
@@ -243,7 +375,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     }
 
     /// <summary>Each scene's description, read by the describer's voice (or the narration's), for the audio-description track.</summary>
-    private Dictionary<int, PcmAudio> Descriptions(VideoComposition composition, List<string> notes, CancellationToken ct)
+    private Dictionary<int, PcmAudio> Descriptions(VideoComposition composition, List<string> notes, CancellationToken ct, SoundRoom? room = null)
     {
         var said = new Dictionary<int, PcmAudio>();
         var scenes = Enumerable.Range(0, composition.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(composition.Scenes[i].Description)).ToList();
@@ -257,30 +389,88 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         foreach (var i in scenes)
         {
             ct.ThrowIfCancellationRequested();
-            if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Scenes[i].Description!, composition.Language), voice, composition.Voice.Pace, ct) is { Samples.Length: > 0 } speech)
-                said[i] = speech;
+            if (SpeechCache.Speak(_narrator, VideoText.ForSpeech(composition.Scenes[i].Description!, composition.Language), voice, composition.Voice.Pace, ct) is { Length: > 0 } speech)
+                said[i] = Rested(room, speech);
         }
         return said;
     }
 
     /// <summary>A sound track coded as AAC in an .m4a, in memory.</summary>
-    private static byte[] Coded(short[] sound, int channels, CancellationToken ct)
+    private static byte[] Coded(SoundSamples sound, int channels, CancellationToken ct)
     {
         using var m4a = new MemoryStream();
         EncodeSoundAsync(m4a, sound, channels, ct).GetAwaiter().GetResult();
         return m4a.ToArray();
     }
 
-    /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
-    public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
-        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null)
+    /// <summary>
+    /// A composition made ready to draw: its scenes in order, its voice spoken, its sounds read and its scenes timed.
+    /// </summary>
+    private sealed record Ready(VideoComposition Composition, CompositionTimeline Timeline, LookBook? Looks,
+        Dictionary<int, PcmAudio> Narrations, IReadOnlySet<int>? AsRecorded, Dictionary<int, double> Seconds,
+        List<(LanguageLayer Layer, Dictionary<int, PcmAudio> Speech)> Languages, Dictionary<int, PcmAudio> Descriptions,
+        Dictionary<string, PcmAudio> SoundFiles, PcmAudio? Music, Dictionary<int, PixelPoint?> Clicks, IReadOnlyDictionary<int, string> Screenshots) : IDisposable
+    {
+        private float[]? _speech;
+        private readonly Lazy<float[]?> _levels = new(() =>
+            Composition.Scenes.Any(s => Elements.Of(s).Any(e => e.Follow?.Any(f => f.Sound == "music") == true))
+                ? CompositionSound.MusicLevels(Timeline, Music, Composition.Canvas.Fps, Timeline.FrameCount) : null);
+
+        /// <summary>How loud the voice is at each frame.</summary>
+        public float[] Speech => _speech ??= SpeechEnvelope(Timeline, Narrations);
+
+        /// <summary>The narration once more, slower, for a sound track of its own.</summary>
+        public Dictionary<int, PcmAudio> Slower { get; init; } = new();
+
+        /// <summary>For each scene with your own recording: which part of it each moment of its voice is.</summary>
+        public Dictionary<int, RecordingMap> Maps { get; init; } = new();
+
+        /// <summary>The pictures of the clips it plays, read once for all the drawers.</summary>
+        public ClipFrames Clips { get; init; } = new();
+
+        /// <summary>Where the speech of a long video lies until it is mixed.</summary>
+        public SoundRoom? Room { get; init; }
+
+        /// <summary>A drawer for the video's frames.</summary>
+        public CompositionRenderer Drawer() => new(Timeline, Screenshots, Clicks, speech: Speech, looks: Looks, music: _levels.Value) { Clips = Clips };
+
+        /// <summary>Lets go of the clips (they open again if a drawer still asks for one) and of the speech.</summary>
+        public void Dispose()
+        {
+            Clips.Dispose();
+            Room?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Makes a composition ready to draw (see <see cref="Ready"/>), adding what is worth knowing to
+    /// <paramref name="extraNotes"/>. A picture that is missing or broken gets a placeholder and a sound that cannot be
+    /// read is left out, each with a note naming its scene and file: one bad file does not stop a long render.
+    /// </summary>
+    private Ready Prepare(VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, bool soundOnly,
+        List<string> extraNotes, IProgress<int>? progress, CancellationToken ct, Func<VideoComposition, IReadOnlyDictionary<int, double>>? guess = null)
+    {
+        var room = new SoundRoom();
+        try { return PrepareIn(room, composition, session, screenshots, soundOnly, extraNotes, progress, ct, guess); }
+        catch
+        {
+            room.Dispose();
+            throw;
+        }
+    }
+
+    private Ready PrepareIn(SoundRoom room, VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, bool soundOnly,
+        List<string> extraNotes, IProgress<int>? progress, CancellationToken ct, Func<VideoComposition, IReadOnlyDictionary<int, double>>? guess)
     {
         var problems = composition.Validate(session is null ? null : n => screenshots.ContainsKey(n)).ToList();
         if (problems.Count > 0)
             throw new ExportException(ExportError.WriteFailed, "The video composition has problems:\n• " + string.Join("\n• ", problems));
+        // Files are named by the author's scene numbers, before a cold open or a recap card moves them along.
+        var named = CompositionFiles.Of(composition);
+        var clips = new ClipFrames();
+        if (!soundOnly) extraNotes.AddRange(BrokenPictures(named, clips));
         // A cold open and a recap card become scenes of their own (each scene keeps its number for your recordings):
         // first, as everything after counts scenes by their place.
-        var extraNotes = new List<string>();
         try { composition = Restructure.Apply(composition, extraNotes); }
         catch (InvalidDataException ex) { throw new ExportException(ExportError.WriteFailed, ex.Message, ex); }
         // The looks are made ready once for every drawer, before the long work: a look file that cannot be used stops
@@ -293,28 +483,43 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         }
 
         var takes = new List<string>();
-        var (narrations, recorded) = Narrations(composition, progress, takes, ct);
+        // A quick look while editing: nothing is read, and the words are timed by a guess.
+        bool quick = guess is not null;
+        var maps = new Dictionary<int, RecordingMap>();
+        var (narrations, recorded) = quick ? (new Dictionary<int, PcmAudio>(), new HashSet<int>()) : Narrations(composition, progress, takes, ct, maps, room);
         extraNotes.AddRange(takes.Distinct());
         // The other languages and the descriptions are said first too: scenes last long enough for them as well.
-        var languages = OtherLanguages(composition, progress, extraNotes, ct);
-        var descriptions = Descriptions(composition, extraNotes, ct);
+        var languages = quick ? new() : OtherLanguages(composition, progress, extraNotes, ct, room);
+        var descriptions = quick ? new() : Descriptions(composition, extraNotes, ct, room);
+        var slower = quick ? new() : SlowerNarration(composition, narrations, recorded, progress, ct, room);
         var longest = new Dictionary<int, double>();
-        foreach (var (_, speech) in languages)
+        foreach (var speech in languages.Select(l => l.Speech).Append(slower))
             foreach (var (i, audio) in speech) longest[i] = Math.Max(longest.GetValueOrDefault(i), audio.Seconds);
         var extra = new ExtraSpeech(longest.Count > 0 ? longest : null, descriptions.Count > 0 ? descriptions.ToDictionary(d => d.Key, d => d.Value.Seconds) : null);
         // Sounds placed by hand from files, read once each.
         var soundFiles = new Dictionary<string, PcmAudio>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in composition.Scenes.SelectMany(s => s.Sounds).Select(x => x.File).OfType<string>().Where(f => f.Length > 0).Concat(quick ? Array.Empty<string>() : FootageSounds(composition)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            try { soundFiles[file] = AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult(); }
+            try { soundFiles[file] = SoundRoom.InFile(AudioFiles.ReadAsync(file, ct).GetAwaiter().GetResult()); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                throw new ExportException(ExportError.WriteFailed, $"The sound \"{Path.GetFileName(file)}\" could not be read ({ex.Message}).");
+                extraNotes.Add($"{Wheres(named, file)}: the sound \"{Path.GetFileName(file)}\" {(File.Exists(file) ? $"could not be read ({ex.Message.TrimEnd('.')})" : "was not found")}, so it is left out.");
+            }
+        }
+        // Clips that are heard as well as seen.
+        foreach (var film in composition.Scenes.SelectMany(s => Elements.Of(s)).Where(e => e.Clip is { Length: > 0 } && e.Play is { Volume: > 0 }).Select(e => e.Clip!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (soundFiles.ContainsKey(film) || !File.Exists(film)) continue;
+            try { soundFiles[film] = AudioFiles.ReadAsync(film, ct).GetAwaiter().GetResult(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or COMException)
+            {
+                extraNotes.Add($"{Wheres(named, film)}: the clip \"{Path.GetFileName(film)}\" has no sound that can be read, so it plays without.");
             }
         }
         // With "loudness" off, recordings keep the level they were made at.
-        IReadOnlySet<int>? asRecorded = composition.Voice.Loudness ? null : recorded;
-        var seconds = narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
+        // The voice recorded with a screen has been brought to one level as a whole.
+        IReadOnlySet<int>? asRecorded = composition.Voice.Loudness ? recorded.Where(i => Footages.Speaks(composition, i)).ToHashSet() : recorded;
+        var seconds = guess?.Invoke(composition).ToDictionary(n => n.Key, n => n.Value) ?? narrations.ToDictionary(n => n.Key, n => n.Value.Seconds);
         // The pointer's pace, and whether it carries on from one screen to the next, depend on the screens' sizes.
         var sizes = new Dictionary<string, (int Width, int Height)?>(StringComparer.OrdinalIgnoreCase);
         (int Width, int Height)? SizeOf(string? path) => path is null ? null
@@ -325,7 +530,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             try { music = PcmAudio.FromWav(File.ReadAllBytes(m.File)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                throw new ExportException(ExportError.WriteFailed, "The music could not be read (" + ex.Message + "). Use a 16-bit WAV file.");
+                extraNotes.Add($"The music \"{Path.GetFileName(m.File)}\" {(File.Exists(m.File) ? $"could not be read ({ex.Message.TrimEnd('.')}; use a 16-bit WAV file)" : "was not found")}, so the video has none.");
             }
         }
         // Cuts on the beat of your own music: its beat is found from where it gets suddenly louder.
@@ -341,25 +546,146 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             { Kind: SceneKind.Step, Step: { } n } => SizeOf(screenshots.TryGetValue(n, out var shot) ? shot : null),
             { Kind: SceneKind.Image, Image: { } image } => SizeOf(image),
+            { Kind: SceneKind.Footage } film when Footages.RecordingOf(composition, film) is { } shown && clips.Facts(shown.Clip) is { } facts => (facts.Width, facts.Height),
             _ => null,
         }, voiced, extra, beat);
+        var clicksAt = new Dictionary<int, PixelPoint?>();
+        if (session is not null)
+            foreach (var step in session.Steps)
+                if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
+                    clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
+        if (!soundOnly) extraNotes.AddRange(SignerNotes(composition, timeline, clips));
+        if (!soundOnly && composition.Scenes.Any(s => s.Kind == SceneKind.Footage))
+        {
+            using var drawer = new CompositionRenderer(timeline, screenshots, clicksAt) { Clips = clips };
+            extraNotes.AddRange(FootageNotes(timeline, drawer).Select(n => n.Text));
+        }
+        return new Ready(composition, timeline, looks, narrations, asRecorded, seconds, languages, descriptions, soundFiles, music, clicksAt, screenshots) { Clips = clips, Slower = slower, Maps = maps, Room = room };
+    }
+
+    /// <summary>Whether the signer's clips last as long as what they sign.</summary>
+    private static IEnumerable<string> SignerNotes(VideoComposition c, CompositionTimeline t, ClipFrames clips)
+    {
+        if (SignerLayer.Of(c) is not { } signer) yield break;
+        string Seconds(double s) => s.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+        if (signer.Clip is { Length: > 0 } whole && clips.Facts(whole) is { Seconds: > 0 } facts)
+        {
+            double ends = signer.Start + facts.Seconds - signer.From;
+            if (Math.Abs(ends - t.Duration) > 1.5)
+                yield return $"The signer's video ends at {Seconds(ends)} and the video at {Seconds(t.Duration)}: check that the signing still goes with the words.";
+        }
+        for (int i = 0; i < c.Scenes.Count; i++)
+            if (c.Scenes[i].Signer is { Length: > 0 } own && clips.Facts(own) is { Seconds: > 0 } clip && clip.Seconds > t.Lengths[i] + 0.5)
+                yield return $"Scene {c.Scenes[i].Number ?? i + 1}: the signer's clip lasts {Seconds(clip.Seconds)} and the scene {Seconds(t.Lengths[i])}, so its end is not seen. Give the scene \"seconds\": {Math.Ceiling(clip.Seconds).ToString(System.Globalization.CultureInfo.InvariantCulture)}.";
+    }
+
+    /// <summary>A note for each picture or clip the composition names that is not there or cannot be read, naming its first scene and the others.</summary>
+    private static IEnumerable<string> BrokenPictures(IReadOnlyList<NamedFile> named, ClipFrames clips)
+    {
+        foreach (var group in named.Where(f => f.Kind is NamedFileKind.Picture or NamedFileKind.Clip).GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.First().Kind == NamedFileKind.Clip ? clips.Facts(group.Key) is not null : CanShow(group.Key)) continue;
+            bool there = File.Exists(group.Key), logo = group.All(f => f.What is "the logo" or "the camera's video" or "the picture of the empty room");
+            yield return $"{Wheres(named, group.Key)}: {group.First().What} \"{Path.GetFileName(group.Key)}\" {(there ? "could not be read" : "was not found")}, so {(logo ? "it is left out" : "a placeholder stands in for it")}.";
+        }
+    }
+
+    /// <summary>"Scene 4", or "Scene 4 (also in scenes 6 and 9)" for a file named more than once.</summary>
+    private static string Wheres(IReadOnlyList<NamedFile> named, string path)
+    {
+        var at = named.Where(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (at.Count == 0) return "The video";
+        var others = at.Skip(1).Select(f => f.Scene).OfType<int>().Where(s => s != at[0].Scene).Distinct().Select(s => (s + 1).ToString(CultureInfo.InvariantCulture)).ToList();
+        return at[0].Where + (others.Count == 0 ? "" : others.Count == 1 ? $" (also in scene {others[0]})"
+            : others.Count > 5 ? $" (also in {others.Count} other scenes)" : $" (also in scenes {string.Join(", ", others.SkipLast(1))} and {others[^1]})");
+    }
+
+    /// <summary>True when a picture can be drawn: it is there, and it opens.</summary>
+    private static bool CanShow(string path)
+    {
+        // Light of a room or the sky, which 3D scenes read themselves.
+        if (path.EndsWith(".hdr", StringComparison.OrdinalIgnoreCase)) return SolidSurroundings.Of(new SolidAround { File = path }, out _) is not null;
+        if (!path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return ImageSize(path) is not null;
+        try { return File.Exists(path) && ThumbnailMaker.OnSta(() => SvgPicture.Load(path, 16) is not null); }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or UnauthorizedAccessException or System.Xml.XmlException or FormatException or InvalidDataException) { return false; }
+    }
+
+    /// <summary>Renders a composed video: voice-over first (scenes last until it is said), then frames layer by layer.</summary>
+    public ComposedVideo WriteComposition(Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, IProgress<int>? progress, CancellationToken ct, string? watch = null) =>
+        Compose(destination, composition, session, screenshots, soundOnly, coded: false, progress, ct, watch);
+
+    public ComposedVideo WriteCodedSound(Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, IProgress<int>? progress, CancellationToken ct) =>
+        Compose(destination, composition, session, screenshots, soundOnly: true, coded: true, progress, ct, null);
+
+    private ComposedVideo Compose(Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, bool coded, IProgress<int>? progress, CancellationToken ct, string? watch)
+    {
+        var kept = new SoundsKept();
+        try { return Compose(kept, destination, composition, session, screenshots, soundOnly, coded, progress, ct, watch) with { Kept = kept }; }
+        catch
+        {
+            kept.Dispose();
+            throw;
+        }
+    }
+
+    private ComposedVideo Compose(SoundsKept kept, Stream destination, VideoComposition composition, RecordingSession? session,
+        IReadOnlyDictionary<int, string> screenshots, bool soundOnly, bool coded, IProgress<int>? progress, CancellationToken ct, string? watch)
+    {
+        var extraNotes = new List<string>();
+        using var ready = Prepare(composition, session, screenshots, soundOnly, extraNotes, progress, ct);
+        composition = ready.Composition;
+        var (timeline, looks, narrations, asRecorded, seconds) = (ready.Timeline, ready.Looks, ready.Narrations, ready.AsRecorded, ready.Seconds);
+        var (languages, descriptions, soundFiles, music) = (ready.Languages, ready.Descriptions, ready.SoundFiles, ready.Music);
         // Music in a style is made by the mix itself, to the video's length.
+        // The sound of a long video takes a while to mix and to code: it is a step of its own then.
+        // A file that must not become larger than asked: its sound tracks share out their part of it.
+        var megabytes = composition.Encoding?.Megabytes;
+        int tracks = soundOnly ? 1 : 1 + languages.Count(l => l.Speech.Count > 0) + (ready.Slower.Count > 0 ? 1 : 0) + (descriptions.Count > 0 ? 1 : 0);
+        if (megabytes is not null) kept.Rate = sides => SizeLimit.SoundRate(megabytes, timeline.Duration, tracks, sides, soundOnly ? 0.95 : 1 / 3.0);
+        if (!soundOnly && SizeLimit.Problem(composition, timeline.Duration) is { } narrow) (progress as IRenderProgress)?.Note(narrow);
+        bool longSound = timeline.Duration >= SoundRoom.LongSeconds;
+        if (longSound) (progress as IRenderProgress)?.Begin("sound", "minutes", (int)Math.Ceiling(timeline.Duration / 60));
+        Action<double>? soundCoded = longSound ? s => progress?.Report((int)(s / 60)) : null;
         // Every sound counts: voice, music, clicks, typing keys, a countdown's ticks and the sound effects. A video with
         // none of them gets no sound track at all.
-        var mixed = CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles);
-        short[]? sound = mixed.Mix;
+        var mixed = kept.Keep(CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles, ct: ct));
+        var sound = mixed.Mix.Silent ? null : mixed.Mix;
         int channels = mixed.Channels;
-        if (Array.TrueForAll(sound, s => s == 0)) sound = null;
-        string? loudness = sound is null ? null : LoudnessMeter.Report(sound, SoundTrack.SampleRate, channels, timeline.ChapterList(), composition.PlainTitle);
+        string? loudness = sound is null ? null : LoudnessMeter.Report(sound, SoundTrack.SampleRate, channels, timeline.ChapterList(), composition.PlainTitle, ct);
+        if (loudness is not null && mixed.Stereo is { } sides)
+        {
+            loudness = loudness.TrimEnd() + Environment.NewLine + sides.Text + Environment.NewLine;
+            if (!sides.Fine) extraNotes.Add(sides.Text);
+        }
+        if (loudness is not null && mixed.OnBeat is { } cuts)
+        {
+            string said = string.Create(CultureInfo.InvariantCulture, $"Cuts on the beat: {cuts.On} of {cuts.Of} have a low drum within 0.05 s in the finished sound ({cuts.Off * 1000:0} ms off in the middle of them all).");
+            loudness = loudness.TrimEnd() + Environment.NewLine + said + Environment.NewLine;
+            if (cuts.On < cuts.Of * 0.7) extraNotes.Add(said + " If the cuts look late or early, turn \"canvas.cutsOnBeat\" off.");
+        }
         var stems = mixed.Voice is null ? null : new[] { new SoundStem("voice", mixed.Voice, 1), new SoundStem("music", mixed.Music!, 1), new SoundStem("effects", mixed.Effects!, channels) };
         if (soundOnly)
         {
             if (sound is null) throw new ExportException(ExportError.WriteFailed, "The sound track is empty: the composition has no narration, music, clicks, typing or sound effects.");
-            PcmAudio.WriteWav(destination, CleanEnd(sound, SoundTrack.SampleRate, channels: channels), SoundTrack.SampleRate, channels);
+            var clean = CleanEnd(sound, SoundTrack.SampleRate, channels: channels);
+            if (coded)
+            {
+                using var file = File.OpenRead(kept.Code(clean, channels, ct, soundCoded));
+                file.CopyTo(destination);
+            }
+            else PcmAudio.WriteWav(destination, clean.Span, SoundTrack.SampleRate, channels, timeline.ChapterList().Select(c => (c.Start, c.Label)).ToList());
             progress?.Report(timeline.FrameCount);
-            return new ComposedVideo(timeline, seconds, loudness, stems, Note: extraNotes.Count > 0 ? string.Join(" ", extraNotes) : null);
+            return new ComposedVideo(timeline, seconds, loudness, stems, SoundSeconds: clean.Length / (double)channels / SoundTrack.SampleRate, Note: extraNotes.Count > 0 ? string.Join(" ", extraNotes) : null);
         }
         double? soundSeconds = sound is null ? null : sound.Length / (double)channels / SoundTrack.SampleRate;
+        // Coded once, before the pictures: from here on the sound takes no memory (unless its parts are wanted).
+        string? soundFile = sound is null ? null : kept.Code(sound, channels, ct, soundCoded);
+        sound = null;
+        if (stems is null) kept.LetGo(mixed);
+        mixed = null!;
 
         // The other sound tracks: the same music and sounds under each language's narration, and the narration with
         // the descriptions said in its pauses. Each is coded on its own, to go in the video beside the main sound.
@@ -368,49 +694,75 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         {
             if (speech.Count == 0) continue;
             ct.ThrowIfCancellationRequested();
-            var mix = CompositionSound.MixAll(timeline, speech, music, null, soundFiles, stems: false);
+            using var mix = CompositionSound.MixAll(timeline, speech, music, null, soundFiles, stems: false, ct: ct);
             var cues = CaptionFiles.CuesFor(timeline, i => TranslationOf(composition.Scenes[i], layer.Code), speech.ToDictionary(s => s.Key, s => s.Value.Seconds),
                 speech.ToDictionary(s => s.Key, s => SpeechTiming.Voiced(s.Value)));
-            extras.Add(new ExtraSound(layer.Code, layer.DisplayName, ExtraSoundKind.Language, Coded(mix.Mix, mix.Channels, ct), cues));
+            extras.Add(new ExtraSound(layer.Code, layer.DisplayName, ExtraSoundKind.Language, kept.Code(mix.Mix, mix.Channels, ct), cues));
+        }
+        if (ready.Slower.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var mix = CompositionSound.MixAll(timeline, ready.Slower, music, asRecorded, soundFiles, stems: false, ct: ct);
+            var cues = CaptionFiles.CuesFor(timeline, i => composition.Scenes[i].Narration, ready.Slower.ToDictionary(s => s.Key, s => s.Value.Seconds),
+                ready.Slower.ToDictionary(s => s.Key, s => SpeechTiming.Voiced(s.Value)));
+            string spoken = new LanguageLayer { Code = composition.Language ?? "en" }.DisplayName;
+            extras.Add(new ExtraSound(composition.Language ?? "en", spoken + " (slower)", ExtraSoundKind.Slower, kept.Code(mix.Mix, mix.Channels, ct), cues));
         }
         if (descriptions.Count > 0)
         {
-            var mix = CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles, stems: false, descriptions: descriptions);
-            extras.Add(new ExtraSound(composition.Language ?? "en", "Audio description", ExtraSoundKind.Description, Coded(mix.Mix, mix.Channels, ct)));
+            using var mix = CompositionSound.MixAll(timeline, narrations, music, asRecorded, soundFiles, stems: false, descriptions: descriptions, ct: ct);
+            extras.Add(new ExtraSound(composition.Language ?? "en", "Audio description", ExtraSoundKind.Description, kept.Code(mix.Mix, mix.Channels, ct)));
         }
 
-        var clicksAt = new Dictionary<int, PixelPoint?>();
-        if (session is not null)
-            foreach (var step in session.Steps)
-                if (screenshots.TryGetValue(step.Number, out var shot) && ImageSize(shot) is { } size)
-                    clicksAt[step.Number] = Core.Editing.ImageOps.ClickInImage(step, size.Width, size.Height);
+        if (composition.Canvas.Transparent)
+            extraNotes.Add("An MP4 cannot be see-through, so its background is black: \"ClickTrail video frames\" saves the frames as clear pictures.");
+        // The space it will need, before the long work: a note when it may run out, and a stop when it surely would.
+        string? destinationFile = (destination as FileStream)?.Name;
+        if (DiskRoom.Check(composition.Size.Width, composition.Size.Height, composition.Canvas.Fps, timeline.Duration, CacheFolder ?? Path.GetTempPath(), destinationFile, FreeSpace) is { } tight)
+        {
+            if (tight.Stop) throw new ExportException(ExportError.DiskFull, tight.Text);
+            extraNotes.Add(tight.Text);
+            (progress as IRenderProgress)?.Note(tight.Text);
+        }
         // Several drawers share out the frames in short runs and work ahead of the encoder. Inside a run, a frame that
         // repeats the one before is copied, not drawn again. The video is made in pieces of a few seconds: pieces made
         // before (in an earlier render, or before a crash) are used again rather than drawn.
-        var envelope = SpeechEnvelope(timeline, narrations);
         double reused;
+        int piecesMade;
+        var drawing = new (double Seconds, int Frames)[composition.Scenes.Count];
         EncodingLayer? coding;
         string? codingNote;
+        bool twice = false;
+        // What is left for the picture once the sound tracks and the details are in.
+        long? pictureRoom = megabytes is not { } most ? null
+            : (long)(most * SizeLimit.Megabyte) - SizeLimit.Details(composition) - extras.Select(x => x.File).Append(soundFile).OfType<string>().Sum(f => new FileInfo(f).Length);
         {
             var cache = CacheFolder;
             var render = cache is null ? null : RenderFingerprint.Of(composition, screenshots, narrations, timeline.FrameCount);
             (coding, codingNote) = Coding(composition);
             while (true)
             {
-                using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers),
-                    () => new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks));
+                using var drawers = new FrameWorkers(FrameWorkers.For(composition.Size.Width, composition.Size.Height, Drawers), ready.Drawer);
                 (progress as IRenderProgress)?.Begin("frames", "frames", timeline.FrameCount);
-                var pieces = new VideoPieces(drawers, composition.Canvas.Fps, timeline.FrameCount, cache, render, progress, coding);
+                var pieces = new VideoPieces(drawers, composition.Canvas.Fps, timeline.FrameCount, cache, render, progress, coding, timeline.PieceCuts())
+                {
+                    LowRoom = () => DiskRoom.Low(new[] { cache ?? Path.GetTempPath(), destinationFile }, FreeSpace),
+                    Room = pictureRoom,
+                };
                 try
                 {
-                    pieces.WriteAsync(destination, sound, channels, watch, ct).GetAwaiter().GetResult();
+                    pieces.WriteAsync(destination, soundFile, watch, ct).GetAwaiter().GetResult();
                     reused = pieces.ReusedSeconds;
+                    piecesMade = pieces.Pieces;
+                    if (pieces.Fitted is { } fitted) extraNotes.Add(SizeLimit.Quality(megabytes!.Value, fitted.Usual, fitted.Least, fitted.Most, fitted.Fits));
+                    drawers.AddSceneTimes(drawing);
                     break;
                 }
-                catch (Mp4MismatchException) when (cache is not null)
+                catch (Mp4MismatchException) when (!twice)
                 {
-                    // Pieces kept from before were coded differently and have been let go: made again whole, keeping nothing.
-                    (cache, render) = (null, null);
+                    // Pieces kept from before were coded differently and have been let go (or the encoder was changed for
+                    // another on the way): made again whole, keeping nothing.
+                    (cache, render, twice) = (null, null, true);
                 }
             }
         }
@@ -418,26 +770,96 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         string? safe = null;
         if (composition.Canvas.SafeAreas)
         {
-            using var checker = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
+            using var checker = ready.Drawer();
             safe = SafeAreaCheck.Report(timeline, checker);
         }
+        if (DrawingReport.Note(drawing) is { } slow) extraNotes.Add(slow);
+        if (SolidPainter.Note is { } solid && composition.Scenes.Any(s => s.Solid is not null)) extraNotes.Add(solid);
+        if (OwnShaders.Note is { } shaders && CompositionFiles.Of(composition).Any(f => f.Kind == NamedFileKind.Shader)) extraNotes.Add(shaders);
         var note = string.Join(" ", new[] { codingNote }.Concat(extraNotes).OfType<string>());
+        byte[]? contact = null;
+        if (composition.ContactSheet)
+        {
+            using var drawer = ready.Drawer();
+            contact = ContactSheet.Make(timeline, f => drawer.RenderAsync(f).GetAwaiter().GetResult(), ct);
+        }
+        // A video joined from several pieces is looked at once more when it is whole: a frame of each chapter, as drawn.
+        string? Look(string file, CancellationToken stop)
+        {
+            if (piecesMade < 2) return null;
+            try
+            {
+                using var drawer = ready.Drawer();
+                return VideoFrames.Problem(file, timeline, f => drawer.RenderAsync(f).GetAwaiter().GetResult(), stop);
+            }
+            finally { ready.Dispose(); }   // this is after the render: the clips it opened again are let go
+        }
         var top = new HashSet<int>();
         // Where the picture shows each scene's captions, so the caption files put them in the same place.
         if (composition.Canvas.Captions && composition.Scenes.Any(s => (s.CaptionPlace ?? composition.Canvas.CaptionPlace) != CaptionPlace.Bottom))
         {
-            using var placer = new CompositionRenderer(timeline, screenshots, clicksAt, speech: envelope, looks: looks);
+            using var placer = ready.Drawer();
             for (int i = 0; i < composition.Scenes.Count; i++) if (placer.CaptionOnTop(i)) top.Add(i);
         }
-        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused, note.Length > 0 ? note : null, extras, top);
+        return new ComposedVideo(timeline, seconds, loudness, stems, safe, soundSeconds, reused, note.Length > 0 ? note : null, extras, top, contact, Look);
+    }
+
+    /// <summary>The space free on a path's drive (null: not known); tests give their own.</summary>
+    internal Func<string, long?> FreeSpace { get; init; } = DiskRoom.Free;
+
+    public byte[]? MakeContactSheet(VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots,
+        List<string> notes, IProgress<int>? progress, CancellationToken ct)
+    {
+        using var ready = PrepareQuietly(composition, session, screenshots, notes, progress, ct).Ready;
+        using var drawer = ready.Drawer();
+        return ContactSheet.Make(ready.Timeline, f => drawer.RenderAsync(f).GetAwaiter().GetResult(), ct);
+    }
+
+    public byte[]? MakeEffectSheet(IProgress<int>? progress, CancellationToken ct) => EffectSheet.Make(progress, ct);
+
+    public byte[]? SmallPicture(byte[] picture, int maxWidth) => ImageResizer.Jpeg(picture, maxWidth, 82);
+
+    public bool ReviewCopy(string mp4, string copy, int width, int height, int fps, CancellationToken ct) =>
+        VideoFrames.ReviewCopyAsync(mp4, copy, width, height, fps, ct).GetAwaiter().GetResult();
+
+    /// <summary>Saves frames as numbered PNGs ("frame-000120.png", numbered from the start of the video), with a clear background where the canvas has one.</summary>
+    public int WriteFrames(VideoComposition composition, RecordingSession? session, IReadOnlyDictionary<int, string> screenshots, string folder,
+        double? from, double? to, int every, List<string> notes, IProgress<int>? progress, CancellationToken ct)
+    {
+        using var ready = Prepare(composition, session, screenshots, soundOnly: false, notes, progress, ct);
+        var (w, h) = ready.Composition.Size;
+        int fps = ready.Composition.Canvas.Fps, last = ready.Timeline.FrameCount - 1;
+        int first = Math.Clamp((int)Math.Round((from ?? 0) * fps), 0, last), end = Math.Clamp((int)Math.Round((to ?? double.MaxValue / 1000) * fps), first, last);
+        var frames = Enumerable.Range(first, end - first + 1).Where(f => (f - first) % Math.Max(1, every) == 0).ToList();
+        Directory.CreateDirectory(folder);
+        using var drawers = new FrameWorkers(FrameWorkers.For(w, h, Drawers), ready.Drawer);
+        (progress as IRenderProgress)?.Begin("frames", "frames", frames.Count);
+        int saved = 0;
+        // A few at a time, in order: each drawer draws ahead while the pictures before are saved.
+        foreach (var group in frames.Chunk(FrameWorkers.Run * drawers.Count))
+        {
+            var drawn = group.Select(f => (Frame: f, Pixels: drawers.RenderAsync(f))).ToList();
+            foreach (var (frame, pixels) in drawn)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (saved % 50 == 0 && DiskRoom.Low(new[] { folder }, FreeSpace) is { } low) throw new ExportException(ExportError.DiskFull, low);
+                var picture = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels.GetAwaiter().GetResult(), w * 4);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(ready.Composition.Canvas.Transparent ? picture : new FormatConvertedBitmap(picture, PixelFormats.Bgr24, null, 0)));
+                using var fs = new FileStream(Path.Combine(folder, "frame-" + frame.ToString("D6", CultureInfo.InvariantCulture) + ".png"), FileMode.Create, FileAccess.Write, FileShare.None);
+                encoder.Save(fs);
+                saved++;
+                progress?.Report(saved);
+            }
+        }
+        return saved;
     }
 
     /// <summary>Your own recording with the clean-up the composition asks for (each off unless asked for): fewer breaths and clicks, and the noise gate.</summary>
     internal static PcmAudio Cleaned(PcmAudio recording, VoiceLayer voice)
     {
-        if (!voice.QuietBreaths && !voice.Gate || recording.Samples.Length == 0) return recording;
-        var samples = new float[recording.Samples.Length];
-        for (int k = 0; k < samples.Length; k++) samples[k] = recording.Samples[k];
+        if (!voice.QuietBreaths && !voice.Gate || recording.Length == 0) return recording;
+        var samples = Array.ConvertAll(recording.Samples, s => (float)s);
         if (voice.QuietBreaths) VoicePolish.QuietBreaths(samples, recording.SampleRate);
         if (voice.Gate) VoicePolish.Gate(samples, recording.SampleRate);
         var output = new short[samples.Length];
@@ -445,7 +867,11 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         return recording with { Samples = output };
     }
 
-    public VideoWriter(INarrator? narrator = null) => _narrator = narrator;
+    /// <param name="narrator">The voices of this computer.</param>
+    /// <param name="listener">Writes down what is said in recordings.</param>
+    public VideoWriter(INarrator? narrator = null, ISpeechReader? listener = null) => (_narrator, Listener) = (narrator, listener);
+
+    public ISpeechReader? Listener { get; }
 
     /// <summary>How many threads draw a composed video's frames (null: chosen for this computer).</summary>
     public int? Drawers { get; set; }
@@ -462,29 +888,32 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
 
         // Narration first: a step lasts at least as long as its narration.
         var narrations = new Dictionary<int, PcmAudio>();
-        bool sound = format is ExportFormat.Mp4 or ExportFormat.Wav;
+        bool sound = format is ExportFormat.Mp4 or ExportFormat.Wav or ExportFormat.M4a;
         if (sound && options.Narrate)
         {
             if (_narrator is not { IsAvailable: true })
-                throw new ExportException(ExportError.WriteFailed, "This computer has no voice to read the steps aloud. Turn narration off in Settings > Video, or add a voice in the Windows speech settings.");
+                throw new ExportException(ExportError.WriteFailed, T("This computer has no voice to read the steps aloud. Turn narration off in Settings > Video, or add a voice in the Windows speech settings."));
+            var voice = options.Voice;
+            // A guide in another language is read by a voice that speaks it, when this computer has one.
+            if (session.Language is { Length: > 0 } language && !LanguageCodes.Same(language, "en") && _narrator.VoicesFor(language) is { Count: > 0 } able && !able.Contains(voice ?? "")) voice = able[0];
             foreach (var step in session.Steps.Where(s => !s.ExcludeFromExport))
             {
                 ct.ThrowIfCancellationRequested();
                 var text = VideoText.Narration(step);
-                if (text.Length > 0 && _narrator.SpeakAsync(text, options.Voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
+                if (text.Length > 0 && _narrator.SpeakAsync(text, voice, ct).GetAwaiter().GetResult() is { Samples.Length: > 0 } speech)
                     narrations[step.Number] = speech;
             }
         }
         var plan = VideoPlan.Build(session, options, s => sizes.TryGetValue(s.Number, out var z) ? z : null,
             narrations.Count == 0 ? null : s => SoundTrack.MinimumSeconds(narrations.GetValueOrDefault(s.Number)));
-        if (plan.Segments.Count == 0) throw new ExportException(ExportError.WriteFailed, "There are no steps to put in a video.");
+        if (plan.Segments.Count == 0) throw new ExportException(ExportError.WriteFailed, T("There are no steps to put in a video."));
         short[]? track = sound && (narrations.Count > 0 || options.ClickSounds) ? SoundTrack.Mix(plan, narrations, options.ClickSounds) : null;
 
-        if (format == ExportFormat.Wav)
+        if (format is ExportFormat.Wav or ExportFormat.M4a)
         {
             if (track is null)
-                throw new ExportException(ExportError.WriteFailed, "The sound track is empty. Turn on narration or click sounds in Settings > Video.");
-            destination.Write(new PcmAudio(SoundTrack.SampleRate, track).ToWav());
+                throw new ExportException(ExportError.WriteFailed, T("The sound track is empty. Turn on narration or click sounds in Settings > Video."));
+            destination.Write(format == ExportFormat.M4a ? Coded(track, 1, ct) : new PcmAudio(SoundTrack.SampleRate, track).ToWav());
             progress?.Report(plan.FrameCount);
             return plan;
         }
@@ -492,25 +921,82 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var resolution = VideoResolution.Find(options.Resolution);
         using var renderer = new FrameRenderer(screenshots);
         (progress as IRenderProgress)?.Begin("frames", "frames", plan.FrameCount);
-        if (format == ExportFormat.Gif) WriteGif(destination, plan, renderer, resolution, progress, ct);
-        else EncodeMp4Async(destination, resolution.Width, resolution.Height, plan.Options.FramesPerSecond, plan.FrameCount,
-            i => renderer.RenderAsync(plan, i, resolution.Width, resolution.Height), track, progress, ct).GetAwaiter().GetResult();
+        if (format == ExportFormat.Gif)
+        {
+            WriteGif(destination, plan, renderer, resolution, progress, ct);
+            return plan;
+        }
+        uint sides = SizeLimit.SoundRate(options.Megabytes, plan.FrameCount / (double)plan.Options.FramesPerSecond, 1, 1);
+        void Code(Stream into, int quality) => EncodeMp4Async(into, resolution.Width, resolution.Height, plan.Options.FramesPerSecond, plan.FrameCount,
+            i => renderer.RenderAsync(plan, i, resolution.Width, resolution.Height), track, progress, ct,
+            coding: new EncodingLayer { Quality = quality }, soundRate: sides).GetAwaiter().GetResult();
+        int usual = plan.Options.Quality.Level();
+        if (options.Megabytes is { } most) WriteWithin(destination, most, plan.FrameCount, options.FramesPerSecond, usual, Code, progress, ct);
+        else Code(destination, usual);
         return plan;
     }
 
     /// <summary>
-    /// A sound track that stops soon after its last sound: the quiet after it cut to <paramref name="tail"/> seconds,
-    /// the last tenth of a second faded out so the end is clean. A track with no quiet at its end is left as it is.
+    /// A video made in one piece whose file must not be larger than asked: coded at its usual quality and, when that is too
+    /// large, at lower ones until it fits (see <see cref="SizeFit"/>).
     /// </summary>
-    internal static short[] CleanEnd(short[] sound, int rate, double tail = 0.4, int channels = 1)
+    private static void WriteWithin(Stream destination, double megabytes, int frames, int fps, int usual, Action<Stream, int> code, IProgress<int>? progress, CancellationToken ct)
+    {
+        // For the captions, which go in afterwards.
+        const long details = 30_000;
+        var folder = Directory.CreateTempSubdirectory("ClickTrail-fit-").FullName;
+        try
+        {
+            string At(int quality)
+            {
+                var file = Path.Combine(folder, quality.ToString(CultureInfo.InvariantCulture) + ".mp4");
+                if (File.Exists(file)) return file;
+                if (quality != usual) (progress as IRenderProgress)?.Begin(RenderProgressText.Fitting, "frames", frames);
+                using var fs = new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                code(fs, quality);
+                return file;
+            }
+            var made = At(usual);
+            long picture = Mp4Pieces.PictureBytes(made), room = (long)(megabytes * SizeLimit.Megabyte) - (new FileInfo(made).Length - picture) - details;
+            if (picture > room)
+            {
+                var fit = new SizeFit(new[] { (picture, frames) }, usual, room);
+                while (fit.Next() is { } quality)
+                {
+                    (progress as IRenderProgress)?.Begin(RenderProgressText.Trying, "frames", frames);
+                    var tried = TryQualityAsync(made, frames, null, fps, new EncodingLayer { Quality = quality }, folder, n => progress?.Report(n), ct).GetAwaiter().GetResult();
+                    fit.Tried(quality, new[] { tried?.Bytes ?? Mp4Pieces.PictureBytes(At(quality)) });
+                }
+                fit.Done(0, Mp4Pieces.PictureBytes(At(fit.QualityOf(0))));
+                while (fit.Again() is { Count: > 0 } again) fit.Done(0, Mp4Pieces.PictureBytes(At(again[0].Quality)));
+                made = At(fit[0]);
+            }
+            using var whole = File.OpenRead(made);
+            whole.CopyTo(destination);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// A sound track that stops soon after its last sound: the quiet after it cut to <paramref name="tail"/> seconds,
+    /// the last tenth of a second faded out (in place) so the end is clean. A track with no quiet at its end is left as
+    /// it is.
+    /// </summary>
+    internal static SoundSamples CleanEnd(SoundSamples sound, int rate, double tail = 0.4, int channels = 1)
     {
         const int quiet = 400; // about −38 dBFS
-        int last = sound.Length - 1;
-        while (last >= 0 && Math.Abs((int)sound[last]) < quiet) last--;
+        var all = sound.Span;
+        int last = all.Length - 1;
+        while (last >= 0 && Math.Abs((int)all[last]) < quiet) last--;
         if (last < 0) return sound;
-        int length = Math.Min(sound.Length, (last / channels + 1 + (int)(tail * rate)) * channels);
-        if (length == sound.Length) return sound;
-        var kept = sound[..length];
+        int length = (int)Math.Min(all.Length, (last / channels + 1L + (int)(tail * rate)) * channels);
+        if (length == all.Length) return sound;
+        var ended = System.Runtime.InteropServices.MemoryMarshal.AsMemory(sound.Memory[..length]);
+        var kept = ended.Span;
         int fade = Math.Min(length / channels, rate / 10);
         for (int i = 0; i < fade; i++)
             for (int c = 0; c < channels; c++)
@@ -518,7 +1004,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                 int k = length - (i + 1) * channels + c;
                 kept[k] = (short)(kept[k] * (i / (double)fade));
             }
-        return kept;
+        return new SoundSamples(ended);
     }
 
     /// <summary>Reads a PNG's pixel size without decoding the pixels.</summary>
@@ -544,17 +1030,110 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     /// with it; one render codes two pieces at a time, so two keeps a render at full speed.
     /// </summary>
     internal const int CodingSessions = 2;
+
+    /// <summary>
+    /// Whether the graphics card's own encoder is asked for. False once it could not be started: the system's own makes
+    /// the videos from then on, for as long as the program runs (pieces of one video must be coded by the same encoder).
+    /// </summary>
+    internal static bool UseHardware { get => _useHardware; set => _useHardware = value; }
+    private static volatile bool _useHardware = true;
+
+    /// <summary>Tests: the graphics card's encoder does not start.</summary>
+    internal static bool HardwareFails { get; set; }
     private static readonly SemaphoreSlim Sessions = new(CodingSessions, CodingSessions);
+
+    /// <summary>
+    /// What a video that is there already would take at another quality: its pictures are read back and coded once more, which takes a small part of the
+    /// time of drawing them, and what comes out is only measured. Null when it cannot be read back on this computer.
+    /// </summary>
+    /// <param name="count">How many pictures it has.</param>
+    /// <param name="which">The pictures that are coded, by their numbers in order; null for all of them.</param>
+    /// <param name="folder">Where the trial may be written; it is deleted again.</param>
+    /// <returns>
+    /// About the bytes of the picture when it is drawn (what was coded once before has lost a little, and comes out about 3 % smaller), and whether what was
+    /// coded could be joined to the video it was read from.
+    /// </returns>
+    internal static async Task<(long Bytes, bool Joins)?> TryQualityAsync(string mp4, int count, int[]? which, int fps, EncodingLayer coding, string folder,
+        Action<int>? coded, CancellationToken ct)
+    {
+        var file = Path.Combine(folder, "try-" + Guid.NewGuid().ToString("N") + ".mp4");
+        ClipReader? reader = null;
+        var turn = new object();
+        bool closed = false;
+        Task<byte[]> before = Task.FromResult(Array.Empty<byte>());
+        try
+        {
+            reader = new ClipReader(mp4, int.MaxValue);
+            int read = 0;
+            // A picture's array is used again once the encoder is done with the picture after it.
+            var waiting = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
+            var free = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
+            byte[]? last = null;
+            byte[] Take(int number)
+            {
+                free.TryDequeue(out var into);
+                for (; ; read++)
+                {
+                    into = (reader.Next(into) ?? throw new InvalidDataException("The video ends early.")).Pixels;
+                    if (read == number) break;
+                }
+                read++;
+                waiting.Enqueue(into);
+                return into;
+            }
+            // Read one after another, in the order they are asked for.
+            Task<byte[]> Frame(int i)
+            {
+                lock (turn)
+                {
+                    if (closed) return Task.FromException<byte[]>(new OperationCanceledException());
+                    var earlier = before;
+                    return before = Task.Run(async () =>
+                    {
+                        await earlier.ConfigureAwait(false);
+                        return Take(which is null ? i : which[i]);
+                    }, CancellationToken.None);
+                }
+            }
+            void Taken()
+            {
+                if (!waiting.TryDequeue(out var done)) return;
+                if (last is not null) free.Enqueue(last);
+                last = done;
+            }
+            using (var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await EncodeMp4Async(fs, reader.Width, reader.Height, fps, which?.Length ?? count, Frame, null, coded is null ? null : new Counted(coded), ct,
+                    ahead: 2, taken: Taken, coding: coding).ConfigureAwait(false);
+            return ((long)(Mp4Pieces.PictureBytes(file) * 1.03), Mp4Pieces.CodedAlike(file, mp4));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or UnauthorizedAccessException or InvalidDataException or ExportException
+                                       or System.Runtime.InteropServices.COMException) { return null; }
+        finally
+        {
+            Task reading;
+            lock (turn) (closed, reading) = (true, before);
+            try { await reading.ConfigureAwait(false); }
+            catch (Exception) when (reading.IsFaulted || reading.IsCanceled) { } // already told
+            reader?.Dispose();
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class Counted(Action<int> coded) : IProgress<int>
+    {
+        public void Report(int value) => coded(value);
+    }
 
     /// <summary>Encodes frames (BGRA, top row first) and optional 48 kHz mono sound as an MP4.</summary>
     internal static async Task EncodeMp4Async(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null, EncodingLayer? coding = null)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead = 0, int channels = 1, Action? taken = null, EncodingLayer? coding = null, uint? soundRate = null)
     {
         // Waits for a session before anything is drawn, so a coding that waits holds no frames another one needs.
         await Sessions.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await EncodeMp4InSessionAsync(destination, w, h, fps, frameCount, render, sound, progress, ct, ahead, channels, taken, coding).ConfigureAwait(false);
+            await EncodeMp4InSessionAsync(destination, w, h, fps, frameCount, render, sound, progress, ct, ahead, channels, taken, coding, soundRate).ConfigureAwait(false);
         }
         finally
         {
@@ -563,7 +1142,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
     }
 
     private static async Task EncodeMp4InSessionAsync(Stream destination, int w, int h, int fps, int frameCount, Func<int, Task<byte[]>> render,
-        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead, int channels, Action? taken, EncodingLayer? coding)
+        short[]? sound, IProgress<int>? progress, CancellationToken ct, int ahead, int channels, Action? taken, EncodingLayer? coding, uint? soundRate)
     {
         // <taken> is told each time the encoder is done with a frame (made into a sample, or not drawn).
         // Frames are asked for one at a time, in order. Up to <ahead> later frames are started early, so drawing
@@ -582,12 +1161,18 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)w, (uint)h);
         input.FrameRate.Numerator = (uint)fps;
         input.FrameRate.Denominator = 1;
-        var videoStream = new VideoStreamDescriptor(input);
-        var audioStream = sound is null ? null : new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, (uint)channels, 16));
-        var source = audioStream is null ? new MediaStreamSource(videoStream) : new MediaStreamSource(videoStream, audioStream);
-        source.BufferTime = TimeSpan.Zero;
-        source.Duration = TimeSpan.FromSeconds(frameCount / (double)fps);
-        source.CanSeek = false;
+        // Where an encoder gets its frames and sound from; each one that is tried needs its own.
+        MediaStreamSource Source()
+        {
+            var videoStream = new VideoStreamDescriptor(input);
+            var made = sound is null ? new MediaStreamSource(videoStream)
+                : new MediaStreamSource(videoStream, new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, (uint)channels, 16)));
+            made.BufferTime = TimeSpan.Zero;
+            made.Duration = TimeSpan.FromSeconds(frameCount / (double)fps);
+            made.CanSeek = false;
+            made.SampleRequested += Asked;
+            return made;
+        }
         int next = 0, nextSound = 0, sent = 0;
         long frameTicks = TimeSpan.TicksPerSecond / fps;
         // The first frame that could not be drawn: the video ends there, and the export then fails with this reason
@@ -595,7 +1180,11 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         Exception? failure = null;
         // A frame that repeats the one before is the same array: its flipped copy is reused, not made again.
         byte[]? lastFrame = null, lastFlipped = null;
-        source.SampleRequested += (_, e) =>
+        // A render of the queue that was paused rests here, between two frames.
+        var gate = ClickTrail.Core.Studio.RenderGate.Current;
+        Task<byte[]> Drawn(int index) =>
+            gate?.WhenOpen(ct) is { IsCompletedSuccessfully: false } rest ? rest.ContinueWith(_ => Frame(index), TaskScheduler.Default).Unwrap() : Frame(index);
+        void Asked(MediaStreamSource from, MediaStreamSourceSampleRequestedEventArgs e)
         {
             if (e.Request.StreamDescriptor is AudioStreamDescriptor)
             {
@@ -609,7 +1198,7 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             }
             var deferral = e.Request.GetDeferral();
             int index = next++;
-            Frame(index).ContinueWith(t =>
+            Drawn(index).ContinueWith(t =>
             {
                 try
                 {
@@ -646,13 +1235,13 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
                     deferral.Complete();
                 }
             }, TaskScheduler.Default);
-        };
+        }
 
         // H.264 encoders stop around 4096 × 2304; larger sizes (8K) need the HEVC encoder when it is installed.
         bool large = (long)w * h > 4096L * 2304;
         bool hevc = large || coding?.Codec == VideoCodec.Hevc;
         var profile = hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.Auto) : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
-        profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, channels == 2 ? 192_000u : 128_000u);
+        profile.Audio = sound is null ? null : AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, soundRate ?? SizeLimit.UsualSoundRate(channels));
         profile.Video.Width = (uint)w;
         profile.Video.Height = (uint)h;
         profile.Video.FrameRate.Numerator = (uint)fps;
@@ -663,28 +1252,44 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         // fallback for an encoder that takes no quality setting: about 0.08 bits per pixel per frame keeps text crisp.
         profile.Video.Bitrate = (uint)Math.Clamp((long)w * h * fps * 8 / 100, 1_000_000, 200_000_000);
         ToQuality(profile, coding?.Quality ?? DefaultQuality);
+        // Pictures in the order they are shown: the system's own encoder otherwise shows each a frame late, and repeats
+        // could not be put in (see StillFrames). Graphics cards' encoders do it this way already.
+        profile.Video.Properties[BetweenPictures] = 0u;
+        if (!hevc) profile.Video.Properties[ArithmeticCoding] = 1u;
 
         // Not disposed: that would close the caller's file before it is flushed and checked.
         var output = destination.AsRandomAccessStream();
-        var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
-        var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile).AsTask(ct).ConfigureAwait(false);
-        if (!prepared.CanTranscode)
+        bool graphics = UseHardware && coding?.Encoder != VideoEncoder.Software;
+        async Task<PrepareTranscodeResult> Prepared(bool hardware) =>
+            await new MediaTranscoder { HardwareAccelerationEnabled = hardware }.PrepareMediaStreamSourceTranscodeAsync(Source(), output, profile).AsTask(ct).ConfigureAwait(false);
+        var prepared = graphics && HardwareFails ? null : await Prepared(graphics).ConfigureAwait(false);
+        if (graphics && prepared?.CanTranscode != true)
+        {
+            // Nothing has been drawn yet: the system's own encoder makes it instead.
+            prepared = await Prepared(false).ConfigureAwait(false);
+            if (prepared.CanTranscode) UseHardware = false;
+        }
+        if (!prepared!.CanTranscode)
             throw new ExportException(ExportError.WriteFailed, large
-                ? $"This computer has no video encoder for {w} × {h}. Choose 4K or smaller, or install the HEVC video encoder."
-                : hevc ? "This computer's HEVC video encoder could not be started (" + prepared.FailureReason + "). Choose H.264 (\"codec\": \"h264\")."
-                : "This computer's video encoder could not be started (" + prepared.FailureReason + ").");
+                ? T($"This computer has no video encoder for {w} × {h}. Choose 4K or smaller, or install the HEVC video encoder.")
+                : hevc ? T($"This computer's HEVC video encoder could not be started ({prepared.FailureReason}). Choose H.264 (\"codec\": \"h264\").")
+                : T($"This computer's video encoder could not be started ({prepared.FailureReason})."));
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (Volatile.Read(ref failure) is { } failed)
-            throw failed is ExportException ? failed : new ExportException(ExportError.WriteFailed, $"Frame {Volatile.Read(ref sent) + 1} of the video could not be drawn ({failed.Message}).");
+            throw failed is ExportException ? failed : new ExportException(ExportError.WriteFailed, T($"Frame {Volatile.Read(ref sent) + 1} of the video could not be drawn ({failed.Message})."));
         if (Volatile.Read(ref sent) != frameCount)
-            throw new ExportException(ExportError.WriteFailed, $"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written.");
+            throw new ExportException(ExportError.WriteFailed, T($"Only {Volatile.Read(ref sent)} of the video's {frameCount} frames were written."));
     }
 
     // The encoder settings for coding to a quality (the rate control mode, "quality", and the quality level 1-100).
     private static readonly Guid RateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423"), QualityLevel = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391");
     private const uint RateControlQuality = 3;
+    // How many pictures in a row the encoder may work out from the ones on both sides of them.
+    private static readonly Guid BetweenPictures = new("8d390aac-dc5c-4200-b57f-814d04babab2");
+    // Arithmetic coding (CABAC): the same picture in about a tenth less.
+    private static readonly Guid ArithmeticCoding = new("ee6cad62-d305-4248-a50e-e1b255f7caf8");
 
     /// <summary>Sets a profile to code to a quality (1 to 100) rather than to its bitrate, which stays as the fallback.</summary>
     internal static void ToQuality(MediaEncodingProfile profile, int quality)
@@ -723,12 +1328,14 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
         if (coding?.Codec != VideoCodec.Hevc || HasHevcEncoder) return (coding, null);
         var (w, h) = composition.Size;
         if ((long)w * h > 4096L * 2304) return (coding, null);
-        return (new EncodingLayer { Codec = VideoCodec.H264, Quality = coding.Quality },
+        return (new EncodingLayer { Codec = VideoCodec.H264, Quality = coding.Quality, Encoder = coding.Encoder, Megabytes = coding.Megabytes },
             "This computer has no HEVC video encoder, so the video was coded as H.264.");
     }
 
     /// <summary>Codes a sound track (48 kHz, 16-bit, channels interleaved) on its own, as AAC in an .m4a.</summary>
-    internal static async Task EncodeSoundAsync(Stream destination, short[] sound, int channels, CancellationToken ct)
+    /// <param name="coded">Told how many seconds of it are coded.</param>
+    /// <param name="rate">Bits a second (96,000, 128,000, 160,000 or 192,000); null for the usual rate.</param>
+    internal static async Task EncodeSoundAsync(Stream destination, SoundSamples sound, int channels, CancellationToken ct, Action<double>? coded = null, uint? rate = null)
     {
         var audioStream = new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(SoundTrack.SampleRate, (uint)channels, 16));
         var source = new MediaStreamSource(audioStream)
@@ -738,30 +1345,33 @@ public sealed class VideoWriter : IVideoWriter, ICompositionWriter
             CanSeek = false,
         };
         int next = 0;
-        source.SampleRequested += (_, e) => e.Request.Sample = ct.IsCancellationRequested ? null : SoundPiece(sound, ref next, channels);
+        source.SampleRequested += (_, e) =>
+        {
+            e.Request.Sample = ct.IsCancellationRequested ? null : SoundPiece(sound, ref next, channels);
+            coded?.Invoke(next / (double)channels / SoundTrack.SampleRate);
+        };
         var profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.High);
-        profile.Audio = AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, channels == 2 ? 192_000u : 128_000u);
+        profile.Audio = AudioEncodingProperties.CreateAac(SoundTrack.SampleRate, (uint)channels, rate ?? SizeLimit.UsualSoundRate(channels));
         // Not disposed: that would close the caller's file before it is flushed.
         var output = destination.AsRandomAccessStream();
         var transcoder = new MediaTranscoder();
         var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile).AsTask(ct).ConfigureAwait(false);
         if (!prepared.CanTranscode)
-            throw new ExportException(ExportError.WriteFailed, "This computer's sound encoder could not be started (" + prepared.FailureReason + ").");
+            throw new ExportException(ExportError.WriteFailed, T($"This computer's sound encoder could not be started ({prepared.FailureReason})."));
         await prepared.TranscodeAsync().AsTask(ct).ConfigureAwait(false);
         await output.FlushAsync().AsTask(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (next < sound.Length)
-            throw new ExportException(ExportError.WriteFailed, "The sound track was not all coded.");
+            throw new ExportException(ExportError.WriteFailed, T("The sound track was not all coded."));
     }
 
     /// <summary>The next tenth of a second of sound (16-bit PCM, channels interleaved), timed by sample count; null at the end.</summary>
-    internal static MediaStreamSample? SoundPiece(short[] sound, ref int next, int channels = 1)
+    internal static MediaStreamSample? SoundPiece(SoundSamples sound, ref int next, int channels = 1)
     {
         int chunk = SoundTrack.SampleRate / 10 * channels;
         if (next >= sound.Length) return null;
         int count = Math.Min(chunk, sound.Length - next);
-        var bytes = new byte[count * 2];
-        Buffer.BlockCopy(sound, next * 2, bytes, 0, bytes.Length);
+        var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(sound.Span.Slice(next, count)).ToArray();
         var piece = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks((long)(next / channels) * TimeSpan.TicksPerSecond / SoundTrack.SampleRate));
         piece.Duration = TimeSpan.FromTicks((long)(count / channels) * TimeSpan.TicksPerSecond / SoundTrack.SampleRate);
         next += count;
@@ -1027,7 +1637,7 @@ internal sealed class AnimatedGif
             while (p < g.Length && g[p] != 0) p += g[p] + 1;
             p++;
         }
-        if (p >= g.Length || g[p] != 0x2C) throw new InvalidDataException("The frame could not be encoded as GIF.");
+        if (p >= g.Length || g[p] != 0x2C) throw new InvalidDataException(T("The frame could not be encoded as GIF."));
 
         // Graphic control extension: the delay.
         _out.Write(new byte[] { 0x21, 0xF9, 0x04, 0x00 });
@@ -1057,7 +1667,7 @@ internal sealed class AnimatedGif
 
     public void Finish()
     {
-        if (!_started) throw new InvalidDataException("The animation has no frames.");
+        if (!_started) throw new InvalidDataException(T("The animation has no frames."));
         _out.WriteByte(0x3B);
     }
 

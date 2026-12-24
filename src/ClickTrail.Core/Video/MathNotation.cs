@@ -143,11 +143,18 @@ public static class MathNotation
                 case MathRow r:
                     // A sign with nothing before it (a minus at the start, after "=" or "(") belongs to what follows it.
                     MathClass? before = null;
+                    bool afterName = false;
                     foreach (var i in r.Items)
                     {
+                        // A function's name stands apart from the letters around it ("n log n").
+                        bool name = i is MathSymbol { Function: true } or MathScripts { Base: MathSymbol { Function: true } };
+                        if (name && sb.Length > 0 && char.IsLetterOrDigit(sb[^1])) sb.Append(' ');
+                        int start = sb.Length;
                         if (i is MathSymbol { Class: MathClass.Binary } sign && before is null or MathClass.Binary or MathClass.Relation or MathClass.Open or MathClass.Punctuation)
                             sb.Append(sign.Text);
                         else Walk(i);
+                        if (afterName && !name && sb.Length > start && char.IsLetterOrDigit(sb[start])) sb.Insert(start, ' ');
+                        afterName = name;
                         if (i is not MathSpace) before = i is MathSymbol sym ? sym.Class : MathClass.Ordinary;
                     }
                     break;
@@ -226,7 +233,7 @@ public static class MathNotation
         ["leftrightarrow"] = ("↔", MathClass.Relation), ["Rightarrow"] = ("⇒", MathClass.Relation), ["Leftarrow"] = ("⇐", MathClass.Relation),
         ["Leftrightarrow"] = ("⇔", MathClass.Relation), ["implies"] = ("⟹", MathClass.Relation), ["impliedby"] = ("⟸", MathClass.Relation),
         ["iff"] = ("⟺", MathClass.Relation), ["mapsto"] = ("↦", MathClass.Relation), ["longrightarrow"] = ("⟶", MathClass.Relation),
-        ["longleftarrow"] = ("⟵", MathClass.Relation), ["uparrow"] = ("↑", MathClass.Relation), ["downarrow"] = ("↓", MathClass.Relation),
+        ["rightleftharpoons"] = ("⇌", MathClass.Relation), ["longleftarrow"] = ("⟵", MathClass.Relation), ["uparrow"] = ("↑", MathClass.Relation), ["downarrow"] = ("↓", MathClass.Relation),
         ["mid"] = ("∣", MathClass.Relation), ["nmid"] = ("∤", MathClass.Relation), ["parallel"] = ("∥", MathClass.Relation), ["perp"] = ("⊥", MathClass.Relation),
         ["ll"] = ("≪", MathClass.Relation), ["gg"] = ("≫", MathClass.Relation), ["prec"] = ("≺", MathClass.Relation), ["succ"] = ("≻", MathClass.Relation),
         ["vdash"] = ("⊢", MathClass.Relation), ["models"] = ("⊨", MathClass.Relation), ["coloneqq"] = ("≔", MathClass.Relation),
@@ -239,7 +246,7 @@ public static class MathNotation
         ["square"] = ("□", MathClass.Ordinary), ["hbar"] = ("ℏ", MathClass.Ordinary), ["ell"] = ("ℓ", MathClass.Ordinary),
         ["Re"] = ("ℜ", MathClass.Ordinary), ["Im"] = ("ℑ", MathClass.Ordinary), ["aleph"] = ("ℵ", MathClass.Ordinary),
         ["top"] = ("⊤", MathClass.Ordinary), ["bot"] = ("⊥", MathClass.Ordinary), ["prime"] = ("′", MathClass.Ordinary),
-        ["degree"] = ("°", MathClass.Ordinary), ["checkmark"] = ("✓", MathClass.Ordinary), ["therefore"] = ("∴", MathClass.Relation),
+        ["degree"] = ("°", MathClass.Ordinary), ["surd"] = ("√", MathClass.Ordinary), ["checkmark"] = ("✓", MathClass.Ordinary), ["therefore"] = ("∴", MathClass.Relation),
         ["because"] = ("∵", MathClass.Relation), ["dagger"] = ("†", MathClass.Ordinary), ["S"] = ("§", MathClass.Ordinary),
         ["ldots"] = ("…", MathClass.Inner), ["dots"] = ("…", MathClass.Inner), ["cdots"] = ("⋯", MathClass.Inner),
         ["vdots"] = ("⋮", MathClass.Ordinary), ["ddots"] = ("⋱", MathClass.Inner), ["colon"] = (":", MathClass.Punctuation),
@@ -573,6 +580,12 @@ public static class MathNotation
                 }
                 case "text" or "textrm" or "mbox" or "textnormal" or "textit":
                     return new MathText(Words("\\" + name));
+                case "ce":
+                {
+                    int written = _i;
+                    try { return Parse(SpokenChemistry.TexOf(Words("\\ce"))); }
+                    catch (ChemistryException ex) { throw Error("\\ce: " + ex.Message, written); }
+                }
                 case "textbf":
                     return new MathText(Words("\\textbf"), Bold: true);
                 case "operatorname":

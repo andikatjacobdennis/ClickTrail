@@ -17,6 +17,7 @@
     <SolidColorBrush x:Key="ReviewImageBorderBrush" Color="#FFD1D1D1" />
     <SolidColorBrush x:Key="ReviewCommentBorderBrush" Color="#FF005FB8" />
     <SolidColorBrush x:Key="ReviewMutedTextBrush" Color="#FF5C5C5C" />
+    <SolidColorBrush x:Key="ReviewDisabledTextBrush" Color="#FF5C5C5C" />
     <SolidColorBrush x:Key="ReviewDividerBrush" Color="#FFE5E5E5" />
     <SolidColorBrush x:Key="DialogBackgroundBrush" Color="#FFF3F3F3" />
     <SolidColorBrush x:Key="ControlBorderBrush" Color="#FFD1D1D1" />

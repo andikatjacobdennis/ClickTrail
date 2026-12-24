@@ -16,22 +16,22 @@ public sealed class ReviewHeaderViewModel
     {
         StepCount = session.Steps.Count;
         Title = session.DisplayTitle;
-        Facts = string.Join("  ·  ", StepDetails.ForRecording(session).Select(f => f.Label + ": " + f.Value));
+        Facts = string.Join("  ·  ", StepDetails.ForRecording(session, GuideWords.OfWindows).Select(f => f.Label + ": " + f.Value));
         Author = session.Author;
         Introduction = session.Summary;
         Summary = StepCount == 0
-            ? "No steps were recorded."
-            : StepCount == 1 ? "1 step was recorded." : $"{StepCount} steps were recorded.";
+            ? T("No steps were recorded.")
+            : T(StepCount, "1 step was recorded.", $"{StepCount} steps were recorded.");
         if (shownCount is { } shown)
         {
             IsFiltered = true;
-            FilterText = shown == 0 ? "No steps match the search." : shown == 1 ? "1 step matches the search." : $"{shown} steps match the search.";
+            FilterText = shown == 0 ? T("No steps match the search.") : T(shown, "1 step matches the search.", $"{shown} steps match the search.");
         }
         int failed = session.FailedCaptures, dropped = session.DroppedInputEvents;
         var notes = new List<string>();
-        if (failed > 0) notes.Add(failed == 1 ? "1 screenshot could not be captured." : $"{failed} screenshots could not be captured.");
-        if (dropped > 0) notes.Add($"{dropped} input events were not recorded because the recorder was overloaded.");
-        if (session.RebuiltFromJournal) notes.Add("This recording was rebuilt from its step log because its summary file was damaged; check the title and details.");
+        if (failed > 0) notes.Add(T(failed, "1 screenshot could not be captured.", $"{failed} screenshots could not be captured."));
+        if (dropped > 0) notes.Add(T(dropped, "1 input event was not recorded because the recorder was overloaded.", $"{dropped} input events were not recorded because the recorder was overloaded."));
+        if (session.RebuiltFromJournal) notes.Add(T("This recording was rebuilt from its step log because its summary file was damaged; check the title and details."));
         Notes = string.Join(" ", notes);
     }
 
@@ -48,6 +48,8 @@ public sealed class ReviewHeaderViewModel
     public string Summary { get; }
     public string Notes { get; }
     public bool HasNotes => Notes.Length > 0;
+    /// <summary>What a screen reader says in the list of small pictures.</summary>
+    public override string ToString() => T("Overview");
 }
 
 /// <summary>One step in the review document.</summary>
@@ -74,10 +76,13 @@ public sealed class StepViewModel : BindableBase
 
     /// <summary>"Step 3: (15/01/2026 10:30:04) User left-clicked “Save” in Example Editor"; notes read "Step 4: Note".</summary>
     public string Header => Step.IsNote
-        ? $"Step {Step.Number}: Note"
-        : $"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}";
+        ? T($"Step {Step.Number}: Note")
+        : T($"Step {Step.Number}: ({Step.Timestamp.ToString("G", CultureInfo.CurrentCulture)}) {Step.Description}");
 
     public bool IsNote => Step.IsNote;
+
+    /// <summary>What a screen reader says in the list of small pictures.</summary>
+    public override string ToString() => T($"Step {Step.Number}: {Step.Description}");
 
     private bool _hasPrevious;
     private bool _hasNext;
@@ -91,11 +96,15 @@ public sealed class StepViewModel : BindableBase
     /// <summary>The text shown in the note box: a note step's text, or a recorded step's comment.</summary>
     public string? Comment => Step.IsNote ? Step.Description : string.IsNullOrEmpty(Step.Comment) ? null : Step.Comment;
     public bool HasComment => Comment is not null;
+    /// <summary>A text stands under the step: a long one that was typed, or what a terminal or code editor showed.</summary>
+    public bool HasKept => Step.Kept is { IsBlock: true };
+    public string? KeptTitle => Step.Kept is { } kept ? GuideWords.OfWindows[kept.Title] : null;
+    public string? KeptWords => Step.Kept?.Text;
     /// <summary>"No screenshot" explanation; never shown for notes, which have no screenshot by design.</summary>
     public bool ShowMissingScreenshot => !Step.IsNote && !HasScreenshot;
     public bool HasScreenshot => Step.HasScreenshot && ScreenshotPath is not null;
     public string? ScreenshotPath => Step.HasScreenshot ? _resolvePath() : null;
-    public string MissingScreenshotText => "No screenshot is available for this step. " + StepText.ScreenshotUnavailableReason(Step);
+    public string MissingScreenshotText => GuideWords.OfWindows is var words ? words["No screenshot is available for this step."] + " " + StepText.ScreenshotUnavailableReason(Step, words) : "";
 
     /// <summary>
     /// Review-sized image, decoded lazily, bounded in width, and held in a shared LRU cache so memory stays flat for
@@ -115,12 +124,16 @@ public sealed class StepViewModel : BindableBase
 
     public bool IsRedacted => Step.RedactedAreas > 0;
 
+    private string? _outsideNote;
+    /// <summary>What is going on with the screenshot in another program; null when it is not open there.</summary>
+    public string? OutsideNote { get => _outsideNote; set => SetProperty(ref _outsideNote, value); }
+
     /// <summary>False when the user left this step out of exports.</summary>
     public bool IsIncluded => !Step.ExcludeFromExport;
 
     /// <summary>The step's additional details, shown directly under its screenshot (same list as the exports).</summary>
     public IReadOnlyList<DetailItem> DetailItems =>
-        StepDetails.For(Step, _sessionStart).Select(d => new DetailItem(d.Label, d.Value)).ToList();
+        StepDetails.For(Step, _sessionStart, GuideWords.OfWindows).Select(d => new DetailItem(d.Label, d.Value)).ToList();
 
     public bool HasDetails => !Step.IsNote;
 

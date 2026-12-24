@@ -261,7 +261,7 @@ public static class ThumbnailMaker
         }
     }
 
-    private static byte[] Png(Visual visual, int width, int height)
+    internal static byte[] Png(Visual visual, int width, int height)
     {
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
@@ -282,7 +282,7 @@ public static class ThumbnailMaker
     private static Color Darker(Color c) => Color.FromRgb((byte)(c.R * 0.6), (byte)(c.G * 0.6), (byte)(c.B * 0.6));
 
     /// <summary>Runs WPF drawing on a thread of its own (it needs one) and waits for the result.</summary>
-    private static T OnSta<T>(Func<T> work)
+    internal static T OnSta<T>(Func<T> work)
     {
         T result = default!;
         Exception? failed = null;

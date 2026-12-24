@@ -66,7 +66,7 @@ public sealed class BoardTests
         var problems = c.Validate().ToList();
         Assert.Contains("Scene 1: wipe 1 needs \"at\": when the duster wipes the board.", problems);
         Assert.Contains("Scene 1: wipe 2: line 2 is not one of the scene's lines (1 to 1).", problems);
-        Assert.Contains(problems, p => p.StartsWith("Scene 2: \"math\", \"parts\", \"numbered\", \"write\", \"board\" and \"wipes\" belong to maths scenes"));
+        Assert.Contains(problems, p => p.StartsWith("Scene 2: \"math\", \"parts\", \"numbered\" and \"wipes\" belong to maths scenes"));
         Assert.Contains(problems, p => p.StartsWith("Scene 3: smoke's \"size\""));
     }
 

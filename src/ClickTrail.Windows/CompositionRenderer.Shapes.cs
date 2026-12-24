@@ -56,10 +56,10 @@ public sealed partial class CompositionRenderer
     /// The shape a screen is cut to (width over height), or null when it keeps the screenshot's own shape: a screenshot
     /// wider than the room for it is cut to the room's shape, keeping at least <see cref="KeepAtLeast"/> of its width.
     /// </summary>
-    private double? CutShape(BitmapSource image, Rect area)
+    private double? CutShape(int width, int height, Rect area)
     {
         if (!Reframes || area.Width <= 0 || area.Height <= 0) return null;
-        double own = image.PixelWidth / (double)Math.Max(1, image.PixelHeight), room = area.Width / area.Height;
+        double own = width / (double)Math.Max(1, height), room = area.Width / area.Height;
         if (room >= own * 0.97) return null;
         return Math.Max(room, own * KeepAtLeast);
     }

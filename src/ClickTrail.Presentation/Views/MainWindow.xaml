@@ -14,34 +14,17 @@
         FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextFormattingMode="{DynamicResource TextMode}"
         AutomationProperties.Name="ClickTrail">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <ctl:TextToVisibilityConverter x:Key="TextToVisibility" />
         <ctl:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
     </Window.Resources>
 
-    <!-- Access keys as in the reference (assumption: Alt+A/U/S/O/C). -->
-    <Window.InputBindings>
-        <KeyBinding Modifiers="Alt" Key="A" Command="{Binding StartCommand}" />
-        <KeyBinding Modifiers="Alt" Key="U" Command="{Binding PauseCommand}" />
-        <KeyBinding Modifiers="Alt" Key="S" Command="{Binding ResumeCommand}" />
-        <KeyBinding Modifiers="Alt" Key="O" Command="{Binding StopCommand}" />
-        <KeyBinding Modifiers="Alt" Key="C" Command="{Binding AddCommentCommand}" />
-        <!-- Review: text boxes handle their own Ctrl+Z/Ctrl+Y first, so these only act on the recording. -->
-        <KeyBinding Modifiers="Control" Key="Z" Command="{Binding UndoCommand}" />
-        <KeyBinding Modifiers="Control" Key="Y" Command="{Binding RedoCommand}" />
-        <KeyBinding Modifiers="Control+Shift" Key="Z" Command="{Binding RedoCommand}" />
-        <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
-        <KeyBinding Modifiers="Control" Key="OemComma" Command="{Binding SettingsCommand}" />
-        <KeyBinding Modifiers="Control" Key="O" Command="{Binding OpenProjectCommand}" />
-        <KeyBinding Modifiers="Control" Key="K" Command="{Binding PaletteCommand}" />
-        <KeyBinding Modifiers="Control+Shift" Key="C" Command="{Binding CopyGuideCommand}" />
-        <KeyBinding Modifiers="Control" Key="Oem2" Command="{Binding ShortcutsCommand}" />
-        <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
-    </Window.InputBindings>
+    <!-- The keys are in MainActions; the user can change them (see OnKeyDown). -->
 
-    <DockPanel>
+    <DockPanel LayoutTransform="{DynamicResource TextScale}">
         <Border x:Name="Toolbar" DockPanel.Dock="Top" Style="{StaticResource ToolbarStyle}"
                 KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
             <DockPanel LastChildFill="False">
@@ -51,44 +34,47 @@
                         ctl:ToolbarAssist.Icon="{StaticResource IconHelp}"
                         ctl:ToolbarAssist.ShowDropDownArrow="True"
                         ctl:ToolbarAssist.LabelMargin="0"
-                        ctl:Tip.Title="Help" ctl:Tip.Shortcut="F1"
-                        ToolTip="The user guide, keyboard shortcuts, the quick tour, what's new and information about ClickTrail."
-                        AutomationProperties.Name="Help"
+                        ctl:Tip.Title="{ctl:T 'Help'}" ctl:Tip.Shortcut="{Binding Keys[help], Mode=OneWay}"
+                        ToolTip="{ctl:T 'The user guide, keyboard shortcuts, the quick tour, what\'s new and information about ClickTrail.'}"
+                        AutomationProperties.Name="{ctl:T 'Help'}"
                         Click="HelpButton_Click"
                         ContextMenuService.IsEnabled="False">
                     <Button.ContextMenu>
-                        <ContextMenu x:Name="HelpMenu" Opened="HelpMenu_Opened" Closed="HelpMenu_Closed">
-                            <MenuItem Header="ClickTrail _Help" Command="{Binding HelpCommand}" InputGestureText="F1" ToolTipService.Placement="Right"
-                                      ToolTip="Open the user guide in your web browser. It is part of ClickTrail and works without the internet." />
-                            <MenuItem Header="_Keyboard Shortcuts" Command="{Binding ShortcutsCommand}" InputGestureText="Ctrl+/" ToolTipService.Placement="Right"
-                                      ToolTip="Every key ClickTrail understands, in the app and while another program is in front." />
-                            <MenuItem Header="_Find a command..." Command="{Binding PaletteCommand}" InputGestureText="Ctrl+K" ToolTipService.Placement="Right"
-                                      ToolTip="Type a few letters to find any command and run it." />
-                            <MenuItem Header="Quick _tour" Command="{Binding TourCommand}" ToolTipService.Placement="Right"
-                                      ToolTip="Five short pages: record, review, save and share." />
-                            <MenuItem Header="_What's new" Command="{Binding WhatsNewCommand}" ToolTipService.Placement="Right"
-                                      ToolTip="The changes in this version of ClickTrail." />
-                            <MenuItem Header="Save _diagnostics for support..." Command="{Binding DiagnosticsCommand}" ToolTipService.Placement="Right"
-                                      ToolTip="Save a small ZIP file to send with a question: versions, settings without personal values and the error log. It never holds recordings, screenshots or step texts." />
-                            <MenuItem Header="_About ClickTrail" Command="{Binding AboutCommand}" ToolTipService.Placement="Right"
-                                      ToolTip="Version, licence, privacy and links to the project." />
+                        <ContextMenu x:Name="HelpMenu" Opened="HelpMenu_Opened" Closed="HelpMenu_Closed" LayoutTransform="{DynamicResource TextScale}"
+                                     FontSize="{DynamicResource UiFontSize}" FontFamily="{DynamicResource UiFontFamily}">
+                            <MenuItem Header="{ctl:T 'ClickTrail _Help'}" Command="{Binding HelpCommand}" InputGestureText="{Binding Keys[help], Mode=OneWay}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Open the user guide in your web browser. It is part of ClickTrail and works without the internet.'}" />
+                            <MenuItem Header="{ctl:T '_Keyboard Shortcuts'}" Command="{Binding ShortcutsCommand}" InputGestureText="{Binding Keys[shortcuts], Mode=OneWay}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Every key ClickTrail understands, in the app and while another program is in front. Here you can change them.'}" />
+                            <MenuItem Header="{ctl:T '_Find a command...'}" Command="{Binding PaletteCommand}" InputGestureText="{Binding Keys[palette], Mode=OneWay}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Type a few letters to find any command and run it.'}" />
+                            <MenuItem Header="{ctl:T 'Quick _tour'}" Command="{Binding TourCommand}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Five short pages: record, review, save and share.'}" />
+                            <MenuItem Header="{ctl:T '_What\'s new'}" Command="{Binding WhatsNewCommand}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'The changes in this version of ClickTrail.'}" />
+                            <MenuItem Header="{ctl:T 'Check for a new _version...'}" Command="{Binding CheckForUpdateCommand}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Ask the project\'s page for the newest version and see what is new in it. ClickTrail asks only when you select this, sends nothing about you, and downloads and installs nothing by itself.'}" />
+                            <MenuItem Header="{ctl:T 'Save _diagnostics for support...'}" Command="{Binding DiagnosticsCommand}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Save a small ZIP file to send with a question: versions, settings without personal values and the error log. It never holds recordings, screenshots or step texts.'}" />
+                            <MenuItem Header="{ctl:T '_About ClickTrail'}" Command="{Binding AboutCommand}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Version, licence, privacy and links to the project.'}" />
                             <Separator />
-                            <MenuItem Header="_Settings..." Command="{Binding SettingsCommand}" InputGestureText="Ctrl+," ToolTipService.Placement="Right"
-                                      ToolTip="Where guides are saved, click highlights, recording, privacy, video and appearance." />
+                            <MenuItem Header="{ctl:T '_Settings...'}" Command="{Binding SettingsCommand}" InputGestureText="{Binding Keys[settings], Mode=OneWay}" ToolTipService.Placement="Right"
+                                      ToolTip="{ctl:T 'Where guides are saved, click highlights, recording, privacy, video and appearance.'}" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SettingsCommand}" VerticalAlignment="Top"
                         ctl:ToolbarAssist.Icon="{StaticResource IconSettings}" ctl:ToolbarAssist.LabelMargin="0"
-                        ctl:Tip.Title="Settings" ctl:Tip.Shortcut="Ctrl+,"
-                        ToolTip="Where guides are saved, click highlights, what to record, privacy, video and the look of ClickTrail." AutomationProperties.Name="Settings" />
+                        ctl:Tip.Title="{ctl:T 'Settings'}" ctl:Tip.Shortcut="{Binding Keys[settings], Mode=OneWay}"
+                        ToolTip="{ctl:T 'Where guides are saved, click highlights, what to record, privacy, video and the look of ClickTrail.'}" AutomationProperties.Name="{ctl:T 'Settings'}" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShortcutsCommand}" VerticalAlignment="Top"
                         ctl:ToolbarAssist.Icon="{StaticResource IconKeyboard}" ctl:ToolbarAssist.LabelMargin="0"
-                        ctl:Tip.Title="Keyboard shortcuts" ctl:Tip.Shortcut="Ctrl+/"
-                        ToolTip="Every key ClickTrail understands, in the app and while another program is in front." AutomationProperties.Name="Keyboard shortcuts" />
+                        ctl:Tip.Title="{ctl:T 'Keyboard shortcuts'}" ctl:Tip.Shortcut="{Binding Keys[shortcuts], Mode=OneWay}"
+                        ToolTip="{ctl:T 'Every key ClickTrail understands, in the app and while another program is in front.'}" AutomationProperties.Name="{ctl:T 'Keyboard shortcuts'}" />
 
-                <!-- Recording toolbar -->
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource InverseBoolToVisibility}}">
+                <!-- Recording toolbar. It takes a second row when the screen is not wide enough for it. -->
+                <WrapPanel Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource InverseBoolToVisibility}}">
                     <Button x:Name="PrimaryButton" Command="{Binding PrimaryCommand}" Content="{Binding PrimaryText}"
                             ToolTip="{Binding PrimaryToolTip}" ctl:Tip.Title="{Binding PrimaryTipTitle}" ctl:Tip.Shortcut="{Binding PrimaryShortcut}"
                             AutomationProperties.Name="{Binding PrimaryText}">
@@ -103,85 +89,113 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Pill" Click="PillButton_Click"
-                            ctl:Tip.Title="Shrink to a pill"
-                            ToolTip="Swap this toolbar for a small floating bar with Pause, Comment, Shot and Stop. Expand brings the toolbar back."
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Pill'}" Click="PillButton_Click"
+                            ctl:Tip.Title="{ctl:T 'Shrink to a pill'}"
+                            ToolTip="{ctl:T 'Swap this toolbar for a small floating bar with Pause, Comment, Shot and Stop. Expand brings the toolbar back.'}"
                             Visibility="{Binding IsRecordingOrPaused, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding StopCommand}" Content="Stop Record"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconStop}" ctl:Tip.Title="Stop recording" ctl:Tip.Shortcut="Alt+O"
-                            ToolTip="Finish the recording and review the steps: edit them, then save or share the guide. Greyed out until you start recording." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding AddCommentCommand}" Content="Add Comment"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconComment}" ctl:Tip.Title="Add a comment" ctl:Tip.Shortcut="Alt+C"
-                            ToolTip="Drag over part of the screen to highlight it, then type a note. It becomes a step of its own. Greyed out until you start recording." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Open" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True" ctl:Tip.Title="Open" ctl:Tip.Shortcut="Ctrl+O"
-                            ToolTip="Open a ClickTrail project (.ctrail) to review and edit it again, or pick one of the files you saved recently."
-                            AutomationProperties.Name="Open" />
-                </StackPanel>
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding StopCommand}" Content="{ctl:T 'Stop Record'}"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconStop}" ctl:Tip.Title="{ctl:T 'Stop recording'}" ctl:Tip.Shortcut="{Binding Keys[stop], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Finish the recording and review the steps: edit them, then save or share the guide. Greyed out until you start recording.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding AddCommentCommand}" Content="{ctl:T 'Add Comment'}"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconComment}" ctl:Tip.Title="{ctl:T 'Add a comment'}" ctl:Tip.Shortcut="{Binding Keys[comment], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Drag over part of the screen to highlight it, then type a note. It becomes a step of its own. Greyed out until you start recording.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Open'}" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True" ctl:Tip.Title="{ctl:T 'Open'}" ctl:Tip.Shortcut="{Binding Keys[open], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Open a ClickTrail project (.ctrail) to review and edit it again, or pick one of the files you saved recently.'}"
+                            AutomationProperties.Name="{ctl:T 'Open'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding VideoEditorCommand}" Content="{ctl:T 'Videos'}"
+                            ctl:Tip.Title="{ctl:T 'Video editor'}" ctl:Tip.Shortcut="{Binding Keys[videos], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Make a lesson or a how-to video from scenes, words and pictures, with a voice that reads the words. It opens in a window of its own.'}" />
+                    <views:TrackLightsView Foreground="{DynamicResource ReviewTextBrush}" Margin="8,0,4,0" Visibility="{Binding HasTrackLights, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding TextsNote}" ToolTip="{Binding TextsTip}" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{DynamicResource ReviewTextBrush}"
+                               Visibility="{Binding TextsNote, Converter={StaticResource TextToVisibility}}" />
+                </WrapPanel>
 
                 <!-- Review toolbar. It wraps onto a second row when the window is narrow (or after a save adds Open file,
                      E-mail and Show in folder), so no button is ever cut off or hidden under the icons on the right. -->
                 <WrapPanel x:Name="ReviewToolbar" Orientation="Horizontal" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}">
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewRecordingCommand}" Content="New Recording"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconRecord}" ctl:Tip.Title="New recording"
-                            ToolTip="Start recording a new guide straight away. If this one is not saved yet, you are asked first." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Open" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True" ctl:Tip.Title="Open" ctl:Tip.Shortcut="Ctrl+O"
-                            ToolTip="Open a ClickTrail project (.ctrail) to review and edit it again, or pick one of the files you saved recently."
-                            AutomationProperties.Name="Open" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="Save"
-                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ctl:Tip.Title="Save the guide" ctl:Tip.Shortcut="Ctrl+S"
-                            ToolTip="Choose a format: a document (DOCX, PDF, Markdown, web page, text), a video or GIF, or a ClickTrail project you can open and edit later." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CopyGuideCommand}" Content="Copy"
-                            ctl:Tip.Title="Copy the guide" ctl:Tip.Shortcut="Ctrl+Shift+C"
-                            ToolTip="Copy every step with its screenshot, ready to paste into a document, an e-mail or a chat." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding OpenSavedCommand}" Content="Open file"
-                            ctl:Tip.Title="Open the saved file"
-                            ToolTip="Open the file you just saved in the program that usually opens it." Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EmailCommand}" Content="E-mail"
-                            ctl:Tip.Title="E-mail the saved file"
-                            ToolTip="Start a new e-mail in your mail program with the saved file attached. Nothing is sent until you send it."
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewRecordingCommand}" Content="{ctl:T 'New Recording'}"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconRecord}" ctl:Tip.Title="{ctl:T 'New recording'}"
+                            ToolTip="{ctl:T 'Start recording a new guide straight away. If this one is not saved yet, you are asked first.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Open'}" Click="OpenButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True" ctl:Tip.Title="{ctl:T 'Open'}" ctl:Tip.Shortcut="{Binding Keys[open], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Open a ClickTrail project (.ctrail) to review and edit it again, or pick one of the files you saved recently.'}"
+                            AutomationProperties.Name="{ctl:T 'Open'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveCommand}" Content="{ctl:T 'Save'}"
+                            ctl:ToolbarAssist.Icon="{StaticResource IconSave}" ctl:Tip.Title="{ctl:T 'Save the guide'}" ctl:Tip.Shortcut="{Binding Keys[save], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Choose a format: a document (DOCX, PDF, Markdown, web page, text), a video or GIF, or a ClickTrail project you can open and edit later.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CopyGuideCommand}" Content="{ctl:T 'Copy'}"
+                            ctl:Tip.Title="{ctl:T 'Copy the guide'}" ctl:Tip.Shortcut="{Binding Keys[copy], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Copy every step with its screenshot, ready to paste into a document, an e-mail or a chat.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding OpenSavedCommand}" Content="{ctl:T 'Open file'}"
+                            ctl:Tip.Title="{ctl:T 'Open the saved file'}"
+                            ToolTip="{ctl:T 'Open the file you just saved in the program that usually opens it.'}" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EmailCommand}" Content="{ctl:T 'E-mail'}"
+                            ctl:Tip.Title="{ctl:T 'E-mail the saved file'}"
+                            ToolTip="{ctl:T 'Start a new e-mail in your mail program with the saved file attached. Nothing is sent until you send it.'}"
                             Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="Show in folder"
-                            ctl:Tip.Title="Show in folder"
-                            ToolTip="Open the folder that holds the saved file, with the file selected." Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveScreenVideoCommand}" Content="Save video"
-                            ctl:Tip.Title="Save the screen video"
-                            ToolTip="Save the real screen video recorded with these steps, with a chapter at each step."
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding ShowSavedInFolderCommand}" Content="{ctl:T 'Show in folder'}"
+                            ctl:Tip.Title="{ctl:T 'Show in folder'}"
+                            ToolTip="{ctl:T 'Open the folder that holds the saved file, with the file selected.'}" Visibility="{Binding HasSavedFile, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveScreenVideoCommand}" Content="{Binding SaveScreenVideoText}"
+                            ctl:Tip.Title="{ctl:T 'Save the screen video'}"
+                            ToolTip="{ctl:T 'Save the real screen video recorded with these steps, with a chapter at each step. The pointer, the sounds and the camera are put in when they were recorded apart from it.'}"
                             Visibility="{Binding HasScreenVideo, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Copy for AI" Click="CopyForAiButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
-                            ctl:Tip.Title="Copy for an AI assistant"
-                            ToolTip="Copy the steps together with a request, such as write a standard operating procedure, test cases, a bug report or release notes. Paste it into your assistant." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="Tools" Click="PrivacyButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
-                            ctl:Tip.Title="Tools"
-                            ToolTip="Guide statistics, compare with another recording, find private information (e-mail addresses, numbers, keys) and replace your user name." />
-                    <ToggleButton Style="{StaticResource ToolbarToggleStyle}" Content="Thumbnails" IsChecked="{Binding ShowThumbnails}"
-                                  ctl:Tip.Title="Thumbnails"
-                                  ToolTip="Show or hide small pictures of every step on the left. Click one to go to its step; drag one to move the step." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="Undo"
-                            ctl:Tip.Title="Undo" ctl:Tip.Shortcut="Ctrl+Z"
-                            ToolTip="Undo the last change to the steps: text, order, notes and removed steps." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" Content="Redo"
-                            ctl:Tip.Title="Redo" ctl:Tip.Shortcut="Ctrl+Y"
-                            ToolTip="Make the change you just undid again." />
-                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EditDetailsCommand}" Content="Title and details"
-                            ctl:Tip.Title="Title and details"
-                            ToolTip="The guide's title, author and introduction, shown at the top of the review and of every saved guide." />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EditScreenVideoCommand}" Content="{Binding EditScreenVideoText}"
+                            ctl:Tip.Title="{ctl:T 'Edit the screen video'}"
+                            ToolTip="{ctl:T 'Make a video of the recording, with a scene for each step, zooms to what you pressed, and private places covered, and open it in the video editor.'}"
+                            Visibility="{Binding HasScreenVideo, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SaveTracksCommand}" Content="{Binding SaveTracksText}"
+                            ctl:Tip.Title="{ctl:T 'Save the recorded sound and camera'}"
+                            ToolTip="{ctl:T 'Save the microphone, the computer\'s sound and the camera that were recorded with these steps, each as a file of its own.'}"
+                            Visibility="{Binding HasRecordedTracks, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Copy for AI'}" Click="CopyForAiButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ctl:Tip.Title="{ctl:T 'Copy for an AI assistant'}"
+                            ToolTip="{ctl:T 'Copy the steps together with a request, such as write a standard operating procedure, test cases, a bug report or release notes. Paste it into your assistant.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Content="{ctl:T 'Tools'}" Click="PrivacyButton_Click" ctl:ToolbarAssist.ShowDropDownArrow="True"
+                            ctl:Tip.Title="{ctl:T 'Tools'}"
+                            ToolTip="{ctl:T 'Guide statistics, compare with another recording, find private information (e-mail addresses, numbers, keys), replace your user name, and the video editor.'}" />
+                    <ToggleButton Style="{StaticResource ToolbarToggleStyle}" Content="{ctl:T 'Thumbnails'}" IsChecked="{Binding ShowThumbnails}"
+                                  ctl:Tip.Title="{ctl:T 'Thumbnails'}"
+                                  ToolTip="{ctl:T 'Show or hide small pictures of every step on the left. Click one to go to its step; drag one to move the step.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" Content="{ctl:T 'Undo'}"
+                            ctl:Tip.Title="{ctl:T 'Undo'}" ctl:Tip.Shortcut="{Binding Keys[undo], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Undo the last change to the steps: text, order, notes and removed steps.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" Content="{ctl:T 'Redo'}"
+                            ctl:Tip.Title="{ctl:T 'Redo'}" ctl:Tip.Shortcut="{Binding Keys[redo], Mode=OneWay}"
+                            ToolTip="{ctl:T 'Make the change you just undid again.'}" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding EditDetailsCommand}" Content="{ctl:T 'Title and details'}"
+                            ctl:Tip.Title="{ctl:T 'Title and details'}"
+                            ToolTip="{ctl:T 'The guide\'s title, author and introduction, shown at the top of the review and of every saved guide.'}" />
                 </WrapPanel>
             </DockPanel>
         </Border>
 
-        <!-- Review search bar (Ctrl+F). -->
+        <!-- What needs a look while a screen video is recorded: nothing is heard, the recorded window was closed. -->
+        <Border DockPanel.Dock="Top" Padding="10,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}" Background="{DynamicResource ReviewStepTitleBackgroundBrush}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding VideoNote}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <TextBlock Text="{Binding VideoNote}" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap" Foreground="{DynamicResource ReviewTextBrush}" AutomationProperties.LiveSetting="Polite" />
+        </Border>
+
+        <!-- Review search bar. -->
         <DockPanel DockPanel.Dock="Top" Margin="8,0,8,6" Visibility="{Binding IsReviewMode, Converter={StaticResource BoolToVisibility}}">
-            <Label DockPanel.Dock="Left" Content="_Find:" Target="{Binding ElementName=SearchBox}" VerticalAlignment="Center" Padding="0,0,8,0" />
+            <Label DockPanel.Dock="Left" Content="{ctl:T '_Find:'}" Target="{Binding ElementName=SearchBox}" VerticalAlignment="Center" Padding="0,0,8,0" />
             <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=250}" MaxWidth="420"
                      HorizontalAlignment="Left" MinWidth="260" VerticalContentAlignment="Center"
-                     ctl:Tip.Title="Find steps" ctl:Tip.Shortcut="Ctrl+F"
-                     ToolTip="Show only the steps whose text contains these words. Press Esc to clear the search and show every step again."
-                     AutomationProperties.Name="Find steps" KeyDown="SearchBox_KeyDown" />
+                     ctl:Tip.Title="{ctl:T 'Find steps'}" ctl:Tip.Shortcut="{Binding Keys[find], Mode=OneWay}"
+                     ToolTip="{ctl:T 'Show only the steps whose text contains these words. Press Esc to clear the search and show every step again.'}"
+                     AutomationProperties.Name="{ctl:T 'Find steps'}" KeyDown="SearchBox_KeyDown" />
         </DockPanel>
 
         <!-- One helpful tip at a time above the review; "Don't show again" hides that tip for good. -->
         <Border DockPanel.Dock="Top" Padding="10,5,6,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ReviewDividerBrush}"
-                Background="{DynamicResource ReviewStepTitleBackgroundBrush}" AutomationProperties.Name="Tip">
+                Background="{DynamicResource ReviewStepTitleBackgroundBrush}" AutomationProperties.Name="{ctl:T 'Tip'}">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -198,7 +212,7 @@
             </Border.Style>
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DismissTipCommand}">Don't show again</Hyperlink>
+                    <Hyperlink Style="{StaticResource ReviewLinkStyle}" Command="{Binding DismissTipCommand}"><Run Text="{ctl:T 'Don\'t show again'}" /></Hyperlink>
                 </TextBlock>
                 <TextBlock Text="{Binding Tip.Text}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource ReviewTextBrush}" />
             </DockPanel>

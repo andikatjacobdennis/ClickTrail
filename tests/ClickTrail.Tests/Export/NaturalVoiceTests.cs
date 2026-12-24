@@ -94,9 +94,9 @@ public sealed class NaturalVoiceTests : IDisposable
 
         // Sound right to the end, or nothing but quiet: left as it is.
         var full = Enumerable.Repeat((short)8000, 500).ToArray();
-        Assert.Same(full, VideoWriter.CleanEnd(full, 1000));
+        Assert.Equal(Enumerable.Repeat((short)8000, 500), VideoWriter.CleanEnd(full, 1000));
         var quiet = new short[500];
-        Assert.Same(quiet, VideoWriter.CleanEnd(quiet, 1000));
+        Assert.Equal(500, VideoWriter.CleanEnd(quiet, 1000).Length);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class NaturalVoiceTests : IDisposable
         }
         var folder = Path.Combine(_dir.Path, "out");
         double last = 0;
-        NaturalVoices.Unpack(archive, folder, p => last = p, CancellationToken.None);
+        ModelFiles.Unpack(archive, folder, p => last = p, CancellationToken.None);
         Assert.Equal(1, last);
         Assert.Equal("a 1", File.ReadAllText(Path.Combine(folder, "tokens.txt")));
         Assert.True(File.Exists(Path.Combine(folder, "data", "x.txt")));
@@ -154,6 +154,23 @@ public sealed class NaturalVoiceTests : IDisposable
                 Assert.NotNull(often);
                 Assert.True(often!.Seconds > once!.Seconds + 0.6, $"\"{word}\" is left out: once {once.Seconds:0.00} s, three times {often.Seconds:0.00} s");
             }
+    }
+
+    [Fact]
+    public void The_systems_finder_of_faces_does_not_bring_the_wrong_library_for_the_voice()
+    {
+        // Windows has an older copy of a library that the voice needs. The first one loaded serves the whole program, and with the older one the voice ends it.
+        FaceTracker.Find(new float[320 * 240], 320, 240);
+        Assert.True(VoiceLibrary.Load());
+        Assert.NotNull(VoiceLibrary.Own);
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        var copies = me.Modules.Cast<System.Diagnostics.ProcessModule>().Where(m => string.Equals(m.ModuleName, "onnxruntime.dll", StringComparison.OrdinalIgnoreCase)).Select(m => m.FileName).ToList();
+        Assert.Contains(VoiceLibrary.Own, copies, StringComparer.OrdinalIgnoreCase);
+
+        // The older one is seen as such, so the voice says what to do instead of ending the program.
+        Assert.False(VoiceLibrary.IsOwn(Path.Combine(Environment.SystemDirectory, "onnxruntime.dll"), VoiceLibrary.Own!));
+        Assert.False(VoiceLibrary.IsOwn(null, VoiceLibrary.Own!));
+        Assert.True(VoiceLibrary.IsOwn(@"\\?\" + VoiceLibrary.Own!.ToUpperInvariant(), VoiceLibrary.Own!));
     }
 
     /// <summary>Runs where the model has been downloaded (ClickTrail's own folder, or CT_NATURAL_VOICES pointing at a copy).</summary>

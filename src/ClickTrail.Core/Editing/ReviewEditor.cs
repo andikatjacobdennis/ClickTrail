@@ -14,12 +14,19 @@ public interface IReviewEditor
 {
     bool EditDescription(RecordingSession session, int stepNumber, string text);
     /// <summary>Changes description and note of one step as a single undoable edit.</summary>
-    bool EditStep(RecordingSession session, int stepNumber, string description, string? comment);
+    /// <param name="text">What was typed or shown, changed; empty takes it out, and null leaves it as it is.</param>
+    bool EditStep(RecordingSession session, int stepNumber, string description, string? comment, string? text = null);
     bool EditComment(RecordingSession session, int stepNumber, string? text);
     /// <summary>Moves a step to a new 1-based position and renumbers.</summary>
     bool MoveStep(RecordingSession session, int stepNumber, int newPosition);
     /// <summary>Inserts a text-only note at a 1-based position (1..count+1) and renumbers.</summary>
     RecordedStep? InsertNote(RecordingSession session, int position, string text);
+    /// <summary>
+    /// Puts steps from elsewhere (the step library, another guide) in at a 1-based position, with their pictures, as one
+    /// undoable edit. <paramref name="picture"/> gives a step's picture by the number the step has there. Returns how many
+    /// were put in.
+    /// </summary>
+    int InsertSteps(RecordingSession session, int position, IReadOnlyList<RecordedStep> steps, Func<int, byte[]?> picture) => 0;
     bool EditDetails(RecordingSession session, string? title, string? author, string? summary);
     /// <summary>Joins a step with the one after it: texts are combined, the first screenshot (or else the second) is kept.</summary>
     bool MergeWithNext(RecordingSession session, int stepNumber) => false;
@@ -32,6 +39,21 @@ public interface IReviewEditor
     /// as one undoable edit. Returns how many texts changed.
     /// </summary>
     int ReplaceText(RecordingSession session, Func<string?, string?> rewrite) => 0;
+
+    /// <summary>Gives several steps a new text as one undoable edit. Returns how many changed.</summary>
+    int RewriteSteps(RecordingSession session, IReadOnlyList<(int Number, string Text)> texts) => 0;
+
+    /// <summary>
+    /// Gives the steps the names that people and well-known shortcuts have in their programs, as one undoable edit. Texts
+    /// written by hand stay. Returns how many steps changed.
+    /// </summary>
+    int NameSteps(RecordingSession session, StepNaming naming, bool shortcuts = true) => 0;
+
+    /// <summary>
+    /// Gives the guide the texts of <paramref name="translated"/> (the same steps in another language, see
+    /// <see cref="GuideTexts.Translate"/>) as one undoable edit.
+    /// </summary>
+    bool PutIntoLanguage(RecordingSession session, RecordingSession translated) => false;
 
     /// <summary>Records the current state so the next operation (done elsewhere) can be undone.</summary>
     void Checkpoint(RecordingSession session);
@@ -57,7 +79,7 @@ public sealed class ReviewEditor : IReviewEditor
     /// <param name="store">Saves the session after each edit (null in tests that only check the model).</param>
     public ReviewEditor(IRecordingStore? store = null) => _store = store;
 
-    private sealed record Snapshot(List<RecordedStep> Steps, string? Title, string? Author, string? Summary, int FailedCaptures);
+    private sealed record Snapshot(List<RecordedStep> Steps, string? Title, string? Author, string? Summary, int FailedCaptures, string? Language, Dictionary<string, string>? FixedWords);
 
     private sealed class History
     {
@@ -72,7 +94,7 @@ public sealed class ReviewEditor : IReviewEditor
     }
 
     private static Snapshot Take(RecordingSession s) =>
-        new(s.Steps.Select(x => x.Clone()).ToList(), s.Title, s.Author, s.Summary, s.FailedCaptures);
+        new(s.Steps.Select(x => x.Clone()).ToList(), s.Title, s.Author, s.Summary, s.FailedCaptures, s.Language, s.FixedWords);
 
     private static void Restore(RecordingSession s, Snapshot snap)
     {
@@ -88,11 +110,14 @@ public sealed class ReviewEditor : IReviewEditor
             {
                 x.ScreenshotBounds = now.ScreenshotBounds;
                 x.RedactedAreas = now.RedactedAreas;
+                x.ImageEdits = now.ImageEdits;
             }
         s.Title = snap.Title;
         s.Author = snap.Author;
         s.Summary = snap.Summary;
         s.FailedCaptures = snap.FailedCaptures;
+        s.Language = snap.Language;
+        s.FixedWords = snap.FixedWords;
     }
 
     public void Checkpoint(RecordingSession session)
@@ -143,23 +168,78 @@ public sealed class ReviewEditor : IReviewEditor
         return step is not null && EditStep(session, stepNumber, text, step.Comment);
     }
 
-    public bool EditStep(RecordingSession session, int stepNumber, string description, string? comment)
+    public bool EditStep(RecordingSession session, int stepNumber, string description, string? comment, string? text = null)
     {
         var step = Find(session, stepNumber);
         if (step is null) return false;
         // Notes keep their line breaks; step descriptions are one line.
-        var desc = step.IsNote ? NullIfEmpty(UntrustedText.Multiline(description)) : UntrustedText.SingleLine(description, MaxDescriptionLength);
+        var desc = step.IsNote ? NullIfEmpty(UntrustedText.Multiline(description)) : UntrustedText.Sentence(description, MaxDescriptionLength);
         var note = NullIfEmpty(UntrustedText.Multiline(comment));
         bool descChanged = desc is not null && desc != step.Description;
         bool noteChanged = !step.IsNote && note != step.Comment;
-        if (!descChanged && !noteChanged) return false;
+        var kept = step.Kept;
+        if (kept is not null && text is not null) kept = KeptText.Of(kept.Kind, text, kept.Language);
+        // A short text stands in the sentence. When it was taken out there, it must not be kept behind the author's back.
+        else if (kept is { IsBlock: false } && descChanged && !desc!.Contains(kept.Text, StringComparison.Ordinal)) kept = null;
+        bool keptChanged = kept != step.Kept;
+        if (!descChanged && !noteChanged && !keptChanged) return false;
         Checkpoint(session);
-        if (descChanged)
-        {
-            step.Description = desc!;
-            step.DescriptionEdited = true;
-        }
+        step.Kept = kept;
+        if (descChanged) SetText(step, desc!);
+        else if (keptChanged && !step.DescriptionEdited) step.Description = StepText.Describe(step);
         if (noteChanged) step.Comment = note;
+        Commit(session);
+        return true;
+    }
+
+    /// <summary>What two steps that become one keep: both texts, unless a short one is in the sentence already.</summary>
+    private static KeptText? Joined(KeptText? first, KeptText? second) => (first, second) switch
+    {
+        (null, var other) => other,
+        (var other, null) => other,
+        ({ IsBlock: true } a, { IsBlock: true } b) => KeptText.Of(a.Kind, a.Text + "\n" + b.Text, a.Language ?? b.Language),
+        ({ IsBlock: false }, { IsBlock: true } b) => b,
+        var (a, _) => a,
+    };
+
+    /// <summary>A step's new text; its heading is made from it again.</summary>
+    private static void SetText(RecordedStep step, string text)
+    {
+        step.Description = text;
+        step.DescriptionEdited = true;
+        step.Heading = null;
+    }
+
+    public int RewriteSteps(RecordingSession session, IReadOnlyList<(int Number, string Text)> texts)
+    {
+        var changes = texts.Select(t => (Step: Find(session, t.Number), Text: UntrustedText.Sentence(t.Text, MaxDescriptionLength)))
+            .Where(c => c.Step is { IsNote: false } step && c.Text is not null && c.Text != step.Description).ToList();
+        if (changes.Count == 0) return 0;
+        Checkpoint(session);
+        foreach (var (step, text) in changes) SetText(step!, text!);
+        Commit(session);
+        return changes.Count;
+    }
+
+    public int NameSteps(RecordingSession session, StepNaming naming, bool shortcuts = true)
+    {
+        // Tried on copies first: nothing to undo when nothing changes.
+        var named = session.Steps.Select(s => (Step: s, Copy: s.Clone())).Where(s => naming.Rename(s.Copy, shortcuts)).ToList();
+        if (named.Count == 0) return 0;
+        Checkpoint(session);
+        foreach (var (step, copy) in named)
+            (step.Command, step.TargetName, step.TargetPath, step.DropTargetName, step.Description) = (copy.Command, copy.TargetName, copy.TargetPath, copy.DropTargetName, copy.Description);
+        Commit(session);
+        return named.Count;
+    }
+
+    public bool PutIntoLanguage(RecordingSession session, RecordingSession translated)
+    {
+        if (translated.Steps.Count != session.Steps.Count) return false;
+        Checkpoint(session);
+        (session.Title, session.Summary, session.Language, session.FixedWords) = (translated.Title, translated.Summary, translated.Language, translated.FixedWords);
+        foreach (var (step, own) in session.Steps.Zip(translated.Steps))
+            (step.Description, step.DescriptionEdited, step.Language, step.Heading, step.Comment) = (own.Description, own.DescriptionEdited, own.Language, own.Heading, own.Comment);
         Commit(session);
         return true;
     }
@@ -205,6 +285,7 @@ public sealed class ReviewEditor : IReviewEditor
         var note = new RecordedStep
         {
             Action = ActionKind.Note,
+            Language = session.Language,
             Description = clean,
             DescriptionEdited = true,
             Timestamp = anchor?.Timestamp ?? session.StartedAt,
@@ -217,9 +298,54 @@ public sealed class ReviewEditor : IReviewEditor
         return note;
     }
 
+    public int InsertSteps(RecordingSession session, int position, IReadOnlyList<RecordedStep> steps, Func<int, byte[]?> picture)
+    {
+        if (steps.Count == 0) return 0;
+        int index = Math.Clamp(position, 1, session.Steps.Count + 1) - 1;
+        var anchor = index > 0 ? session.Steps[index - 1] : session.Steps.FirstOrDefault();
+        var (made, files) = (new List<RecordedStep>(), new List<string>());
+        try
+        {
+            foreach (var step in steps)
+            {
+                var copy = step.Clone();
+                // They take the time of the step they follow, as a note does, so that the guide stays in the order of time.
+                (copy.Timestamp, copy.Elapsed) = (anchor?.Timestamp ?? session.StartedAt, anchor?.Elapsed ?? TimeSpan.Zero);
+                copy.ScreenshotFile = null;
+                if (step.HasScreenshot)
+                {
+                    if (_store is not null && picture(step.Number) is { Length: > 0 } bytes)
+                    {
+                        using var target = _store.CreateUniqueScreenshot(session.Id, out var rel);
+                        files.Add(rel);
+                        target.Write(bytes);
+                        copy.ScreenshotFile = rel;
+                    }
+                    else (copy.ScreenshotStatus, copy.ScreenshotNote) = (ScreenshotStatus.Failed, "the picture was missing where the step was kept");
+                }
+                made.Add(copy);
+            }
+        }
+        catch
+        {
+            foreach (var file in files)
+            {
+                try { _store!.DeleteScreenshot(session.Id, file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with the recording */ }
+            }
+            throw;
+        }
+        Checkpoint(session);
+        session.Steps.InsertRange(index, made);
+        session.FailedCaptures += made.Count(s => s.ScreenshotStatus is ScreenshotStatus.Failed or ScreenshotStatus.Dropped);
+        Renumber(session);
+        Commit(session);
+        return made.Count;
+    }
+
     public bool EditDetails(RecordingSession session, string? title, string? author, string? summary)
     {
-        var t = UntrustedText.SingleLine(title, MaxTitleLength);
+        var t = UntrustedText.Sentence(title, MaxTitleLength);
         var a = UntrustedText.SingleLine(author, MaxTitleLength);
         var s = UntrustedText.Multiline(summary);
         string? sum = s.Length == 0 ? null : s;
@@ -242,12 +368,14 @@ public sealed class ReviewEditor : IReviewEditor
         string joined = a.Length == 0 ? b : b.Length == 0 ? a : first.IsNote && second.IsNote ? a + "\n" + b : a + ", then " + Lower(b);
         first.Description = Truncate(UntrustedText.Multiline(joined), first.IsNote ? int.MaxValue : MaxDescriptionLength);
         first.DescriptionEdited = true;
+        first.Heading = null;
         first.Comment = (first.Comment, second.Comment) switch
         {
             (null or "", var c) => c,
             (var c, null or "") => c,
             (var x, var y) => x + "\n" + y,
         };
+        first.Kept = Joined(first.Kept, second.Kept);
         if (!first.HasScreenshot && second.HasScreenshot)
         {
             first.ScreenshotFile = second.ScreenshotFile;
@@ -255,6 +383,7 @@ public sealed class ReviewEditor : IReviewEditor
             first.ScreenshotBounds = second.ScreenshotBounds;
             first.ScreenshotNote = second.ScreenshotNote;
             first.RedactedAreas = second.RedactedAreas;
+            first.ImageEdits = second.ImageEdits;
             first.Pointer = second.Pointer;
             if (first.IsNote) first.Action = second.Action;
         }
@@ -317,11 +446,19 @@ public sealed class ReviewEditor : IReviewEditor
         {
             var d = Apply(s.Description);
             if (!string.Equals(d, s.Description, StringComparison.Ordinal)) { s.Description = d ?? ""; s.DescriptionEdited = true; }
+            s.Heading = Apply(s.Heading);
             s.Comment = Apply(s.Comment);
+            if (s.Kept is { } kept && Apply(kept.Text) is var text && text != kept.Text) s.Kept = KeptText.Of(kept.Kind, text, kept.Language);
             s.WindowTitle = Apply(s.WindowTitle);
             s.TargetName = Apply(s.TargetName);
+            s.TargetPath = Apply(s.TargetPath);
             s.DropTargetName = Apply(s.DropTargetName);
             s.ApplicationName = Apply(s.ApplicationName);
+            s.PageAddress = Apply(s.PageAddress);
+            s.Transaction = Apply(s.Transaction);
+            // Words in the marks are in the picture already; another picture must not bring the old ones back.
+            if (s.ImageEdits?.Any(m => m.Edit.Marks.Any(k => k.Text is not null)) == true)
+                s.ImageEdits = s.ImageEdits.Select(m => m with { Edit = m.Edit with { Marks = m.Edit.Marks.Select(k => k.Text is null ? k : k with { Text = Apply(k.Text) }).ToList() } }).ToList();
         }
         if (changed == 0) return 0;
         var h = For(session);

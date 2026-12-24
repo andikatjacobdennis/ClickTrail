@@ -2,8 +2,8 @@
 
 For developers: the packages ClickTrail is built with, and their licences. Using ClickTrail? Start with the [tutorial](TUTORIAL.md) and the [user guide](USER-GUIDE.md).
 
-All versions are pinned centrally in `Directory.Packages.props`. The SDK is pinned by `global.json`
-(10.0.100, `latestFeature` roll-forward; built and tested with 10.0.401).
+All versions are pinned centrally in `Directory.Packages.props`. `global.json` asks for the .NET SDK 10.0.100 or any later one
+(`latestMajor`); it was built and tested with 10.0.401 and 11.0.101. The program itself runs on .NET 10.
 
 | Package | Version | Used by | Licence | Why this version |
 |---|---|---|---|---|
@@ -12,9 +12,17 @@ All versions are pinned centrally in `Directory.Packages.props`. The SDK is pinn
 | xunit | 2.9.3 | tests | Apache-2.0 | Stable xUnit v2. |
 | xunit.runner.visualstudio | 4.0.2 | tests | Apache-2.0 | Runner supporting xUnit v2 on .NET 10. |
 | Microsoft.NET.Test.Sdk | 18.13.0 | tests | MIT | |
-| org.k2fsa.sherpa.onnx (+ `runtime.win-x64`) | 1.13.8 | Windows | Apache-2.0 | Runs the optional natural-voice model on this computer for narration. The newest 1.x release: 2.0.4 leaves out words that are not in the model's word list ("references", "examples") and does not speak French; tests check both. Only the 64-bit Windows native engine is shipped (the other platform runtimes are referenced with `ExcludeAssets="all"`). Its native engine includes a pronunciation library under GPL-3.0: check this before distributing builds under another licence. |
-| SharpZipLib | 1.4.2 | Windows | MIT | Unpacks the voice model's `.tar.bz2` download (tar itself is read with `System.Formats.Tar`). |
+| org.k2fsa.sherpa.onnx (+ `runtime.win-x64`) | 1.13.8 | Windows | Apache-2.0 | Runs the optional models for natural voices and for speech to text on this computer. The newest 1.x release: 2.0.4 leaves out words that are not in the model's word list ("references", "examples") and does not speak French; tests check both. Only the 64-bit Windows native engine is shipped (the other platform runtimes are referenced with `ExcludeAssets="all"`). Its native engine includes a pronunciation library under GPL-3.0: check this before distributing builds under another licence. |
+| SharpZipLib | 1.4.2 | Windows | MIT | Unpacks the models' `.tar.bz2` downloads (tar itself is read with `System.Formats.Tar`). |
 | MimeKit | 5.2.0 | unit tests only | MIT | Parses the generated MHTML to prove it is a valid `multipart/related` document. Not shipped. |
+
+Two models are not part of ClickTrail. Each is downloaded once from its makers' page of releases, only when somebody selects
+**Download** in Settings → Video:
+
+| Model | Used for | Licence and credit |
+|---|---|---|
+| `kokoro-multi-lang-v1_0` (334 MB) | Natural voices | Apache-2.0. Made by hexgrad (Kokoro-82M), put into this form by the k2-fsa project. |
+| `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` (466 MB) | Speech to text | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Made by NVIDIA ([parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)), put into this form (smaller numbers, one archive) by the k2-fsa project. |
 
 Platform APIs (no packages): WPF, UI Automation client (`UIAutomationClient`), WIC through WPF imaging,
 Win32 (`user32`, `gdi32`, `kernel32`, `dwmapi`, `shcore`), `System.IO.Compression`, `System.Text.Json`.

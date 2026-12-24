@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ClickTrail.Presentation.Controls;
 
 namespace ClickTrail.Presentation.Views;
 
@@ -15,22 +16,20 @@ public sealed class ReportWindow : Window
         MinHeight = 240;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        SetResourceReference(BackgroundProperty, "DialogBackgroundBrush");
-        SetResourceReference(FontFamilyProperty, "UiFontFamily");
-        SetResourceReference(FontSizeProperty, "UiFontSize");
+        this.Dress();
         var box = new TextBox
         {
             Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI"),
         };
         box.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, title);
-        var copy = new Button { Content = "_Copy", MinWidth = 84, Margin = new Thickness(0, 0, 6, 0) };
+        var copy = new Button { Content = T("_Copy"), MinWidth = 84, Margin = new Thickness(0, 0, 6, 0) };
         copy.Click += (_, _) =>
         {
             try { Clipboard.SetText(text); }
             catch (System.Runtime.InteropServices.ExternalException) { }
         };
-        var close = new Button { Content = "Close", MinWidth = 84, IsCancel = true, IsDefault = true };
+        var close = new Button { Content = T("Close"), MinWidth = 84, IsCancel = true, IsDefault = true };
         close.Click += (_, _) => Close();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(copy);
@@ -40,5 +39,6 @@ public sealed class ReportWindow : Window
         root.Children.Add(buttons);
         root.Children.Add(box);
         Content = root;
+        this.Grow();
     }
 }
