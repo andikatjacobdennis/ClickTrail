@@ -22,7 +22,8 @@ internal sealed unsafe class ProgramPicture : IDisposable
     private readonly string _program;
     private readonly Func<IReadOnlyList<ProgramWindow>> _windows;
     private readonly bool _pointer, _own;
-    private readonly Dictionary<IntPtr, WindowCaptures.Window?> _open = new();
+    private readonly Func<WindowCaptures> _make;
+    private readonly Dictionary<IntPtr, WindowCaptures.Window> _open = new();
     private readonly Canvas _frame;
     private readonly (int X, int Y, int Width, int Height) _inFrame;
     private WindowCaptures? _captures;
@@ -37,15 +38,17 @@ internal sealed unsafe class ProgramPicture : IDisposable
 
     /// <param name="windows">The program's windows from front to back (tests give their own).</param>
     /// <param name="capture">False: as on a system that cannot capture windows.</param>
-    public ProgramPicture(string program, VideoOptions options, Func<IReadOnlyList<ProgramWindow>>? windows = null, bool? capture = null)
+    /// <param name="captures">How windows are captured (tests give a way that never gets an answer from the system).</param>
+    public ProgramPicture(string program, VideoOptions options, Func<IReadOnlyList<ProgramWindow>>? windows = null, bool? capture = null, Func<WindowCaptures>? captures = null)
     {
         _program = program;
+        _make = captures ?? (() => new WindowCaptures());
         _windows = windows ?? (() => RunningPrograms.Windows(program));
         _pointer = options.Pointer == VideoPointer.InPicture;
         _own = options.Pointer == VideoPointer.Apart;
         if (capture ?? WindowCaptures.Supported)
         {
-            try { _captures = new WindowCaptures(); }
+            try { _captures = _make(); }
             catch (Exception ex) when (ex is COMException or InvalidCastException or DllNotFoundException) { }
         }
         CanCapture = _captures is not null;
@@ -98,11 +101,11 @@ internal sealed unsafe class ProgramPicture : IDisposable
         }
         foreach (var gone in _open.Keys.Where(h => !parts.Any(p => p.Window.Handle == h) && (parts.Count > 0 || !IsWindow(h))).ToList())
         {
-            _open[gone]?.Dispose();
+            _open[gone].Dispose();
             _open.Remove(gone);
         }
         _shown = parts.Select(p => p.Window.Handle).ToArray();
-        Say(parts.Count > 0);
+        Say(parts.Count > 0, parts.Count > 0 && parts[0].Picture is null);
         bool changed;
         try { changed = Compose(parts); }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { changed = false; Reset(); }
@@ -121,14 +124,12 @@ internal sealed unsafe class ProgramPicture : IDisposable
         return _last = _frame.Bytes();
     }
 
+    /// <summary>A window's own content. Null where the system cannot capture it, or does not answer.</summary>
     private WindowCaptures.Window? Captured(IntPtr window)
     {
         if (_captures is null) return null;
-        if (_open.TryGetValue(window, out var known)) return known;
-        WindowCaptures.Window? opened = null;
-        try { opened = _captures.Open(window); }
-        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or UnauthorizedAccessException) { }
-        return _open[window] = opened;
+        if (!_open.TryGetValue(window, out var picture)) _open[window] = picture = _captures.Open(window);
+        return picture.Failed ? null : picture;
     }
 
     /// <summary>The graphics were lost (a new driver, a computer that slept): everything is made anew, at most once in two seconds.</summary>
@@ -136,10 +137,10 @@ internal sealed unsafe class ProgramPicture : IDisposable
     {
         if (TrackClock.Seconds(TrackClock.Now - _again) < 2) return;
         _again = TrackClock.Now;
-        foreach (var w in _open.Values) w?.Dispose();
+        foreach (var w in _open.Values) w.Dispose();
         _open.Clear();
         _captures?.Dispose();
-        try { _captures = new WindowCaptures(); }
+        try { _captures = _make(); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { _captures = null; }
     }
 
@@ -224,9 +225,9 @@ internal sealed unsafe class ProgramPicture : IDisposable
         return (handle, (int)Math.Round(_inFrame.X + p.X * _inFrame.Width / Area.Width), (int)Math.Round(_inFrame.Y + p.Y * _inFrame.Height / Area.Height));
     }
 
-    private void Say(bool there)
+    private void Say(bool there, bool copied)
     {
-        _notice = there ? CanCapture ? null : T("This system cannot record a window by itself: what lies over it is in the video too.")
+        _notice = there ? !copied ? null : T("This system cannot record a window by itself: what lies over it is in the video too.")
             : _main == IntPtr.Zero ? T($"Waiting for a window of {_program}. Until it opens, the video is black.")
             : IsWindow(_main) ? T("The recorded window is minimized. The video shows its last picture.")
             : T($"The recorded window was closed. The video shows its last picture until {_program} opens another one.");
@@ -236,7 +237,7 @@ internal sealed unsafe class ProgramPicture : IDisposable
 
     public void Dispose()
     {
-        foreach (var w in _open.Values) w?.Dispose();
+        foreach (var w in _open.Values) w.Dispose();
         _open.Clear();
         _captures?.Dispose();
         _captures = null;

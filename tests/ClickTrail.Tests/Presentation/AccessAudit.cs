@@ -74,6 +74,7 @@ internal static class AccessAudit
                 yield return $"the keyboard cannot move the page {scroller.Name} of {Of(scroller)}, which is higher than its place";
         }
         foreach (var p in TooSmall(seen, root)) yield return p;
+        foreach (var p in UnderBars(seen, root)) yield return p;
         foreach (var p in seen.OfType<FrameworkElement>().Select(e => CutOff(e, root)).OfType<string>()) yield return p;
         foreach (var same in seen.Select(Letter).Where(l => l.Letter != '\0').DistinctBy(l => (l.Letter, l.Text)).GroupBy(l => l.Letter).Where(g => g.Count() > 1))
             yield return $"Alt+{same.Key} belongs to more than one thing: {string.Join(", ", same.Select(s => $"\"{s.Text}\"").Order(StringComparer.Ordinal))}";
@@ -206,10 +207,36 @@ internal static class AccessAudit
         }
     }
 
-    /// <summary>Where it is in the window: only the part that is seen, as lists and pages cut off what does not fit.</summary>
-    private static Rect Shown(FrameworkElement e, FrameworkElement root)
+    /// <summary>
+    /// Words and fields of a page that its scroll bar is drawn over. In the new look the bar lies on the page; in the old one it has a place
+    /// of its own.
+    /// </summary>
+    private static IEnumerable<string> UnderBars(List<UIElement> seen, FrameworkElement root)
     {
-        var place = new Rect(e.RenderSize);
+        foreach (var bar in seen.OfType<ScrollBar>())
+        {
+            if (bar is not { Orientation: Orientation.Vertical, TemplatedParent: ScrollViewer { ScrollableHeight: > 0.5 } page }) continue;
+            var line = Shown(bar, root);
+            // The bar's line is in the middle of its room: a little at the edge may be used.
+            if (line.IsEmpty || line.Width <= 6) continue;
+            line.Inflate(-3, 0);
+            foreach (var e in Seen(page).OfType<FrameworkElement>())
+            {
+                if (e == bar || Within(e, bar)) continue;
+                var place = e is TextBlock words && Words(words).Trim().Length > 0 ? VisualTreeHelper.GetContentBounds(words)
+                    : IsUsed(e) && !IsPart(e) && e is not (ListBoxItem or DataGridRow or MenuItem) ? new Rect(e.RenderSize) : Rect.Empty;
+                if (place.IsEmpty || Rect.Intersect(Shown(e, root, place), line) is not { IsEmpty: false, Width: > 0.5, Height: > 0.5 }) continue;
+                string what = e is TextBlock t ? Words(t) : Name(e);
+                yield return $"\"{(what.Length > 60 ? what[..60] + "..." : what)}\" lies under the bar that moves the page";
+            }
+        }
+    }
+
+    /// <summary>Where it is in the window: only the part that is seen, as lists and pages cut off what does not fit.</summary>
+    /// <param name="part">The part of it that is meant; all of it without.</param>
+    private static Rect Shown(FrameworkElement e, FrameworkElement root, Rect? part = null)
+    {
+        var place = part ?? new Rect(e.RenderSize);
         for (Visual at = e; ;)
         {
             if (VisualTreeHelper.GetClip(at) is { } clip) place.Intersect(clip.Bounds);

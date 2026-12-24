@@ -32,4 +32,16 @@
   <ItemGroup>
     <Content Include="Help\ClickTrailHelp.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The licence, and the notices for the parts made by others, go with every copy of the program. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- A copy that brings the runtime with it brings the runtime's own notices too. -->
+  <Target Name="AddRuntimeNotices" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_RuntimeWithNotices Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <ResolvedFileToPublish Include="@(_RuntimeWithNotices->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')" RelativePath="THIRD-PARTY-NOTICES-RUNTIME.txt" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

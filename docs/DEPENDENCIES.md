@@ -16,6 +16,12 @@ All versions are pinned centrally in `Directory.Packages.props`. `global.json` a
 | SharpZipLib | 1.4.2 | Windows | MIT | Unpacks the models' `.tar.bz2` downloads (tar itself is read with `System.Formats.Tar`). |
 | MimeKit | 5.2.0 | unit tests only | MIT | Parses the generated MHTML to prove it is a valid `multipart/related` document. Not shipped. |
 
+Every copy of the program holds `LICENSE.txt` (ClickTrail's own licence, MIT) and `THIRD-PARTY-NOTICES.txt` with the copyright
+lines and the licence texts of the packages above that are shipped, and of the parts inside them. When a package gets another
+version, change it there too; a test looks for it. The voice engine's library contains eSpeak NG, which is under the GNU General
+Public License 3 or later. ClickTrail's own code stays under MIT, but whoever passes on the program with this library has to
+keep to that licence as well: above all, the source code of everything in it must stay available.
+
 Two models are not part of ClickTrail. Each is downloaded once from its makers' page of releases, only when somebody selects
 **Download** in Settings → Video:
 

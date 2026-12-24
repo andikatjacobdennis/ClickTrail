@@ -192,6 +192,66 @@ public class RecordingSourcesTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The system captures windows in a program of its own. Once, when the computer changed from one source of power to another, that
+    /// program never answered: the video stood still and could not be ended. The windows here are never shown.
+    /// </summary>
+    [Fact]
+    public void A_video_goes_on_and_ends_when_the_system_never_answers() => StaTest.Run(() =>
+    {
+        if (!WindowCaptures.Supported) { _out.WriteLine("This system cannot capture windows."); return; }
+        new WindowCaptures().Dispose();   // starting the graphics takes a second the first time
+        using var answer = new ManualResetEventSlim();
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        var (main, popup, handle, _) = Windows_(Colors.Blue, Colors.Orange);
+        var windows = new List<ProgramWindow> { new(handle, RunningPrograms.Bounds(handle)!.Value, handle, true) };
+        try
+        {
+            // It does not answer when a capture starts: after a while, the place on the screen is recorded, and that is said.
+            WindowCaptures Silent() => new(start => { asked.Enqueue(start); answer.Wait(); }, patience: 0.3);
+            var time = new Stopwatch();
+            using (var picture = new ProgramPicture("sample", VideoOptions.Defaults, () => windows.ToList(), captures: Silent))
+            {
+                time.Start();
+                picture.Grab();
+                Assert.True(time.ElapsedMilliseconds < 250, $"It took {time.ElapsedMilliseconds} ms.");
+                Assert.Null(picture.Notice);
+                Thread.Sleep(320);
+                time.Restart();
+                picture.Grab();
+                Assert.Contains("cannot record a window by itself", picture.Notice);
+            }
+            Assert.True(time.ElapsedMilliseconds < 250, $"It took {time.ElapsedMilliseconds} ms.");
+            Assert.Equal(new[] { true }, asked);
+            // The answer comes at last: the capture is still tidied up.
+            answer.Set();
+            for (int k = 0; k < 250 && asked.Count < 2; k++) Thread.Sleep(20);
+            Assert.Equal(new[] { true, false }, asked);
+            answer.Reset();
+
+            // It does not answer when a capture ends: the window is closed while it is recorded, and the video is whole.
+            var path = Path.Combine(_dir.Path, "screen.mp4");
+            using var recorder = new ScreenVideoRecorder { ProgramOf = (name, options) => new ProgramPicture(name, options, () => windows.ToList(), captures: () => new WindowCaptures(start => { asked.Enqueue(start); if (!start) answer.Wait(); })) };
+            Assert.True(recorder.TryStartProgram(path, "sample", VideoOptions.Defaults with { Resolution = "VGA", FramesPerSecond = 15 }));
+            for (int k = 0; k < 250 && asked.Count < 3; k++) Pump(0.02);
+            Pump(0.2);
+            windows.Clear();
+            main.Close();
+            for (int k = 0; k < 250 && asked.Count < 4; k++) Pump(0.02);
+            Assert.Equal(new[] { true, false, true, false }, asked);
+            Pump(0.2);
+            Assert.Contains("closed", recorder.Notice);
+            var stopping = Task.Run(recorder.StopAsync);
+            Assert.True(stopping.Wait(20_000), "The recording did not end.");
+            Assert.Equal(stopping.Result, TrackFiles.Mp4Seconds(path)!.Value, 0.2);
+        }
+        finally
+        {
+            answer.Set();
+            popup.Close(); main.Close();
+        }
+    });
+
     [Fact]
     public async Task A_video_of_a_program_waits_for_its_window_and_has_its_own_size()
     {

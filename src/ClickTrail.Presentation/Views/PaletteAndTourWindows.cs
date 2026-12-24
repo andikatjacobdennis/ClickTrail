@@ -159,6 +159,7 @@ public sealed class TourWindow : Window
         // Long news on a low screen: the page scrolls, also with the keyboard.
         var scroller = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         LongPage.SetName(scroller, T("Page"));
+        LongPage.SetKeepsClear(scroller, true);
         root.Children.Add(scroller);
         Content = root;
         this.Grow();

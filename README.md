@@ -271,5 +271,11 @@ pwsh -File installer/build-installer.ps1
 * [Architecture](docs/ARCHITECTURE.md), [Verification](docs/VERIFICATION.md),
   [Dependencies](docs/DEPENDENCIES.md) and the [Roadmap](docs/ROADMAP.md).
 
+## Licence
+
+ClickTrail is free and open source, under the [MIT licence](LICENSE). You may use it, change it and pass it on, also at
+work and for money, as long as the copyright line and the licence text stay with it. The packages inside have licences of
+their own: see [the notices](THIRD-PARTY-NOTICES.txt).
+
 <sub>ClickTrail is an independent project. It does not launch or embed any other program; all recording, capture
 and export code is in this repository. The icon and all artwork are original.</sub>

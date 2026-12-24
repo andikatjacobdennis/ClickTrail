@@ -12,6 +12,7 @@ using Xunit;
 namespace ClickTrail.Tests.Export;
 
 /// <summary>What a video gives besides itself: sound with chapters, slides, an article, single drawings, the player page, a training package and a course's files.</summary>
+[Collection("Kept speech")]   // tests that choose where speech is kept run one after the other
 public sealed class PublishFilesTests : IDisposable
 {
     private readonly TempDir _dir = new();

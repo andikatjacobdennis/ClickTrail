@@ -5,14 +5,14 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
-## New since 2.0.2 (2026-12-24)
+## ClickTrail 2.1.0 (2026-12-24)
 
 On the laptop described under [Making videos](#making-videos-2026-12-23). The tests use material made by code: drawn pictures and
 film, a voice of tones, made-up programs. The last column says what that leaves open.
 
 | Part | Result | Not tried |
 |---|---|---|
-| All of `tests/ClickTrail.Tests` | **5,606 passed, 0 failed**, in one run of 20 minutes on the final code | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| All of `tests/ClickTrail.Tests` | **5,613 passed.** 5,609 of them did in one run of 25 minutes on the final code, and the other four when they were run again without the rest. Three of these need a computer that is not very busy. The fourth was disturbed by another test, and the two now run one after the other | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
 | Windows and guides in German, Spanish, French, Portuguese and Hindi | Every text has its translation, with the same places for names and numbers. In every window no letter stands for two things with Alt, and no word is cut off | The texts were translated by a computer. Nobody who grew up with these languages has read them |
 | Speech to text | Finding the pauses, the times of words, scenes, captions, the editor and the command line, with a tiny made-up model; also with the real program as the helper that does the work. A damaged model ends only the helper | The real model (466 MB) was not downloaded. How well it hears, how fast it is and how much memory it takes are its makers' numbers, not ours |
 | Names of controls in Java programs | 20 of 20 checks, with a window written in Java for the test | Real business programs, 32-bit Java |
@@ -39,6 +39,11 @@ Found and fixed on the way:
   kind take less than a second.
 * When a screenshot could not be read, the check said that nothing private was in the texts or the screenshots. It now names the
   steps that it could not look at.
+* In eight places the bar of a page that scrolls lay over the ends of its lines, or over a button. Words and buttons now end before
+  it, and the check of every window looks for this.
+* A recorded window was closed at the moment when the computer changed from one source of power to another, and the system never
+  answered that it had stopped capturing it. In a recording, the video would have stood still, and **Stop** would have waited for
+  ever. ClickTrail no longer waits for this answer. A test with a system that never answers looks at both.
 * A downloaded voice could not be removed while a virus scanner was reading its files. ClickTrail now waits for about four seconds.
 * Damage in the last part of a downloaded voice could go unnoticed, because that part's checksum was not looked at. Now it is found
   wherever it is (tried in 17 places of a made-up download).

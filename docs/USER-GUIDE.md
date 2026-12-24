@@ -70,10 +70,13 @@ close ClickTrail and unpack the new version over the old one. A portable copy ca
 helper's key belongs to one Windows user on one computer, so enter it again on another. In a folder that cannot be
 written to, ClickTrail says so and uses your profile.
 
+ClickTrail is free and open source, under the MIT licence. Its text is in `LICENSE.txt` in the program folder, and
+`THIRD-PARTY-NOTICES.txt` beside it names the parts that others made, with their licences.
+
 For IT departments:
 
 ```bash
-ClickTrail-Setup-2.0.2-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+ClickTrail-Setup-2.1.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
 ```
 
 ```bash
@@ -87,11 +90,11 @@ unless you tick *Also delete my settings and unsaved recordings*.
 The MSI package, for the user who runs it:
 
 ```bash
-msiexec /i ClickTrail-2.0.2-x64.msi /qn /l*v install.log
+msiexec /i ClickTrail-2.1.0-x64.msi /qn /l*v install.log
 ```
 
 ```bash
-msiexec /x ClickTrail-2.0.2-x64.msi /qn
+msiexec /x ClickTrail-2.1.0-x64.msi /qn
 ```
 
 `msiexec` returns 0 on success and 1603 when the package stops; the log says why.

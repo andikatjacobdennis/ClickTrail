@@ -136,6 +136,7 @@ public sealed class StepEditUi : IStepEditUi
             root.SetResourceReference(MarginProperty, "DialogPadding");
             var page = new ScrollViewer { Content = _fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             LongPage.SetName(page, T("Fields"));
+            LongPage.SetKeepsClear(page, true);
             root.Children.Add(page);
             Grid.SetRow(buttons, 1);
             root.Children.Add(buttons);

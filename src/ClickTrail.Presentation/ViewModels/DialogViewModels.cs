@@ -875,7 +875,7 @@ public sealed class AboutViewModel : BindableBase, IDialogAware
     public string Copyright { get; }
     public string Tagline => T("Do a task on screen once. Get a step-by-step guide and a finished tutorial video.");
     public string Ownership =>
-        T("ClickTrail is an independent project. It is free, works offline and keeps your recordings on this computer.");
+        T("ClickTrail is an independent project. It is free and open source (MIT licence), works offline and keeps your recordings on this computer.");
     public string Privacy =>
         T("Recordings stay on this computer and nothing is uploaded. ClickTrail never records passwords or the clipboard, and the text you " +
         "type only if you turn that on. Screenshots show whatever is on the screen, so review a guide before you share it.");

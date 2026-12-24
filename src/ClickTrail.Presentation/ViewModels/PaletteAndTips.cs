@@ -48,15 +48,18 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public static string Version => "2.0.2";
+    public static string Version => "2.1.0";
 
     public static IReadOnlyList<string> Items => new[]
     {
-        T("Videos are made faster, most of all lessons with code and text: only what changes on the screen is drawn again."),
-        T("Playlists are made faster: the narration of the next video is spoken while the one before it is drawn."),
-        T("While a video is saved, the title bar shows the frames done, how many there are, and about how long is left."),
-        T("Narration is kept after an update of ClickTrail, so the same words are not spoken again."),
-        T("Video files of lessons are a little smaller."),
+        T("Videos have an editor of their own: change the words, the pictures and the timeline on the screen. Select Videos on the toolbar."),
+        T("The screen video can have your microphone, the computer's sound and a camera: Settings → Screen video."),
+        T("ClickTrail can write down what you say, as the text and captions of a video. This runs on your computer and needs a download first: Settings → Video."),
+        T("Videos can use filmed clips, 3D models and characters, and drawings made by hand."),
+        T("Windows and new guides can be in English, German, Spanish, French, Portuguese or Hindi: Settings → General."),
+        T("The privacy check also finds names of accounts, and names the screenshots that it could not read."),
+        T("Every key can be changed on the Keyboard shortcuts page. The five keys that work from any program are there now too."),
+        T("Presets no longer change your keys, folders or commands."),
     };
 }
 

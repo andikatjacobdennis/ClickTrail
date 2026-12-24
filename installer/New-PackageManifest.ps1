@@ -8,13 +8,15 @@
   tag v<version>. Send them in only after that release is there. Nothing is sent by this script.
 
 .EXAMPLE
-  pwsh -File installer/New-PackageManifest.ps1 -Setup artifacts/installer/ClickTrail-Setup-2.0.2-x64.exe -Version 2.0.2 -Out artifacts/installer/manifest
+  pwsh -File installer/New-PackageManifest.ps1 -Setup artifacts/installer/ClickTrail-Setup-2.1.0-x64.exe -Version 2.1.0 -Out artifacts/installer/manifest
 #>
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 $source = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\ClickTrail.Core\Updates\UpdateCheck.cs'))
 $page = [regex]::Match($source, 'Home = "(https://[^"]+)"').Groups[1].Value
 if (-not $page) { throw 'The address of the project was not found in UpdateCheck.cs.' }
+$copyright = [regex]::Match([IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'LICENSE')), 'Copyright \(c\)[^\r\n]+').Value
+if (-not $copyright) { throw 'The copyright line was not found in LICENSE.' }
 $owner, $name = $page.Split('/')[-2..-1]
 $id = "$owner.$name"
 $hash = (Get-FileHash $Setup -Algorithm SHA256).Hash
@@ -63,7 +65,9 @@ Publisher: ClickTrail project
 PublisherUrl: $page
 PackageName: ClickTrail
 PackageUrl: $page
-License: See the project page
+License: MIT
+LicenseUrl: $page/blob/v$Version/LICENSE
+Copyright: $copyright
 ShortDescription: Records what you do on the screen as a guide with screenshots, and makes narrated videos.
 Description: |-
   Press Start, do your task, press Stop. ClickTrail makes a step-by-step guide with a screenshot of every step, ready to

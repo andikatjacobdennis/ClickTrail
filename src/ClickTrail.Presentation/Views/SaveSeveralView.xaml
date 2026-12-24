@@ -62,7 +62,7 @@
         </DockPanel>
 
         <!-- As high as the window has room for. In a very low window all of it scrolls. -->
-        <ScrollViewer x:Name="Whole" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Guides, forms and the list'}">
+        <ScrollViewer x:Name="Whole" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ctl:LongPage.Name="{ctl:T 'Guides, forms and the list'}" ctl:LongPage.KeepsClear="True">
         <Grid MinHeight="390" Height="{Binding ViewportHeight, ElementName=Whole}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="1.15*" MinHeight="190" />
@@ -92,7 +92,7 @@
                 </DockPanel>
                 <DockPanel Grid.Column="2">
                     <TextBlock DockPanel.Dock="Top" Text="{ctl:T 'Save each as'}" FontWeight="SemiBold" Margin="0,0,0,4" AutomationProperties.HeadingLevel="Level2" />
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                         <ItemsControl x:Name="FormList" ItemsSource="{Binding Forms}" Focusable="False" Margin="0,0,10,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -124,7 +124,7 @@
                 </DockPanel>
                 <Border BorderBrush="{DynamicResource ReviewDividerBrush}" BorderThickness="1">
                     <Grid>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                             <ItemsControl x:Name="FileList" ItemsSource="{Binding Files.Items}" ItemTemplate="{StaticResource File}" Margin="8,2,2,2" Focusable="False" />
                         </ScrollViewer>
                         <TextBlock Text="{ctl:T 'Nothing yet.'}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource ReviewMutedTextBrush}" Visibility="{Binding Files.Any, Converter={StaticResource Hide}}" />

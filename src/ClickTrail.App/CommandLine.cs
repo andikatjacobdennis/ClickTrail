@@ -64,7 +64,7 @@ internal static class CommandLine
         }
     }
 
-    private static string Version() => typeof(CommandLine).Assembly.GetName().Version?.ToString(3) ?? "2.0.2";
+    private static string Version() => typeof(CommandLine).Assembly.GetName().Version?.ToString(3) ?? "2.1.0";
 
     private static int Print(string text, int code = Ok)
     {

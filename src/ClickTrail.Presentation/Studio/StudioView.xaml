@@ -464,7 +464,7 @@
                                     </DockPanel>
                                     <TextBlock DockPanel.Dock="Top" Text="{Binding CheckText}" Style="{StaticResource Muted}" Margin="12,2,12,4" AutomationProperties.LiveSetting="Polite" />
                                     <TextBlock DockPanel.Dock="Top" Text="{ctl:T 'The video was changed since this check.'}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="12,0,12,6" Visibility="{Binding IsCheckOld, Converter={StaticResource Show}}" />
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                                         <ItemsControl x:Name="FindingList" ItemsSource="{Binding Findings}" Margin="6,0,6,12" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type st:FindingGroup}">
@@ -501,7 +501,7 @@
                                         <TextBlock Style="{StaticResource Hint}" Text="{ctl:T 'Find: quiz, code, diagram...'}" Visibility="{Binding Text, ElementName=GalleryFind, Converter={StaticResource Empty}}" />
                                     </Grid>
                                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,0,12,6" Text="{ctl:T 'A click puts one after the selected scene. Then change its words.'}" />
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                                         <ItemsControl x:Name="GalleryList" ItemsSource="{Binding Gallery}" Margin="6,0,6,12" Focusable="False" ItemTemplate="{StaticResource GalleryCard}" />
                                     </ScrollViewer>
                                 </DockPanel>
@@ -513,7 +513,7 @@
                                     <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding HasKept, Converter={StaticResource Show}}" Margin="0,4,0,10">
                                         <TextBlock Text="{ctl:T 'Saved before'}" Style="{StaticResource Head}" Margin="12,6,8,2" />
                                         <TextBlock Style="{StaticResource Muted}" Margin="12,0,12,4" Text="{ctl:T 'Each time the video is saved, that version is kept. Bringing one back can be undone.'}" />
-                                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                                             <ItemsControl x:Name="KeptList" ItemsSource="{Binding Kept}" Margin="6,0" Focusable="False">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate DataType="{x:Type st:VersionRow}">
@@ -557,7 +557,7 @@
                                     </DockPanel>
                                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="12,2,12,6" Text="{ctl:T 'Videos, and guides saved in the background, are made one after another while you go on working. The list is kept when ClickTrail is closed.'}" />
                                     <Button DockPanel.Dock="Bottom" Style="{StaticResource Flat}" Content="{ctl:T 'Clear the finished ones'}" HorizontalAlignment="Left" Margin="8,4,8,8" Click="ClearRenders_Click" Visibility="{Binding HasRenders, Converter={StaticResource Show}}" ToolTip="{ctl:T 'Takes finished videos off the list. The files stay where they are.'}" />
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" ctl:LongPage.KeepsClear="True">
                                         <ItemsControl x:Name="RenderList" ItemsSource="{Binding Renders}" Margin="6,0,6,12" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type st:RenderRow}">

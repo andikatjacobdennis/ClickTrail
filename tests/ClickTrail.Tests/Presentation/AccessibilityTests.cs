@@ -90,6 +90,12 @@ public sealed class AccessibilityTests : IDisposable
         Finds("one does not see when the keyboard is at \"Save\"", new Button { Content = "Save", Width = 80, Height = 24, FocusVisualStyle = null, Template = Plain() });
         Finds("the keyboard cannot move the page", new ScrollViewer { Height = 50, Focusable = false, Content = new TextBlock { Text = "Long", Height = 200 } });
         Fine(new ScrollViewer { Height = 50, Content = new TextBlock { Text = "Long", Height = 200 } });
+        // A bar that lies on the page, as in the new look, covers what is below it.
+        var under = LongPage("Words that go on to the edge of the page and further, line after line, until the page is full of them.");
+        Finds("lies under the bar that moves the page", under);
+        Finds("\"Save\" lies under the bar", LongPage(new Button { Content = "Save", Height = 200 }));
+        Fine(LongPage(new TextBlock { Text = "Short", Height = 200 }));
+        Fine(LongPage(new Button { Content = "Save", Height = 200, Margin = new Thickness(0, 0, 14, 0) }));
         // Size, unless there is room.
         Finds("\"A\" is only 20 by 16 and close to \"B\"", Button("A", 20, 16), Button("B", 20, 16));
         var apart = Button("B", 20, 16);
@@ -251,13 +257,66 @@ public sealed class AccessibilityTests : IDisposable
         }
     });
 
+    /// <summary>A page that is higher than its place, with a bar that lies on it.</summary>
+    private static ScrollViewer LongPage(object content)
+    {
+        const string look = """
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollViewer">
+              <Grid>
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" />
+                <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Width="14" Maximum="{TemplateBinding ScrollableHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+              </Grid>
+            </ControlTemplate>
+            """;
+        return new ScrollViewer
+        {
+            Width = 200, Height = 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(look),
+            Content = content is string words ? new TextBlock { Text = words, TextWrapping = TextWrapping.Wrap, LineHeight = 30 } : content,
+        };
+    }
+
+    [Fact]
+    public void The_words_of_a_page_end_before_the_bar_that_moves_it() => StaTest.Run(() =>
+    {
+        Styles();
+        const string text = "Words that go on to the edge of the page and further, line after line, until the page is full of them.";
+        var page = Clear(LongPage(text));
+        var words = (TextBlock)page.Content;
+        words.Margin = new Thickness(4, 0, 2, 0);
+        var window = new Border { Child = page };
+        Assert.Equal(14, After(60));
+        Assert.Equal(2, After(300));
+        Assert.Equal(14, After(60));
+        Assert.Empty(ProblemsOf(Clear(LongPage(text))));
+        // One that has more room of its own keeps it.
+        var wide = Clear(LongPage(new Border { Height = 200, Margin = new Thickness(0, 0, 30, 0) }));
+        Assert.Empty(ProblemsOf(wide));
+        Assert.Equal(30, ((Border)wide.Content).Margin.Right);
+
+        static ScrollViewer Clear(ScrollViewer page)
+        {
+            ClickTrail.Presentation.Controls.LongPage.SetKeepsClear(page, true);
+            return page;
+        }
+
+        double After(double height)
+        {
+            page.Height = height;
+            window.Measure(new Size(400, 400));
+            window.Arrange(new Rect(0, 0, 400, 400));
+            window.UpdateLayout();
+            Assert.Equal((height, 4), (page.ActualHeight, words.Margin.Left));
+            return words.Margin.Right;
+        }
+    });
+
     [Fact]
     public void A_page_is_a_stop_of_the_tab_key_only_while_it_is_longer_than_its_place() => StaTest.Run(() =>
     {
         Styles();
         var words = new Border { Height = 100 };
         var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = words };
-        LongPage.SetName(page, "Saving");
+        ClickTrail.Presentation.Controls.LongPage.SetName(page, "Saving");
         Assert.Equal("Saving", AutomationProperties.GetName(page));
         Assert.False(After(100));
         Assert.True(After(500));

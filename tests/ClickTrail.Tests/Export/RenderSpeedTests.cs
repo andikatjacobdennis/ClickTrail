@@ -7,6 +7,7 @@ using Xunit;
 namespace ClickTrail.Tests.Export;
 
 /// <summary>Faster rendering that makes the same video: repeated frames copied, and narration kept for next time.</summary>
+[Collection("Kept speech")]   // tests that choose where speech is kept run one after the other
 public sealed class RenderSpeedTests : IDisposable
 {
     private readonly TempDir _dir = new();

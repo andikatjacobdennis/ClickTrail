@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ClickTrail.Core.Video;
 using Windows.Graphics;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
@@ -26,9 +27,16 @@ internal sealed unsafe class WindowCaptures : IDisposable
     private readonly Held _device, _context;
     private readonly IDirect3DDevice _shared;
     private readonly object _gate = new();
+    private readonly Action<bool>? _asking;
+    private readonly double _patience;
+    private int _uses = 1;   // this, and each window until the system has let go of it
+    private bool _over;
 
-    public WindowCaptures()
+    /// <param name="asking">Told before the system is asked to start (true) or to end (false) a capture. Tests keep it waiting there.</param>
+    /// <param name="patience">For how many seconds the start of a capture is waited for.</param>
+    public WindowCaptures(Action<bool>? asking = null, double patience = 2)
     {
+        (_asking, _patience) = (asking, patience);
         void* device = null, context = null;
         int level = 0xb000, got = 0;
         // The graphics card, or the system's own graphics in software where there is none.
@@ -51,27 +59,37 @@ internal sealed unsafe class WindowCaptures : IDisposable
         finally { Marshal.Release(plain); }
     }
 
-    /// <summary>Starts to capture a window.</summary>
-    /// <exception cref="Exception">The system will not capture this one, or it is gone.</exception>
+    /// <summary>Starts to capture a window. Its first picture comes a moment later.</summary>
     public Window Open(IntPtr window) => new(this, window);
 
     public void Dispose()
     {
-        lock (_gate)
-        {
-            _shared.Dispose();
-            _context.Dispose();
-            _device.Dispose();
-        }
+        if (_over) return;
+        _over = true;
+        LetGo();
+    }
+
+    /// <summary>The graphics are kept until the last window that uses them is closed.</summary>
+    private void LetGo()
+    {
+        if (Interlocked.Decrement(ref _uses) > 0) return;
+        _shared.Dispose();
+        _context.Dispose();
+        _device.Dispose();
     }
 
     /// <summary>One window's picture: always the latest there is.</summary>
+    /// <remarks>
+    /// The system captures windows in a program of its own. It mostly starts and ends a capture at once, but when the graphics change
+    /// under it (another driver, another source of power) it can take long or never answer. So it is asked on a thread of the window's
+    /// own: the video goes on, and ends when it is told to, whatever the system does.
+    /// </remarks>
     internal sealed class Window : IDisposable
     {
         private readonly WindowCaptures _all;
-        private readonly Direct3D11CaptureFramePool _pool;
-        private readonly GraphicsCaptureSession _session;
-        private readonly GraphicsCaptureItem _item;
+        private readonly long _since = TrackClock.Now;
+        private readonly ManualResetEventSlim _end = new();
+        private volatile bool _started, _failed;
         private SizeInt32 _asked;
         private Held? _copy;
         private int _copyWidth, _copyHeight;
@@ -79,19 +97,49 @@ internal sealed unsafe class WindowCaptures : IDisposable
 
         public Window(WindowCaptures all, IntPtr window)
         {
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) throw new PlatformNotSupportedException();
             _all = all;
-            var kind = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
-            var item = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>().CreateForWindow(window, ref kind);
-            try { _item = GraphicsCaptureItem.FromAbi(item); }
-            finally { Marshal.Release(item); }
-            _asked = new SizeInt32 { Width = Math.Max(1, _item.Size.Width), Height = Math.Max(1, _item.Size.Height) };
-            _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(all._shared, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _asked);
-            _session = _pool.CreateCaptureSession(_item);
-            _session.IsCursorCaptureEnabled = false;   // drawn by the recorder, or kept apart
-            WithoutBorder(_session);
-            _pool.FrameArrived += Arrived;
-            _session.StartCapture();
+            Interlocked.Increment(ref all._uses);
+            new Thread(() => Capture(window)) { IsBackground = true, Name = "ClickTrail window" }.Start();
+        }
+
+        /// <summary>The system will not capture this window, it is gone, or the system had its time and has not answered yet.</summary>
+        public bool Failed => _failed || !_started && TrackClock.Seconds(TrackClock.Now - _since) > _all._patience;
+
+        /// <summary>From the start of the capture to its end.</summary>
+        private void Capture(IntPtr window)
+        {
+            GraphicsCaptureItem? shown = null;
+            Direct3D11CaptureFramePool? pool = null;
+            GraphicsCaptureSession? session = null;
+            try
+            {
+                if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) throw new PlatformNotSupportedException();
+                _all._asking?.Invoke(true);
+                var kind = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
+                var item = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>().CreateForWindow(window, ref kind);
+                try { shown = GraphicsCaptureItem.FromAbi(item); }
+                finally { Marshal.Release(item); }
+                _asked = new SizeInt32 { Width = Math.Max(1, shown.Size.Width), Height = Math.Max(1, shown.Size.Height) };
+                pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_all._shared, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _asked);
+                session = pool.CreateCaptureSession(shown);
+                session.IsCursorCaptureEnabled = false;   // drawn by the recorder, or kept apart
+                WithoutBorder(session);
+                pool.FrameArrived += Arrived;
+                session.StartCapture();
+                _started = true;
+                _end.Wait();
+            }
+            catch (Exception) { _failed = true; }   // the window is shown as it is on the screen instead
+            try
+            {
+                _all._asking?.Invoke(false);
+                if (pool is not null) pool.FrameArrived -= Arrived;
+                session?.Dispose();
+                pool?.Dispose();
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException) { /* the system closed it before */ }
+            finally { _all.LetGo(); }
+            GC.KeepAlive(shown);
         }
 
         /// <summary>The size of the latest picture; empty before the first one.</summary>
@@ -175,6 +223,7 @@ internal sealed unsafe class WindowCaptures : IDisposable
             }
         }
 
+        /// <summary>No more pictures from here on. The system is told a moment later, and nobody waits for its answer.</summary>
         public void Dispose()
         {
             lock (_all._gate)
@@ -183,10 +232,7 @@ internal sealed unsafe class WindowCaptures : IDisposable
                 _over = true;
                 _copy?.Dispose();
             }
-            // Outside: closing waits for a picture that is just being handed over.
-            _pool.FrameArrived -= Arrived;
-            _session.Dispose();
-            _pool.Dispose();
+            _end.Set();
         }
     }
 

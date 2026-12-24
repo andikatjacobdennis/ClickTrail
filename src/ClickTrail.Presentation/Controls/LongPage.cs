@@ -20,6 +20,35 @@ public static class LongPage
     public static string? GetName(DependencyObject o) => (string?)o.GetValue(NameProperty);
     public static void SetName(DependencyObject o, string? value) => o.SetValue(NameProperty, value);
 
+    /// <summary>
+    /// True for a page whose words and fields end before its scroll bar. The new look draws the bar over the page; the old one gives it a place of
+    /// its own. A page that needs no bar keeps its whole width.
+    /// </summary>
+    public static readonly DependencyProperty KeepsClearProperty = DependencyProperty.RegisterAttached("KeepsClear", typeof(bool), typeof(LongPage), new PropertyMetadata(false, (o, e) =>
+    {
+        if (o is not ScrollViewer page) return;
+        page.ScrollChanged -= MakeRoom;
+        if (e.NewValue is true) page.ScrollChanged += MakeRoom;
+    }));
+
+    public static bool GetKeepsClear(DependencyObject o) => (bool)o.GetValue(KeepsClearProperty);
+    public static void SetKeepsClear(DependencyObject o, bool value) => o.SetValue(KeepsClearProperty, value);
+
+    /// <summary>The margin that the content of the page has by itself.</summary>
+    private static readonly DependencyProperty OwnMarginProperty = DependencyProperty.RegisterAttached("OwnMargin", typeof(Thickness?), typeof(LongPage));
+
+    /// <summary>The room that the bar takes at the edge of the page.</summary>
+    private const double Bar = 14;
+
+    private static void MakeRoom(object sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer { Content: FrameworkElement content } page || !ReferenceEquals(e.OriginalSource, page)) return;
+        if (content.GetValue(OwnMarginProperty) is not Thickness own) content.SetValue(OwnMarginProperty, own = content.Margin);
+        bool over = page.ScrollableHeight > 0 && page.ViewportWidth > page.ActualWidth - 4;
+        var margin = over ? own with { Right = Math.Max(own.Right, Bar) } : own;
+        if (content.Margin != margin) content.SetCurrentValue(FrameworkElement.MarginProperty, margin);
+    }
+
     private static void Follow(ScrollViewer page)
     {
         page.Focusable = page.ScrollableHeight > 0;

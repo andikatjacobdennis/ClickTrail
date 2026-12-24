@@ -58,7 +58,7 @@ internal static class Program
 
     private static string Version() =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.0.2";
+        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.1.0";
 
     // ------------------------------------------------------------------ install
 
