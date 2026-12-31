@@ -65,8 +65,14 @@ public sealed partial class DrawingView : UserControl
         if (_vm is null || key == Key.Tab) return false;
         if (focused == Own && key == Key.Enter && held == ModifierKeys.None) { Own.GetBindingExpression(TextBox.TextProperty)?.UpdateSource(); Own.SelectAll(); return true; }
         if (focused == Own && key == Key.Escape && held == ModifierKeys.None) { Own.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget(); Paper.Focus(); return true; }
+        return !Keeps(focused, key, held) && _vm.Press(key, held, focused is TextBox);
+    }
+
+    /// <summary>Keys that a control in a layer over the editor uses itself: the arrows in a list, Space on a button.</summary>
+    internal static bool Keeps(object? focused, Key key, ModifierKeys held)
+    {
         bool plain = (held & (ModifierKeys.Control | ModifierKeys.Alt)) == 0;
-        bool own = focused switch
+        return focused switch
         {
             ComboBoxItem => plain,
             ComboBox { IsDropDownOpen: true } => plain,
@@ -76,7 +82,6 @@ public sealed partial class DrawingView : UserControl
             ButtonBase => held == ModifierKeys.None && key is Key.Space or Key.Enter,
             _ => false,
         };
-        return !own && _vm.Press(key, held, focused is TextBox);
     }
 
     private void Ink_Click(object sender, RoutedEventArgs e) { if (sender is FrameworkElement { DataContext: InkRow ink }) _vm?.Take(ink); }
@@ -91,11 +96,14 @@ public static class Draws
     public static string? GetAction(DependencyObject o) => (string?)o.GetValue(ActionProperty);
     public static void SetAction(DependencyObject o, string? value) => o.SetValue(ActionProperty, value);
 
-    private static void OnAction(DependencyObject o, DependencyPropertyChangedEventArgs e)
+    private static void OnAction(DependencyObject o, DependencyPropertyChangedEventArgs e) => Bind(o, e.NewValue as string, DrawingViewModel.KeysOf);
+
+    /// <summary>For every layer over the editor: the button does what the layer's Actions say under this name.</summary>
+    internal static void Bind(DependencyObject o, string? id, Func<string, string> keys)
     {
-        if (e.NewValue is not string id || o is not ButtonBase b) return;
+        if (id is null || o is not ButtonBase b) return;
         b.SetBinding(ButtonBase.CommandProperty, new Binding($"Actions[{id}]"));
-        Tip.SetShortcut(b, DrawingViewModel.KeysOf(id));
+        Tip.SetShortcut(b, keys(id));
         ToolTipService.SetShowOnDisabled(b, true);
         // Its title is written after this in the page: a screen reader says it too.
         b.SetBinding(AutomationProperties.NameProperty, new Binding { Path = new PropertyPath(Tip.TitleProperty), RelativeSource = RelativeSource.Self });

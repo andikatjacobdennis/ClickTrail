@@ -35,10 +35,10 @@ public sealed partial class StudioViewModel
     /// <summary>The drawing board while something is drawn by hand; null else.</summary>
     public DrawingViewModel? Drawing { get; private set; }
     public bool IsDrawing => Drawing is not null;
-    /// <summary>Something lies over the editor: the board, or the words that are read out into the microphone.</summary>
-    public bool IsCovered => IsDrawing || IsRecordingTake;
+    /// <summary>Something lies over the editor: the board, the words that are read out into the microphone, or one's own face before the camera.</summary>
+    public bool IsCovered => IsDrawing || IsRecordingTake || IsFilmingFace;
 
-    private void WireDrawing() => Do("draw", OpenBoard, () => IsOpen && SelectedNode is not null && Drawing is null && !IsRecordingTake);
+    private void WireDrawing() => Do("draw", OpenBoard, () => IsOpen && SelectedNode is not null && !IsCovered);
 
     /// <summary>A drawing is selected: the board can go on with it.</summary>
     public bool HasDrawing => SelectedDrawing is not null;

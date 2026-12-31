@@ -235,7 +235,7 @@ public static class CompositionFiles
             }
             f.Set(to.Replace('\\', '/'));
         }
-        File.WriteAllText(Path.Combine(folder, name), c.ToJson(), new System.Text.UTF8Encoding(false));
+        Storage.ResilientIO.WriteText(Path.Combine(folder, name), c.ToJson());
         return made;
     }
 

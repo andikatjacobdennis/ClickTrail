@@ -118,14 +118,17 @@ internal sealed class GltfFile
         wide = Wide(Text(a, "type"));
         bool share = a.TryGetProperty("normalized", out var n) && n.ValueKind == JsonValueKind.True;
         if (count < 0 || count > SolidModels.MostTriangles * 3L) throw new SolidModelException($"it has {count.ToString("N0", CultureInfo.InvariantCulture)} {what}, which is more than can be drawn well. Save it with fewer triangles.");
-        var made = new double[(long)count * wide];
+        double[] made;
         if (Whole(a, "bufferView") is >= 0 and var view)
         {
             var from = View(view, out int stride);
             int offset = Whole(a, "byteOffset", 0), each = stride > 0 ? stride : size * wide;
             if (count > 0 && (offset < 0 || offset + (long)(count - 1) * each + size * wide > from.Length)) throw new SolidModelException($"its {what} reach beyond the end of their list: it is damaged.");
+            // Only now that they are known to be there is room made for them.
+            made = new double[(long)count * wide];
             for (int k = 0, at = 0; k < count; k++) for (int c = 0; c < wide; c++) made[at++] = One(from[(offset + k * each + c * size)..], kind, share);
         }
+        else made = new double[(long)count * wide];
         if (In(a, "sparse") is { } few && In(few, "indices") is { } where && In(few, "values") is { } values)
         {
             int some = Whole(few, "count", 0), ik = Whole(where, "componentType"), isize = Bytes(ik), io = Whole(where, "byteOffset", 0), vo = Whole(values, "byteOffset", 0);

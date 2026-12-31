@@ -394,11 +394,13 @@ public class RecordingTracksTests : IDisposable
         public Action<Exception>? Failed;
         public Exception? Refuse;
         public int Stops, Disposed;
+        /// <summary>It opens, or closes, only when this is set; null for one that answers at once.</summary>
+        public ManualResetEventSlim? Opens, Closes;
         public int Rate => 48_000;
         public int Channels => channels;
         public string Name => name;
-        public void Start(Action<SoundBlock> heard, Action<Exception> failed) { if (Refuse is not null) throw Refuse; (Heard, Failed) = (heard, failed); }
-        public void Stop() => Stops++;
+        public void Start(Action<SoundBlock> heard, Action<Exception> failed) { Opens?.Wait(); if (Refuse is not null) throw Refuse; (Heard, Failed) = (heard, failed); }
+        public void Stop() { Closes?.Wait(); Stops++; }
         public void Dispose() => Disposed++;
         /// <summary>Plays a steady value for a while, beginning at a moment.</summary>
         public void Say(long from, double seconds, short value)
@@ -414,8 +416,16 @@ public class RecordingTracksTests : IDisposable
         public readonly List<string> Asked = new();
         public readonly Dictionary<string, FakeSound> Made = new();
         public Exception? Refuse;
+        public ManualResetEventSlim? MicrophoneOpens, ComputerCloses;
         public IReadOnlyList<string> Microphones => new[] { "Desk microphone", "Headset" };
-        private ISoundSource Make(string what, string name, int channels) { lock (Asked) { Asked.Add(what); return Made[what] = new FakeSound(name, channels) { Refuse = Refuse }; } }
+        private ISoundSource Make(string what, string name, int channels)
+        {
+            lock (Asked)
+            {
+                Asked.Add(what);
+                return Made[what] = new FakeSound(name, channels) { Refuse = Refuse, Opens = what == "microphone" ? MicrophoneOpens : null, Closes = what == "computer" ? ComputerCloses : null };
+            }
+        }
         public ISoundSource Microphone(string? name) => Make("microphone", name ?? "Desk microphone", 1);
         public ISoundSource Computer() => Make("computer", "All sound of the computer", 2);
         public ISoundSource Program(string name) => Make("program", name, 2);
@@ -427,15 +437,20 @@ public class RecordingTracksTests : IDisposable
         public VideoResolution? Size;
         public Exception? Refuse;
         public Action<Exception>? Failed;
+        /// <summary>It opens when this ends; by then it was stopped.</summary>
+        public Task? Opening;
+        public int Stops;
+        public double? Begins { get; set; }
         public Task<IReadOnlyList<string>> CamerasAsync() => Task.FromResult<IReadOnlyList<string>>(new[] { "Desk camera" });
-        public Task<string> StartAsync(string path, string? name, VideoResolution size, TrackClock clock, Action<Exception> failed)
+        public async Task<string> StartAsync(string path, string? name, VideoResolution size, TrackClock clock, Action<Exception> failed)
         {
             if (Refuse is not null) throw Refuse;
+            if (Opening is not null) { await Opening; throw new IOException("It was stopped before it was open."); }
             (Path, Size, Failed) = (path, size, failed);
-            File.WriteAllBytes(path, new byte[] { 1 });
-            return Task.FromResult(name ?? "Desk camera");
+            await File.WriteAllBytesAsync(path, new byte[] { 1 });
+            return name ?? "Desk camera";
         }
-        public Task<(double Start, double Seconds)?> StopAsync(double seconds) => Task.FromResult<(double, double)?>((0.8, seconds - 0.8));
+        public Task<(double Start, double Seconds)?> StopAsync(double seconds) { Stops++; return Task.FromResult<(double, double)?>(Path is null ? null : (0.8, seconds - 0.8)); }
     }
 
     private TrackPlan Plan(VideoSources sources, bool pointer = false, string? program = null) => new(_dir.Path, sources, pointer, (800, 600), p => new AreaPlace(p.X, p.Y), program);
@@ -535,6 +550,49 @@ public class RecordingTracksTests : IDisposable
     }
 
     [Fact]
+    public async Task Stopping_ends_when_devices_do_not_answer()
+    {
+        using var answer = new ManualResetEventSlim();
+        var devices = new FakeDevices { MicrophoneOpens = answer, ComputerCloses = answer };
+        var camera = new FakeCamera { Opening = Task.Run(() => answer.Wait()) };
+        using var recorder = new TrackRecorder(devices, camera) { Patience = TimeSpan.FromMilliseconds(400) };
+        var problems = new System.Collections.Concurrent.ConcurrentQueue<TrackProblem>();
+        recorder.Failed += (_, p) => problems.Enqueue(p);
+        long begin = TrackClock.Now;
+        recorder.Start(Plan(new() { Microphone = true, Sound = ComputerSound.Everything, Camera = true }), 0);
+        await Until(() => { lock (devices.Asked) return devices.Made.Count == 2 && devices.Made["computer"].Heard is not null; });
+        await Task.Delay(80);
+        devices.Made["computer"].Say(begin, 0.05, 900);
+
+        // The microphone and the camera never open, and the computer's sound does not close.
+        var time = Stopwatch.StartNew();
+        var tracks = await recorder.StopAsync(2);
+        Assert.InRange(time.Elapsed.TotalSeconds, 0.3, 30);      // much of it on a busy computer, but it ends
+        Assert.False(recorder.IsRecording);
+        var track = Assert.Single(tracks);
+        Assert.Equal(("computer.wav", 2.0), (track.File, Math.Round(track.Seconds, 6)));     // what was heard until then is there
+        Assert.Contains(Read(File_("computer.wav")).Samples, v => v == 900);
+        var told = new[] { "The camera did not answer, so nothing of it was recorded.", "The microphone did not answer, so nothing of it was recorded." };
+        Assert.Equal(told, problems.Select(p => p.Message).Order());
+        Assert.Equal(new[] { "computer.wav" }, Directory.GetFiles(_dir.Path).Select(Path.GetFileName));
+
+        // They answer after all: they are closed, nobody hears of it, and nothing of them comes into the folder.
+        answer.Set();
+        await Until(() => devices.Made["microphone"].Disposed == 1 && devices.Made["computer"].Disposed == 1);
+        Assert.Equal(1, camera.Stops);
+        await Task.Delay(60);
+        Assert.Equal(2, problems.Count);
+        Assert.Equal(new[] { "computer.wav" }, Directory.GetFiles(_dir.Path).Select(Path.GetFileName));
+
+        // And the next recording is like any other.
+        camera.Opening = null;
+        recorder.Start(Plan(new() { Microphone = true, Camera = true }), 0);
+        await Until(() => recorder.States() is { Count: 2 } s && s.All(x => !x.Waiting));
+        Assert.Equal(new[] { "camera.mp4", "microphone.wav" }, (await recorder.StopAsync(3)).Select(t => t.File).Order());
+        Assert.Equal(2, problems.Count);
+    }
+
+    [Fact]
     public async Task A_program_that_starts_later_or_again_is_listened_to_then()
     {
         string? running = null;
@@ -587,6 +645,40 @@ public class RecordingTracksTests : IDisposable
         Assert.False(File.Exists(File_(TrackFiles.Journal)));
         File.Delete(File_(TrackFiles.Screen));
         Assert.False(TrackFiles.Recover(_dir.Path, new RecordingSession()));
+    }
+
+    [Fact]
+    public async Task After_a_crash_the_videos_are_found_again_up_to_their_last_fragment()
+    {
+        // The camera's first picture comes a moment after it was opened: where that is must be known by then.
+        var camera = new FakeCamera();
+        using var recorder = new TrackRecorder(cameras: camera);
+        int changed = 0;
+        recorder.Changed += (_, _) => Interlocked.Increment(ref changed);
+        recorder.Start(Plan(new() { Camera = true, CameraName = "Other camera" }), 0);
+        await Until(() => changed == 1);
+        Assert.Equal(new RecordedTrack(TrackKind.Camera, TrackFiles.Camera, 0, 0, "Other camera"), Assert.Single(recorder.Known()));
+        camera.Begins = 1.4;
+        await Until(() => changed == 2);
+        Assert.Equal(1.4, Assert.Single(recorder.Known()).Start);
+        TrackFiles.Keep(_dir.Path, new(recorder.Known(), new[] { new VideoPause(3, 4) }));
+
+        // The program ended in the middle of a fragment.
+        var made = Directory.CreateDirectory(File_("made")).FullName;
+        var (fragments, whole) = FragmentedVideo.Make(made, sound: false);
+        File.WriteAllBytes(File_(TrackFiles.Screen), fragments.AsSpan(0, fragments.Length - 500).ToArray());
+        File.WriteAllBytes(File_(TrackFiles.Camera), fragments.AsSpan(0, fragments.Length * 2 / 3).ToArray());
+        var session = new RecordingSession();
+        Assert.False(TrackFiles.Recover(_dir.Path, session), "nothing is lost but the last moments");
+        Assert.Equal(TrackFiles.Screen, session.ScreenVideoFile);
+        Assert.Equal(new VideoPause(3, 4), Assert.Single(session.VideoPauses));
+        var track = Assert.Single(session.Tracks);
+        Assert.Equal((TrackKind.Camera, 1.4, "Other camera"), (track.Kind, track.Start, track.Name));
+        double length = Mp4Pieces.Read(whole)[0].Seconds;
+        Assert.InRange(session.ScreenVideoSeconds, length / 2, length - 0.1);
+        Assert.InRange(track.Seconds, length / 4, session.ScreenVideoSeconds - 0.1);
+        Assert.Equal(session.ScreenVideoSeconds, Mp4Pieces.Read(File_(TrackFiles.Screen))[0].Seconds, 3);
+        Assert.Equal(track.Seconds, Mp4Pieces.Read(File_(TrackFiles.Camera))[0].Seconds, 3);
     }
 
     [Fact]

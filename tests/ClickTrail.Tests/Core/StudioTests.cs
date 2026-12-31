@@ -216,6 +216,35 @@ public sealed class CompositionDocumentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_draft_is_written_on_the_side_and_whoever_looks_for_it_waits()
+    {
+        var store = new DraftStore(_folder.File("drafts"));
+        var d = Open();
+        for (int i = 0; i < 20; i++)
+        {
+            d.Edit("Rename", Title(0, "Unsaved " + i));
+            _ = store.KeepAsync(d);
+        }
+        Assert.Equal(d.Text, store.Of(d.Path!)!.Text);
+        // One that was let go does not come back.
+        _ = store.KeepAsync(d);
+        store.Forget(d);
+        Assert.Empty(Directory.GetFiles(_folder.File("drafts")));
+        _ = store.KeepAsync(d);
+        Assert.Single(store.All());
+        _ = store.KeepAsync(d);
+        store.Drop(store.FileOf(d));
+        Assert.Empty(store.All());
+        // One that cannot be written says so, and the next ones are written all the same.
+        File.WriteAllText(_folder.File("file"), "");
+        var other = new DraftStore(_folder.File("file/inside"));
+        Assert.False(await other.KeepAsync(d));
+        File.Delete(_folder.File("file"));
+        Assert.True(await other.KeepAsync(d));
+        Assert.Single(other.All());
+    }
+
+    [Fact]
     public void A_broken_draft_and_a_folder_that_cannot_be_written_stop_nothing()
     {
         Directory.CreateDirectory(_folder.File("drafts"));
@@ -567,6 +596,36 @@ public sealed class ShuttleTests
         s.Duration = 5;
         Assert.Null(s.In);
         Assert.InRange(s.At, 4.9, 5);
+    }
+
+    [Fact]
+    public void What_plays_for_a_film_takes_no_notice_of_the_marks_and_ends_once()
+    {
+        var s = Made();
+        s.JumpTo(2); s.MarkIn();
+        s.JumpTo(4); s.MarkOut();
+        s.Loop = s.Whole = true;
+        // It starts where it stands, though that is behind the marks.
+        s.JumpTo(5);
+        s.Toggle();
+        Assert.Equal((5, 1), (s.At, s.Speed));
+        for (int k = 0; k < 40; k++) s.Tick(0.1);
+        Assert.Equal(9, s.At, 6);
+        while (s.Tick(0.1)) { }
+        Assert.Equal(299 / 30.0, s.At, 6);
+        Assert.False(s.Playing);
+        // Through both marks from before them.
+        s.JumpTo(1);
+        s.Toggle();
+        for (int k = 0; k < 50; k++) Assert.True(s.Tick(0.1));
+        Assert.Equal(6, s.At, 6);
+        s.Stop();
+        // Afterwards they count again.
+        s.Whole = false;
+        s.Toggle();
+        Assert.Equal(2, s.At, 6);
+        for (int k = 0; k < 30; k++) s.Tick(0.1);
+        Assert.InRange(s.At, 2, 4.1);
     }
 }
 

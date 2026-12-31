@@ -38,6 +38,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
     private string _status = "";
     private bool _statusBad, _outside, _over;
     private DateTime _changedAt, _keptAt;
+    private Task<bool>? _keeping;
 
     public StudioViewModel(StudioServices services)
     {
@@ -94,7 +95,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
     }
 
     /// <summary>Problems with files, sound and what was typed, which are told to the person; anything else is a fault of the program.</summary>
-    private static bool Usual(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException or FormatException
+    internal static bool Usual(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException or FormatException
         or System.Text.Json.JsonException or ClickTrail.Export.ExportException or System.Runtime.InteropServices.COMException;
 
     private void Wire()
@@ -170,6 +171,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
         Do("pauseRenders", () => _renders.PauseOrGoOn());
         WireFootage();
         WireDrawing();
+        WireFilming();
         Do("palette", () => PaletteRequested?.Invoke(this, EventArgs.Empty));
         Do("shortcuts", () => ShortcutsRequested?.Invoke(this, EventArgs.Empty));
         Do("help", () => _s.Shell.OpenHelp());
@@ -210,6 +212,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
         if (_doc is not null) _doc.Changed -= OnDocumentChanged;
         StopTake(false);
         if (Drawing is not null) CloseBoard();
+        CloseFilming();
         _doc = doc;
         if (doc is not null) doc.Changed += OnDocumentChanged;
         (_scene, _selected, _changedAt, _keptAt, _part) = (1, null, default, default, "scenes[0]");
@@ -277,7 +280,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
     /// <summary>Asks about changes that are not saved. False when the person wants to stay.</summary>
     public bool Leave()
     {
-        if (!LeaveBoard()) return false;
+        if (!LeaveBoard() || !LeaveFilming()) return false;
         if (_doc is not { IsChanged: true } doc) return true;
         switch (_s.Messages.AskYesNoCancel(T($"Save the changes to \"{doc.Name}\"?")))
         {
@@ -345,7 +348,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
         {
             string draft = _s.Drafts.FileOf(_doc!);
             _doc!.Save(path);
-            DraftStore.Drop(draft);
+            _s.Drafts.Drop(draft);
             _s.Drafts.Forget(_doc);
             _s.Versions.Keep(_doc.Path!, _s.Now());
             _s.Recent.Add(_doc.Path!);
@@ -457,7 +460,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
             var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
             VideoTemplates.Save(template, _s.Templates, true);
             // Saved elsewhere too, it can be given to others.
-            if (!string.Equals(folder.TrimEnd('\\'), Path.GetFullPath(_s.Templates).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) File.WriteAllText(path, VideoTemplates.ToJson(template));
+            if (!string.Equals(folder.TrimEnd('\\'), Path.GetFullPath(_s.Templates).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) Core.Storage.ResilientIO.WriteText(path, VideoTemplates.ToJson(template));
             ReadStart();
             Say(T($"The look is kept as the template \"{name}\"."));
         }
@@ -475,7 +478,13 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
         if (_doc is null) return;
         KeepUnfinished();
         var now = _s.Now();
-        if (_doc.IsChanged && _changedAt > _keptAt && now - _changedAt >= TimeSpan.FromSeconds(1.5) && _s.Drafts.Keep(_doc, now)) _keptAt = now;
+        // The draft is written on the side. When it could not be kept, it is tried again.
+        if (_keeping is { IsCompleted: true } done)
+        {
+            if (!done.IsCompletedSuccessfully || !done.Result) _keptAt = default;
+            _keeping = null;
+        }
+        if (_keeping is null && _doc.IsChanged && _changedAt > _keptAt && now - _changedAt >= TimeSpan.FromSeconds(1.5)) (_keeping, _keptAt) = (_s.Drafts.KeepAsync(_doc, now), now);
         if (_outside) return;
         try
         {
@@ -504,6 +513,7 @@ public sealed partial class StudioViewModel : BindableBase, IDisposable
         _over = true;
         _s.Editors.Remove(this);
         StopTake(false);
+        CloseFilming();
         _renders.Dispose();
         _s.Recent.Changed -= OnRecentChanged;
         if (_s.Settings is { } settings) settings.Changed -= OnSettingsChanged;

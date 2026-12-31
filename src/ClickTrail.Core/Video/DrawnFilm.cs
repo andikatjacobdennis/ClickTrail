@@ -324,10 +324,7 @@ public static class DrawnFiles
     public static void Save(string path, DrawnFilm film)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var beside = path + ".saving";
-        File.WriteAllText(beside, Write(film), new UTF8Encoding(false));
-        try { Storage.ResilientIO.Run(() => File.Move(beside, path, overwrite: true)); }
-        catch { Storage.ResilientIO.TryDelete(beside); throw; }
+        Storage.ResilientIO.WriteText(path, Write(film));
     }
 }
 

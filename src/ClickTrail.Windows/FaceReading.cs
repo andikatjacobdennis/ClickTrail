@@ -56,13 +56,15 @@ internal static class FlatFace
 
 /// <summary>
 /// Reads from the flat faces of a whole film what the eyes, the brows and the mouth do: always against how this person
-/// usually looks, so that nobody's face has to be known beforehand.
+/// usually looks, so that nobody's face has to be known beforehand. After that, one more picture can be read by itself.
 /// </summary>
 internal sealed class FaceReading
 {
     private const double Degree = 180 / Math.PI;
     private readonly HeadPose[] _poses;
     private readonly byte[]?[] _flats;
+    private readonly double _nod, _crooked;
+    private readonly ParallelOptions _hands;
     /// <summary>The pictures in which the face is seen, and those of them in which the head is held about as usual.</summary>
     private readonly int[] _known, _calm;
     private readonly byte[] _usual = Array.Empty<byte>();
@@ -75,21 +77,25 @@ internal sealed class FaceReading
     public bool Enough => _known.Length >= 3;
 
     /// <param name="crooked">How far a head that is held upright was found tilted.</param>
-    public FaceReading(HeadPose[] poses, byte[]?[] flats, double crooked = 0)
+    /// <param name="hands">How many pictures may be looked at at the same time; −1: as many as the computer can.</param>
+    public FaceReading(HeadPose[] poses, byte[]?[] flats, double crooked = 0, int hands = -1)
     {
-        (_poses, _flats) = (poses, flats);
+        (_poses, _flats, _crooked, _hands) = (poses, flats, crooked, new ParallelOptions { MaxDegreeOfParallelism = hands });
         _known = Enumerable.Range(0, poses.Length).Where(i => flats[i] is not null).ToArray();
         _calm = Array.Empty<int>();
         if (!Enough) return;
         double Of(Func<HeadPose, double> what) => Share(_known.Select(i => what(poses[i])), 0.5);
         double nod = Of(p => p.Nod);
-        nod += Of(p => p.CountedFrom(nod).Nod);
-        _poses = poses = Array.ConvertAll(poses, p => p.Size > 0 ? p.CountedFrom(nod) is var c ? c with { Tilt = c.Tilt - crooked } : p : p);
+        _nod = nod += Of(p => p.CountedFrom(nod).Nod);
+        _poses = poses = Array.ConvertAll(poses, p => p.Size > 0 ? Straight(p) : p);
         Usual = new HeadPose(Of(p => p.X), Of(p => p.Y), Of(p => p.Size), Of(p => p.Tilt), Of(p => p.Turn), Of(p => p.Nod));
         var near = _known.OrderBy(i => Math.Abs(poses[i].Turn - Usual.Turn) + Math.Abs(poses[i].Nod - Usual.Nod)).Take(Math.Max(3, _known.Length * 6 / 10)).OrderBy(i => i).ToArray();
         _calm = Thin(near, 120);
         _usual = Middle(_calm);
     }
+
+    /// <summary>How the head is held, counted from how this person holds it when looking straight ahead.</summary>
+    private HeadPose Straight(HeadPose p) => p.CountedFrom(_nod) is var c ? c with { Tilt = c.Tilt - _crooked } : p;
 
     private static double Share(IEnumerable<double> values, double share)
     {
@@ -114,90 +120,105 @@ internal sealed class FaceReading
         return made;
     }
 
+    /// <summary>What is measured in a picture, before it is known what this person usually shows there.</summary>
+    /// <param name="Nose">How far down the nose is against where it should be.</param>
+    private readonly record struct Seen(double Nose, double BrowL, double BrowR, (double Edge, double Dark) EyeL, (double Edge, double Dark) EyeR);
+
+    /// <summary>What a picture is read against. All of it is known once <see cref="Read"/> has gone through the film.</summary>
+    private double _highL, _highR, _skinL, _skinR, _browL, _browR, _light;
+    private (double Shut, double Open, bool Blinks) _edgeL, _edgeR, _darkL, _darkR;
+    private float[] _shut = Array.Empty<float>();
+    private int _line;
+
     /// <summary>What the face does in each picture; a picture in which it is not seen stays as the one before it, not seen.</summary>
     public FaceMove[] Read()
     {
         int n = _poses.Length;
-        var made = new FaceMove[n];
-        double wide = 2 * HeadShape.A * Usual.Size;
-        // The nose moves only with the head: where it is not quite where it should be, the head was found a little too high or low.
-        var nose = Each(f => Moved(f, FlatFace.Nose, 0.32, 0.8, 0.12, 0.002));
-        var (highL, highR) = (Height(FlatFace.BrowL), Height(FlatFace.BrowR));
-        var (browL, browR) = (Each(f => Moved(f, FlatFace.BrowL, highL - 0.22, highL + 0.22, 0.24, 0.0006)), Each(f => Moved(f, FlatFace.BrowR, highR - 0.22, highR + 0.22, 0.24, 0.0006)));
-        for (int i = 0; i < n; i++) { browL[i] -= 0.8 * nose[i]; browR[i] -= 0.8 * nose[i]; }
-        var (edgeL, darkL) = Eyes(FlatFace.EyeL);
-        var (edgeR, darkR) = Eyes(FlatFace.EyeR);
-        var mouth = Mouths(nose);
-        double Usually(double[] v) => Share(_known.Select(i => v[i]), 0.5);
-        var (bl, br) = (Usually(browL), Usually(browR));
-        var (el, er, dl, dr) = (Range(edgeL), Range(edgeR), Range(darkL), Range(darkR));
-        Blinks = el.Blinks || er.Blinks;
+        (_highL, _highR, _skinL, _skinR) = (Height(FlatFace.BrowL), Height(FlatFace.BrowR), Skin(FlatFace.EyeL), Skin(FlatFace.EyeR));
+        var all = new Seen[n];
+        Parallel.For(0, n, _hands, i => { if (_flats[i] is { } f) all[i] = Measure(f); });
+        var mouth = Mouths(all);
+        double Usually(Func<Seen, double> what) => Share(_known.Select(i => what(all[i])), 0.5);
+        (_browL, _browR) = (Usually(s => s.BrowL), Usually(s => s.BrowR));
+        (_edgeL, _edgeR, _darkL, _darkR) = (Range(s => s.EyeL.Edge), Range(s => s.EyeR.Edge), Range(s => s.EyeL.Dark), Range(s => s.EyeR.Dark));
+        Blinks = _edgeL.Blinks || _edgeR.Blinks;
 
-        (double Shut, double Open, bool Blinks) Range(double[] v)
+        (double Shut, double Open, bool Blinks) Range(Func<Seen, double> what)
         {
-            double open = Usually(v), low = Share(_known.Select(i => v[i]), 0.012);
+            double open = Usually(what), low = Share(_known.Select(i => what(all[i])), 0.012);
             return low < 0.55 * open ? (low, open, true) : (0.3 * open, open, false);
         }
-        double Open(double edge, double dark, (double Shut, double Open, bool Blinks) e, (double Shut, double Open, bool Blinks) d)
+
+        var made = new FaceMove[n];
+        var last = FaceMove.None;
+        for (int i = 0; i < n; i++) made[i] = _flats[i] is null ? last with { Seen = 0, EyeL = 1, EyeR = 1, Mouth = 0 } : last = Move(_poses[i], all[i], mouth[i]);
+        return made;
+    }
+
+    /// <summary>What the face does in one more picture, read against those that <see cref="Read"/> has gone through.</summary>
+    /// <param name="pose">How the head was found to be held in it.</param>
+    public FaceMove One(HeadPose pose, byte[] flat)
+    {
+        var seen = Measure(flat);
+        return Move(Straight(pose), seen, Gap(Rows(flat, seen.Nose), _shut, _line).Open);
+    }
+
+    private Seen Measure(byte[] f)
+    {
+        // The nose moves only with the head: where it is not quite where it should be, the head was found a little too high or low.
+        double nose = Moved(f, FlatFace.Nose, 0.32, 0.8, 0.12, 0.002);
+        return new(nose, Moved(f, FlatFace.BrowL, _highL - 0.22, _highL + 0.22, 0.24, 0.0006) - 0.8 * nose, Moved(f, FlatFace.BrowR, _highR - 0.22, _highR + 0.22, 0.24, 0.0006) - 0.8 * nose,
+            Eye(f, FlatFace.EyeL, _skinL), Eye(f, FlatFace.EyeR, _skinR));
+    }
+
+    private FaceMove Move(HeadPose p, Seen seen, double mouth)
+    {
+        double wide = 2 * HeadShape.A * Usual.Size;
+        double l = Open(seen.EyeL.Edge, seen.EyeL.Dark, _edgeL, _darkL), r = Open(seen.EyeR.Edge, seen.EyeR.Dark, _edgeR, _darkR), turn = p.Turn - Usual.Turn;
+        // With the head turned far, the eye on the far side is hardly seen: it does what the near one does.
+        if (turn > 0.42) r = l; else if (turn < -0.42) l = r;
+        // Eyes shut together; that one of them alone is shut has to be plain to see.
+        if (Math.Abs(l - r) < 0.45) l = r = Math.Min(1.3, (l + r) / 2);
+        return new(1, (p.X - Usual.X) / wide, (p.Y - Usual.Y) / wide, p.Size / Usual.Size, p.Tilt * Degree, turn * Degree, (p.Nod - Usual.Nod) * Degree,
+            l, r, Brow(seen.BrowL, _browL), Brow(seen.BrowR, _browR), Math.Clamp((mouth - 0.015) / 0.31, 0, 1));
+
+        static double Brow(double at, double own) => own - at is var up && up > 0 ? Math.Min(1.4, up / 0.13) : Math.Max(-1.2, up / 0.07);
+        static double Open(double edge, double dark, (double Shut, double Open, bool Blinks) e, (double Shut, double Open, bool Blinks) d)
         {
             double One(double v, (double Shut, double Open, bool Blinks) r) => Math.Clamp((v - r.Shut) / Math.Max(1e-6, r.Open - r.Shut), 0, 1.5);
             double open = 0.65 * One(edge, e) + 0.35 * One(dark, d);
             // A little more or less is how the light falls; shut is shut.
             return open < 0.28 ? 0 : open > 0.8 ? Math.Min(1.3, 1 + Math.Max(0, open - 1.15) * 0.8) : (open - 0.28) / 0.52;
         }
-
-        var last = FaceMove.None;
-        for (int i = 0; i < n; i++)
-        {
-            if (_flats[i] is null) { made[i] = last with { Seen = 0, EyeL = 1, EyeR = 1, Mouth = 0 }; continue; }
-            var p = _poses[i];
-            double l = Open(edgeL[i], darkL[i], el, dl), r = Open(edgeR[i], darkR[i], er, dr), turn = p.Turn - Usual.Turn;
-            // With the head turned far, the eye on the far side is hardly seen: it does what the near one does.
-            if (turn > 0.42) r = l; else if (turn < -0.42) l = r;
-            // Eyes shut together; that one of them alone is shut has to be plain to see.
-            if (Math.Abs(l - r) < 0.45) l = r = Math.Min(1.3, (l + r) / 2);
-            double Brow(double at, double own) => own - at is var up && up > 0 ? Math.Min(1.4, up / 0.13) : Math.Max(-1.2, up / 0.07);
-            made[i] = last = new(1, (p.X - Usual.X) / wide, (p.Y - Usual.Y) / wide, p.Size / Usual.Size, p.Tilt * Degree, turn * Degree, (p.Nod - Usual.Nod) * Degree,
-                l, r, Brow(browL[i], bl), Brow(browR[i], br), Math.Clamp((mouth[i] - 0.015) / 0.31, 0, 1));
-        }
-        return made;
-    }
-
-    private double[] Each(Func<byte[], double> what)
-    {
-        var made = new double[_flats.Length];
-        Parallel.For(0, made.Length, i => { if (_flats[i] is { } f) made[i] = what(f); });
-        return made;
     }
 
     // ------------------------------------------------------------------ eyes
+
+    /// <summary>How light the skin round an eye usually is.</summary>
+    private double Skin(FlatFace.Part p) => Math.Max(12.0, Light(_usual, p));
+
+    private static byte Light(byte[] f, FlatFace.Part p)
+    {
+        var v = f.AsSpan(p.At, p.Size).ToArray();
+        Array.Sort(v);
+        return v[v.Length * 7 / 10];
+    }
 
     /// <summary>
     /// How much an eye shows: the edges to the left and right of what is dark in it (as high as the eye is open), and how much
     /// is dark. Both are nearly nothing when the lid is down.
     /// </summary>
-    private (double[] Edge, double[] Dark) Eyes(FlatFace.Part p)
+    private static (double Edge, double Dark) Eye(byte[] f, FlatFace.Part p, double usual)
     {
-        var all = _usual.AsSpan(p.At, p.Size).ToArray();
-        Array.Sort(all);
-        double usual = Math.Max(12.0, all[all.Length * 7 / 10]);
-        var (edges, darks) = (new double[_flats.Length], new double[_flats.Length]);
-        Parallel.For(0, _flats.Length, i =>
-        {
-            if (_flats[i] is not { } f) return;
-            var v = f.AsSpan(p.At, p.Size).ToArray();
-            Array.Sort(v);
-            double skin = Math.Clamp(v[v.Length * 7 / 10], 0.6 * usual, 1.5 * usual), least = 0.05 * skin + 1.5, edge = 0, dark = 0;
-            for (int y = 1; y < p.H - 1; y++)
-                for (int x = 1; x < p.W - 1; x++)
-                {
-                    int o = p.At + y * p.W + x;
-                    edge += Math.Max(0, Math.Abs(f[o + 1] - f[o - 1]) - least);
-                    dark += Math.Max(0, 0.72 * skin - f[o]);
-                }
-            (edges[i], darks[i]) = (edge / skin, dark / skin);
-        });
-        return (edges, darks);
+        double skin = Math.Clamp(Light(f, p), 0.6 * usual, 1.5 * usual), least = 0.05 * skin + 1.5, edge = 0, dark = 0;
+        for (int y = 1; y < p.H - 1; y++)
+            for (int x = 1; x < p.W - 1; x++)
+            {
+                int o = p.At + y * p.W + x;
+                edge += Math.Max(0, Math.Abs(f[o + 1] - f[o - 1]) - least);
+                dark += Math.Max(0, 0.72 * skin - f[o]);
+            }
+        return (edge / skin, dark / skin);
     }
 
     // ------------------------------------------------------------------ brows and nose
@@ -264,33 +285,19 @@ internal sealed class FaceReading
     /// below the gap is the same as before, farther down. So the gap is searched that explains the picture best. Which picture
     /// shows the mouth shut is found the same way: the others are openings of it, and not the other way round.
     /// </summary>
-    private double[] Mouths(double[] nose)
+    private double[] Mouths(Seen[] all)
     {
-        var p = FlatFace.Low;
         int count = _flats.Length;
-        // The rows of the part from the middle of the mouth, light made equal by the nose, and put where the nose says.
-        double own = Light(_usual);
+        _light = NoseLight(_usual);
         var rows = new float[count][];
-        Parallel.For(0, count, i =>
-        {
-            if (_flats[i] is not { } f) return;
-            double gain = Math.Clamp(own / Math.Max(1, Light(f)), 0.5, 2), down = nose[i] / p.Down;
-            var made = new float[p.Size];
-            for (int y = 0; y < p.H; y++)
-            {
-                double at = Math.Clamp(y + down, 0, p.H - 1.001);
-                int k = (int)at;
-                for (int x = 0; x < p.W; x++) { int o = p.At + k * p.W + x; made[y * p.W + x] = (float)((f[o] + (f[o + p.W] - f[o]) * (at - k)) * gain); }
-            }
-            rows[i] = made;
-        });
+        Parallel.For(0, count, _hands, i => { if (_flats[i] is { } f) rows[i] = Rows(f, all[i].Nose); });
         float[] shut = Array.Empty<float>();
         int line = 0;
         double best = double.MaxValue;
         var some = Thin(_calm, 40);
         var sums = new (double Sum, int Line)[Math.Min(24, some.Length)];
         var tried = Thin(some, sums.Length);
-        Parallel.For(0, tried.Length, k =>
+        Parallel.For(0, tried.Length, _hands, k =>
         {
             var one = rows[tried[k]];
             int at = Line(one);
@@ -304,64 +311,82 @@ internal sealed class FaceReading
         {
             var closed = _calm.Where(i => Gap(rows[i], shut, line).Open < 0.03).ToArray();
             if (closed.Length < 3) break;
-            var made = new float[p.Size];
+            var made = new float[FlatFace.Low.Size];
             var v = new float[closed.Length];
             for (int o = 0; o < made.Length; o++) { for (int i = 0; i < v.Length; i++) v[i] = rows[closed[i]][o]; Array.Sort(v); made[o] = v[v.Length / 2]; }
             (shut, line) = (made, Line(made));
         }
+        (_shut, _line) = (shut, line);
         var open = new double[count];
-        Parallel.For(0, count, i => { if (rows[i] is { } r) open[i] = Gap(r, shut, line).Open; });
+        Parallel.For(0, count, _hands, i => { if (rows[i] is { } r) open[i] = Gap(r, shut, line).Open; });
         return open;
+    }
 
-        double Light(byte[] f) { double sum = 0; var q = FlatFace.Nose; for (int i = 0; i < q.Size; i++) sum += f[q.At + i]; return sum / q.Size; }
+    private static double NoseLight(byte[] f) { double sum = 0; var q = FlatFace.Nose; for (int i = 0; i < q.Size; i++) sum += f[q.At + i]; return sum / q.Size; }
 
-        // The row between the lips: a dark line across, about as far below the eyes as mouths are.
-        int Line(float[] f)
+    /// <summary>The rows of the part from the middle of the mouth, light made equal by the nose, and put where the nose says.</summary>
+    private float[] Rows(byte[] f, double nose)
+    {
+        var p = FlatFace.Low;
+        double gain = Math.Clamp(_light / Math.Max(1, NoseLight(f)), 0.5, 2), down = nose / p.Down;
+        var made = new float[p.Size];
+        for (int y = 0; y < p.H; y++)
         {
-            var row = new double[p.H];
-            for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++) row[y] += f[y * p.W + x] / p.W;
-            var (at, most) = ((int)p.Row(1.08), double.MinValue);
-            for (int y = (int)p.Row(0.82); y <= (int)p.Row(1.4); y++)
-            {
-                double round = 0;
-                for (int d = 4; d <= 8; d++) round += (row[y - d] + row[y + d]) / 10;
-                double dark = (round - row[y]) * Math.Exp(-Math.Pow((p.Y + y * p.Down - 1.08) / 0.3, 2));
-                if (dark > most) (most, at) = (dark, y);
-            }
-            return at;
+            double at = Math.Clamp(y + down, 0, p.H - 1.001);
+            int k = (int)at;
+            for (int x = 0; x < p.W; x++) { int o = p.At + k * p.W + x; made[y * p.W + x] = (float)((f[o] + (f[o + p.W] - f[o]) * (at - k)) * gain); }
         }
+        return made;
+    }
 
-        (double Open, double Cost) Gap(float[] f, float[] shut, int line)
+    /// <summary>The row between the lips: a dark line across, about as far below the eyes as mouths are.</summary>
+    private static int Line(float[] f)
+    {
+        var p = FlatFace.Low;
+        var row = new double[p.H];
+        for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++) row[y] += f[y * p.W + x] / p.W;
+        var (at, most) = ((int)p.Row(1.08), double.MinValue);
+        for (int y = (int)p.Row(0.82); y <= (int)p.Row(1.4); y++)
         {
-            const int most = 26;
-            double far = Math.Max(6, 0.14 * own), dark = 0.5 * own, skin = 1 / (far * far);
-            int top = Math.Max(0, line - 12), tall = Math.Min(p.H - most - line, 30);
-            Span<double> cost = stackalloc double[most + 1];
-            // Above the lips nothing changes; between them it is mostly dark, sometimes teeth or tongue; below, all has gone down.
-            double above = 0;
-            for (int y = top; y < line; y++) above += Row(y, y);
-            double between = 0;
-            for (int g = 0; g <= most; g++)
-            {
-                double below = 0;
-                for (int y = line; y < line + tall; y++) below += Row(y + g, y);
-                cost[g] = above + between + below;
-                double seen = 0;
-                for (int x = 0; x < p.W; x++) seen += f[(line + g) * p.W + x] / p.W;
-                between += p.W * (seen < dark ? 0.12 : 0.45);
-            }
-            int best = 0;
-            for (int g = 1; g <= most; g++) if (cost[g] < cost[best]) best = g;
-            double part = 0;
-            if (best > 0 && best < most && cost[best - 1] - 2 * cost[best] + cost[best + 1] is > 1e-9 and var bend) part = Math.Clamp((cost[best - 1] - cost[best + 1]) / (2 * bend), -0.5, 0.5);
-            return ((best + part) * p.Down, cost[best]);
+            double round = 0;
+            for (int d = 4; d <= 8; d++) round += (row[y - d] + row[y + d]) / 10;
+            double dark = (round - row[y]) * Math.Exp(-Math.Pow((p.Y + y * p.Down - 1.08) / 0.3, 2));
+            if (dark > most) (most, at) = (dark, y);
+        }
+        return at;
+    }
 
-            double Row(int now, int then)
-            {
-                double sum = 0;
-                for (int x = 0; x < p.W; x++) { double d = f[now * p.W + x] - shut[then * p.W + x]; sum += Math.Min(1, d * d * skin); }
-                return sum;
-            }
+    private (double Open, double Cost) Gap(float[] f, float[] shut, int line)
+    {
+        const int most = 26;
+        var p = FlatFace.Low;
+        double far = Math.Max(6, 0.14 * _light), dark = 0.5 * _light, skin = 1 / (far * far);
+        int top = Math.Max(0, line - 12), tall = Math.Min(p.H - most - line, 30);
+        Span<double> cost = stackalloc double[most + 1];
+        // Above the lips nothing changes; between them it is mostly dark, sometimes teeth or tongue; below, all has gone down.
+        double above = 0;
+        for (int y = top; y < line; y++) above += Row(y, y);
+        double between = 0;
+        for (int g = 0; g <= most; g++)
+        {
+            double below = 0;
+            for (int y = line; y < line + tall; y++) below += Row(y + g, y);
+            cost[g] = above + between + below;
+            double seen = 0;
+            for (int x = 0; x < p.W; x++) seen += f[(line + g) * p.W + x] / p.W;
+            between += p.W * (seen < dark ? 0.12 : 0.45);
+        }
+        int best = 0;
+        for (int g = 1; g <= most; g++) if (cost[g] < cost[best]) best = g;
+        double part = 0;
+        if (best > 0 && best < most && cost[best - 1] - 2 * cost[best] + cost[best + 1] is > 1e-9 and var bend) part = Math.Clamp((cost[best - 1] - cost[best + 1]) / (2 * bend), -0.5, 0.5);
+        return ((best + part) * p.Down, cost[best]);
+
+        double Row(int now, int then)
+        {
+            double sum = 0;
+            for (int x = 0; x < p.W; x++) { double d = f[now * p.W + x] - shut[then * p.W + x]; sum += Math.Min(1, d * d * skin); }
+            return sum;
         }
     }
 }

@@ -96,9 +96,9 @@ public sealed partial class RecorderViewModel : BindableBase
             }
             var plan = ClickTrail.Core.Video.VideoTimeline.Plan(session, session.ScreenVideoSeconds, session.VideoPauses);
             var stem = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target));
-            File.WriteAllText(stem + ".chapters.vtt", ClickTrail.Core.Video.VideoText.Chapters(plan));
-            File.WriteAllText(stem + ".srt", ClickTrail.Core.Video.VideoText.Captions(plan));
-            File.WriteAllText(stem + ".chapters.txt", ClickTrail.Core.Video.VideoText.Timestamps(plan));
+            ResilientIO.WriteText(stem + ".chapters.vtt", ClickTrail.Core.Video.VideoText.Chapters(plan));
+            ResilientIO.WriteText(stem + ".srt", ClickTrail.Core.Video.VideoText.Captions(plan));
+            ResilientIO.WriteText(stem + ".chapters.txt", ClickTrail.Core.Video.VideoText.Timestamps(plan));
             LastSavedPath = target;
             _recent?.Add(target);
             return true;
@@ -186,7 +186,11 @@ public sealed partial class RecorderViewModel : BindableBase
         VideoEditorCommand = new DelegateCommand(() => VideoEditors?.Show(), () => VideoEditors is not null);
         _screenVideo = screenVideo;
         if (_screenVideo is not null)
-            _screenVideo.Failed += (_, ex) => Post(() => messages.ShowError(T("The screen video stopped recording; the steps are still being recorded.\n\n") + ex.Message));
+            _screenVideo.Failed += (_, ex) => Post(() =>
+            {
+                _videoFailed = true;
+                messages.ShowError(T("The screen video stopped recording; the steps are still being recorded. What was recorded of it until now is kept.\n\n") + ex.Message);
+            });
         _policy = policy ?? (settings as PolicySettingsService)?.Policy ?? OrganizationPolicy.None;
         _ocr = textRecognizer;
         _privacyUi = privacyUi;
@@ -1951,8 +1955,8 @@ public sealed partial class RecorderViewModel : BindableBase
                 continue; // unreadable: left untouched for manual inspection
             }
             if (s is null) continue;
-            // What was recorded beside the steps: sounds can be used up to their last second.
-            if (!s.IsSaved && _store.FolderOf(id) is { } left && ClickTrail.Core.Video.TrackFiles.Recover(left, s)) lost.Add(id);
+            // What was recorded beside the steps can be used up to its last second. A long video takes a moment: the window stays responsive.
+            if (!s.IsSaved && _store.FolderOf(id) is { } left && await Task.Run(() => ClickTrail.Core.Video.TrackFiles.Recover(left, s))) lost.Add(id);
             if (s.IsSaved || s.Steps.Count == 0 && s.ScreenVideoFile is null && s.Tracks.All(t => t.Kind == TrackKind.Pointer))
             {
                 TryDelete(id);
@@ -1961,6 +1965,7 @@ public sealed partial class RecorderViewModel : BindableBase
             candidates.Add(s);
         }
 
+        if (State != RecorderState.Idle || _busy) return false;   // a recording was started meanwhile: next time
         foreach (var s in candidates.OrderByDescending(c => c.StartedAt))
         {
             string when = s.StartedAt.ToString("f", System.Globalization.CultureInfo.CurrentCulture);

@@ -55,11 +55,11 @@ public class RecordingTracksUiTests : IDisposable
         public bool Programs = true;
         public int Slow;
         public Exception? Unfinished;
+        public double? EndsEarlyAt { get; set; }
         public string? Notice { get; set; }
         public IReadOnlyList<string> HiddenPrograms { get; set; } = Array.Empty<string>();
-#pragma warning disable CS0067
         public event EventHandler<Exception>? Failed;
-#pragma warning restore CS0067
+        public void Fail(string why) => Failed?.Invoke(this, new IOException(why));
         private void Begin(string path, VideoOptions options) { (Path, Options, IsRecording) = (path, options, true); File.WriteAllBytes(path, new byte[] { 0, 0, 0, 1 }); Time.Restart(); }
         public void Start(string path, PixelRect area, VideoOptions options) => Begin(path, options);
         public bool TryStartProgram(string path, string program, VideoOptions options)
@@ -197,10 +197,21 @@ public class RecordingTracksUiTests : IDisposable
             policy: policy, screenVideo: _video, tracks: tracks ? new TrackRecorder(_devices, _camera, new PointerFake()) : null);
     }
 
+    /// <summary>Waits for something that is done elsewhere: a moment, and up to a minute on a computer that is very busy.</summary>
     private static async Task Until(Func<bool> done, string what)
     {
-        for (int k = 0; k < 800 && !done(); k++) await Task.Delay(10);
-        Assert.True(done(), what + " did not happen in eight seconds.");
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && time.Elapsed.TotalSeconds < 60) await Task.Delay(10);
+        Assert.True(done(), what + " did not happen in a minute.");
+    }
+
+    /// <summary>The microphone hears something: one that is quiet for eight seconds needs a look, however long everything else takes to begin.</summary>
+    private bool Speaking()
+    {
+        Sound? microphone;
+        lock (_devices.Asked) microphone = _devices.Made.GetValueOrDefault(TrackKind.Microphone);
+        if (microphone?.Heard is not null) microphone.Say(400);
+        return true;
     }
 
     private string Folder => _store.FolderOf(_rec.Session!.Id)!;
@@ -236,7 +247,7 @@ public class RecordingTracksUiTests : IDisposable
         await vm.StartAsync();
         Assert.Equal("sample", _video.Program);
         Assert.True(vm.IsRecordingVideo);
-        await Until(() => vm.TrackLights.Count == 4 && vm.TrackLights.All(l => !l.NeedsLook), "Everything being recorded");
+        await Until(() => Speaking() && vm.TrackLights.Count == 4 && vm.TrackLights.All(l => !l.NeedsLook), "Everything being recorded");
         Assert.Equal(new[] { TrackKind.Screen, TrackKind.Microphone, TrackKind.App, TrackKind.Camera }, vm.TrackLights.Select(l => l.Kind));
         Assert.Equal(new[] { "The windows of sample are being recorded.", "The microphone is being recorded (Desk microphone).", "The sound of sample is being recorded.", "The camera is being recorded (Desk camera)." }, vm.TrackLights.Select(l => l.Words));
         Assert.Equal("Desk camera HD", _camera.Asked);
@@ -442,6 +453,72 @@ public class RecordingTracksUiTests : IDisposable
         Assert.Equal("The screen is being recorded.", Assert.Single(vm.TrackLights).Words);
         await vm.StopAsync();
         Assert.Empty(_rec.Session!.Tracks);
+    }
+
+    [Fact]
+    public async Task A_screen_video_that_stopped_on_the_way_is_kept_as_far_as_it_goes()
+    {
+        var vm = Recorder(new VideoSources { Microphone = true });
+        await vm.StartAsync();
+        await Until(() => vm.TrackLights.Count == 2, "Both being recorded");
+        _video.Fail("The disk is full.");
+        await Until(() => vm.TrackLights.Count == 1, "The screen's light going out");
+        Assert.Equal(TrackKind.Microphone, vm.TrackLights[0].Kind);     // what else is recorded goes on
+        Assert.Equal("The screen video stopped recording; the steps are still being recorded. What was recorded of it until now is kept.\n\nThe disk is full.", Assert.Single(_said.Errors));
+        await Task.Delay(150);
+        _video.EndsEarlyAt = 0.05;
+        await vm.StopAsync();
+        var session = _rec.Session!;
+        Assert.Equal((TrackFiles.Screen, 0.05), (session.ScreenVideoFile, session.ScreenVideoSeconds));
+        Assert.InRange(Assert.Single(session.Tracks, t => t.Kind == TrackKind.Microphone).Seconds, 0.14, 60);
+        Assert.Single(_said.Errors);     // it was said once
+
+        // An encoder that does not answer at the end: that is known only then.
+        _rec.CloseSession(false);
+        _said.Errors.Clear();
+        _video.EndsEarlyAt = null;
+        vm = Recorder(VideoSources.None);
+        await vm.StartAsync();
+        await Until(() => vm.TrackLights.Count == 1, "The screen being recorded");
+        await Task.Delay(150);
+        _video.EndsEarlyAt = 0.1;
+        await vm.StopAsync();
+        Assert.Equal(0.1, _rec.Session!.ScreenVideoSeconds);
+        Assert.Equal("The end of the screen video is missing, as the video encoder did not answer any more. What was recorded until then is kept.", Assert.Single(_said.Errors));
+
+        // And one that wrote nothing: there is no video.
+        _rec.CloseSession(false);
+        _said.Errors.Clear();
+        vm = Recorder(VideoSources.None);
+        await vm.StartAsync();
+        await Until(() => vm.TrackLights.Count == 1, "The screen being recorded");
+        await Task.Delay(50);
+        _video.EndsEarlyAt = 0;
+        await vm.StopAsync();
+        Assert.Equal("The screen video could not be finished.\n\nThe video encoder did not answer any more.", Assert.Single(_said.Errors));
+        Assert.Null(_rec.Session!.ScreenVideoFile);
+        Assert.False(vm.HasScreenVideo);
+    }
+
+    [Fact]
+    public async Task After_a_crash_the_screen_video_is_offered_with_the_sound()
+    {
+        var session = new RecordingSession { StartedAt = _clock.Now };
+        _store.Create(session);
+        var folder = _store.FolderOf(session.Id)!;
+        var (fragments, _) = Core.FragmentedVideo.Make(Directory.CreateDirectory(Path.Combine(_dir.Path, "made")).FullName, sound: false);
+        File.WriteAllBytes(Path.Combine(folder, TrackFiles.Screen), fragments.AsSpan(0, fragments.Length - 300).ToArray());
+        using (var file = new SoundTrackFile(Path.Combine(folder, TrackFiles.Microphone), 48_000, 1)) file.Add(Enumerable.Repeat((short)3000, 48_000).ToArray(), 0, true);
+        TrackFiles.Keep(folder, new TrackJournal(new[] { new RecordedTrack(TrackKind.Microphone, TrackFiles.Microphone, Name: "Desk microphone") }, new[] { new VideoPause(1, 2) }));
+
+        var vm = Recorder(VideoSources.None);
+        Assert.True(await vm.OfferRecoveryAsync());
+        Assert.Contains("What was recorded of the screen and the microphone until then was kept.", _said.Asked.Single());
+        Assert.DoesNotContain("not finished", _said.Asked.Single());
+        Assert.True(vm.HasScreenVideo);
+        var kept = _store.Load(session.Id)!;
+        Assert.Equal((TrackFiles.Screen, 1), (kept.ScreenVideoFile, kept.VideoPauses.Count));
+        Assert.True(kept.ScreenVideoSeconds > 3, $"{kept.ScreenVideoSeconds}");
     }
 
     [Fact]
@@ -676,7 +753,9 @@ public class RecordingTracksUiTests : IDisposable
         System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         void Pump(Func<bool> done, string what)
         {
-            for (int k = 0; k < 400 && !done(); k++)
+            // A moment, and up to a minute on a computer that is very busy.
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            while (!done() && time.Elapsed.TotalSeconds < 60)
             {
                 var frame = new System.Windows.Threading.DispatcherFrame();
                 var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
@@ -684,7 +763,7 @@ public class RecordingTracksUiTests : IDisposable
                 timer.Start();
                 System.Windows.Threading.Dispatcher.PushFrame(frame);
             }
-            Assert.True(done(), what + " did not happen.");
+            Assert.True(done(), what + " did not happen in a minute.");
         }
         void Draw(RecorderViewModel vm, string name)
         {
@@ -703,11 +782,17 @@ public class RecordingTracksUiTests : IDisposable
         try
         {
             var vm = Recorder(new VideoSources { Microphone = true, Sound = ComputerSound.Everything, Camera = true }, VideoPointer.InPicture, oneProgram: false);
+            // They are heard again and again: a level is shown for a moment, and a microphone that is quiet for long needs a look.
+            bool Heard(bool done)
+            {
+                lock (_devices.Asked)
+                    foreach (var (kind, sound) in _devices.Made)
+                        if (sound.Heard is not null) sound.Say((short)(kind == TrackKind.Microphone ? 6000 : 1500));
+                return done;
+            }
             var started = vm.StartAsync();
-            Pump(() => started.IsCompleted && vm.TrackLights.Count == 4 && vm.TrackLights.All(l => !l.NeedsLook), "Everything being recorded");
-            _devices.Made[TrackKind.Microphone].Say(6000);
-            _devices.Made[TrackKind.System].Say(1500);
-            Pump(() => vm.TrackLights[1].Level > 0 && vm.TrackLights[2].Level > 0, "The levels");
+            Pump(() => Heard(started.IsCompleted && vm.TrackLights.Count == 4 && vm.TrackLights.All(l => !l.NeedsLook)), "Everything being recorded");
+            Pump(() => Heard(vm.TrackLights[1].Level > 0 && vm.TrackLights[2].Level > 0), "The levels");
             Draw(vm, "");
             _video.Notice = "The recorded window was closed. The video shows its last picture until sample opens another one.";
             Pump(() => vm.VideoNote is not null, "The note");

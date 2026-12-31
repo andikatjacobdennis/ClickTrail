@@ -315,7 +315,7 @@ public sealed class DrawnFilmTests : IDisposable
         Assert.StartsWith("{\n  \"schema\": \"clicktrail.drawing.v1\",\n  \"width\": 1600, \"height\": 900,\n  \"hold\": 3,\n  \"frames\": [\n", text, StringComparison.Ordinal);
         Assert.Contains("      { \"line\": \"0 0\" }", text, StringComparison.Ordinal);
         Assert.Equal(text, DrawnFiles.Write(DrawnFiles.Read(text)));
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(file)!, "*.saving"));
+        Assert.Equal(file, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(file)!)));
 
         string json = """{ "canvas": { "resolution": "VGA" }, "scenes": [ { "kind": "card", "title": "x", "elements": [ { "type": "drawing", "drawing": "drawings/splash.drawing.json" }, { "type": "drawing", "drawing": { "file": "drawings/splash.drawing.json", "hold": 1 } } ] } ] }""";
         var video = Path.Combine(folder, "lesson.video.json");

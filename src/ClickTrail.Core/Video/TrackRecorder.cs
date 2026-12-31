@@ -54,6 +54,11 @@ public sealed class TrackRecorder : IDisposable
     private volatile bool _cameraFailed;
     private string _folder = "";
     private long _began;
+    /// <summary>Counts starts and stops: what a camera of an earlier one still says is of no interest.</summary>
+    private int _turn;
+
+    /// <summary>How long a device may take to open or to close when everything is stopped. After that it is left to itself.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
 
     public TrackRecorder(ISoundDevices? sounds = null, ICameraRecorder? cameras = null, IPointerReader? pointers = null) => (_devices, _cameras, _pointers) = (sounds, cameras, pointers);
 
@@ -80,6 +85,7 @@ public sealed class TrackRecorder : IDisposable
             _pointer.Start();
         }
         var s = plan.Sources;
+        int turn = Interlocked.Increment(ref _turn);
         if (_devices is not null)
         {
             if (s.Microphone) Open(TrackKind.Microphone, () => _devices.Microphone(s.MicrophoneName));
@@ -95,23 +101,33 @@ public sealed class TrackRecorder : IDisposable
             {
                 try
                 {
-                    _cameraName = await _cameras.StartAsync(Path.Combine(plan.Folder, TrackFiles.Camera), s.CameraName, VideoResolution.Find(s.CameraSize), _clock, ex => CameraFailed(T($"The camera stopped; everything else is still being recorded.\n\n{ex.Message}"))).ConfigureAwait(false);
+                    _cameraName = await _cameras.StartAsync(Path.Combine(plan.Folder, TrackFiles.Camera), s.CameraName, VideoResolution.Find(s.CameraSize), _clock, ex => CameraFailed(turn, T($"The camera stopped; everything else is still being recorded.\n\n{ex.Message}"))).ConfigureAwait(false);
                     Changed?.Invoke(this, EventArgs.Empty);
+                    _ = TellBeginAsync(turn);
                     return _cameraName;
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { CameraFailed(T($"The camera could not be started; everything else is still being recorded.\n\n{ex.Message}")); return null; }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { CameraFailed(turn, T($"The camera could not be started; everything else is still being recorded.\n\n{ex.Message}")); return null; }
             });
     }
 
-    private void CameraFailed(string message)
+    private void CameraFailed(int turn, string message)
     {
+        if (turn != Volatile.Read(ref _turn)) return;
         _cameraFailed = true;
         Tell(TrackKind.Camera, message);
+    }
+
+    /// <summary>Where the camera's video begins is known with its first picture. That is told too: after a crash, nothing else says it.</summary>
+    private async Task TellBeginAsync(int turn)
+    {
+        for (int k = 0; k < 100 && turn == Volatile.Read(ref _turn) && _cameras!.Begins is null; k++) await Task.Delay(100).ConfigureAwait(false);
+        if (turn == Volatile.Read(ref _turn) && _cameras!.Begins is not null) Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private void Open(TrackKind kind, Func<ISoundSource> source)
     {
         var sound = new Sound(kind);
+        string path = Path.Combine(_folder, TrackFiles.NameOf(kind));
         lock (_sounds) _sounds.Add(sound);
         sound.Opening = Task.Run(() =>
         {
@@ -119,12 +135,17 @@ public sealed class TrackRecorder : IDisposable
             {
                 sound.Source = source();
                 sound.Name = sound.Source.Name;
-                sound.File = new SoundTrackFile(Path.Combine(_folder, TrackFiles.NameOf(kind)), sound.Source.Rate, sound.Source.Channels);
+                lock (sound.Gate)
+                {
+                    if (sound.Ended) return;   // everything was stopped before the device answered
+                    sound.File = new SoundTrackFile(path, sound.Source.Rate, sound.Source.Channels);
+                }
                 sound.Source.Start(block => Heard(sound, block), ex => End(sound, ex));
                 Changed?.Invoke(this, EventArgs.Empty);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                if (sound.Ended) return;
                 sound.Ended = true;
                 Tell(kind, T($"{Capital(TrackFiles.Words(kind))} could not be recorded; everything else is still being recorded.\n\n{ex.Message}"));
             }
@@ -175,6 +196,17 @@ public sealed class TrackRecorder : IDisposable
         _ = Task.Run(() => { try { sound.Source?.Stop(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { } });
     }
 
+    private static void Close(ISoundSource? source)
+    {
+        try { source?.Stop(); source?.Dispose(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* what was heard is in the file */ }
+    }
+
+    /// <summary>Whether something ends before the patience does.</summary>
+    private async Task<bool> InTimeAsync(Task work) => await Task.WhenAny(work, Task.Delay(Patience)).ConfigureAwait(false) == work;
+
+    private void TellSilent(TrackKind kind) => Tell(kind, T($"{Capital(TrackFiles.Words(kind))} did not answer, so nothing of it was recorded."));
+
     /// <summary>The video stands still: nothing that is heard or seen from now on is kept.</summary>
     public void Pause() => _clock.Hold(TrackClock.Now);
 
@@ -207,13 +239,13 @@ public sealed class TrackRecorder : IDisposable
         var list = new List<RecordedTrack>();
         if (_pointer is not null) list.Add(new(TrackKind.Pointer, TrackFiles.Pointer));
         lock (_sounds) list.AddRange(_sounds.Where(s => s.File is not null).Select(s => new RecordedTrack(s.Kind, TrackFiles.NameOf(s.Kind), Name: Named(s.Name))));
-        if (_cameraName.Length > 0) list.Add(new(TrackKind.Camera, TrackFiles.Camera, Name: _cameraName));
+        if (_cameraName.Length > 0) list.Add(new(TrackKind.Camera, TrackFiles.Camera, _cameras?.Begins ?? 0, Name: _cameraName));
         return list;
     }
 
     private static string? Named(string name) => name.Length == 0 ? null : name;
 
-    /// <summary>Stops everything and finishes the files, each as long as the video.</summary>
+    /// <summary>Stops everything and finishes the files, each as long as the video. It ends also when a device does not answer.</summary>
     /// <param name="video">The length of the screen video in seconds.</param>
     public async Task<IReadOnlyList<RecordedTrack>> StopAsync(double video)
     {
@@ -233,9 +265,11 @@ public sealed class TrackRecorder : IDisposable
             }
             Sound[] sounds;
             lock (_sounds) sounds = _sounds.ToArray();
-            foreach (var s in sounds)
-                if (await FinishAsync(s, video).ConfigureAwait(false) is { } track) tracks.Add(track);
-            if (_camera is not null && await _camera.ConfigureAwait(false) is { } name)
+            tracks.AddRange((await Task.WhenAll(sounds.Select(s => FinishAsync(s, video))).ConfigureAwait(false)).OfType<RecordedTrack>());
+            bool silent = _camera is not null && !await InTimeAsync(_camera).ConfigureAwait(false);
+            if (silent) TellSilent(TrackKind.Camera);
+            Interlocked.Increment(ref _turn);
+            if (_camera is not null && (silent ? "" : await _camera.ConfigureAwait(false)) is { } name)
             {
                 try
                 {
@@ -255,12 +289,14 @@ public sealed class TrackRecorder : IDisposable
 
     private async Task<RecordedTrack?> FinishAsync(Sound sound, double video)
     {
-        await sound.Opening.ConfigureAwait(false);
-        try
+        if (await InTimeAsync(sound.Opening).ConfigureAwait(false)) await InTimeAsync(Task.Run(() => Close(sound.Source))).ConfigureAwait(false);
+        else
         {
-            await Task.Run(() => { sound.Source?.Stop(); sound.Source?.Dispose(); }).ConfigureAwait(false);
+            // Nobody waits for it any more: it is closed when it answers after all.
+            lock (sound.Gate) sound.Ended = true;
+            _ = sound.Opening.ContinueWith(_ => Close(sound.Source), TaskScheduler.Default);
+            TellSilent(sound.Kind);
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException) { /* what was heard is in the file */ }
         if (sound.File is not { } file) return null;
         RecordedTrack? track = null;
         try

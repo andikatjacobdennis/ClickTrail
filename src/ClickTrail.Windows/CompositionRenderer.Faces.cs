@@ -3,28 +3,40 @@ using ClickTrail.Core.Video;
 
 namespace ClickTrail.Windows;
 
-/// <summary>Characters moved by a film of a person's face (see <see cref="FaceFilm"/>).</summary>
+/// <summary>Characters moved by a film of a person's face (see <see cref="FaceFilm"/>), or by a face before the camera right now.</summary>
 public sealed partial class CompositionRenderer
 {
+    /// <summary>The character that a face before the camera moves now, in place of a film of its own; null when none does.</summary>
+    internal LiveCharacter? Live { get; set; }
+
     /// <summary>What the face in a film does at a moment of the scene (of the video, for the presenter).</summary>
     /// <param name="length">How long that scene is: so much of the film is looked at.</param>
-    private FaceMove FaceAt(FaceFilm film, double time, double length)
+    private FaceMove FaceAt(FaceFilm film, double time, double length) =>
+        string.IsNullOrWhiteSpace(film.Clip) || film.Second(time) is not { } second || Clips.Facts(film.Clip) is not { } facts || second > facts.Seconds || FaceWayOf(film, length) is not { } way ? FaceMove.None
+            : FaceAt(film, way, time, length, facts.Seconds, facts.Rate);
+
+    /// <param name="seconds">How long the film is.</param>
+    internal static FaceMove FaceAt(FaceFilm film, FaceWay way, double time, double length, double seconds, double rate)
     {
-        if (string.IsNullOrWhiteSpace(film.Clip) || film.Second(time) is not { } second || Clips.Facts(film.Clip) is not { } facts || second > facts.Seconds) return FaceMove.None;
-        if (FaceWayOf(film, length) is not { } way) return FaceMove.None;
-        var now = way.At(second * facts.Rate);
+        if (film.Second(time) is not { } second || second > seconds) return FaceMove.None;
+        var now = way.At(second * rate);
         // Where the film starts late or ends early, the character goes over to it softly, and back.
         double soft = 1;
         if (film.Start > 0) soft = Math.Min(soft, (time - film.Start) / 0.3);
-        if (film.Start + facts.Seconds - film.From < length - 0.05) soft = Math.Min(soft, (facts.Seconds - second) / 0.3);
+        if (film.Start + seconds - film.From < length - 0.05) soft = Math.Min(soft, (seconds - second) / 0.3);
         return soft < 1 ? now with { Seen = now.Seen * Math.Clamp(soft, 0, 1) } : now;
     }
 
     /// <summary>What was worked out from the part of a film that a scene (or the video) so long uses.</summary>
     internal FaceWay? FaceWayOf(FaceFilm film, double length) => film.Clip is { Length: > 0 } clip && Clips.Facts(clip) is { } facts
-        ? Clips.Repairs.Face(film, film.From, Math.Min(facts.Seconds, film.From + Math.Max(0.1, length - film.Start))) : null;
+        ? Clips.Repairs.Face(film, film.From, FilmEnds(film, length, facts.Seconds)) : null;
 
-    private StagePose Faced(StagePose pose, FaceFilm? film, double time, double length) => film is null ? pose : FaceFilms.On(pose, FaceAt(film, time, length), film);
+    /// <summary>The second of a film at which a scene (or the video) so long is over.</summary>
+    internal static double FilmEnds(FaceFilm film, double length, double seconds) => Math.Min(seconds, film.From + Math.Max(0.1, length - film.Start));
+
+    private StagePose Faced(StagePose pose, int scene, string name, FaceFilm? film, double time) =>
+        Live is { Scene: { } at } live && at == scene && string.Equals(live.Name, name, StringComparison.OrdinalIgnoreCase) ? FaceFilms.On(pose, live.Now(time), live.Film)
+        : film is null ? pose : FaceFilms.On(pose, FaceAt(film, time, _timeline.Lengths[scene]), film);
 
     /// <summary>
     /// The face on its head. When the head is turned, the face goes to that side, and its far side gets narrower: as on

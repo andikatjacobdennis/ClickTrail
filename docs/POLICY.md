@@ -34,7 +34,7 @@ Values that are missing, of the wrong type or out of range are ignored.
 | `GlobalHotkeys` | DWORD 0/1 | Global shortcuts on or off. |
 | `MaxScreenshots` | DWORD 1–999 | At most this many screenshots kept per recording. |
 | `DisableSoundRecording` | DWORD 0/1 | No sound is recorded: no microphone, nothing the computer plays, and no voice in the video editor. |
-| `DisableCameraRecording` | DWORD 0/1 | No camera is recorded beside a screen video. |
+| `DisableCameraRecording` | DWORD 0/1 | No camera is opened: none is recorded beside a screen video, and nobody can film their face in the video editor. |
 | `DisableTextRecording` | DWORD 0/1 | No texts are kept in the steps: neither what is typed into fields nor what terminals and code editors show. |
 | `DisableUpdateCheck` | DWORD 0/1 | Turns off **Check for a new version** in the Help menu. ClickTrail never looks by itself. |
 | `SaveFolder` | REG_SZ, a full path | The folder offered first when a guide is saved. It is made when it is not there. People can still choose another one. |

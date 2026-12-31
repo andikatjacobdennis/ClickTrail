@@ -216,6 +216,19 @@ public sealed class SolidModelTests : IDisposable
         Wrong(File_("packed.gltf", """{ "asset": { "version": "2.0" }, "extensionsRequired": [ "KHR_draco_mesh_compression" ], "nodes": [ {} ], "meshes": [ {} ] }"""), "Save it again without compression");
         Wrong(File_("alone.gltf", """{ "asset": { "version": "2.0" }, "scenes": [ { "nodes": [0] } ], "nodes": [ { "mesh": 0 } ], "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } } ] } ], "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" } ], "bufferViews": [ { "buffer": 0, "byteLength": 36 } ], "buffers": [ { "uri": "gone.bin", "byteLength": 36 } ] }"""), "gone.bin");
         Wrong(File_("text.gltf", "not at all"), "cannot be read");
+        // Numbers of things that are not there: neither room nor time is spent on them.
+        string many = File_("many.gltf", $$"""{ "asset": { "version": "2.0" }, "scenes": [ { "nodes": [0] } ], "nodes": [ { "mesh": 0 } ], "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } } ] } ], "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 4000000, "type": "VEC3" } ], "bufferViews": [ { "buffer": 0, "byteLength": 36 } ], "buffers": [ { "uri": "data:application/octet-stream;base64,{{Convert.ToBase64String(new byte[36])}}", "byteLength": 36 } ] }""");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Wrong(many, "reach beyond the end");
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 8_000_000);
+        using (var file = new BinaryWriter(File.Create(Path.Combine(_folder, "nothing.ply"))))
+        {
+            file.Write("ply\nformat binary_little_endian 1.0\nelement nothing 900000000000000000\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n"u8);
+            foreach (float v in new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }) file.Write(v);
+            file.Write((byte)3);
+            foreach (int p in new[] { 0, 1, 2 }) file.Write(p);
+        }
+        Assert.NotNull(SolidModels.Open(Path.Combine(_folder, "nothing.ply"), null, out _));
         // Cut in the middle, and with bytes turned round: never more than a message.
         byte[] house = File.ReadAllBytes(ModelSamples.House(_folder, inside: true)), pawn = File.ReadAllBytes(ModelSamples.Chess(_folder)), cup = File.ReadAllBytes(ModelSamples.Cup(_folder));
         string cut = Path.Combine(_folder, "cut.glb");

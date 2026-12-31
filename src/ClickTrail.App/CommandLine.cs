@@ -288,7 +288,7 @@ internal static class CommandLine
                     if (input is null || !File.Exists(input)) return Print("Name a composition (.json) to write the narration script for.", Usage);
                     var c = Core.Video.VideoComposition.FromFile(input);
                     if (output is null) return Print(c.RecordingScript());
-                    File.WriteAllText(output, c.RecordingScript(), new UTF8Encoding(false));
+                    ResilientIO.WriteText(output, c.RecordingScript());
                     return Print("Saved " + Path.GetFullPath(output));
                 }
                 case "templates":
@@ -328,7 +328,7 @@ internal static class CommandLine
                     c.Recording = Path.GetFullPath(input);
                     if (output is null) return Print(c.ToJson());
                     if (File.Exists(output) && !overwrite) return Print($"\"{output}\" already exists. Add --overwrite to replace it.", Failed);
-                    File.WriteAllText(output, c.ToJson(), new UTF8Encoding(false));
+                    ResilientIO.WriteText(output, c.ToJson());
                     return Print("Saved " + Path.GetFullPath(output));
                 }
                 case "check":
@@ -349,8 +349,7 @@ internal static class CommandLine
                     if (File.Exists(path) && !overwrite) return Print($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
                     var sections = Core.Video.Handouts.CheatSheet(c);
                     if (sections.Count == 0) return Print("This video has no goals, chapters, key terms, code or questions for a cheat sheet.", Failed);
-                    using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-                        ClickTrail.Export.PdfDocumentWriter.WriteSheet(fs, c.Title ?? "Cheat sheet", Core.Video.Handouts.SheetLine(c), sections, new Windows.SystemPdfFonts());
+                    ResilientIO.WriteAtomic(path, fs => ClickTrail.Export.PdfDocumentWriter.WriteSheet(fs, c.Title ?? "Cheat sheet", Core.Video.Handouts.SheetLine(c), sections, new Windows.SystemPdfFonts()));
                     return Print("Saved " + path);
                 }
                 case "practice":
@@ -367,7 +366,7 @@ internal static class CommandLine
                     foreach (var (place, text) in places)
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(place)!);
-                        File.WriteAllText(place, text, new System.Text.UTF8Encoding(false));
+                        ResilientIO.WriteText(place, text);
                     }
                     return Print($"Saved {files.Count} files in {folder}");
                 }
@@ -384,7 +383,7 @@ internal static class CommandLine
                     if (entries.Count == 0) return Print("No video here has key terms (\"terms\").", Failed);
                     var path = Path.GetFullPath(output);
                     if (File.Exists(path) && !overwrite) return Print($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
-                    File.WriteAllText(path, Core.Video.Handouts.GlossaryMarkdown(playlist?.Title ?? videos[0].Title, entries), new System.Text.UTF8Encoding(false));
+                    ResilientIO.WriteText(path, Core.Video.Handouts.GlossaryMarkdown(playlist?.Title ?? videos[0].Title, entries));
                     return Print($"Saved {entries.Count} key terms in {path}");
                 }
                 case "render":

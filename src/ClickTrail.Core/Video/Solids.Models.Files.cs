@@ -286,6 +286,8 @@ internal static class PlyFile
             int list = e.Columns.FindIndex(c => c.Count is not null && c.Name.StartsWith("vertex_ind", StringComparison.OrdinalIgnoreCase));
             if (points && (x < 0 || y < 0 || z < 0)) throw new SolidModelException("its points have no x, y and z.");
             if (faces && list < 0) throw new SolidModelException("its faces do not say which points they have.");
+            // Without properties they take no room, however many there are said to be.
+            if (!text && e.Columns.Count == 0) continue;
             var row = new double[e.Columns.Count];
             var corners = new List<ModelCorner>();
             var small = e.Columns.Select(c => c.Type is "uchar" or "uint8" or "char" or "int8").ToArray();

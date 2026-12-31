@@ -356,6 +356,7 @@ public sealed partial class StudioViewModel
         if (Settings.Count == 0) _shown = null;
         if (parts) RaisePropertyChanged(nameof(Parts));
         RaisePropertyChanged(nameof(Part));
+        RaisePropertyChanged(nameof(OffersFilming));
         if (rows) RaisePropertyChanged(nameof(Settings));
     }
 

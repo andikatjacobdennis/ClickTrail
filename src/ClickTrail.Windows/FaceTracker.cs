@@ -62,7 +62,7 @@ internal sealed class FaceWay
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             var (first, count, trouble, blinks, apart) = (r.ReadInt32(), r.ReadInt32(), r.ReadString(), r.ReadBoolean(), r.ReadDouble());
-            if (count < 0 || count > 10_000_000) return null;
+            if (count < 0 || 48L * count > bytes.Length) return null;
             var moves = new FaceMove[count];
             var v = new double[12];
             for (int i = 0; i < count; i++)
@@ -368,52 +368,12 @@ internal sealed class FaceTracker
 
     private void Go(IEnumerable<(int Number, float[] Light, bool Same)> pictures, (HeadPose Pose, HeadPose Before)? held, HeadPose pose, List<HeadMatch> keys, HeadPose[] poses, byte[]?[] flats)
     {
-        int missing = 0;
+        var follower = new HeadFollower(_w, _h, _fine, pose, keys, held, _film.Box is null);
         (HeadPose Pose, byte[]? Flat) last = default;
-        static double Apart(HeadPose a, HeadPose b) => Math.Sqrt(Math.Pow(a.Turn - b.Turn, 2) + Math.Pow(a.Nod - b.Nod, 2) + 0.3 * Math.Pow(a.Tilt - b.Tilt, 2));
         foreach (var (n, greys, same) in pictures)
         {
             // A picture that is missing in the film looks like the one shown before it.
-            if (same) { (poses[n - _first], flats[n - _first]) = last; continue; }
-            HeadMatch.Found best = default;
-            HeadPicture? picture = null;
-            void Try(HeadPose guess, bool again)
-            {
-                picture = PartOf(greys, guess, again ? 0.8 : 0.3);
-                double most = 0;
-                // The oldest that shows it as well as any is believed: in it, the least has added up.
-                foreach (var key in keys.OrderBy(k => Apart(k.From, guess)).Take(3).OrderBy(k => keys.IndexOf(k)))
-                {
-                    var f = key.Find(picture, guess);
-                    if (!Good(f, guess, again) || f.Like * f.Kept <= most + (most > 0 ? 0.08 : 0)) continue;
-                    (best, most) = (f, f.Like * f.Kept);
-                    if (best.Like > 0.8 && best.Kept > 0.7) break;
-                }
-            }
-            if (held is { } h)
-            {
-                // It goes on as it went, a little less.
-                HeadPose p = h.Pose, b = h.Before;
-                Try(missing > 0 ? p : new(p.X + (p.X - b.X) * 0.7, p.Y + (p.Y - b.Y) * 0.7, p.Size, p.Tilt + (p.Tilt - b.Tilt) * 0.6, p.Turn + (p.Turn - b.Turn) * 0.6, p.Nod + (p.Nod - b.Nod) * 0.6), false);
-                if (best.Like <= 0) Try(p, false);
-            }
-            if (best.Like <= 0 && (held is null || missing is 0 or 3 or 8 || missing % 15 == 14))
-            {
-                // Lost, or not seen yet: the face is looked for anew.
-                foreach (var face in _film.Box is null ? Find(greys, _w, _h).Take(2) : Array.Empty<(double X, double Y, double W, double H)>())
-                    if (PartsOf(greys, _w, _h, face) is { } found) Try(Turned(greys, _w, _h, found).Pose, true);
-                if (best.Like <= 0) Try(pose, true);
-            }
-            last = default;
-            if (best.Like > 0)
-            {
-                // Turned further than before, it is known from there on by how it looks now.
-                if (best.Like > 0.6 && best.Kept > 0.6 && keys.Count < 16 && keys.All(k => Apart(k.From, best.Pose) > 0.2) && HeadMatch.Of(picture!, best.Pose, _w) is { } more) keys.Add(more);
-                last = (best.Pose, FlatFace.Of(picture!, best.Pose, _w));
-                held = (best.Pose, missing == 0 && held is { } was ? was.Pose : best.Pose);
-                missing = 0;
-            }
-            else missing++;
+            if (!same) last = follower.Next(greys);
             (poses[n - _first], flats[n - _first]) = last;
         }
     }
@@ -469,7 +429,7 @@ internal sealed class FaceTracker
     }
 
     /// <summary>One of the pictures in which a face is looked for at first.</summary>
-    private sealed record Look(int Number, HeadPicture Picture, Parts Parts, HeadPose Pose, double Even)
+    internal sealed record Look(int Number, HeadPicture Picture, Parts Parts, HeadPose Pose, double Even)
     {
         /// <summary>Best is a face that looks into the camera: the same on both sides.</summary>
         public double Good(HeadPose held) => Parts.Score * Math.Exp(-Math.Pow(held.Turn / 0.3, 2) - Math.Pow(held.Nod / 0.4, 2)) * (0.3 + 0.7 * Even);
@@ -528,7 +488,7 @@ internal sealed class FaceTracker
 
     /// <summary>The part of a picture round a head.</summary>
     /// <param name="room">How much more round it, in distances between the eyes.</param>
-    private static HeadPicture PartOf(float[] light, int _w, int _h, HeadPose pose, double room, int fine)
+    internal static HeadPicture PartOf(float[] light, int _w, int _h, HeadPose pose, double room, int fine)
     {
         double far = HeadShape.Far(pose.Size, _w), near = pose.Size / (1 - HeadShape.C / far);
         var (cx, cy) = (pose.X - Math.Sin(pose.Tilt) * 0.3 * near, pose.Y + Math.Cos(pose.Tilt) * 0.3 * near);
@@ -540,9 +500,6 @@ internal sealed class FaceTracker
         return new HeadPicture(part, w, y1 - y0, x0, y0, pose.Size, fine);
     }
 
-    private static bool Good(HeadMatch.Found f, HeadPose guess, bool again) =>
-        f.Inside > 0.4 && f.Like > (again ? 0.6 : 0.5) && f.Kept > (again ? 0.5 : 0.4) && f.Pose.Real && Math.Abs(f.Pose.Turn) < 1.05 && Math.Abs(f.Pose.Nod) < 0.85
-        && f.Pose.Size / guess.Size is > 0.6 and < 1.7 && Math.Abs(f.Pose.X - guess.X) < guess.Size * (again ? 1.2 : 0.8) && Math.Abs(f.Pose.Y - guess.Y) < guess.Size * (again ? 1.2 : 0.8);
 
     /// <summary>
     /// Without the little trembling of the measuring: the head and brows are smoothed over a few pictures, eyes and mouth

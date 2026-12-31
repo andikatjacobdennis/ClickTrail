@@ -49,6 +49,12 @@ public sealed class StudioServices
     public IGuideTextUi? Texts { get; init; }
     public TextHelpers? Helpers { get; init; }
 
+    /// <summary>Makes a camera that follows a face, for each time one is filmed; null where a camera must not be used.</summary>
+    public Func<IFaceCamera>? NewFaceCamera { get; internal set; }
+
+    /// <summary>How long each number stays that is counted before a face is filmed.</summary>
+    public TimeSpan Count { get; internal set; } = TimeSpan.FromSeconds(1);
+
     /// <summary>The user's settings: the keys chosen for commands are in them. Null keeps the usual keys.</summary>
     public Core.Settings.ISettingsService? Settings { get; init; }
 

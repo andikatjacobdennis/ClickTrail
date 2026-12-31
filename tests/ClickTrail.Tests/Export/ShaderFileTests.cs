@@ -172,6 +172,100 @@ public sealed class ShaderFileTests : IDisposable
         Assert.True(OwnShaders.Takes(most, ShaderUse.Effect) > OwnShaders.Takes(small, ShaderUse.Effect) * 20);
     }
 
+    /// <summary>A made-up computer: what a row takes, and how long each drawing waits for its turn first.</summary>
+    private sealed class Drawing(double row, Func<int, double> wait)
+    {
+        public double Spent, Longest;
+        public int Times;
+        public double Draw(int rows)
+        {
+            double took = wait(Times++) + rows * row;
+            (Spent, Longest) = (Spent + took, Math.Max(Longest, took));
+            return took;
+        }
+    }
+
+    [Theory]
+    [InlineData(4320)]      // over a whole picture
+    [InlineData(21600)]     // a surface, which is worked out several times
+    public void How_long_it_takes_is_right_on_a_busy_computer_too(double whole)
+    {
+        // Nothing else to do: as long as its rows take, whatever they take.
+        foreach (double longest in new[] { 1.0, 3 })
+            foreach (double picture in new[] { 0.001, 0.05, 1, 3, 17, 70, 400, 3000 })
+            {
+                var quiet = new Drawing(picture / whole, _ => 0.0005);
+                Assert.Equal(picture, OwnShaders.Whole(quiet.Draw, 270, whole, longest), picture * 0.01);
+                Assert.InRange(quiet.Spent, 0, 10);
+                // A few rows were enough to know that more of them take too long.
+                Assert.InRange(quiet.Longest, 0, Math.Max(longest, 2 * picture / whole) + 0.001);
+            }
+        // Every drawing waits for its turn, now shorter and now longer, and one in ten is held up for longer: so it was measured
+        // with three times as many threads as there are processors. A picture of a hundredth of a second was said to take minutes.
+        var chance = new Random(7);
+        double Busy(int _) => 0.08 + chance.NextDouble() * 0.1 + (chance.Next(10) == 0 ? 0.3 + chance.NextDouble() * 1.7 : 0);
+        var found = new List<double>();
+        for (int k = 0; k < 2000; k++) found.Add(OwnShaders.Whole(new Drawing(0.01 / whole, Busy).Draw, 270, whole, 3));
+        // Called too slow only when it is held up again and again: that is one in hundreds, and it is measured again later.
+        Assert.InRange(found.Count(t => t > OwnShaders.MostDrawing * 4), 0, 10);
+        Assert.InRange(found.Order().ElementAt(1900), 0, OwnShaders.MostDrawing);
+        // What is far too slow is found then too, every time.
+        found.Clear();
+        for (int k = 0; k < 2000; k++)
+        {
+            var slow = new Drawing(200.0 / 4320, Busy);
+            found.Add(OwnShaders.Whole(slow.Draw, 270, whole, 3) / (whole / 4320));
+            Assert.InRange(slow.Spent, 0, 25);
+        }
+        Assert.True(found.Min() > 100);
+        Assert.Equal(200, found.Order().ElementAt(1000), 20.0);
+        // Something that takes seconds for a single row is never asked for many of them.
+        var endless = new Drawing(3, _ => 0);
+        Assert.True(OwnShaders.Whole(endless.Draw, 270, whole, 3) > 1000);
+        Assert.Equal((3, 6.0), (endless.Times, endless.Longest));
+    }
+
+    [Fact]
+    public void One_that_was_too_slow_in_a_busy_moment_is_measured_again()
+    {
+        double time = 100;
+        int first = 0, again = 0;
+        var says = new Queue<double>(new[] { 20, 40, 0.004, 9 });
+        var busy = new OwnShaders.Finding(() => { first++; return new("too slow", 30, true); }, () => { again++; double t = says.Dequeue(); return new(t > 16 ? "too slow" : null, t, t > 16); }, () => time);
+        Assert.Equal(("too slow", 30.0), (busy.Now().Wrong, busy.Now().Takes));
+        Assert.Equal((1, 0), (first, again));
+        // Drawing with it measures nothing.
+        time += 1000;
+        Assert.Equal(30, busy.Known.Takes);
+        Assert.Equal((1, 0), (first, again));
+        // Asked later: once more, and the least counts.
+        Assert.Equal(20, busy.Now().Takes);
+        Assert.Equal(20, busy.Now().Takes);
+        Assert.Equal((1, 1), (first, again));
+        time += OwnShaders.Finding.Rest;            // a longer rest each time
+        Assert.Equal(20, busy.Now().Takes);
+        Assert.Equal(1, again);
+        time += OwnShaders.Finding.Rest;
+        Assert.Equal(20, busy.Now().Takes);
+        Assert.Equal(2, again);
+        // The busy moment is over: nothing is wrong with it, and it is not looked at any more.
+        time += OwnShaders.Finding.LongestRest;
+        Assert.Equal((null, 0.004), (busy.Now().Wrong, busy.Known.Takes));
+        time += 10000;
+        Assert.Null(busy.Now().Wrong);
+        Assert.Equal((1, 3), (first, again));
+        // One that is too slow says the same twice, and is left alone then.
+        int asked = 0;
+        var slow = new OwnShaders.Finding(() => new("too slow", 300, true), () => { asked++; return new("too slow", 310, true); }, () => time);
+        for (int k = 0; k < 10; k++, time += OwnShaders.Finding.LongestRest) Assert.Equal(("too slow", 300.0), (slow.Now().Wrong, slow.Now().Takes));
+        Assert.Equal(1, asked);
+        // One that cannot be built stays as it is.
+        var broken = new OwnShaders.Finding(() => new("line 3: a bracket is missing"), () => throw new InvalidOperationException("It is not measured."), () => time);
+        Assert.NotNull(broken.Now().Wrong);
+        time += 10000;
+        Assert.NotNull(broken.Now().Wrong);
+    }
+
     [Fact]
     public void The_file_of_the_guide_works_for_all_three()
     {

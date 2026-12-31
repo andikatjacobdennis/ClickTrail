@@ -118,7 +118,7 @@ public sealed class FootageFilesTests : IDisposable
         var words = new List<TimedWord>();
         var sentences = new List<(double From, double To)>();
         double t = 0.6, began = t;
-        foreach (var word in string.Join(' ', Text.Split('\n').Where(l => !l.StartsWith('#'))).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var word in string.Join(' ', Text.Split('\n', StringSplitOptions.TrimEntries).Where(l => !l.StartsWith('#'))).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             double lasts = word.Trim('.').Length * 0.058 + 0.07;
             words.Add(new TimedWord(word, t, t + lasts));
@@ -200,7 +200,7 @@ public sealed class FootageFilesTests : IDisposable
     {
         var (file, _, sentences, _) = await Talk();
         string When(double t) => TimeSpan.FromSeconds(t).ToString(@"hh\:mm\:ss\,fff", CultureInfo.InvariantCulture);
-        var lines = string.Join(' ', Text.Split('\n').Where(l => !l.StartsWith('#'))).Split(". ", StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim().TrimEnd('.') + ".").ToArray();
+        var lines = string.Join(' ', Text.Split('\n', StringSplitOptions.TrimEntries).Where(l => !l.StartsWith('#'))).Split(". ", StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim().TrimEnd('.') + ".").ToArray();
         Assert.Equal(sentences.Count, lines.Length);
         string captions = string.Join("\n\n", sentences.Select((s, i) => $"{i + 1}\n{When(s.From)} --> {When(s.To)}\n{lines[i]}"));
         var (c, _) = await new FootageStudio(new VideoWriter()).ImportAsync(file, new RecordingVideo.ImportOptions { Text = captions }, hide: false, null, null, default);

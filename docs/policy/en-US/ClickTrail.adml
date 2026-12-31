@@ -86,7 +86,7 @@ If you enable this rule, ClickTrail records no sound: no microphone, nothing the
 
 If you disable or do not configure this rule, people choose in ClickTrail's settings.</string>
       <string id="DisableCameraRecording">Turn off recording a camera</string>
-      <string id="DisableCameraRecording_Help">While a screen video is recorded, people can also record a camera. It is off until they turn it on, and its video stays on their computer.
+      <string id="DisableCameraRecording_Help">While a screen video is recorded, people can also record a camera. In the video editor they can film their face, so that a character in the video follows it. The camera is off until they turn it on, and what it sees stays on their computer.
 
 If you enable this rule, ClickTrail never opens a camera.
 

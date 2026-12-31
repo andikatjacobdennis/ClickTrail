@@ -49,8 +49,14 @@ public interface IScreenVideoRecorder
     void Start(string path, PixelRect area, VideoOptions options);
     void Pause();
     void Resume();
-    /// <summary>Stops and finishes the file. Returns the video's length in seconds.</summary>
+    /// <summary>
+    /// Stops and finishes the file. Returns how long was recorded, in seconds. It always ends: an encoder that does not answer is
+    /// left to itself, and what it wrote until then is kept.
+    /// </summary>
     Task<double> StopAsync();
+
+    /// <summary>After the stop, where the video ends when it is shorter than what was recorded, as its encoder failed on the way (0: there is none); null when it is whole.</summary>
+    double? EndsEarlyAt => null;
 
     /// <summary>Raised when recording the video failed (the steps keep recording).</summary>
     event EventHandler<Exception>? Failed;

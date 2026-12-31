@@ -555,12 +555,7 @@ public sealed class DrawingBoard
 public static class DrawingFiles
 {
     /// <summary>The folder of a video's drawings.</summary>
-    public static string FolderOf(string videoFile)
-    {
-        var name = Path.GetFileNameWithoutExtension(videoFile);
-        if (name.EndsWith(".video", StringComparison.OrdinalIgnoreCase)) name = name[..^6];
-        return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(videoFile))!, name + " drawings");
-    }
+    public static string FolderOf(string videoFile) => BesideVideo.Folder(videoFile, "drawings");
 
     /// <summary>What is on the board while it is worked on: only there when ClickTrail ended before it was put into the video.</summary>
     /// <param name="changed">The name of the drawing that is changed; null for a new one. Each has a file of its own, so that it is only brought back where it belongs.</param>
@@ -569,12 +564,7 @@ public static class DrawingFiles
     /// <summary>Saves a film as the next one of the video; returns its file.</summary>
     public static string Save(string videoFile, DrawnFilm film)
     {
-        string folder = FolderOf(videoFile);
-        int next = 1;
-        if (Directory.Exists(folder))
-            foreach (var file in Directory.EnumerateFiles(folder, "drawing-*" + DrawnFilm.Extension))
-                if (int.TryParse(Path.GetFileName(file)[8..^DrawnFilm.Extension.Length], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number)) next = Math.Max(next, number + 1);
-        var path = Path.Combine(folder, $"drawing-{next.ToString(System.Globalization.CultureInfo.InvariantCulture)}{DrawnFilm.Extension}");
+        var path = BesideVideo.Next(FolderOf(videoFile), "drawing", DrawnFilm.Extension);
         DrawnFiles.Save(path, film);
         return path;
     }

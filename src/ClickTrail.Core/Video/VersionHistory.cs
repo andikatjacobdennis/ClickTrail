@@ -42,9 +42,9 @@ public sealed class VersionHistory(string folder)
             var place = Place(composition);
             Directory.CreateDirectory(place);
             var name = Path.Combine(place, "composition.txt");
-            if (!File.Exists(name)) File.WriteAllText(name, Path.GetFullPath(composition), new UTF8Encoding(false));
+            if (!File.Exists(name)) Storage.ResilientIO.WriteText(name, Path.GetFullPath(composition));
             var file = Path.Combine(place, (now ?? DateTime.UtcNow).ToString(Stamp, CultureInfo.InvariantCulture) + ".json");
-            File.WriteAllBytes(file, text);
+            Storage.ResilientIO.WriteAtomic(file, s => s.Write(text));
             foreach (var old in versions.Take(Math.Max(0, versions.Count + 1 - Most))) File.Delete(old.File);
             return true;
         }

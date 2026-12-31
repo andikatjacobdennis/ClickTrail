@@ -21,6 +21,8 @@ public sealed class Shuttle
     public double? In { get; private set; }
     public double? Out { get; private set; }
     public bool Loop { get; set; }
+    /// <summary>Plays on past the marks, and once only: while a scene is played for something else, such as being filmed to it.</summary>
+    public bool Whole { get; set; }
 
     /// <summary>The start of the last frame.</summary>
     private double Last => Math.Max(0, Math.Ceiling(Duration * Fps - 1e-6) - 1) / Fps;
@@ -30,7 +32,7 @@ public sealed class Shuttle
     public void Toggle()
     {
         if (Playing) { Stop(); return; }
-        if (At >= (Out ?? Duration) - 1.5 / Fps) At = In ?? 0;
+        if (!Whole && At >= (Out ?? Duration) - 1.5 / Fps) At = In ?? 0;
         Speed = 1;
     }
 
@@ -78,18 +80,18 @@ public sealed class Shuttle
     public bool Tick(double seconds)
     {
         if (!Playing) return true;
-        double from = In is { } i && At >= i - 1 / Fps ? i : 0, to = Out is { } o && At <= o + 1 / Fps ? o : Duration;
+        double from = !Whole && In is { } i && At >= i - 1 / Fps ? i : 0, to = !Whole && Out is { } o && At <= o + 1 / Fps ? o : Duration;
         At += seconds * Speed;
         if (Speed > 0 && At >= to - 1e-9)
         {
-            if (Loop) { At = from; return true; }
+            if (Loop && !Whole) { At = from; return true; }
             At = Math.Min(Last, Math.Max(from, to - 1 / Fps));
             Speed = 0;
             return false;
         }
         if (Speed < 0 && At <= from)
         {
-            if (Loop) { At = Math.Max(from, to - 1 / Fps); return true; }
+            if (Loop && !Whole) { At = Math.Max(from, to - 1 / Fps); return true; }
             (At, Speed) = (from, 0);
             return false;
         }

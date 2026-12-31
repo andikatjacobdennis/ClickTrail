@@ -71,6 +71,38 @@ public sealed class FaultToleranceTests : IDisposable
         Assert.False(File.Exists(path + ".tmp"));
     }
 
+    [Fact]
+    public void A_file_that_cannot_be_written_whole_leaves_the_old_one()
+    {
+        const string mine = "mine: Übung, हिन्दी";
+        var path = Path.Combine(_dir.Path, "mine.json");
+        ResilientIO.WriteText(path, mine);
+        Assert.Equal(Encoding.UTF8.GetBytes(mine), File.ReadAllBytes(path));
+        Assert.Throws<IOException>(() => ResilientIO.WriteAtomic(path, s => { s.Write("the new"u8); throw DiskFull(); }));
+        Assert.Equal(mine, File.ReadAllText(path));
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(_dir.Path)));
+    }
+
+    /// <summary>Where a file is written without waiting for the disk: a log, what lives for a moment, and what can be made again.</summary>
+    private static readonly string[] MayBeLost =
+    {
+        "App.xaml.cs", "AppPaths.cs", "AudioFiles.cs", "ClipWatcher.cs", "CodeBuild.cs", "EffectSheet.cs", "ImageResizer.cs", "McpServer.cs",
+        "ModelFiles.cs", "ProblemReport.cs", "RenderCache.cs", "VideoWriter.Footage.cs",
+    };
+
+    [Fact]
+    public void What_somebody_made_is_only_written_in_a_way_that_cannot_lose_it()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "src", "ClickTrail.Core"))) root = root.Parent;
+        Assert.True(root is not null, "The program's own files were not found.");
+        var direct = new System.Text.RegularExpressions.Regex(@"\bFile\.(WriteAll\w+|AppendAll\w+|Create|CreateText|OpenWrite)\(");
+        var found = Directory.EnumerateFiles(Path.Combine(root!.FullName, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(@"\obj\", StringComparison.Ordinal) && direct.IsMatch(File.ReadAllText(f))).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal).ToList();
+        Assert.True(found.Except(MayBeLost).Count() == 0, "Write these with ResilientIO.WriteText or WriteAtomic: " + string.Join(", ", found.Except(MayBeLost)));
+        Assert.Equal(MayBeLost.Order(StringComparer.Ordinal), found);
+    }
+
     // ------------------------------------------------------------------ salvage
 
     private (FileRecordingStore Store, RecordingSession Session) SessionWithJournal(int steps)

@@ -47,7 +47,7 @@ public sealed class Mp4MismatchException(string message) : Exception(message);
 /// track, laid out beside the stretch of picture it plays with. The movie header goes first, so the video can start
 /// playing before it has all arrived. Also reads an MP4's tracks back, for the sound-and-picture check.
 /// </summary>
-public static class Mp4Pieces
+public static partial class Mp4Pieces
 {
     /// <summary>Movie headers larger than this are not read: no video ClickTrail makes comes near it.</summary>
     private const long MaxHeader = 256L << 20;
@@ -55,9 +55,105 @@ public static class Mp4Pieces
     // ------------------------------------------------------------------ reading
 
     /// <summary>The tracks of the MP4 at <paramref name="path"/>, with their samples. Throws <see cref="InvalidDataException"/> for a damaged file.</summary>
-    public static IReadOnlyList<Mp4Track> Read(string path)
+    /// <param name="pictureOnly">
+    /// Only the picture's samples are listed; of the other tracks only what they are is told. Uncompressed sound, as cameras
+    /// write it, has a sample for every moment: 170 million of them in an hour.
+    /// </param>
+    public static IReadOnlyList<Mp4Track> Read(string path, bool pictureOnly = false)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Read(fs, path, pictureOnly);
+    }
+
+    internal static IReadOnlyList<Mp4Track> Read(Stream fs, string path, bool pictureOnly = false) => Careful(path, () => Tracks(fs, path, pictureOnly));
+
+    /// <summary>What is written to a disk is written in pages of this size.</summary>
+    private const int Page = 4096;
+
+    /// <summary>
+    /// False when the end of a track's samples was never written. After a power cut a file can have its full length and a
+    /// good header, and only zeros from one of its pages on. So the last page with samples is looked at as a whole: a few
+    /// zeros at the end mean nothing, as some encoders fill up a picture with them.
+    /// </summary>
+    public static bool HasItsEnd(string path, Mp4Track track)
+    {
+        long end = 0;
+        for (int i = 0; i < track.Count; i++) end = Math.Max(end, track.Offsets[i] + track.Sizes[i]);
+        if (end == 0) return true;
+        var page = new byte[(end - 1) % Page + 1];
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+        fs.Position = end - page.Length;
+        fs.ReadExactly(page);
+        return page.AsSpan().ContainsAnyExcept((byte)0);
+    }
+
+    /// <summary>Reads lists that may be damaged: whatever a wrong number in them leads to, it is said that the file is damaged.</summary>
+    private static T Careful<T>(string path, Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException or OverflowException) { throw Damaged(path, "its lists of samples are damaged"); }
+    }
+
+    /// <summary>
+    /// How many moments a second a video has in which some have no picture of their own, as the one before is still seen: each picture
+    /// begins at one of them. Null when its pictures come evenly, when they keep to no such moments, and for a file that cannot be read.
+    /// </summary>
+    public static double? MomentsOf(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Careful(path, () => Moments(Header(fs, path)));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static double? Moments(byte[] m)
+    {
+        foreach (var (type, start, end) in Boxes(m, 0, m.Length))
+        {
+            if (type != "trak" || Find(m, start, end, "mdia") is not { } mdia || Find(m, mdia.Start, mdia.End, "hdlr") is not { } hdlr || Encoding.ASCII.GetString(m, hdlr.Start + 8, 4) != "vide") continue;
+            if (Find(m, mdia.Start, mdia.End, "mdhd") is not { } mdhd || Find(m, mdia.Start, mdia.End, "minf") is not { } minf
+                || Find(m, minf.Start, minf.End, "stbl") is not { } stbl || Find(m, stbl.Start, stbl.End, "stts") is not { } stts) return null;
+            // Stretches of samples that last equally long and are seen equally long after they are decoded.
+            var ctts = Find(m, stbl.Start, stbl.End, "ctts");
+            int Entries((int Start, int End) list) => (int)Math.Min(U32(m, list.Start + 4), (list.End - list.Start - 8) / 8);
+            var (lasting, moved) = (Entries(stts), ctts is { } list ? Entries(list) : 0);
+            var (count, decoded, first, last, step) = (0L, 0L, long.MaxValue, long.MinValue, 0L);
+            long restLasting = 0, restMoved = 0, lasts = 0, later = 0;
+            for (int e = 0, c = 0; ;)
+            {
+                for (; restLasting == 0 && e < lasting; e++) (restLasting, lasts) = (U32(m, stts.Start + 8 + 8 * e), U32(m, stts.Start + 12 + 8 * e));
+                for (; restMoved == 0 && c < moved; c++) (restMoved, later) = (U32(m, ctts!.Value.Start + 8 + 8 * c), (int)U32(m, ctts.Value.Start + 12 + 8 * c));
+                if (restLasting == 0 || moved > 0 && restMoved == 0) break;
+                long many = moved > 0 ? Math.Min(restLasting, restMoved) : restLasting, seen = decoded + later;
+                if (count == 0) first = last = seen;
+                Common(seen - first);
+                if (many > 1) Common(lasts);
+                (first, last) = (Math.Min(first, seen), Math.Max(last, seen + (many - 1) * lasts));
+                (count, decoded, restLasting, restMoved) = (count + many, decoded + many * lasts, restLasting - many, moved > 0 ? restMoved - many : 0);
+            }
+            void Common(long other) { for (long rest = Math.Abs(other); rest != 0;) (step, rest) = (rest, step % rest); }
+            // As many pictures as moments: none is missing.
+            if (step == 0 || (last - first) / step + 1 <= count) return null;
+            uint timescale = U32(m, mdhd.Start + (m[mdhd.Start] == 1 ? 20 : 12));
+            return timescale / (double)step is var rate and <= 240 ? rate : null;
+        }
+        return null;
+    }
+
+    private static List<Mp4Track> Tracks(Stream fs, string path, bool pictureOnly)
+    {
+        var moov = Header(fs, path);
+        var tracks = new List<Mp4Track>();
+        foreach (var (type, start, end) in Boxes(moov, 0, moov.Length))
+            if (type == "trak") tracks.Add(Track(moov, start, end, fs.Length, path, pictureOnly));
+        return tracks;
+    }
+
+    /// <summary>The header of an ordinary file, with the lists of its samples.</summary>
+    private static byte[] Header(Stream fs, string path)
+    {
         long length = fs.Length, at = 0;
         byte[]? moov = null;
         bool data = false;
@@ -89,10 +185,7 @@ public static class Mp4Pieces
         }
         if (moov is null) throw Damaged(path, "it has no movie header (it may not have been finished)");
         if (!data) throw Damaged(path, "it has no samples");
-        var tracks = new List<Mp4Track>();
-        foreach (var (type, start, end) in Boxes(moov, 0, moov.Length))
-            if (type == "trak") tracks.Add(Track(moov, start, end, length, path));
-        return tracks;
+        return moov;
     }
 
     private static InvalidDataException Damaged(string path, string why) =>
@@ -139,7 +232,7 @@ public static class Mp4Pieces
     private static uint U32(byte[] b, int at) => BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at));
     private static ulong U64(byte[] b, int at) => BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(at));
 
-    private static Mp4Track Track(byte[] m, int start, int end, long fileLength, string path)
+    private static Mp4Track Track(byte[] m, int start, int end, long fileLength, string path, bool pictureOnly = false)
     {
         var tkhd = Find(m, start, end, "tkhd") ?? throw Damaged(path, "a track has no header");
         var mdia = Find(m, start, end, "mdia") ?? throw Damaged(path, "a track has no media");
@@ -159,6 +252,13 @@ public static class Mp4Pieces
         if (timescale == 0) throw Damaged(path, "a track has no timescale");
         uint width = U32(m, tkhd.End - 8), height = U32(m, tkhd.End - 4);
         string handler = Encoding.ASCII.GetString(m, hdlr.Start + 8, 4);
+        if (pictureOnly && handler != "vide")
+            return new Mp4Track
+            {
+                Handler = handler, Timescale = timescale, Width = width, Height = height, Language = language,
+                Hdlr = WholeBox(m, hdlr, "hdlr"), MediaHeader = mediaHeader, Dinf = dinf, Stsd = Array.Empty<byte>(),
+                Offsets = Array.Empty<long>(), Sizes = Array.Empty<int>(), Durations = Array.Empty<int>(),
+            };
 
         // Edit list: where the track starts playing in its own time (only the first entry that plays something).
         long startAt = 0;
@@ -184,6 +284,8 @@ public static class Mp4Pieces
         int count1 = (int)U32(m, stsz.Start + 8);
         uint fixedSize = U32(m, stsz.Start + 4);
         if (count1 < 0 || (fixedSize == 0 && stsz.Start + 12 + 4L * count1 > stsz.End)) throw Damaged(path, "its sample sizes are cut short");
+        // Before room is made for them: one wrong number would ask for gigabytes.
+        if (fixedSize * (long)count1 > fileLength) throw Damaged(path, "it says that it has more samples than fit in it");
         var sizes = new int[count1];
         for (int i = 0; i < count1; i++) sizes[i] = (int)(fixedSize != 0 ? fixedSize : U32(m, stsz.Start + 12 + 4 * i));
 
@@ -233,20 +335,11 @@ public static class Mp4Pieces
         }
 
         // Chunk offsets, then each sample's place: the samples of a chunk follow one another.
-        long[] chunks;
-        if (co64 is { } c64)
-        {
-            int n = (int)U32(m, c64.Start + 4);
-            chunks = new long[n];
-            for (int i = 0; i < n; i++) chunks[i] = (long)U64(m, c64.Start + 8 + 8 * i);
-        }
-        else
-        {
-            var c32 = stco!.Value;
-            int n = (int)U32(m, c32.Start + 4);
-            chunks = new long[n];
-            for (int i = 0; i < n; i++) chunks[i] = U32(m, c32.Start + 8 + 4 * i);
-        }
+        var list = co64 ?? stco!.Value;
+        int wide = co64 is null ? 4 : 8, many = (int)U32(m, list.Start + 4);
+        if (many < 0 || list.Start + 8 + (long)wide * many > list.End) throw Damaged(path, "its list of chunks is cut short");
+        var chunks = new long[many];
+        for (int i = 0; i < many; i++) chunks[i] = wide == 8 ? (long)U64(m, list.Start + 8 + 8 * i) : U32(m, list.Start + 8 + 4 * i);
         var offsets = new long[count1];
         {
             int entries = (int)U32(m, stsc.Start + 4), sample = 0;

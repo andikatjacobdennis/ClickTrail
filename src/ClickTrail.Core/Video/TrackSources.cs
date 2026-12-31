@@ -52,8 +52,14 @@ public interface ICameraRecorder
     /// <exception cref="IOException">It cannot be opened; the message says why.</exception>
     Task<string> StartAsync(string path, string? name, VideoResolution size, TrackClock clock, Action<Exception> failed);
 
-    /// <summary>Stops and finishes the file. Returns where in the screen video it begins and how long it is; null when no picture came.</summary>
+    /// <summary>
+    /// Stops and finishes the file. Returns where in the screen video it begins and how long it is; null when no picture came. It
+    /// always ends, also when the camera does not answer. One that is still being opened is closed as soon as it is open.
+    /// </summary>
     Task<(double Start, double Seconds)?> StopAsync(double seconds);
+
+    /// <summary>Where in the screen video its first picture is, in seconds; null until there is one.</summary>
+    double? Begins => null;
 }
 
 /// <summary>

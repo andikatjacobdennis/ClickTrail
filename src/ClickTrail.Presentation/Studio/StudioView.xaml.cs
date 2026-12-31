@@ -74,6 +74,9 @@ public sealed partial class StudioView : UserControl
             case nameof(StudioViewModel.IsDrawing):
                 Dispatcher.BeginInvoke(() => { if (_vm.IsDrawing) DrawLayer.Sheet.Focus(); else if (_vm.IsOpen) Timeline.Focus(); });
                 break;
+            case nameof(StudioViewModel.IsFilmingFace):
+                Dispatcher.BeginInvoke(() => { if (_vm.IsFilmingFace) FilmLayer.Rest(); else if (_vm.IsOpen) Timeline.Focus(); });
+                break;
             case nameof(StudioViewModel.Scene_): Follow(); break;
             case nameof(StudioViewModel.IsOpen) when _vm.IsOpen && IsLoaded: Dispatcher.BeginInvoke(() => { if (_vm.IsOpen && Keyboard.FocusedElement is not TextBox) Timeline.Focus(); }); break;
         }
@@ -159,6 +162,7 @@ public sealed partial class StudioView : UserControl
             return true;
         }
         if (_vm.IsDrawing) return DrawLayer.Press(key, held, focused);
+        if (_vm.IsFilmingFace) return FilmLayer.Press(key, held, focused);
         if (key == Key.Escape && held == ModifierKeys.None && Escape(box, typing)) return true;
         if (typing && key == Key.Enter && held == ModifierKeys.None && box is { AcceptsReturn: false } && box != SymbolFind) { Commit(box); box.SelectAll(); return true; }
         if (focused == Movement && Movement.Press(key, held)) return true;

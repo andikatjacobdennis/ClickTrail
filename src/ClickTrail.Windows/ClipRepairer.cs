@@ -31,11 +31,14 @@ internal sealed class ClipRepairer(ClipFrames clips) : IDisposable
         return _works.GetOrAdd(key, _ => new Lazy<Work?>(() =>
         {
             if (clips.Facts(shot.Path) is not { } facts || WorkedOut.Stamp(shot.Path) is not { } stamp) return null;
-            var made = new Work(clips, shot, facts, stamp);
+            var made = new Work(clips, shot, facts, Counted(shot.Path, stamp));
             lock (_order) _order.Add(made);
             return made;
         })).Value;
     }
+
+    /// <summary>What is worked out goes by the numbers of a clip's pictures: what it is kept under says how they are counted, where that is not one after another.</summary>
+    private static string Counted(string path, string stamp) => Mp4Pieces.MomentsOf(path) is { } moments ? string.Create(CultureInfo.InvariantCulture, $"{stamp} by {moments:R}") : stamp;
 
     private readonly List<Work> _order = new();
     /// <summary>All shots asked for so far, in the order they came.</summary>
@@ -50,7 +53,7 @@ internal sealed class ClipRepairer(ClipFrames clips) : IDisposable
         string key = string.Create(CultureInfo.InvariantCulture, $"{path}|{stamp}|{string.Join(";", marked.Select(p => $"{p.X:R},{p.Y:R}"))}|{track.Corners is null}|{track.At:R}|{from:0.000}|{to:0.000}");
         return _surfaces.GetOrAdd(key, _ => new(() =>
         {
-            try { return SurfaceTracker.Of(path, stamp, track, from, to, facts); }
+            try { return SurfaceTracker.Of(path, Counted(path, stamp), track, from, to, facts); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException) { return null; }
         })).Value;
     }
@@ -64,7 +67,7 @@ internal sealed class ClipRepairer(ClipFrames clips) : IDisposable
         string key = string.Create(CultureInfo.InvariantCulture, $"{path}|{stamp}|{(film.Box is { } b ? string.Join(",", b.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) : "")}|{film.At:R}|{from:0.000}|{to:0.000}");
         return _faces.GetOrAdd(key, _ => new(() =>
         {
-            try { return FaceTracker.Of(path, stamp, film, from, to, facts); }
+            try { return FaceTracker.Of(path, Counted(path, stamp), film, from, to, facts); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException) { return null; }
         })).Value;
     }

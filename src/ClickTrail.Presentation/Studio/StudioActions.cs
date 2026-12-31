@@ -32,6 +32,7 @@ public static class StudioActions
         new("later", T("Edit"), T("Move what is selected a frame later"), "Alt+Right", T("Nudge the selected thing to the right.")),
         new("marker", T("Edit"), T("Put a marker here"), "M", T("Note this moment with a name. Things can be tied to it.")),
         new("draw", T("Edit"), T("Draw an animation..."), "Ctrl+Shift+D", T("Draw by hand over the scene, one drawing after another, with the ones before and after seen faintly. With a drawing selected, go on with it.")),
+        new("filmFace", T("Edit"), T("Film your face..."), "Ctrl+Shift+F", T("Film yourself with the camera: a drawn character of the scene, or the 3D presenter, does at once what your face does, and does it in the video too.")),
         new("symbol", T("Edit"), T("Insert a symbol..."), "Ctrl+E", T("Greek letters, arrows, operators and other signs for formulae.")),
         new("tidy", T("Edit"), T("Look for filler words and long pauses"), "Ctrl+T", T("Find \"um\", \"uh\" and long pauses in the narration, to take them out.")),
         new("retake", T("Edit"), T("Put a new recording in the scene..."), "", T("Replace the recorded screen of the selected scene with another recording (.mp4); the rest of the video stays as it is.")),

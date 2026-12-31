@@ -1320,8 +1320,9 @@ characters, levels or music.
 666. ✅ Drawn animation frame by frame in the app, with faint earlier and later frames to draw against, held for two
      or three frames
 667. 🟡 A character moved by the author's face, worked out on the computer, nothing sent away — there: from a film or
-     the camera's saved recording, for the drawn characters and the 3D presenter; not yet: live in front of a webcam,
-     and tried with real faces (tested with drawn ones only)
+     the camera's saved recording, and live in front of a webcam in the video editor (**Film your face**: the character
+     follows at once, the film goes into the video), for the drawn characters and the 3D presenter; not yet: tried with
+     real faces and a real camera (tested with drawn faces and a made-up camera only)
 
 ### 3D characters
 

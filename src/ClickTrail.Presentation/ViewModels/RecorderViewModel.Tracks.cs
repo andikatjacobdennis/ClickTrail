@@ -68,6 +68,8 @@ public sealed partial class RecorderViewModel
     private long _stepsStartTimestamp, _tracksStartTimestamp;
     private Timer? _lights;
     private string? _videoNote, _videoProgram;
+    /// <summary>The screen video stopped on the way, which was said; what else is recorded goes on.</summary>
+    private bool _videoFailed;
     private string _lightsText = "";
 
     /// <summary>What is being recorded beside the steps right now: the screen, a microphone, the computer's sound, a camera.</summary>
@@ -114,7 +116,7 @@ public sealed partial class RecorderViewModel
         options = options with { Sources = _windowHidden ? VideoSources.None : _policy.Allowed(options.Sources ?? VideoSources.None) };
         try
         {
-            (_videoFolder, _videoPath, _videoPausedAt) = (folder, Path.Combine(folder, TrackFiles.Screen), 0);
+            (_videoFolder, _videoPath, _videoPausedAt, _videoFailed) = (folder, Path.Combine(folder, TrackFiles.Screen), 0, false);
             _videoPauses.Clear();
             _stepsStartTimestamp = _clock.Timestamp - (long)(Math.Max(0, (_clock.Now - session.StartedAt).TotalSeconds) * _clock.Frequency);
             var hidden = (_settings.Current.Recording ?? RecordingOptions.Defaults).MaskedApps;
@@ -219,9 +221,13 @@ public sealed partial class RecorderViewModel
         RaisePropertyChanged(nameof(TrackLights));
         RaisePropertyChanged(nameof(HasTrackLights));
         RaisePropertyChanged(nameof(IsRecordingVideo));
+        double length = _screenVideo.EndsEarlyAt ?? seconds;
+        if (finished && length < seconds && !_videoFailed)
+            _messages.ShowError(length > 0 ? T("The end of the screen video is missing, as the video encoder did not answer any more. What was recorded until then is kept.")
+                : T("The screen video could not be finished.\n\n") + T("The video encoder did not answer any more."));
         if (session is null) return;
-        if (finished && File.Exists(_videoPath) && new FileInfo(_videoPath).Length > 0)
-            (session.ScreenVideoFile, session.ScreenVideoSeconds, session.VideoPauses) = (Path.GetFileName(_videoPath), seconds, _videoPauses.ToList());
+        if (finished && length > 0 && File.Exists(_videoPath) && new FileInfo(_videoPath).Length > 0)
+            (session.ScreenVideoFile, session.ScreenVideoSeconds, session.VideoPauses) = (Path.GetFileName(_videoPath), length, _videoPauses.ToList());
         session.Tracks = tracks.ToList();
         if (session.ScreenVideoFile is null && session.Tracks.Count == 0) return;
         try
@@ -239,7 +245,8 @@ public sealed partial class RecorderViewModel
     private void ShowTrackLights()
     {
         if (!IsRecordingVideo) return;
-        var states = new List<TrackState> { new(TrackKind.Screen, _videoProgram ?? "") };
+        var states = new List<TrackState>();
+        if (!_videoFailed) states.Add(new(TrackKind.Screen, _videoProgram ?? ""));
         if (_tracks is not null) states.AddRange(_tracks.States());
         bool paused = _videoPausedAt != 0;
         if (TrackLights.Count == states.Count && TrackLights.Zip(states).All(p => p.First.Kind == p.Second.Kind))
@@ -324,6 +331,7 @@ public sealed partial class RecorderViewModel
     private static string RecoveredWords(RecordingSession session, bool lost)
     {
         var kept = session.Tracks.Where(t => t.Kind != TrackKind.Pointer).Select(t => TrackFiles.Words(t.Kind)).ToList();
+        if (session.ScreenVideoFile is not null) kept.Insert(0, TrackFiles.Words(TrackKind.Screen));
         string words = lost ? T("The screen video was not finished and cannot be played. ") : "";
         if (kept.Count > 0) words += T($"What was recorded of {(kept.Count == 1 ? kept[0] : T($"{string.Join(", ", kept.SkipLast(1))} and {kept[^1]}"))} until then was kept. ");
         return words.Length == 0 ? "" : words.TrimEnd() + "\n\n";

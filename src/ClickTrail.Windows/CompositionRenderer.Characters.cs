@@ -38,7 +38,7 @@ public sealed partial class CompositionRenderer
             if (plan.PropAt(name, t).Holder < 0 && prop.At is { Count: 2 } at)
                 DrawProp(dc, prop, new Point(at[0] * _width, at[1] * _height), prop.Size * _height);
 
-        var poses = Enumerable.Range(0, plan.Names.Count).Select(i => Faced(plan.Pose(i, t), stage.Characters.Values.ElementAt(i).Face, t, _timeline.Lengths[index])).ToList();
+        var poses = plan.Names.Select((name, i) => Faced(plan.Pose(i, t), index, name, stage.Characters.Values.ElementAt(i).Face, t)).ToList();
         var shadow = new SolidColorBrush(Color.FromArgb(0x30, 0x10, 0x10, 0x18));
         foreach (var pose in poses)
         {

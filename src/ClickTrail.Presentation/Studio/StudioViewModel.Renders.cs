@@ -39,7 +39,7 @@ public sealed partial class StudioViewModel
         {
             // The file as it is now: what is changed while it waits is for the next one.
             var copy = _s.Work.NewCopy(".json");
-            File.WriteAllText(copy, _doc.Text);
+            Core.Storage.ResilientIO.WriteText(copy, _doc.Text);
             _s.Queue.Add(_doc.Path!, output, null, copy);
         }
         catch (Exception ex) when (Usual(ex)) { Say(ex.Message, true); return false; }

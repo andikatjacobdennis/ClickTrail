@@ -38,6 +38,8 @@ in the room that is left on a small screen (1366 by 768) with text of twice the 
   its text size was not changed.
 * Drawing freehand on the drawing board needs a mouse or a pen. A drawing is a text file, so shapes, arrows and words can
   also be written into it.
+* **Film your face** in the video editor needs a camera that sees your face. What a character does can also be written as steps
+  of its scene: looking, nodding, waving, feelings.
 * Guides saved as PDF have bookmarks, but no hidden structure for screen readers. Web pages and DOCX documents have headings and
   words for every picture, so choose those for somebody who has a guide read out.
 

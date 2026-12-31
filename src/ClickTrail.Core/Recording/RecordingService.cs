@@ -975,7 +975,11 @@ public sealed class RecordingService : IRecordingService, IResourceAwareRecordin
                 try
                 {
                     using (var stream = _store.CreateScreenshot(session.Id, step.Number, out relative))
+                    {
                         _encoder.EncodePng(frame, stream);
+                        // On the disk before the step is in the log: after a power cut no step has an empty picture.
+                        (stream as FileStream)?.Flush(flushToDisk: true);
+                    }
                     step.ScreenshotFile = relative;
                     step.ScreenshotBounds = frame.Bounds;
                     step.ScreenshotStatus = ScreenshotStatus.Captured;

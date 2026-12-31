@@ -104,6 +104,7 @@ public sealed partial class StudioViewModel
         if (_over || _doc is null || _doc.Text != text && _again) { made.Dispose(); return false; }
         var old = _preview;
         _preview = made;
+        made.Live = Live;
         (_laidText, _spokenText) = (text, made.Spoken ? text : _spokenText);
         Tracks = new StudioTimeline(text, made.Timeline);
         bool playing = _shuttle.Playing;
@@ -206,9 +207,13 @@ public sealed partial class StudioViewModel
         // The ear is stricter than the eye: the picture is put right when it leaves the sound.
         if (_sound.At is { } heard && _shuttle.Speed > 0) seconds += Math.Clamp((heard - _shuttle.At) / _shuttle.Speed - seconds, -0.08, 0.08) * 0.5;
         bool on = _shuttle.Tick(Math.Max(0, seconds));
+        // A scene that a face is filmed to is played to its own end, and nothing of the next one is seen.
+        double? ends = Filming?.Ends(_shuttle.At, on);
+        if (ends is { } end) { _shuttle.Stop(); _shuttle.JumpTo(end, 0, end); on = false; }
         if (!on) { _sound.Stop(); EndMove(); }
         else if (_shuttle.Speed > 0 && _shuttle.At < before) Sound();             // started over
         AfterMove();
+        if (ends is not null) Filming?.Over();
     }
 
     /// <summary>Draws the picture of the moment: one at a time, always the newest that is wanted.</summary>

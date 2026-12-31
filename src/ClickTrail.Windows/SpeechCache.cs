@@ -76,7 +76,12 @@ internal static class SpeechCache
             {
                 Directory.CreateDirectory(folder);
                 var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(temp, speech.ToWav());
+                // All of it on the disk before it gets its name: after a power cut its end would be silence, and nothing would tell.
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(speech.ToWav());
+                    fs.Flush(flushToDisk: true);
+                }
                 ResilientIO.Run(() => File.Move(temp, file, overwrite: true));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // only a cache

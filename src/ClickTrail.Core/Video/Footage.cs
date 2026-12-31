@@ -342,7 +342,7 @@ public sealed record Mp4Facts(int Width, int Height, double Seconds, bool Sound)
         Mp4Facts? facts = null;
         try
         {
-            var tracks = Mp4Pieces.Read(path);
+            var tracks = Mp4Pieces.Read(path, pictureOnly: true);
             if (tracks.FirstOrDefault(t => t.Handler == "vide") is { } picture)
                 facts = new Mp4Facts((int)(picture.Width >> 16), (int)(picture.Height >> 16), picture.Seconds, tracks.Any(t => t.Handler == "soun")) { Rate = picture.Seconds > 0 ? picture.Count / picture.Seconds : 30 };
         }

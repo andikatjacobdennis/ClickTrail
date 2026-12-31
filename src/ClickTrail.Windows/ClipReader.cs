@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using ClickTrail.Core.Video;
 
 namespace ClickTrail.Windows;
 
@@ -19,7 +20,7 @@ internal sealed unsafe class ClipReader : IDisposable
     public int Height { get; }
     /// <summary>Its length in seconds (0 when the file does not say).</summary>
     public double Seconds { get; }
-    /// <summary>Pictures a second.</summary>
+    /// <summary>Pictures a second; of a clip in which the ones between are left out where nothing new came, as many as it would have with them.</summary>
     public double Rate { get; }
     /// <summary>When the last picture read is shown; below 0 before the first.</summary>
     public double At { get; private set; } = -1;
@@ -28,7 +29,8 @@ internal sealed unsafe class ClipReader : IDisposable
 
     private static readonly Guid AdvancedProcessing = new("0F81DA2C-B537-4672-A8B2-A681B17307A3"), MajorType = new("48EBA18E-F8C9-4687-BF11-0A74C9F96A8F"), SubType = new("F7E34C9A-42E8-4714-B74B-CB29D72C35E5"),
         Video = new("73646976-0000-0010-8000-00AA00389B71"), Rgb32 = new("00000016-0000-0010-8000-00AA00389B71"), FrameSize = new("1652C33D-D6B2-4012-B834-72030849A37D"), FrameRate = new("C459A2E8-3D2C-4E44-B132-FEE5156C7BB0"),
-        PixelShape = new("C6376A1E-8D0A-4027-BE45-6D9A0AD39BB6"), Stride = new("644B4E48-1E02-4516-B0EB-C01CA9D49AC6"), Rotation = new("C380465D-2271-428C-9B83-ECEA3B4A85C1"), Duration = new("6C990D33-BB8E-477A-8598-0D5D96FCD88A");
+        PixelShape = new("C6376A1E-8D0A-4027-BE45-6D9A0AD39BB6"), Stride = new("644B4E48-1E02-4516-B0EB-C01CA9D49AC6"), Rotation = new("C380465D-2271-428C-9B83-ECEA3B4A85C1"), Duration = new("6C990D33-BB8E-477A-8598-0D5D96FCD88A"),
+        Transforms = new("7B981CF0-560E-4116-9875-B099895F23D7"), Converter = new("302EA3FC-AA5F-47F9-9F7A-C2188BB16302"), AsTheyCome = new("2C0AFA19-7A97-4D5A-9EE8-16D4FC518D8C");
 
     [DllImport("mfplat.dll")] private static extern int MFStartup(uint version, uint flags);
     [DllImport("mfplat.dll")] private static extern int MFCreateAttributes(out nint attributes, uint size);
@@ -96,6 +98,7 @@ internal sealed unsafe class ClipReader : IDisposable
             }
             Check(((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(_reader, 6))(_reader, FirstVideo, &got), "read its pictures");
             if (!Grey && GetLong(got, FrameSize) is { } real) (Width, Height) = ((int)(real >> 32), (int)(real & 0xFFFFFFFF));
+            if (Mp4Pieces.MomentsOf(path) is { } moments && (grey || KeepTimes())) Rate = moments;
             PropVariant length = default;
             var id = Duration;
             if (((delegate* unmanaged[Stdcall]<nint, uint, Guid*, PropVariant*, int>)Slot(_reader, 12))(_reader, Source, &id, &length) >= 0)
@@ -106,6 +109,33 @@ internal sealed unsafe class ClipReader : IDisposable
         }
         catch { Dispose(); throw; }
         finally { Release(ref attributes); Release(ref native); Release(ref wanted); Release(ref got); }
+    }
+
+    /// <summary>
+    /// What turns the pictures into colours also makes them come evenly, at the average rate: in a clip in which some are seen for
+    /// longer, all of them would be seen too early or too late. False when it cannot be told to leave their times as they are.
+    /// </summary>
+    private bool KeepTimes()
+    {
+        var id = Transforms;
+        if (Marshal.QueryInterface(_reader, in id, out nint all) < 0) return false;
+        try
+        {
+            bool kept = false;
+            for (uint i = 0; ; i++)
+            {
+                Guid kind;
+                nint one = 0, settings = 0;
+                if (((delegate* unmanaged[Stdcall]<nint, uint, uint, Guid*, nint*, int>)Slot(all, 16))(all, FirstVideo, i, &kind, &one) < 0) return kept;
+                try
+                {
+                    if (kind == Converter && ((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(one, 8))(one, &settings) >= 0) SetNumber(settings, AsTheyCome, 1);
+                    kept |= settings != 0;
+                }
+                finally { Release(ref settings); Release(ref one); }
+            }
+        }
+        finally { Release(ref all); }
     }
 
     /// <summary>The next picture, in the order they are shown; null after the last.</summary>

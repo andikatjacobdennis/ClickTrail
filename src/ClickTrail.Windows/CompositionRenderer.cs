@@ -966,7 +966,8 @@ public sealed partial class CompositionRenderer : IDisposable
         int pixels = (int)Math.Clamp(Math.Round(h * 1.2), 96, 720);
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;
         double hop = local < 0.45 && time > 0.6 && !pose.Walking ? Math.Sin(Math.PI * local / 0.45) : 0;
-        var filmed = p.Face is { } film ? FaceAt(film, time, _timeline.Duration) : (FaceMove?)null;
+        var film = Live is { Scene: null } live ? live.Film : p.Face;
+        var filmed = film is null ? (FaceMove?)null : Live is { Scene: null } now ? now.Now(time) : FaceAt(film, time, _timeline.Duration);
         BitmapSource frame;
         if (_describing)
         {
@@ -978,7 +979,7 @@ public sealed partial class CompositionRenderer : IDisposable
                 FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}|{filmed}"));
             _standIn = true;
         }
-        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth, filmed, p.Face);
+        else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth, filmed, film);
         double w = h;
         double margin = 18 * U;
         var corner = PresenterCorner(p);

@@ -78,7 +78,7 @@ public static class PresentationRegistrations
             var (texts, helpers, settings) = (p.Resolve<IGuideTextUi>(), p.Resolve<TextHelpers>(), p.Resolve<ISettingsService>());
             ClickTrail.Export.Ai.SupportFacts Facts() => ClickTrail.Export.Ai.SupportFacts.Basic(settings.Current, AppPaths.Logs, sessionRoot ?? AppPaths.Sessions);
             return new StudioServices(video, composer, messages, files, shell, () => new WavePlayer(), voice, sessionRoot is null ? AppPaths.Root : Path.Combine(sessionRoot, "studio"), p.Resolve<BackgroundWork>())
-                { Texts = texts, Helpers = helpers, Facts = Facts, Settings = settings };
+                { Texts = texts, Helpers = helpers, Facts = Facts, Settings = settings, NewFaceCamera = policy.DisableCameraRecording ? null : () => new FaceCamera() };
         });
         // What takes long is made in the background, one after another: the editor's videos and guides saved in many forms.
         r.RegisterSingleton<BackgroundWork>(p => StudioServices.WorkIn(sessionRoot is null ? AppPaths.Root : Path.Combine(sessionRoot, "studio"), new ClickTrail.Export.Ai.VideoStudio(p.Resolve<IVideoWriter>()),

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClickTrail.Core.Model;
@@ -37,8 +36,8 @@ public static class TrackFiles
     public static void Forget(string folder) => ResilientIO.TryDelete(Path.Combine(folder, Journal));
 
     /// <summary>
-    /// After a crash: the files that can still be used are put into the session. Sounds and the pointer lose their last moments at
-    /// most; a video that was not finished cannot be played, as what says where its pictures are is written at its end.
+    /// After a crash: the files that can still be used are put into the session. All of them lose their last moments at most: a video
+    /// is written in fragments while it is recorded, and an ordinary one is made of them here (see <see cref="Mp4Pieces.Finish(string, PictureTimes)"/>).
     /// </summary>
     /// <returns>True when a screen video was being recorded and is lost.</returns>
     public static bool Recover(string folder, RecordingSession session)
@@ -54,7 +53,7 @@ public static class TrackFiles
         bool lost = false;
         if (session.ScreenVideoFile is null && File.Exists(Path.Combine(folder, Screen)))
         {
-            if (Quietly(() => Mp4Seconds(Path.Combine(folder, Screen))) is { } seconds)
+            if (Quietly(() => Finished(Path.Combine(folder, Screen))) is { } seconds)
             {
                 (session.ScreenVideoFile, session.ScreenVideoSeconds) = (Screen, seconds);
                 session.VideoPauses = (journal?.Pauses ?? Array.Empty<VideoPause>()).Where(p => p is not null).ToList();
@@ -68,7 +67,7 @@ public static class TrackFiles
             double? seconds = Quietly(() => kind switch
             {
                 TrackKind.Pointer => PointerTrack.Load(path) is { Path.Count: > 0 } track ? track.Path[^1][0] : null,
-                TrackKind.Camera => Mp4Seconds(path),
+                TrackKind.Camera => Finished(path),
                 _ => SoundTrackFile.Repair(path),
             });
             if (seconds is not { } length) continue;
@@ -77,6 +76,9 @@ public static class TrackFiles
         }
         return lost;
     }
+
+    /// <summary>Makes an ordinary video of one that was cut short. Returns its length in seconds; null when there is nothing in it.</summary>
+    private static double? Finished(string path) => ResilientIO.Run(() => Mp4Pieces.Finish(path)) is { } seconds && seconds > 0 ? seconds : null;
 
     private static double? Quietly(Func<double?> read)
     {
@@ -109,34 +111,4 @@ public static class TrackFiles
         return true;
     }
 
-    /// <summary>The length of an MP4 file; null when it was not finished.</summary>
-    internal static double? Mp4Seconds(string path)
-    {
-        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        var head = new byte[16];
-        for (long at = 0; at + 8 <= f.Length;)
-        {
-            f.Position = at;
-            int got = f.ReadAtLeast(head, 8, throwOnEndOfStream: false);
-            if (got < 8) return null;
-            long size = BinaryPrimitives.ReadUInt32BigEndian(head), body = at + 8;
-            if (size == 1) { if (got < 16) return null; size = (long)BinaryPrimitives.ReadUInt64BigEndian(head.AsSpan(8)); body = at + 16; }
-            if (size == 0) size = f.Length - at;
-            if (size < 8 || at + size > f.Length) return null;
-            if (head.AsSpan(4, 4).SequenceEqual("moov"u8))
-            {
-                var b = new byte[(int)Math.Min(size - (body - at), 4096)];
-                f.Position = body;
-                f.ReadExactly(b);
-                int k = b.AsSpan().IndexOf("mvhd"u8);
-                if (k < 0 || k + 36 > b.Length) return null;
-                bool wide = b[k + 4] == 1;
-                uint scale = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(k + (wide ? 24 : 16)));
-                double length = wide ? BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(k + 28)) : BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(k + 20));
-                return scale == 0 || length <= 0 ? null : length / scale;
-            }
-            at += size;
-        }
-        return null;
-    }
 }

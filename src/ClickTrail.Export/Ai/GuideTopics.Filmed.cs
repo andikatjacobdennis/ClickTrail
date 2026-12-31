@@ -92,7 +92,8 @@ public static partial class GuideTopics
 
         Film yourself, or save the camera's film of a recording, and give it to a character of a stage or to the 3D presenter: its head moves,
         turns, tilts and nods as yours does, its eyes shut, its brows rise and its mouth opens. Nothing of the film is shown, and all of it is
-        worked out on this computer; nothing is sent away.
+        worked out on this computer; nothing is sent away. The video editor can film you for it ("Film your face...", Ctrl+Shift+F): the character
+        follows while you move, and the film is kept beside the video: "face": { "clip": "lesson faces/face-1.mp4", "from": 3.4 }.
 
         ```json
         { "kind": "stage", "seconds": 8, "stage": {

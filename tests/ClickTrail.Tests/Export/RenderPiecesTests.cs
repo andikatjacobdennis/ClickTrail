@@ -448,6 +448,23 @@ public sealed class RenderPiecesTests : IDisposable
         Assert.Equal((270 - (pieces[1].End - pieces[1].Start)) / 15.0, mended.Made.ReusedSeconds, 3);
         Assert.Null(Mp4Pieces.SyncProblem(mended.File, mended.Made.Timeline.FrameCount, 15, mended.Made.SoundSeconds));
 
+        // The computer lost its power before the end of a piece was on the disk: its length and its header are right, but
+        // from one page on it has only zeros. It is drawn again. A few zeros at the end of a picture are nothing special.
+        var half = File.ReadAllBytes(record[0]);
+        var pictures = Mp4Pieces.Read(record[0]).Single();
+        Assert.True(Mp4Pieces.HasItsEnd(record[0], pictures));
+        int over = Enumerable.Range(0, pictures.Count).Max(i => (int)pictures.Offsets[i] + pictures.Sizes[i]), page = Math.Max((over - 1) / 4096 * 4096, (int)pictures.Offsets.Min());
+        int few = Math.Min(16, (over - page) / 2);
+        Array.Clear(half, over - few, few);
+        File.WriteAllBytes(record[0], half);
+        Assert.True(Mp4Pieces.HasItsEnd(record[0], pictures));
+        Array.Clear(half, page, over - page);
+        File.WriteAllBytes(record[0], half);
+        Assert.False(Mp4Pieces.HasItsEnd(record[0], Mp4Pieces.Read(record[0]).Single()));
+        var ended = Render(c, "ended", Cache);
+        Assert.Equal((270 - (pieces[0].End - pieces[0].Start)) / 15.0, ended.Made.ReusedSeconds, 3);
+        Assert.Equal(File.ReadAllBytes(mended.File), File.ReadAllBytes(ended.File));
+
         // A piece coded differently (as after a system update to the encoder): the video is made again whole.
         await Piece(record[2], 320, 240, 15, pieces[2].End - pieces[2].Start, 200, 0, 0);
         var again = Render(c, "again", Cache);

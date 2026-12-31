@@ -52,7 +52,7 @@ public sealed partial class VideoTools
                     if (Refused(path) is { } no) return Say(no, Failed);
                     var made = Shorts.Cut(c, new ShortCut { FirstScene = found[i].FirstScene, LastScene = found[i].LastScene, Title = found[i].Title }, out var cutNotes);
                     foreach (var n in cutNotes) notes.Add(n);
-                    File.WriteAllText(path, made.ToJson(), new UTF8Encoding(false));
+                    ResilientIO.WriteText(path, made.ToJson());
                     sb.Append("Saved ").Append(path).Append('\n');
                 }
                 return Say(sb.ToString().TrimEnd() + Notes(notes));
@@ -63,7 +63,7 @@ public sealed partial class VideoTools
                 var path = Path.GetFullPath(output);
                 if (Refused(path) is { } no) return Say(no, Failed);
                 var made = Revision.Cut(ReadComposition(input), notes);
-                File.WriteAllText(path, made.ToJson(), new UTF8Encoding(false));
+                ResilientIO.WriteText(path, made.ToJson());
                 return Say("Saved " + path + Notes(notes));
             }
             case "article":
@@ -84,8 +84,8 @@ public sealed partial class VideoTools
                     ResilientIO.WriteAtomic(path, s => s.Write(set.Pictures[i]));
                 }
                 string accent = CourseFiles.ReadableOnWhite(c.Brand.Accent ?? "#1D4ED8");
-                File.WriteAllText(Path.Combine(folder, "article.md"), Article.Markdown(blocks, c.Url), new UTF8Encoding(false));
-                File.WriteAllText(Path.Combine(folder, "article.html"), Article.Html(blocks, c.Url, accent), new UTF8Encoding(false));
+                ResilientIO.WriteText(Path.Combine(folder, "article.md"), Article.Markdown(blocks, c.Url));
+                ResilientIO.WriteText(Path.Combine(folder, "article.html"), Article.Html(blocks, c.Url, accent));
                 return Say($"Saved article.html, article.md and {pictures.Count} picture{(pictures.Count == 1 ? "" : "s")} in {folder}" + (c.Url is null ? "\nAdd the video's address (\"url\") and each chapter links to its time in it." : "") + Notes(notes));
             }
             case "slides":
@@ -134,7 +134,7 @@ public sealed partial class VideoTools
                 string address = video.Contains("://", StringComparison.Ordinal) ? video : Relative(home, Path.GetFullPath(video));
                 // The thumbnail made with the video, when it is there, is shown until the video is started.
                 var cover = video.Contains("://", StringComparison.Ordinal) ? null : Path.ChangeExtension(Path.GetFullPath(video), ".thumbnail.png");
-                File.WriteAllText(path, PlayerPage.Html(t, address, CaptionFiles.Cues(t, t.NarrationSeconds), cover: cover is not null && File.Exists(cover) ? Relative(home, cover) : null), new UTF8Encoding(false));
+                ResilientIO.WriteText(path, PlayerPage.Html(t, address, CaptionFiles.Cues(t, t.NarrationSeconds), cover: cover is not null && File.Exists(cover) ? Relative(home, cover) : null));
                 bool there = video.Contains("://", StringComparison.Ordinal) || File.Exists(video);
                 return Say("Saved " + path + (there ? "" : $"\nIt plays {Path.GetFileName(video)}, which is not there yet: render the video with that name beside it.") + Notes(notes));
             }

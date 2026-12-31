@@ -243,7 +243,7 @@ public class RecordingSourcesTests : IDisposable
             Assert.Contains("closed", recorder.Notice);
             var stopping = Task.Run(recorder.StopAsync);
             Assert.True(stopping.Wait(20_000), "The recording did not end.");
-            Assert.Equal(stopping.Result, TrackFiles.Mp4Seconds(path)!.Value, 0.2);
+            Assert.Equal(stopping.Result, Mp4Pieces.Read(path)[0].Seconds, 0.2);
         }
         finally
         {
@@ -265,7 +265,7 @@ public class RecordingSourcesTests : IDisposable
         await Task.Delay(300);
         Assert.Null(recorder.PlaceOf(new PixelPoint(5, 5)));
         double seconds = await recorder.StopAsync();
-        Assert.Equal(seconds, TrackFiles.Mp4Seconds(path)!.Value, 0.2);
+        Assert.Equal(seconds, Mp4Pieces.Read(path)[0].Seconds, 0.2);
         Assert.Null(recorder.Notice);
         using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
     }
@@ -397,7 +397,7 @@ public class RecordingSourcesTests : IDisposable
         var (start, seconds) = (await file.FinishAsync(4.0))!.Value;
         Assert.Equal(0.6, start, 6);
         Assert.Equal(3.4, seconds, 6);
-        Assert.Equal(3.4, TrackFiles.Mp4Seconds(path)!.Value, 0.12);
+        Assert.Equal(3.4, Mp4Pieces.Read(path)[0].Seconds, 0.12);
         using var clip = new ClipReader(path, 320);
         Assert.Equal((320, 240), (clip.Width, clip.Height));
         double changed = -1, last = 0;

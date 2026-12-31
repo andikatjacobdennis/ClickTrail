@@ -6,7 +6,7 @@ using ClickTrail.Core.Recording;
 using ClickTrail.Core.Video;
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
-using Windows.Media.Transcoding;
+using Windows.Storage.Streams;
 using static ClickTrail.Core.Text.AppWords;
 
 namespace ClickTrail.Windows;
@@ -31,9 +31,13 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
     private ProgramPicture? _program;
     private PixelRect _area;
     private int _fps;
-    private long _frames;
-    private bool _finalSent;
+    /// <summary>The next moment that gets a frame, and how many frames there are.</summary>
+    private long _frames, _asked;
+    private int _given;
+    private PictureTimes? _times;
     private TimeSpan _stoppedAt;
+    /// <summary>Counts the recordings that have ended: what the encoder of an earlier one still asks or says is of no interest.</summary>
+    private int _turn, _told;
 
     /// <summary>
     /// From Start until StopAsync, even when the encoder has failed on the way: stopping is what lets go of the file
@@ -47,6 +51,12 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
 
     /// <summary>How a frame is copied from the screen (tests make it fail part way).</summary>
     internal Func<GdiFrameGrabber, byte[]> GrabFrame { get; init; } = g => g.Grab();
+    /// <summary>What codes the frames into the file (tests make it fail, or never end).</summary>
+    internal Func<MediaStreamSource, IRandomAccessStream, MediaEncodingProfile, Task> Code { get; init; } = RecordedFile.CodeAsync;
+    /// <summary>How long the encoder may take for its last frames.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(20);
+
+    public double? EndsEarlyAt { get; private set; }
 
     public void Start(string path, PixelRect area, VideoOptions options)
     {
@@ -91,13 +101,14 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
     private void Start(string path, VideoOptions options, Func<(int Width, int Height)> picture)
     {
         _fps = options.FramesPerSecond;
-        _frames = 0;
-        _finalSent = false;
+        (_frames, _given, _told) = (0, 0, 0);
         _stopping = false;
+        EndsEarlyAt = null;
         _running.Set();
         Release();   // anything left from a recording that failed
         // The file first: when it cannot be made, nothing else has been made yet to let go of.
         _file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        _times = new PictureTimes(path);
         try
         {
             var (width, height) = picture();
@@ -106,6 +117,7 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
         catch
         {
             Release();
+            PictureTimes.Forget(path);
             throw;
         }
         _started = true;
@@ -117,7 +129,8 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
         input.FrameRate.Numerator = (uint)_fps;
         input.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(input)) { BufferTime = TimeSpan.Zero, CanSeek = false, IsLive = true };
-        source.SampleRequested += OnSampleRequested;
+        int turn = _turn;
+        source.SampleRequested += (_, e) => OnSampleRequested(turn, e);
 
         var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
         profile.Audio = null;
@@ -130,24 +143,28 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
         VideoWriter.ToQuality(profile, quality.Level());
 
         var output = _file!.AsRandomAccessStream();
-        var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
         _active.Restart();
         _transcode = Task.Run(async () =>
         {
-            var prepared = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, output, profile);
-            if (!prepared.CanTranscode) throw new InvalidOperationException(T($"The video encoder could not be started ({prepared.FailureReason})."));
-            await prepared.TranscodeAsync();
-            await output.FlushAsync();
+            try { await Code(source, output, profile); }
+            catch (Exception ex) when (turn != Volatile.Read(ref _turn)) { Debug.WriteLine(ex.Message); }   // nobody waits for it any more
+            catch (Exception ex) { Fail(turn, ex); throw; }
         });
-        _transcode.ContinueWith(t => { if (t.Exception?.GetBaseException() is { } ex) Failed?.Invoke(this, ex); },
-            TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>Says once why a recording stopped: when there are no more frames, the encoder may fail for that reason too.</summary>
+    private void Fail(int turn, Exception ex)
+    {
+        if (turn == Volatile.Read(ref _turn) && Interlocked.Exchange(ref _told, 1) == 0) Failed?.Invoke(this, ex);
     }
 
     /// <summary>Lets go of the file and the screen copy.</summary>
     private void Release()
     {
-        _file?.Dispose();
+        RecordedFile.Close(_file);
         _file = null;
+        _times?.Dispose();
+        _times = null;
         lock (_gate)
         {
             _grabber?.Dispose();
@@ -159,55 +176,55 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
 
     /// <summary>The encoder asks for the next frame: wait for its moment on the active clock, then copy the screen.</summary>
     /// <remarks>
-    /// The video follows the active clock: when capturing or encoding falls behind (a busy computer), frames are
-    /// skipped rather than played late, so the video always lasts as long as the recording. On stop, one last frame
-    /// at the stop moment closes the video at the right length.
+    /// The video follows the active clock: when capturing or encoding falls behind (a busy computer, an encoder that takes a
+    /// moment to begin), frames are skipped rather than played late, so the video always lasts as long as the recording. The
+    /// encoder gets them one right after another, and it is written down when one came later than that (see <see
+    /// cref="PictureTimes"/>). On stop, one last frame at the stop moment closes the video at the right length.
     /// </remarks>
-    private void OnSampleRequested(MediaStreamSource sender, MediaStreamSourceSampleRequestedEventArgs e)
+    private void OnSampleRequested(int turn, MediaStreamSourceSampleRequestedEventArgs e)
     {
+        if (turn != Volatile.Read(ref _turn)) { e.Request.Sample = null; return; }
+        Interlocked.Exchange(ref _asked, Environment.TickCount64);
         var deferral = e.Request.GetDeferral();
         Task.Run(async () =>
         {
             try
             {
-                long frameTicks = TimeSpan.TicksPerSecond / _fps;
+                // Not a whole number of ticks for each frame: after some seconds none of them would be at its moment any more.
+                TimeSpan Moment(long number) => TimeSpan.FromTicks(number * TimeSpan.TicksPerSecond / _fps);
                 long index = _frames;
-                var due = TimeSpan.FromTicks(index * frameTicks);
+                var due = Moment(index);
                 while (!_stopping && (!_running.IsSet || _active.Elapsed < due))
                 {
                     var wait = due - _active.Elapsed;
                     await Task.Delay(_running.IsSet && wait > TimeSpan.Zero ? (wait < TimeSpan.FromMilliseconds(15) ? wait : TimeSpan.FromMilliseconds(15)) : TimeSpan.FromMilliseconds(20));
                 }
-                if (_stopping)
+                bool stopping = _stopping;
+                var now = stopping ? _stoppedAt : _active.Elapsed;
+                if (stopping && index > 0 && due >= now || _grabber is null && _program is null)
                 {
-                    // Close the video at the stop moment with one last frame, then end the stream.
-                    var end = TimeSpan.FromTicks(Math.Max(index * frameTicks, _stoppedAt.Ticks - frameTicks));
-                    if (_finalSent || _grabber is null && _program is null || end.Ticks < (index - 1) * frameTicks)
-                    {
-                        e.Request.Sample = null;
-                        return;
-                    }
-                    _finalSent = true;
-                    due = end;
+                    e.Request.Sample = null;   // all moments until the stop have their frame
+                    return;
                 }
-                else if (_active.Elapsed - due > TimeSpan.FromTicks(frameTicks * 2))
+                // Behind: on to the current moment. The first frame is there from the start, and the last one at the end.
+                long current = Math.Max(0, now.Ticks * _fps - 1) / TimeSpan.TicksPerSecond;
+                if (index > 0 && current >= index + (stopping ? 1 : 2))
                 {
-                    // Behind: jump to the current moment (the frames in between are dropped).
-                    index = _active.Elapsed.Ticks / frameTicks;
-                    due = TimeSpan.FromTicks(index * frameTicks);
+                    index = current;
+                    _times?.Add(_given, Moment(index));
                 }
-                _frames = index + 1;
                 byte[] pixels;
                 lock (_gate) pixels = _program?.Grab() ?? GrabFrame(_grabber!);
-                var sample = MediaStreamSample.CreateFromBuffer(pixels.AsBuffer(), due);
-                sample.Duration = TimeSpan.FromTicks(frameTicks);
-                sample.KeyFrame = index % (_fps * 2) == 0;
+                var sample = MediaStreamSample.CreateFromBuffer(pixels.AsBuffer(), Moment(_given));
+                sample.Duration = Moment(1);
+                sample.KeyFrame = _given % (_fps * 2) == 0;
+                (_frames, _given) = (index + 1, _given + 1);
                 e.Request.Sample = sample;
             }
             catch (Exception ex)
             {
                 e.Request.Sample = null;
-                Failed?.Invoke(this, ex);
+                Fail(turn, ex);
             }
             finally
             {
@@ -235,27 +252,16 @@ public sealed class ScreenVideoRecorder(IWindowInfoService? windows = null) : IS
         _stopping = true;
         _running.Set();
         _active.Stop();
-        var transcode = _transcode;
-        bool unfinished = false;
-        try
-        {
-            if (transcode is not null) await transcode.ConfigureAwait(false);
-        }
-        catch (Exception) when (transcode!.IsFaulted)
-        {
-            // The encoder failed while recording (already said through Failed): the file was never finished and
-            // cannot be played, so it is not kept.
-            unfinished = true;
-        }
-        finally
-        {
-            var path = _file?.Name;
-            _transcode = null;
-            _started = false;
-            Release();
-            if (unfinished && path is not null)
-                try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        var path = _file?.Name;
+        if (_transcode is not null) await RecordedFile.EndsAsync(_transcode, () => Interlocked.Read(ref _asked), Patience).ConfigureAwait(false);
+        Interlocked.Increment(ref _turn);
+        _transcode = null;
+        _started = false;
+        var times = _times;
+        Release();
+        // Whatever ended it, what was written until then can be used. When it failed, that was said then.
+        double length = path is null ? 0 : await Task.Run(() => RecordedFile.Finish(path, times)).ConfigureAwait(false) ?? 0;
+        if (length < seconds - 0.5) EndsEarlyAt = length;
         return seconds;
     }
 

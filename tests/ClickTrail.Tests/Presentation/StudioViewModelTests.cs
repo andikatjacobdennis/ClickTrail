@@ -560,6 +560,31 @@ public sealed class StudioViewModelTests
     });
 
     [Fact]
+    public void A_draft_that_could_not_be_kept_is_tried_again() => Run(async d =>
+    {
+        await d.OpenAsync(Lesson);
+        var drafts = d.Services.Drafts;
+        string folder = Path.GetDirectoryName(drafts.FileOf(d.Vm.Document!))!;
+        // Something is in the way of the folder.
+        Assert.False(Directory.Exists(folder));
+        File.WriteAllText(folder, "");
+        void Later() { d.Now = d.Now.AddSeconds(2); d.Vm.Watch(); }
+        d.Vm.SceneTitle = "Not saved";
+        Later();
+        Assert.Empty(drafts.All());
+        File.Delete(folder);
+        Later();
+        Later();
+        Assert.Contains("Not saved", Assert.Single(drafts.All()).Text);
+        // Kept once, it is left alone until something changes.
+        string file = drafts.FileOf(d.Vm.Document!);
+        var written = File.GetLastWriteTimeUtc(file);
+        Later();
+        Later();
+        Assert.Equal((1, written), (drafts.All().Count, File.GetLastWriteTimeUtc(file)));
+    });
+
+    [Fact]
     public void A_change_by_another_program_is_read_or_asked_about() => Run(async d =>
     {
         await d.OpenAsync(Lesson);

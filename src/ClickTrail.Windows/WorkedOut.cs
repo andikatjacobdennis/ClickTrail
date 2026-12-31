@@ -12,6 +12,8 @@ internal static class WorkedOut
     private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     /// <summary>The most all of it may take up.</summary>
     private const long Limit = 1L << 30;
+    /// <summary>So many bytes at the end of a file say whether the rest is as it was written: after a power cut it can have its full length, and nothing in it.</summary>
+    private const int Seal = 8;
     private static readonly object Gate = new();
     private static bool _tidied;
 
@@ -60,7 +62,7 @@ internal static class WorkedOut
     /// <summary>The file in which something is kept, for tests; it need not be there.</summary>
     internal static string? FileOf(string key) => Folder is { } folder ? PathOf(folder, key) : null;
 
-    /// <summary>What was kept under a name; null when there is nothing.</summary>
+    /// <summary>What was kept under a name; null when there is nothing, or when it was damaged.</summary>
     public static byte[]? Find(string key)
     {
         if (Folder is not { } folder) return null;
@@ -69,11 +71,14 @@ internal static class WorkedOut
         {
             if (!File.Exists(path)) return null;
             var data = File.ReadAllBytes(path);
+            if (data.Length < Seal || !SealOf(data.AsSpan(..^Seal)).SequenceEqual(data[^Seal..])) return null;
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-            return data;
+            return data[..^Seal];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    private static byte[] SealOf(ReadOnlySpan<byte> data) => SHA256.HashData(data)[..Seal];
 
     /// <summary>Keeps something; when it cannot be kept, it is worked out again another time.</summary>
     public static void Keep(string key, byte[] data)
@@ -83,7 +88,11 @@ internal static class WorkedOut
         {
             Directory.CreateDirectory(folder);
             var part = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
-            File.WriteAllBytes(part, data);
+            using (var file = new FileStream(part, FileMode.CreateNew, FileAccess.Write))
+            {
+                file.Write(data);
+                file.Write(SealOf(data));
+            }
             File.Move(part, PathOf(folder, key), overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }

@@ -112,7 +112,7 @@ public static class TakeFiles
         string stem = "scene-" + scene.ToString("00", CultureInfo.InvariantCulture) + (sentence is { } s ? "-" + s.ToString(CultureInfo.InvariantCulture) : "");
         int next = 1 + All(folder, scene).Where(t => t.Sentence == (sentence ?? 0)).Select(t => t.Take.Number).DefaultIfEmpty(0).Max();
         var file = Path.Combine(folder, stem + (next == 1 ? "" : "-take" + next.ToString(CultureInfo.InvariantCulture)) + ".wav");
-        File.WriteAllBytes(file, take.ToWav());
+        Storage.ResilientIO.WriteAtomic(file, s => s.Write(take.ToWav()));
         return Use(folder, scene, file);
     }
 

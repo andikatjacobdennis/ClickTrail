@@ -67,10 +67,12 @@ public sealed class LeakAndHangTests : IDisposable
         Assert.Equal("The screen went away.", (await failed.Task.WaitAsync(TimeSpan.FromSeconds(30))).Message);
         await Task.Delay(1000);   // the encoder winds down after the failure
         Assert.True(recorder.IsRecording, "after a failure the recorder must still be stopped: stopping lets go of the file");
-        await recorder.StopAsync();
+        double seconds = await recorder.StopAsync();
         Assert.False(recorder.IsRecording);
-        if (File.Exists(path))
-            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }   // nothing holds it
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }   // nothing holds it
+        // What was recorded until then is kept: ten pictures, of which a busy computer leaves some more time to each.
+        Assert.InRange(recorder.EndsEarlyAt!.Value, 0.6, seconds - 0.5);
+        Assert.Equal(recorder.EndsEarlyAt.Value, ClickTrail.Core.Video.Mp4Pieces.Read(path)[0].Seconds, 3);
         recorder.Dispose();
     }
 

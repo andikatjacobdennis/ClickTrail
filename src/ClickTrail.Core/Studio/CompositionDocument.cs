@@ -143,7 +143,7 @@ public sealed class CompositionDocument
         string to = System.IO.Path.GetDirectoryName(path)!;
         var there = _beside.Count == 0 || string.Equals(Folder, to, StringComparison.OrdinalIgnoreCase) ? null
             : _edits.Select(e => e with { Text = CompositionFiles.Moved(e.Text, Folder, to, _beside) }).ToList();
-        WriteWhole(path, there is null ? Text : there[At].Text);
+        Storage.ResilientIO.WriteText(path, there is null ? Text : there[At].Text);
         bool moved = !string.Equals(Path, path, StringComparison.OrdinalIgnoreCase);
         if (there is not null)
         {
@@ -159,13 +159,6 @@ public sealed class CompositionDocument
     /// <summary>The folder its files are looked for in.</summary>
     public string Folder => Path is null ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) : System.IO.Path.GetDirectoryName(Path)!;
 
-    internal static void WriteWhole(string path, string text)
-    {
-        var beside = path + ".saving";
-        File.WriteAllText(beside, text, new System.Text.UTF8Encoding(false));
-        try { Storage.ResilientIO.Run(() => File.Move(beside, path, overwrite: true)); }
-        catch { Storage.ResilientIO.TryDelete(beside); throw; }
-    }
 
     /// <summary>
     /// Looks whether the file was changed by something else. When nothing was changed here it is read again (as an edit
@@ -225,20 +218,40 @@ public sealed class DraftStore(string folder)
     /// <summary>The file that the draft of a document is kept in. Each new video has one of its own, so two of them never share it.</summary>
     public string FileOf(CompositionDocument document) => document.Path is { } path ? Place(path) : Path.Combine(folder, "new-" + document.Id + ".draft");
 
+    private readonly object _gate = new();
+    /// <summary>The draft that is written on the side. Whoever looks for one or lets one go waits for it first.</summary>
+    private Task<bool> _writing = Task.FromResult(true);
+
     /// <summary>Keeps the document as it is now; a saved one needs no draft. A full disk is no reason to stop the writer.</summary>
-    public bool Keep(CompositionDocument document, DateTime? now = null)
+    public bool Keep(CompositionDocument document, DateTime? now = null) => KeepAsync(document, now).GetAwaiter().GetResult();
+
+    /// <summary>The same on the side: a draft has to be on the disk to be worth something, and nobody who writes should wait for a busy one.</summary>
+    public Task<bool> KeepAsync(CompositionDocument document, DateTime? now = null)
     {
-        if (!document.IsChanged) { Forget(document); return false; }
+        if (!document.IsChanged) { Forget(document); return Task.FromResult(false); }
+        string file = FileOf(document), text = new JsonObject
+        {
+            ["path"] = document.Path, ["when"] = (now ?? DateTime.UtcNow).ToString("O", System.Globalization.CultureInfo.InvariantCulture), ["text"] = document.Text,
+        }.ToJsonString();
+        lock (_gate) return _writing = _writing.ContinueWith(_ => Write(file, text), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    private bool Write(string file, string text)
+    {
         try
         {
             Directory.CreateDirectory(folder);
-            CompositionDocument.WriteWhole(FileOf(document), new JsonObject
-            {
-                ["path"] = document.Path, ["when"] = (now ?? DateTime.UtcNow).ToString("O", System.Globalization.CultureInfo.InvariantCulture), ["text"] = document.Text,
-            }.ToJsonString());
+            Storage.ResilientIO.WriteText(file, text);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private void Settle()
+    {
+        Task writing;
+        lock (_gate) writing = _writing;
+        Task.WaitAny(writing);
     }
 
     /// <summary>Lets the draft of a video go: it was saved, or its changes are not wanted.</summary>
@@ -246,20 +259,26 @@ public sealed class DraftStore(string folder)
     public void Forget(string path) => Delete(Place(path));
     public void Forget(Draft draft) => Delete(draft.File);
     /// <summary>The same by the draft's own file, for a video that got another name since.</summary>
-    public static void Drop(string file) => Delete(file);
+    public void Drop(string file) => Delete(file);
 
-    private static void Delete(string file)
+    private void Delete(string file)
     {
+        Settle();
         try { File.Delete(file); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The draft of a video, when it says something else than its file.</summary>
-    public Draft? Of(string path) => Read(Place(path)) is { } d && Differs(d) ? d : null;
+    public Draft? Of(string path)
+    {
+        Settle();
+        return Read(Place(path)) is { } d && Differs(d) ? d : null;
+    }
 
     /// <summary>Every draft left behind, the newest first: what was not saved when ClickTrail stopped.</summary>
     public IReadOnlyList<Draft> All()
     {
+        Settle();
         try
         {
             if (!Directory.Exists(folder)) return Array.Empty<Draft>();

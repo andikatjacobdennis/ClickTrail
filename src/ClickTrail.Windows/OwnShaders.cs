@@ -333,45 +333,91 @@ internal static partial class OwnShaders
     }
 
     /// <summary>The picture with the author's effect on it; as it was when nothing can draw it.</summary>
-    public static byte[] Effect(byte[] points, int w, int h, SolidOwn own, FlatNow now) =>
-        Ready(own.Shader, ShaderUse.Effect) ? With(r => r.Draw(own.Shader.Key + "|Effect", () => Code(own.Shader, ShaderUse.Effect), own, now, w, h, points, null, false, Parts(own.Shader, ShaderUse.Effect, w, h))) ?? points : points;
+    public static byte[] Effect(byte[] points, int w, int h, SolidOwn own, FlatNow now) => Drawn(own, ShaderUse.Effect, now, w, h, points, null) ?? points;
 
     /// <summary>A picture on the way from one scene to the next.</summary>
-    public static byte[] Change(byte[] before, byte[] after, int w, int h, SolidOwn own, FlatNow now)
+    public static byte[] Change(byte[] before, byte[] after, int w, int h, SolidOwn own, FlatNow now) => Drawn(own, ShaderUse.Change, now, w, h, before, after) ?? (now.Share < 0.5 ? before : after);
+
+    private static byte[]? Drawn(SolidOwn own, ShaderUse use, FlatNow now, int w, int h, byte[] a, byte[]? b)
     {
-        byte[] plain = now.Share < 0.5 ? before : after;
-        return Ready(own.Shader, ShaderUse.Change) ? With(r => r.Draw(own.Shader.Key + "|Change", () => Code(own.Shader, ShaderUse.Change), own, now, w, h, before, after, false, Parts(own.Shader, ShaderUse.Change, w, h))) ?? plain : plain;
+        if (!Ready(own.Shader, use)) return null;
+        // Asked before drawing begins: whoever tries the same shader out at this moment has to wait until nobody draws.
+        int parts = Parts(own.Shader, use, w, h);
+        return With(r => r.Draw($"{own.Shader.Key}|{use}", () => Code(own.Shader, use), own, now, w, h, a, b, false, parts));
     }
 
     /// <summary>It was tried out and does no harm: one that cannot be built must never look like graphics that fail.</summary>
     /// <remarks>One that is only slow is drawn: a busy moment must not make another picture.</remarks>
-    internal static bool Ready(ShaderFile file, ShaderUse use) => file.Wrong.Count == 0 && file.Uses.ContainsKey(use) && Try(file, use) is { Wrong: null } or { Slow: true };
+    internal static bool Ready(ShaderFile file, ShaderUse use) => file.Wrong.Count == 0 && file.Uses.ContainsKey(use) && Try(file, use).Known is { Wrong: null } or { Slow: true };
 
     private static int Parts(ShaderFile file, ShaderUse use, int w, int h) => (int)Math.Clamp(Math.Ceiling(Takes(file, use) * w * h / (1920.0 * 1080) / 0.12), 1, 200);
 
     // ------------------------------------------------------------------ trying out
 
-    private sealed record Told(string? Wrong, double Takes = 0, bool Slow = false);
+    internal sealed record Told(string? Wrong, double Takes = 0, bool Slow = false);
 
-    private static readonly Dictionary<string, Lazy<Told>> Tried = new(StringComparer.Ordinal);
-
-    private static Told Try(ShaderFile file, ShaderUse use)
+    /// <summary>
+    /// What was found out about one shader. How long it takes may have been measured in a busy moment, so what is not quick is
+    /// measured again when somebody asks later, until two of them say the same or it is quick: no file is called too slow for
+    /// good because of one moment.
+    /// </summary>
+    internal sealed class Finding
     {
-        Lazy<Told> one;
+        /// <summary>After so many seconds it is measured again; then after twice as many, and so on.</summary>
+        internal const double Rest = 5, LongestRest = 60;
+
+        private readonly Lazy<Told> _first;
+        private readonly Func<Told> _again;
+        private readonly Func<double> _clock;
+        private Told? _better;
+        private double _rest = Rest, _next;
+
+        /// <param name="first">Tries it out.</param>
+        /// <param name="again">Measures again how long it takes.</param>
+        /// <param name="clock">The time in seconds.</param>
+        public Finding(Func<Told> first, Func<Told> again, Func<double>? clock = null)
+        {
+            (_again, _clock) = (again, clock ?? (() => Environment.TickCount64 / 1000.0));
+            _first = new(() => { var told = first(); _next = _clock() + _rest; return told; });
+        }
+
+        /// <summary>What is known, for drawing with it.</summary>
+        public Told Known => Volatile.Read(ref _better) ?? _first.Value;
+
+        /// <summary>What is to be said about it now.</summary>
+        public Told Now()
+        {
+            if (Known.Takes <= Quick) return Known;
+            lock (_first)
+            {
+                if (_clock() < _next || Known.Takes <= Quick) return Known;
+                var (told, before) = (_again(), Known.Takes);
+                _rest = Math.Min(LongestRest, _rest * 2);
+                _next = Math.Abs(told.Takes - before) < before / 4 ? double.PositiveInfinity : _clock() + _rest;
+                if (told.Takes < before) Volatile.Write(ref _better, told);
+                return Known;
+            }
+        }
+    }
+
+    private static readonly Dictionary<string, Finding> Tried = new(StringComparer.Ordinal);
+
+    private static Finding Try(ShaderFile file, ShaderUse use)
+    {
         lock (Tried)
         {
             string key = $"{file.Key}|{file.Name}|{use}";
             if (Tried.Count > 200) Tried.Clear();
-            if (!Tried.TryGetValue(key, out one!)) Tried[key] = one = new(() => TryNow(file, use));
+            if (!Tried.TryGetValue(key, out var one)) Tried[key] = one = new(() => TryNow(file, use), () => Measured(file, use, Code(file, use)));
+            return one;
         }
-        return one.Value;
     }
 
     /// <summary>What is wrong with a shader when it is built and drawn; null when it works, or when nothing here can try it.</summary>
-    public static string? Trial(ShaderFile file, ShaderUse use) => file.Uses.ContainsKey(use) && file.Wrong.Count == 0 ? Try(file, use).Wrong : null;
+    public static string? Trial(ShaderFile file, ShaderUse use) => file.Uses.ContainsKey(use) && file.Wrong.Count == 0 ? Try(file, use).Now().Wrong : null;
 
     /// <summary>How long a picture of full HD takes with it here, in seconds.</summary>
-    public static double Takes(ShaderFile file, ShaderUse use) => file.Uses.ContainsKey(use) && file.Wrong.Count == 0 ? Try(file, use).Takes : 0;
+    public static double Takes(ShaderFile file, ShaderUse use) => file.Uses.ContainsKey(use) && file.Wrong.Count == 0 ? Try(file, use).Known.Takes : 0;
 
     /// <summary>
     /// Does something beside, so that a file that keeps the builder busy for ever keeps no one else waiting. False when it was given up.
@@ -434,45 +480,88 @@ internal static partial class OwnShaders
             if (failed is GraphicsException lit) return new(Plain(file, use, lit.Message));
         }
 
-        var own = new SolidOwn(file, file.Values.Select(v => new ShaderNow(v.Usual)).ToList(), Array.Empty<SolidPicture>());
-        static (double, double, double) Grey(string _) => (0.5, 0.5, 0.5);
-        var now = new FlatNow(1.3, 0.2, 0.4, (1, 1, 1), (0.1, 0.1, 0.1), (0.2, 0.4, 0.9), (0.6, 0.6, 0.6), Grey);
-        string key = $"{file.Key}|{use}";
-        const int Small = 64, Wide = 480, High = 270;
-        static byte[] Board(int w, int h) { var p = new byte[w * h * 4]; for (int k = 0; k < p.Length; k += 4) { bool on = (k / 4 % w / 8 + k / 4 / w / 8) % 2 == 0; (p[k], p[k + 1], p[k + 2], p[k + 3]) = on ? ((byte)200, (byte)120, (byte)60, (byte)255) : ((byte)40, (byte)80, (byte)220, (byte)255); } return p; }
-        var first = With(r => r.Draw(key, () => code!, own, now, Small, Small, Board(Small, Small), Board(Small, Small), true, 16));
+        const int Small = 64;
+        var (own, now) = OnTrial(file);
+        var first = With(r => r.Draw($"{file.Key}|{use}", () => code!, own, now, Small, Small, Board(Small, Small), Board(Small, Small), true, 16));
         if (first is null) return new(null);
         int stuck = 0;
         for (int k = 0; k < first.Length && stuck == 0; k += 4) stuck = first[k + 2] | first[k + 1] << 8;
         if (stuck > 0) return new($"\"{file.Name}\", line {stuck}: this loop does not end. It was stopped after {ShaderFile.MostRounds:N0} rounds; look at what should end it.");
-        // A few rows of a larger picture say how long all of it takes; then more of them, as long as that is quick.
-        double all = 1920.0 * 1080 / Wide, most = MostDrawing;
-        var a = Board(Wide, High);
-        // A surface is worked out many times for one picture, and covers a part of it.
-        double Seconds(int rows)
+        return Measured(file, use, code!);
+    }
+
+    /// <summary>A shader with its usual values, and a moment to draw it at.</summary>
+    private static (SolidOwn Own, FlatNow Now) OnTrial(ShaderFile file) =>
+        (new SolidOwn(file, file.Values.Select(v => new ShaderNow(v.Usual)).ToList(), Array.Empty<SolidPicture>()),
+         new FlatNow(1.3, 0.2, 0.4, (1, 1, 1), (0.1, 0.1, 0.1), (0.2, 0.4, 0.9), (0.6, 0.6, 0.6), _ => (0.5, 0.5, 0.5)));
+
+    /// <summary>A picture to try it on, in two colours.</summary>
+    private static byte[] Board(int w, int h)
+    {
+        var p = new byte[w * h * 4];
+        for (int k = 0; k < p.Length; k += 4)
+        {
+            bool on = (k / 4 % w / 8 + k / 4 / w / 8) % 2 == 0;
+            (p[k], p[k + 1], p[k + 2], p[k + 3]) = on ? ((byte)200, (byte)120, (byte)60, (byte)255) : ((byte)40, (byte)80, (byte)220, (byte)255);
+        }
+        return p;
+    }
+
+    /// <summary>How long it takes, and whether that is too long.</summary>
+    private static Told Measured(ShaderFile file, ShaderUse use, byte[] code)
+    {
+        const int Wide = 480, High = 270;
+        var (own, now) = OnTrial(file);
+        var board = Board(Wide, High);
+        bool software = true;
+        double Draw(int rows)
         {
             double took = 0;
-            var drawn = With(r =>
+            return With(r =>
             {
-                if (r.Software) most = MostDrawing * 4;
+                software = r.Software;
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
-                var p = r.Draw(key, () => code!, own, now, Wide, High, a, a, false, 1, rows);
+                var p = r.Draw($"{file.Key}|{use}", () => code, own, now, Wide, High, board, board, false, 1, rows);
                 took = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds;
                 return p;
-            });
-            // The way there and back is not the shader's fault.
-            return drawn is null ? 0 : Math.Max(0, took - 0.004) * all / rows * (use == ShaderUse.Surface ? 5 : 1);
+            }) is null ? 0 : took;
         }
-        int last = 2;
-        double takes = Seconds(last);
-        foreach (int rows in new[] { 30, High })
-        {
-            if (takes * last / all > 0.25) break;
-            takes = Seconds(last = rows);
-        }
-        // The computer may just have been busy with something else: what seems too slow is measured again.
-        for (int again = 0; again < 3 && takes > most; again++) takes = Math.Min(takes, Seconds(last));
+        Draw(1);            // gets everything ready
+        // A surface is worked out many times for one picture, and covers a part of it. The system takes a graphics card away
+        // that is busy with one drawing for two seconds.
+        double takes = Whole(Draw, High, 1920.0 * 1080 / Wide * (use == ShaderUse.Surface ? 5 : 1), software ? 3 : 1), most = software ? MostDrawing * 4 : MostDrawing;
         return takes > most ? new($"\"{file.Name}\" takes about {takes.ToString(takes < 10 ? "0.0" : "N0", CultureInfo.InvariantCulture)} seconds for one picture of full HD on this computer; {most:0} are the most. Give its loops fewer rounds, or work out less for each point.", takes, true) : new(null, takes);
+    }
+
+    /// <summary>A picture that takes no longer than this, in seconds, holds nobody up.</summary>
+    internal const double Quick = 1 / 60.0;
+
+    /// <summary>
+    /// How long a whole picture takes, as some rows of a smaller one show it. On a busy computer each drawing waits for its turn
+    /// first, a small one as long as a large one, and now and then one is held up for a second or two besides. So what does not
+    /// look quick is drawn several times, and the quickest of them is compared with the quickest drawing of a single row.
+    /// </summary>
+    /// <param name="draw">Draws so many rows and says how many seconds that took.</param>
+    /// <param name="high">How many rows can be drawn.</param>
+    /// <param name="whole">How many of them make a whole picture.</param>
+    /// <param name="longest">How long one drawing may take, in seconds.</param>
+    internal static double Whole(Func<int, double> draw, int high, double whole, double longest)
+    {
+        double one = draw(1), takes = 0;
+        int[] sizes = { 2, 30, high };
+        for (int size = 0; size < sizes.Length; size++)
+        {
+            // More rows say it better, but they are only drawn when that does not take too long.
+            double enough = size + 1 < sizes.Length ? longest * whole / sizes[size + 1] : Quick, all = double.MaxValue, spent = 0;
+            for (int k = 0; k == 0 || k < 6 && takes > enough && (spent < 4 || k < 4 && all < 2); k++)
+            {
+                double more = draw(sizes[size]), again = draw(1);
+                (all, one, spent) = (Math.Min(all, more), Math.Min(one, again), spent + more + again);
+                takes = Math.Max(0, all - one) / (sizes[size] - 1) * whole;
+            }
+            if (takes > enough) break;
+        }
+        return takes;
     }
 
     // ------------------------------------------------------------------ what is wrong, in plain words

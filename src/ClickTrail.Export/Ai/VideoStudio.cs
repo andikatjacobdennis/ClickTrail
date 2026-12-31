@@ -98,7 +98,7 @@ public sealed class VideoStudio
             try { stills = problems.Count == 0 ? _composer.Stills(t, wanted, CheckPage.StillWidth, ct) : Array.Empty<byte[]?>(); }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or ArgumentException) { stills = Array.Empty<byte[]?>(); }
             var byTime = wanted.Select((w, k) => (w, k)).Where(x => x.k < stills.Count && stills[x.k] is not null).ToDictionary(x => x.w, x => stills[x.k]!);
-            File.WriteAllText(full, CheckPage.Html(c.Title ?? "Video", length, problems, sections, t, byTime, problems.Count == 0 ? Shapes(c, t, ct) : null, problems.Count == 0 ? Layers(t, ct) : null), new UTF8Encoding(false));
+            ResilientIO.WriteText(full, CheckPage.Html(c.Title ?? "Video", length, problems, sections, t, byTime, problems.Count == 0 ? Shapes(c, t, ct) : null, problems.Count == 0 ? Layers(t, ct) : null));
             sb.Append("\nThe page of checks also shows the video in its other shapes and the way moving things take.")
               .Append("\nAll checks, with a still for each, are on ").Append(full).Append('\n');
         }
@@ -431,7 +431,7 @@ public sealed class VideoStudio
         if (Handouts.Glossary(playlist.Videos) is { Count: > 0 } glossary)
         {
             index.Append("\nKey terms: glossary.md\n");
-            await File.WriteAllTextAsync(Path.Combine(full, "glossary.md"), Handouts.GlossaryMarkdown(playlist.Title, glossary), new UTF8Encoding(false), ct).ConfigureAwait(false);
+            ResilientIO.WriteText(Path.Combine(full, "glossary.md"), Handouts.GlossaryMarkdown(playlist.Title, glossary));
         }
         // A course: its page, map, flashcards, test and the rest (the narration is kept, so its times are exact and quick).
         if (playlist.Course is not null)
@@ -440,7 +440,7 @@ public sealed class VideoStudio
             await WriteCourseAsync(playlist, full, new List<string>(), ct: ct).ConfigureAwait(false);
             index.Append("\nThe course's page: course.html\n");
         }
-        await File.WriteAllTextAsync(Path.Combine(full, "playlist.md"), index.ToString(), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        ResilientIO.WriteText(Path.Combine(full, "playlist.md"), index.ToString());
         return made;
     }
 

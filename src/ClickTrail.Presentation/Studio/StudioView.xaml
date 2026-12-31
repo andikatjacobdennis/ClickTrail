@@ -24,6 +24,8 @@
         <st:Not x:Key="Not" />
         <st:MoveName x:Key="MoveName" />
         <st:ColourBrush x:Key="Colour" />
+        <!-- A video lies on black in every look. -->
+        <SolidColorBrush x:Key="StageBrush" Color="#FF101113" />
 
         <!-- Small line drawings for buttons, in the colour of the button's text. -->
         <Style x:Key="Ico" TargetType="Path">
@@ -616,7 +618,7 @@
                                 </Grid>
                             </Border>
                             <TextBlock DockPanel.Dock="Bottom" Text="{Binding PreviewNote}" Style="{StaticResource Muted}" Margin="12,4,12,0" MaxHeight="54" TextTrimming="CharacterEllipsis" ToolTip="{Binding PreviewNote}" Visibility="{Binding PreviewNote, Converter={StaticResource ShowText}}" />
-                            <Border Background="#FF101113">
+                            <Border Background="{StaticResource StageBrush}">
                                 <Grid>
                                     <st:PreviewView x:Name="Preview" Margin="10" />
                                     <TextBlock x:Name="PreviewWait" Foreground="#FFB9BEC4" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="30" TextAlignment="Center">
@@ -700,6 +702,7 @@
 
                                     <DockPanel Visibility="{Binding Side, Converter={StaticResource When}, ConverterParameter=Settings}">
                                         <Button DockPanel.Dock="Top" st:Does.Action="draw" Style="{StaticResource Main}" HorizontalAlignment="Left" Margin="12,8,12,2" Content="{ctl:T 'Go on drawing...'}" Visibility="{Binding HasDrawing, Converter={StaticResource Show}}" />
+                                        <Button DockPanel.Dock="Top" st:Does.Action="filmFace" Style="{StaticResource Main}" HorizontalAlignment="Left" Margin="12,8,12,2" Content="{ctl:T 'Film your face...'}" Visibility="{Binding OffersFilming, Converter={StaticResource Show}}" />
                                         <ComboBox DockPanel.Dock="Top" x:Name="PartBox" ItemsSource="{Binding Parts}" SelectedItem="{Binding Part, Mode=OneWay}" SelectionChanged="Choice_Changed" DisplayMemberPath="Name" Margin="12,6,12,6" AutomationProperties.Name="{ctl:T 'Which part\'s settings'}" />
                                         <Grid DockPanel.Dock="Top" Margin="12,0,12,6">
                                             <TextBox x:Name="SettingFind" Text="{Binding SettingsFilter, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{ctl:T 'Find a setting'}" />
@@ -904,6 +907,9 @@
 
         <!-- ================================================================== drawing by hand -->
         <st:DrawingView x:Name="DrawLayer" DataContext="{Binding Drawing}" Visibility="{Binding DataContext.IsDrawing, ElementName=Root, Converter={StaticResource Show}}" />
+
+        <!-- ================================================================== filming one's face -->
+        <st:FilmingView x:Name="FilmLayer" DataContext="{Binding Filming}" Visibility="{Binding DataContext.IsFilmingFace, ElementName=Root, Converter={StaticResource Show}}" />
 
         <!-- ================================================================== signs to pick -->
         <Popup x:Name="Symbols" StaysOpen="False" Placement="Bottom" AllowsTransparency="True" Closed="Symbols_Closed">

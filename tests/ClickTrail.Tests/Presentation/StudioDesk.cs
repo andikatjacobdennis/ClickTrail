@@ -33,7 +33,111 @@ internal sealed class FakePlayer : ISoundPlayer
     public void Dispose() { }
 }
 
-/// <summary>The video editor without its window: made-up sound, dialogs and microphone, real drawing, and a folder of its own.</summary>
+/// <summary>A camera with somebody before it who does what a test says.</summary>
+internal sealed class MadeUpFaceCamera : IFaceCamera
+{
+    private Action<FaceSight>? _seen;
+    private Action<Exception>? _failed;
+    private TrackClock? _clock;
+
+    public List<string> All { get; } = new() { "Front camera", "Desk camera" };
+    /// <summary>What it was asked, in order.</summary>
+    public List<string> Asked { get; } = new();
+    /// <summary>Why it cannot be opened, cannot film, or cannot end the film; null when it can.</summary>
+    public string? OpensNot, FilmsNot, EndsNot;
+    /// <summary>What opening and reading wait for.</summary>
+    public Task Opening = Task.CompletedTask, Reading = Task.CompletedTask;
+    /// <summary>The moment of the film's first picture, on its clock; null when no picture came.</summary>
+    public double? Begins = 0;
+    /// <summary>What is said about a film when it is read, and what the face does in it.</summary>
+    public string? Trouble;
+    public Func<double, FaceMove> InFilm = _ => FaceMove.None;
+    public string? Path { get; private set; }
+    public bool IsOpen { get; private set; }
+    public bool IsFilming { get; private set; }
+
+    public Task<IReadOnlyList<string>> CamerasAsync() => Task.FromResult<IReadOnlyList<string>>(All.ToArray());
+
+    public async Task<string> OpenAsync(string? name, Action<FaceSight> seen, Action<Exception> failed)
+    {
+        Asked.Add("open " + (name ?? "the first"));
+        await Opening;
+        if (OpensNot is { } why) throw new IOException(why);
+        (_seen, _failed, IsOpen) = (seen, failed, true);
+        return All.Contains(name!) ? name! : All[0];
+    }
+
+    public void StartOver() => Asked.Add("again");
+
+    public void Film(string path, TrackClock clock)
+    {
+        if (FilmsNot is { } why) throw new IOException(why);
+        File.WriteAllBytes(path, new byte[100]);
+        (Path, _clock, IsFilming) = (path, clock, true);
+        Asked.Add("film");
+    }
+
+    public Task<(double Start, double Seconds)?> CutAsync(double seconds)
+    {
+        IsFilming = false;
+        Asked.Add(seconds > 0 ? "end" : "drop");
+        if (EndsNot is { } why) return Task.FromException<(double Start, double Seconds)?>(new IOException(why));
+        return Task.FromResult<(double Start, double Seconds)?>(Begins is { } from ? (from, seconds - from) : null);
+    }
+
+    public async Task<FilmedFace> ReadAsync(FaceFilm film, double length, CancellationToken ct = default)
+    {
+        Asked.Add(FormattableString.Invariant($"read {length:0.0} s from {film.Start:0.0}"));
+        await Reading.WaitAsync(ct);
+        return new FilmedFace(Trouble, InFilm);
+    }
+
+    public Task CloseAsync()
+    {
+        if (IsOpen) Asked.Add("close");
+        (_seen, _failed, IsOpen, IsFilming) = (null, null, false, false);
+        return Task.CompletedTask;
+    }
+
+    public bool IsDisposed { get; private set; }
+    public void Dispose() => IsDisposed = true;
+
+    /// <summary>The camera breaks.</summary>
+    public void Fail(string why) => _failed!(new IOException(why));
+
+    /// <summary>The camera sees somebody.</summary>
+    public void See(LiveFaceState state, FaceMove? move = null) => See(state, _ => move);
+
+    /// <summary>The camera sees somebody who does what belongs to the moment at which the picture is taken.</summary>
+    public void See(LiveFaceState state, Func<long, FaceMove?> does)
+    {
+        var picture = Somebody;
+        _seen?.Invoke(new FaceSight(does(picture.At) ?? new FaceMove(1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0), state, picture, state == LiveFaceState.Looking ? null : (0.5, 0.48, 0.3, 0.62)));
+    }
+
+    /// <summary>What the clock of the film shows at a moment of the time itself.</summary>
+    public double OnFilm(long ticks) => _clock!.At(ticks);
+
+    /// <summary>A small picture of a head and shoulders, in greys.</summary>
+    private static CameraPicture Somebody
+    {
+        get
+        {
+            const int w = 160, h = 90;
+            var px = new byte[w * h * 3 / 2];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    double head = Math.Pow((x - 80) / 19.0, 2) + Math.Pow((y - 42) / 24.0, 2), body = Math.Pow((x - 80) / 46.0, 2) + Math.Pow((y - 96) / 32.0, 2);
+                    bool eye = Math.Pow((Math.Abs(x - 80) - 8) / 3.0, 2) + Math.Pow((y - 38) / 1.8, 2) < 1, mouth = Math.Abs(x - 80) < 7 && Math.Abs(y - 53) < 1.5;
+                    px[y * w + x] = (byte)(eye || mouth ? 60 : head < 1 ? 196 : body < 1 ? 92 : 40 + y / 4);
+                }
+            return new CameraPicture(px, w, h, TrackClock.Now);
+        }
+    }
+}
+
+/// <summary>The video editor without its window: made-up sound, dialogs, microphone and camera, real drawing, and a folder of its own.</summary>
 internal sealed class StudioDesk : IDisposable
 {
     public readonly TempDir Dir = new();
@@ -42,6 +146,7 @@ internal sealed class StudioDesk : IDisposable
     public readonly NullShell Shell = new();
     public readonly FakePlayer Player = new();
     public readonly FakeMicrophone Microphone = new();
+    public readonly MadeUpFaceCamera Face = new();
     public DateTime Now = new(2026, 3, 4, 10, 0, 0, DateTimeKind.Utc);
     public readonly StudioServices Services;
     public readonly StudioViewModel Vm;
@@ -50,7 +155,7 @@ internal sealed class StudioDesk : IDisposable
     private StudioDesk(ISpeechReader? listener)
     {
         var video = new VideoWriter(new ToneNarrator(), listener);
-        Services = new StudioServices(video, video, Messages, Files, Shell, () => Player, Microphone, At("data")) { Rest = TimeSpan.Zero, VoiceRest = TimeSpan.Zero, Now = () => Now };
+        Services = new StudioServices(video, video, Messages, Files, Shell, () => Player, Microphone, At("data")) { Rest = TimeSpan.Zero, VoiceRest = TimeSpan.Zero, Now = () => Now, NewFaceCamera = () => Face, Count = TimeSpan.Zero };
         Vm = Make();
         Vm.Drawn += (_, w, h) => Drawn.Add((w, h));
     }

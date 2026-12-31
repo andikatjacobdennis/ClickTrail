@@ -17,6 +17,8 @@ public interface IVideoPreview : IDisposable
     bool Spoken { get; }
     /// <summary>The picture at a time: BGRA, premultiplied, top row first. Read it only.</summary>
     Task<byte[]> FrameAsync(double time);
+    /// <summary>A character that a face before the camera moves in the frames, not in the still pictures of scenes; null when none does.</summary>
+    LiveCharacter? Live { get => null; set { } }
     /// <summary>The picture that shows a scene best (by its place, from 0), drawn apart from the frames being played.</summary>
     Task<byte[]> StillAsync(int scene);
     /// <summary>Each scene's narration as it is heard, by its place.</summary>

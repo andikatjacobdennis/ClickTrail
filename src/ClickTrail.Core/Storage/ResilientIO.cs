@@ -66,6 +66,9 @@ public static class ResilientIO
         }
     }
 
+    /// <summary>Writes a text (UTF-8) as <see cref="WriteAtomic"/> does: neither a full disk nor a power cut leaves half of it, or nothing, where a whole file was.</summary>
+    public static void WriteText(string path, string text) => WriteAtomic(path, fs => fs.Write(new System.Text.UTF8Encoding(false).GetBytes(text)));
+
     /// <summary>
     /// Copies a file through a temporary file beside the target, so a copy that fails part way (a full disk, a
     /// removed drive) never leaves half a file under the target's name, and an older target stays whole.

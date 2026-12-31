@@ -32,6 +32,7 @@ public sealed class WordListTests
         ("About, the tour and the news", "aboutview AboutViewModel Tour TourWindow WhatsNew UpdateCheck"),
         ("The video editor", "PartNames studioview StudioActions StudioViewModel StudioView TimelineView RenderRows MovementView MovementRow HistoryRow VersionRow SettingRow SceneCard PreviewView StudioWindow StudioKeysWindow KeyRow MoveKeys StudioTimeline StudioEdits CompositionDocument SymbolList Previewer"),
         ("The drawing board", "drawingview DrawingViewModel DrawnRow DrawingPaper DrawingBoard"),
+        ("Filming your face, so that a character in the video follows it", "filmingview FilmingViewModel FilmingView FaceCamera"),
         ("Scenes and videos to start from", "SceneGallery VideoTemplates *Family"),
         ("Recording", "RegionPicker ClickOverlayWindow CameraRecorder CameraFile TrackRecorder TrackFiles VideoSources ScreenVideoRecorder ProgramPicture SoundDevices SystemSound WaveInput NoVoiceInput LowLevelInputObservationService ResourcePolicy FootageStudio"),
         ("Making a video", "RenderQueue VideoWriter VideoPieces VideoStudio AnimatedGif RenderProgressWriter RenderProgressText DiskRoom NaturalVoices AudioFiles"),

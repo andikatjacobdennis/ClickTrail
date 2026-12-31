@@ -199,7 +199,7 @@ public static class VideoTemplates
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, template.Id + ".json");
         if (File.Exists(path) && !overwrite) throw new IOException(T($"A template named \"{template.Id}\" already exists."));
-        File.WriteAllText(path, ToJson(template));
+        Storage.ResilientIO.WriteText(path, ToJson(template));
         return path;
     }
 

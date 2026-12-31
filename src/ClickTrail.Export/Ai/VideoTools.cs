@@ -190,11 +190,11 @@ public sealed partial class VideoTools
         if (output is null)
         {
             _history.Keep(input);
-            ResilientIO.WriteAtomic(path, s => s.Write(new UTF8Encoding(false).GetBytes(json)));
+            ResilientIO.WriteText(path, json);
             _history.Keep(input);
             return "Saved " + path + " (the earlier version is kept: ClickTrail video versions)";
         }
-        File.WriteAllText(path, json, new UTF8Encoding(false));
+        ResilientIO.WriteText(path, json);
         return "Saved " + path;
     }
 
@@ -226,7 +226,7 @@ public sealed partial class VideoTools
                 if (File.Exists(path) && !overwrite) return Say($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
                 var notes = new List<string>();
                 var png = _studio().ContactSheetAsync(ReadComposition(input!), notes, progress, ct).GetAwaiter().GetResult();
-                File.WriteAllBytes(path, png);
+                ResilientIO.WriteAtomic(path, s => s.Write(png));
                 return Say("Saved " + path + string.Concat(notes.Select(n => "\n" + n)));
             }
             case "effects":
@@ -235,7 +235,8 @@ public sealed partial class VideoTools
                 if (output is null || !output.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return Say("Add --out <sheet.png>.", Usage);
                 var path = Path.GetFullPath(output);
                 if (File.Exists(path) && !overwrite) return Say($"\"{path}\" already exists. Add --overwrite to replace it.", Failed);
-                File.WriteAllBytes(path, _studio().EffectSheetAsync(progress, ct).GetAwaiter().GetResult());
+                var sheet = _studio().EffectSheetAsync(progress, ct).GetAwaiter().GetResult();
+                ResilientIO.WriteAtomic(path, s => s.Write(sheet));
                 return Say("Saved " + path);
             }
             case "model":

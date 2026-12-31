@@ -308,8 +308,12 @@ each step happened.
 * **Save sound** in the review saves the sounds and the camera's video, each as a file of its own.
 * **Quality** (Settings → Video) is *Small file*, *Balanced* or *Sharp text, larger file*, for videos made from the steps
   and for the screen video. The page tells about what a minute takes with the size and frame rate you chose.
-* **After a crash**, the sound that was recorded until then can still be used: ClickTrail offers the recording the next
-  time it starts. A screen video or camera video that was not finished cannot be played.
+* **After a crash**, all that was recorded until then can still be used: the steps, the screen video, the sounds and the
+  camera. ClickTrail offers the recording the next time it starts. About the last second is missing, and some seconds more
+  when the power failed.
+* **When something fails on the way**, such as a full disk, a camera that is unplugged or a video encoder that does not answer
+  any more, ClickTrail says so and keeps what was recorded until then. The steps are still recorded, and **Stop** always
+  ends the recording.
 
 **Sound**: tick *Read each step aloud* and a voice reads each step's title and comment (shortcut names spoken in full);
 a step lasts until its narration has finished, and the chapters and captions follow. *Click sounds* adds a soft
@@ -362,6 +366,19 @@ an assistant on one video, in any order. Your comments and the layout of the fil
   video** (Ctrl+Enter) saves it in a folder beside the video, "lesson drawings", and shows it from the moment where you
   were. To go on with a drawing, double-click it on the timeline. It is then saved as a new file, so undo in the video
   brings the old one back; delete files that no video uses yourself.
+* **Film your face** (Ctrl+Shift+F). A drawn character on a stage, or the 3D presenter, does what your face does: its head
+  turns, tilts and nods, its eyes shut, its brows rise and its mouth opens. Choose the scene, then look into the camera for
+  a moment, with your eyes open and your mouth closed, so that ClickTrail learns your face. From then on the character
+  follows you at once. **R** counts from three, plays the scene and films you, with the words of the scene to read along.
+  The film ends with the scene (for the presenter, with the video) or when you press **R** again; Esc throws it away. Watch
+  it with Space, and film it again as often as you like. **Put it into the video** (Ctrl+Enter) saves the film in a folder
+  beside the video, "lesson faces", and the character follows it from then on.
+  * Untick **The mouth follows too** when a voice speaks that is not yours: the mouth then moves with that voice.
+  * When the character does not move as you do, sit nearer, put more light on your face, and press **L** to have your face
+    learnt again.
+  * The camera is on, with its light, as long as this page is open. What it sees stays on this computer, and a film that you
+    do not put into the video is deleted.
+  * So far it has been tried with drawn faces only, so make a short film first.
 * **Settings** (Ctrl+9). Every setting of the scene, of what you selected, and of the whole video, each with one line
   about what it does. **As text** (Ctrl+8) shows the scene as it is written in the file.
 * **Your own voice.** **R** shows the scene's words in large letters and records you. The bar tells whether you are
@@ -899,7 +916,8 @@ section lists everything a video can do.
   what you do in a film of yourself, such as the camera's film saved from a recording: its head moves, turns, tilts and nods,
   its eyes shut, its brows rise and its mouth opens. `only` names what follows (`["head", "eyes"]`), `strength` makes it more
   or less, and `from` and `start` say which part and when. All of it is worked out on this computer; nothing is sent away. Try
-  it with a short film first: so far it has been tested with drawn faces only.
+  it with a short film first: so far it has been tested with drawn faces only. **Film your face** in the
+  [video editor](#the-video-editor) makes such a film, and shows the character while you move.
 * **A board that fills up**: `"sameBoard": true` on a maths scene leaves the working of the scene before on the board, a little
   quieter, and goes on under it, in columns when there is much of it, until a wipe clears the board. Notes, numbers and the
   title are in the same handwriting (`"handwriting": false` prints them). The check says when the working has become too small.
@@ -1463,8 +1481,9 @@ ClickTrail is built to keep your steps even when the computer is struggling:
   steps are tiny and screenshots are large. Each affected step says why it has no screenshot.
 * **Overloaded machine:** if Windows drops the input hooks (it does this silently when they respond too slowly),
   a watchdog notices within seconds and reinstalls them.
-* **Crashes and power loss:** every step is written to disk as it is recorded; a damaged summary file is rebuilt
-  from the step log, and the next start offers the recording back.
+* **Crashes and power loss:** every step is written to disk as it is recorded, with its screenshot; a damaged summary
+  file is rebuilt from the step log, and the next start offers the recording back. What you save is safely on the disk
+  before it takes the place of the old file.
 * **Files briefly locked** by antivirus, indexing or sync tools are retried instead of failing.
 * **Repeated errors** never flood you with dialogs; if they keep coming, recording stops and your steps are kept.
 
@@ -1486,7 +1505,8 @@ Details: [docs/ARCHITECTURE.md](ARCHITECTURE.md#fault-tolerance-and-resource-pre
 * **A microphone, the computer's sound and a camera are recorded only when you turn them on**, only while a screen video
   is recorded, and never in a hidden recording. The recording bar shows each of them. Their files lie in the recording's
   own folder on this computer and are deleted with it. A preset never turns them on, a project file you save or send
-  does not hold them, and neither do the diagnostics.
+  does not hold them, and neither do the diagnostics. The video editor uses the microphone only while you record your voice
+  there, and the camera only while **Film your face** is open.
 * Everything stays on this computer. There is no telemetry, background recording or automatic start, and nothing
   goes over the network, with four exceptions, each only when you ask: the natural voices and speech to text are each
   downloaded once; the [text helper](#rewrite-and-translate-with-a-language-model-optional), off unless you turn it on,

@@ -191,13 +191,13 @@ internal sealed class VideoPieces
                 // A piece is described only when it can be coded straight away, so at most two pieces' drawings are kept.
                 await gate.WaitAsync(stop.Token).ConfigureAwait(false);
                 // Carrying on: this piece of this very render was made before.
-                if (made.TryGetValue(c, out var noted) && _cache!.Find(noted) is { } again && Usable(again, end - start))
+                if (made.TryGetValue(c, out var noted) && _cache!.Find(noted) is { } again && Usable(again, end - start, kept: true))
                     (key, found) = (noted, again);
                 else if (_cache is not null || Repeats)
                 {
                     ids = await Task.WhenAll(Enumerable.Range(start, end - start).Select(_drawers.DescribeAsync)).ConfigureAwait(false);
                     if (_cache is not null) key = PieceKey(ids);
-                    if (key is not null && _cache?.Find(key) is { } same && Usable(same, end - start)) found = same;
+                    if (key is not null && _cache?.Find(key) is { } same && Usable(same, end - start, kept: true)) found = same;
                     if (found is not null) _drawers.Forget(start, end);
                 }
                 keys[c] = key;
@@ -326,7 +326,7 @@ internal sealed class VideoPieces
             {
                 var (start, end) = ranges[piece];
                 string? key = keys[piece] is { } own ? KeyAt(own, quality) : null;
-                if (key is not null && _cache?.Find(key) is { } kept && Usable(kept, end - start))
+                if (key is not null && _cache?.Find(key) is { } kept && Usable(kept, end - start, kept: true))
                 {
                     file = kept;
                     Count(end - start);
@@ -518,12 +518,13 @@ internal sealed class VideoPieces
     private EncodingLayer CodingAt(int quality) => new() { Codec = _coding?.Codec ?? VideoCodec.H264, Quality = quality, Encoder = _coding?.Encoder ?? VideoEncoder.Auto };
 
     /// <summary>True when the file is a whole piece of <paramref name="frames"/> frames starting with a whole picture.</summary>
-    private bool Usable(string path, int frames)
+    /// <param name="kept">It was made some time ago: the computer may have lost its power before all of it was on the disk.</param>
+    private bool Usable(string path, int frames, bool kept = false)
     {
         try
         {
             var video = Mp4Pieces.Read(path).SingleOrDefault(t => t.Handler == "vide");
-            if (video is not null && video.Count == frames && video.IsSync(0)) return true;
+            if (video is not null && video.Count == frames && video.IsSync(0) && (!kept || Mp4Pieces.HasItsEnd(path, video))) return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
         _cache?.Drop(path);
