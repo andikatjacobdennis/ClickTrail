@@ -322,14 +322,19 @@ public sealed class ComputerVoices : INarrator
 
     public IReadOnlyList<string> VoicesFor(string language) => _natural.VoicesFor(language).Concat(_system.VoicesFor(language)).ToList();
 
-    public string? Recipe(string text, string? voice, double pace) => IsNatural(voice) && _natural.IsAvailable ? _natural.Recipe(text, voice, pace) : null;
+    public string? Recipe(string text, string? voice, double pace) => Choose(voice) is (true, var chosen) ? _natural.Recipe(text, chosen, pace) : null;
 
-    private bool IsNatural(string? voice) =>
-        NaturalVoices.Find(voice) is not null || NaturalVoices.FindOther(voice) is not null || (string.IsNullOrEmpty(voice) && _natural.IsAvailable);
+    /// <summary>The voice meant by a name, in full or short, and whether it is a natural one. A name no voice has counts as none chosen.</summary>
+    internal (bool Natural, string? Voice) Choose(string? voice)
+    {
+        var chosen = VoiceNames.Find(voice, Voices);
+        bool natural = _natural.IsAvailable && (chosen is null || NaturalVoices.Find(chosen) is not null || NaturalVoices.FindOther(chosen) is not null);
+        return (natural, chosen);
+    }
 
     public Task<PcmAudio?> SpeakAsync(string text, string? voice, double pace, CancellationToken ct)
     {
-        bool natural = IsNatural(voice);
-        return natural && _natural.IsAvailable ? _natural.SpeakAsync(text, voice, pace, ct) : _system.SpeakAsync(text, natural ? null : voice, ct);
+        var (natural, chosen) = Choose(voice);
+        return natural ? _natural.SpeakAsync(text, chosen, pace, ct) : _system.SpeakAsync(text, chosen, ct);
     }
 }

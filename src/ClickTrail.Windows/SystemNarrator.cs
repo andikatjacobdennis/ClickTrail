@@ -52,17 +52,39 @@ public sealed class SystemNarrator : INarrator
             // No pauses added at the start and end: the video's timing places the speech.
             synth.Options.AppendedSilence = SpeechAppendedSilence.Min;
             synth.Options.PunctuationSilence = SpeechPunctuationSilence.Min;
-            // [pause] marks a deliberate pause; these voices pause at a comma.
-            text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*\[pause[^\]]*\]\s*", ", ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            using var stream = await synth.SynthesizeTextToStreamAsync(text).AsTask(ct).ConfigureAwait(false);
-            using var reader = stream.AsStreamForRead();
-            using var ms = new MemoryStream();
-            await reader.CopyToAsync(ms, ct).ConfigureAwait(false);
-            return PcmAudio.FromWav(ms.ToArray());
+            // These voices know no [pause] marks: what stands between two marks is said in one go, and the quiet put in between.
+            var said = new List<(PcmAudio Speech, double Pause)>();
+            foreach (var (stretch, pause) in SpeechPhrasing.Stretches(text))
+            {
+                using var stream = await synth.SynthesizeTextToStreamAsync(stretch).AsTask(ct).ConfigureAwait(false);
+                using var reader = stream.AsStreamForRead();
+                using var ms = new MemoryStream();
+                await reader.CopyToAsync(ms, ct).ConfigureAwait(false);
+                said.Add((PcmAudio.FromWav(ms.ToArray()), pause));
+            }
+            return Joined(said);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The stretches as one clip with their pauses. The voice's own silence where a pause is put in is cut off first, so
+    /// the pause lasts as long as it says; a single stretch stays the very same sound.
+    /// </summary>
+    internal static PcmAudio? Joined(IReadOnlyList<(PcmAudio Speech, double Pause)> said)
+    {
+        if (said.Count == 0) return null;
+        if (said.Count == 1) return said[0].Speech;
+        int rate = said[0].Speech.SampleRate;
+        var all = new List<short>();
+        foreach (var (speech, pause) in said)
+        {
+            all.AddRange(SpeechPhrasing.Trim(Array.ConvertAll(speech.Samples, s => (float)s), rate).Select(v => (short)Math.Clamp(MathF.Round(v), short.MinValue, short.MaxValue)));
+            all.AddRange(new short[(int)(pause * rate)]);
+        }
+        return new PcmAudio(rate, all.ToArray());
     }
 }

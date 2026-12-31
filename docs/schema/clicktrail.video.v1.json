@@ -18,7 +18,7 @@
     "voice": {
       "type": "object",
       "properties": {
-        "name": { "type": "string", "description": "A voice from list_voices; omit for the persona's voice." },
+        "name": { "type": "string", "description": "A voice from list_voices, in full or only its first name (\"Heart\"); omit for the persona's voice." },
         "persona": { "type": "string", "description": "The persona the narration was written in (for the record; the text is what is spoken)." },
         "describer": { "type": "string", "description": "The voice that reads the scenes' descriptions on the audio-description sound track; the narration's voice when not given." },
         "pause": { "type": "number", "minimum": 0, "default": 0.6, "description": "Seconds of quiet after each scene's narration before the scene ends." },

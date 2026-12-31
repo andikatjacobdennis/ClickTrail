@@ -495,7 +495,9 @@ section lists everything a video can do.
   * for people who find reading or focusing hard: **captions** of the narration burned into the picture (kept clear
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.
 * **Voice**: the narration is spoken phrase by phrase with natural pauses (`[pause]` adds thinking time, and they add
-  up), at a pace you choose, with every scene brought to the same loudness. Words can be given a spoken form
+  up; `[pause 1.5]` lasts 1.5 seconds, with every voice), at a pace you choose, with every scene brought to the same
+  loudness. A voice can be named short: `"Heart"` is enough for `"Heart (natural, American, female)"`. When a voice you
+  name is not on your computer, the check and the render say so and say what reads instead. Words can be given a spoken form
   (`"pronounce": { "UML": "U M L" }`) while captions keep the written one. **Your own voice**: record each scene
   (`scene-01.m4a`… or `narrationFile`) and it replaces the computer voice; `ClickTrail video script` lists what to
   read, and `ClickTrail video match-voice my-voice.m4a` suggests the natural voices closest to yours.

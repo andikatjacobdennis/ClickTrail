@@ -1377,3 +1377,6 @@ ClickTrail reads characters rigged there (668).
 690. ✅ Hand-drawn charts ("style": "sketch"): pencil strokes over a light wash, wobbly double outlines and lines
      that stay still from frame to frame; grey panels such as call-outs keep their solid fill so their words read
 691. ✅ A source line on any scene: small print at the bottom, with room kept for it under drawn content
+692. ✅ A voice can be named short ("Heart"), and one that is not on the computer is told in the check and when the
+     video is made; before, the usual voice read the video without a word about it
+693. ✅ Pause marks last as long as they say with the voices of the system too, which read them as a comma before

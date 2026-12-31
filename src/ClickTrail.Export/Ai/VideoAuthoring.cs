@@ -111,7 +111,7 @@ public static class VideoAuthoring
               ("gradient", "mesh": soft glows of the accent colour, "dots": a faint grid of dots, "stage": a faint grid of
               lines under a soft pool of light), drift (the dots or grid move slowly; off by default, as renders take longer),
               keyboard ("pc", the usual, or "command": how shortcuts are named, Ctrl or ⌘).
-            - voice: name (from list_voices; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
+            - voice: name (from list_voices, "Heart" is enough for "Heart (natural, American, female)"; omit for the persona's voice), persona, pause, clickSounds, clickVolume (0 to 1), effects
               (quiet whooshes with slide, zoom and wipe transitions and pops as call-outs appear; off by default),
               panEffects (effects heard from where they happen, left or right; stereo), stems (voice, music and effects
               also saved as WAV files). Voice finishing, each off unless the user asks for it: eq, compressor (with a

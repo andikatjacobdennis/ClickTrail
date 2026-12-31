@@ -1105,17 +1105,7 @@ public static class SpeechPhrasing
     public static IReadOnlyList<(string Text, double PauseAfter)> Thoughts(string text)
     {
         var list = new List<(string Text, double PauseAfter)>();
-        var (parts, waits) = Pauses(text);
-        // Each stretch of text with the number of [pause] marks after it, and the seconds of those that say them.
-        var segments = new List<(string Text, int Beats, double? Exact)>();
-        for (int p = 0; p < parts.Length; p++)
-        {
-            double? exact = p < parts.Length - 1 ? waits[p] : null;
-            int marks = p < parts.Length - 1 && exact is null ? 1 : 0;
-            if (parts[p].Trim().Length > 0) segments.Add((parts[p].Trim(), marks, exact));
-            else if (segments.Count > 0) segments[^1] = (segments[^1].Text, segments[^1].Beats + marks, exact is null ? segments[^1].Exact : (segments[^1].Exact ?? 0) + exact);
-        }
-
+        var segments = Segments(text);
         for (int s = 0; s < segments.Count; s++)
         {
             var sentences = System.Text.RegularExpressions.Regex.Split(segments[s].Text, @"(?<=[.!?])\s+(?=[\p{Lu}""'(\d])")
@@ -1143,17 +1133,41 @@ public static class SpeechPhrasing
                 double pause;
                 if (k + 1 < thoughts.Count) pause = Gap(thoughts[k], next!);
                 else if (next is null) pause = 0;
-                else
-                {
-                    // A [pause] mark: longer still when it closes a question or comes before a new point.
-                    int beats = Math.Max(1, segments[s].Beats);
-                    pause = segments[s].Exact is { } exact ? exact + segments[s].Beats * ExtraBeat : Math.Max(BeatPause, Gap(thoughts[k], next)) + (beats - 1) * ExtraBeat;
-                }
+                else pause = Beat(segments[s], thoughts[k], next);
                 list.Add((thoughts[k], pause));
             }
         }
         return list;
     }
+
+    /// <summary>
+    /// Narration cut only where a [pause] mark stands, each stretch with the seconds of quiet after it: for a voice that
+    /// finds its own rhythm between sentences and only needs the marked pauses kept.
+    /// </summary>
+    public static IReadOnlyList<(string Text, double PauseAfter)> Stretches(string text)
+    {
+        var segments = Segments(text);
+        return segments.Select((x, s) => (x.Text, s + 1 < segments.Count ? Beat(x, x.Text, segments[s + 1].Text) : 0)).ToList();
+    }
+
+    /// <summary>Each stretch of text with the number of [pause] marks after it, and the seconds of those that say them.</summary>
+    private static List<(string Text, int Beats, double? Exact)> Segments(string text)
+    {
+        var (parts, waits) = Pauses(text);
+        var segments = new List<(string Text, int Beats, double? Exact)>();
+        for (int p = 0; p < parts.Length; p++)
+        {
+            double? exact = p < parts.Length - 1 ? waits[p] : null;
+            int marks = p < parts.Length - 1 && exact is null ? 1 : 0;
+            if (parts[p].Trim().Length > 0) segments.Add((parts[p].Trim(), marks, exact));
+            else if (segments.Count > 0) segments[^1] = (segments[^1].Text, segments[^1].Beats + marks, exact is null ? segments[^1].Exact : (segments[^1].Exact ?? 0) + exact);
+        }
+        return segments;
+    }
+
+    /// <summary>The quiet of the [pause] marks after a stretch: longer still when it closes a question or comes before a new point.</summary>
+    private static double Beat((string Text, int Beats, double? Exact) segment, string said, string next) =>
+        segment.Exact is { } exact ? exact + segment.Beats * ExtraBeat : Math.Max(BeatPause, Gap(said, next)) + (Math.Max(1, segment.Beats) - 1) * ExtraBeat;
 
     private static double Gap(string said, string next) =>
         Turns.IsMatch(next) ? TopicPause : said.EndsWith('?') ? AskedPause : ThoughtPause;

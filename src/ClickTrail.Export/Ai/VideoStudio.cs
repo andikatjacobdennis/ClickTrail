@@ -171,6 +171,8 @@ public sealed class VideoStudio
         if (composition.Scenes.Any(s => s.AuthorNote is { Length: > 0 }))
             sections.Add(new("Your notes", composition.Scenes.Select((s, i) => (s, i)).Where(x => x.s.AuthorNote is { Length: > 0 })
                 .Select(x => new ContentNote(Place(x.i), "note", $"Scene {x.i + 1}: {x.s.AuthorNote!.Trim()}")).ToList(), "none"));
+        if (VoiceNames.Unknown(c, _composer.Voices) is { Count: > 0 } voices)
+            sections.Add(new("Voices", voices, "each one is on this computer"));
         if (c.Scenes.Any(s => !string.IsNullOrWhiteSpace(s.Narration)) && VoiceWords.Notes(c) is { Count: > 0 } said)
             sections.Add(new("Words to listen to", said, "none"));
         var spelling = _composer.Spelling(c.Language);

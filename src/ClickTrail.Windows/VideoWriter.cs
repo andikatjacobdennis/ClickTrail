@@ -256,10 +256,18 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
 
     /// <summary>The voice that reads the video: the one it names, or its presenter's when this computer has it.</summary>
     private static string? VoiceOf(VideoComposition c, INarrator narrator) =>
-        c.Voice.Name
+        Named(c.Voice.Name, narrator, c.Language)
         // A video in another language is read by a voice that speaks it, when this computer has one.
         ?? (c.Language is { Length: > 0 } language && !LanguageCodes.Same(language, "en") ? narrator.VoicesFor(language).FirstOrDefault() : null)
         ?? (Personas.Find(c.Voice.Persona)?.Voice is { } preferred && narrator.Voices.Contains(preferred) ? preferred : null);
+
+    /// <summary>The full name of a voice the video names ("Heart" is enough); null when this computer does not have it, and then a note says so.</summary>
+    private static string? Named(string? name, INarrator narrator, string? language)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        // A narrator that does not list its voices gets the name as it is.
+        return narrator.Voices is { Count: > 0 } voices ? VoiceNames.Find(name, voices, language is { Length: > 0 } ? narrator.VoicesFor(language) : null) : name;
+    }
 
     /// <summary>A scene's narration read aloud. One spoken by one of the video's speakers is read in that speaker's voice and pace.</summary>
     /// <param name="slower">What the pace is multiplied by (0.85 for the slower track).</param>
@@ -267,7 +275,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
     {
         var speaker = SpeakerOf(composition, scene);
         double pace = (scene.Pace ?? speaker?.Pace ?? composition.Voice.Pace) * slower;
-        return Spoken(scene.Narration!, composition, composition.Language, scene.Language, speaker?.Voice ?? voice, pace, narrator, ct);
+        return Spoken(scene.Narration!, composition, composition.Language, scene.Language, Named(speaker?.Voice, narrator, composition.Language) ?? voice, pace, narrator, ct);
     }
 
     /// <summary>The narration once more, slower, for a sound track of its own: read again by the voice, and your own recordings slowed.</summary>
@@ -348,8 +356,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
             var speech = new Dictionary<int, PcmAudio>();
             var narrated = Enumerable.Range(0, composition.Scenes.Count).Where(i => !string.IsNullOrWhiteSpace(composition.Scenes[i].Narration)).ToList();
             var missing = narrated.Where(i => TranslationOf(composition.Scenes[i], layer.Code) is null).Select(i => i + 1).ToList();
-            string? voice = layer.Voice is { Length: > 0 } named && _narrator?.Voices.Contains(named, StringComparer.OrdinalIgnoreCase) == true ? named
-                : _narrator?.VoicesFor(layer.Code).FirstOrDefault();
+            string? voice = _narrator is null ? null : VoiceNames.Find(layer.Voice, _narrator.Voices, _narrator.VoicesFor(layer.Code)) ?? _narrator.VoicesFor(layer.Code).FirstOrDefault();
             if (voice is null)
             {
                 notes.Add($"No voice on this computer speaks {layer.DisplayName} ({layer.Code}), so its sound track was not made.");
@@ -385,7 +392,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
             notes.Add("This computer has no voice to read the descriptions, so the audio-description track was not made.");
             return said;
         }
-        var voice = composition.Voice.Describer ?? composition.Voice.Name;
+        var voice = Named(composition.Voice.Describer, _narrator, composition.Language) ?? VoiceOf(composition, _narrator);
         foreach (var i in scenes)
         {
             ct.ThrowIfCancellationRequested();
@@ -488,6 +495,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
         var maps = new Dictionary<int, RecordingMap>();
         var (narrations, recorded) = quick ? (new Dictionary<int, PcmAudio>(), new HashSet<int>()) : Narrations(composition, progress, takes, ct, maps, room);
         extraNotes.AddRange(takes.Distinct());
+        if (!quick && _narrator is { IsAvailable: true }) extraNotes.AddRange(VoiceNames.Unknown(composition, _narrator.Voices).Select(n => n.Text));
         // The other languages and the descriptions are said first too: scenes last long enough for them as well.
         var languages = quick ? new() : OtherLanguages(composition, progress, extraNotes, ct, room);
         var descriptions = quick ? new() : Descriptions(composition, extraNotes, ct, room);
@@ -893,7 +901,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
         {
             if (_narrator is not { IsAvailable: true })
                 throw new ExportException(ExportError.WriteFailed, T("This computer has no voice to read the steps aloud. Turn narration off in Settings > Video, or add a voice in the Windows speech settings."));
-            var voice = options.Voice;
+            var voice = Named(options.Voice, _narrator, session.Language);
             // A guide in another language is read by a voice that speaks it, when this computer has one.
             if (session.Language is { Length: > 0 } language && !LanguageCodes.Same(language, "en") && _narrator.VoicesFor(language) is { Count: > 0 } able && !able.Contains(voice ?? "")) voice = able[0];
             foreach (var step in session.Steps.Where(s => !s.ExcludeFromExport))
