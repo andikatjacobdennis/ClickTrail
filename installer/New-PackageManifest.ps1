@@ -8,7 +8,7 @@
   tag v<version>. Send them in only after that release is there. Nothing is sent by this script.
 
 .EXAMPLE
-  pwsh -File installer/New-PackageManifest.ps1 -Setup artifacts/installer/ClickTrail-Setup-2.1.0-x64.exe -Version 2.1.0 -Out artifacts/installer/manifest
+  pwsh -File installer/New-PackageManifest.ps1 -Setup artifacts/installer/ClickTrail-Setup-2.2.0-x64.exe -Version 2.2.0 -Out artifacts/installer/manifest
 #>
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'

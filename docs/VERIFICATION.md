@@ -5,6 +5,41 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
+## ClickTrail 2.2.0 (2026-12-31)
+
+What was built after 2.1.0: recordings that are kept when something fails on the way, filming your face in the video editor, and
+voices that are found by a short name. On the same computer, with material made by code.
+
+| Part | Result | Not tried |
+|---|---|---|
+| All of `tests/ClickTrail.Tests` | **5,723 passed.** 5,716 of them did in three large runs on a busy computer, and the other seven when they were run again without the rest: most of these have a limit of time. One of the runs had to be started again, because the driver of the graphics chip crashed while it coded videos and little memory was left. The same had happened on 19 and 20 December | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| A screen video that is cut off | Every 0.3 seconds a running recording was copied (Full HD, 15 to 60 pictures a second). While the computer was busy with other work, up to 2.7 seconds were missing at the end of a copy, and one made in the first 3 to 5 seconds could not be used yet. Made-up files were cut off in about 200 places, had a last part that was never written, or lay on a full disk: all that was whole was kept. Finishing such a file was interrupted at each step, and could always be done again | A computer that loses its power |
+| A video file with wrong numbers in it | 3,000 made-up files: each was read or refused, and none asked for more than 8 MB of memory | |
+| A file that lost its end, as after a power cut | A kept piece of a video, and what was worked out from pictures and clips, were made again | A computer that loses its power |
+| An encoder, a microphone or a camera that fails or does not answer | **Stop** always ended the recording. What was written until then was kept, and what is missing was said | Real devices |
+| A character that follows a face at once | Drawn people before a made-up camera: 9 to 12 milliseconds a picture, one or two pictures late, 23 of 23 blinks seen, nobody lost. Compared with what was drawn (1 is the same): turning 0.999, tilting 0.98, nodding 0.97, the mouth 0.84 to 0.96 | Real faces, a real camera. Somebody who talks from the first moment on can be learnt badly; **L** learns the face again |
+| From the camera into the video | A drawn person was filmed while a scene played, and the film was put into the video: the character does the same there, within 0.05 seconds and 0.3 degrees. The preview with the film is the picture of the finished video, dot by dot | |
+| Voices in a video | With the program itself: "Heart" and "George" found the natural voices of that name, and a name that no voice has was told by the check and when the video was made. A pause marked with 3 seconds lasted about 3 seconds with a natural voice and with two voices of the system | How the voices sound |
+| A shader file that is tried out while the computer is busy | With three times as many busy threads as processors, the example of the guide was said to take minutes for one picture; it takes about 0.03 seconds. All 52 tests with shader files pass under that load now | A graphics card that draws: here the processor draws |
+| The new page and its words | In every look, also in a small window, nothing is cut off, and all of it can be used with the keyboard. All 2,892 texts are there in the five other languages | Nobody who grew up with these languages has read them |
+
+Found and fixed on the way (all six were also in 2.1.0):
+
+* A damaged video file could ask for all the memory of the computer, because the numbers in it were believed before they were
+  checked. They are now compared with the size of the file first. A film with uncompressed sound, as some cameras write it, took
+  about 2.8 GB of memory for each hour when it was only looked at. Its sound is no longer listed for this.
+* The video editor did not wait until a saved video, a drawing or a take was on the disk. When the computer lost its power a few
+  seconds later, an empty file could be where the good one had been. They are now written in the same safe way as recordings.
+  A step now also counts only when its screenshot is on the disk.
+* After a power cut, a piece of a video that was kept from before could lack its end, and the finished video had a damaged
+  stretch. Such a piece is now found and made again.
+* A shader file could be called too slow ("takes about 554 seconds for one picture") only because the computer was busy, and that
+  was said until ClickTrail was started again. The time that a drawing waits for its turn is now taken off, and what looks too
+  slow is measured again later.
+* A video that named a voice this computer does not have, or only its short name, was read by the usual voice of the system without
+  a word about it. The voice is now found by its short name, and one that is missing is told.
+* The voices of the system read a [pause] mark as a comma. The pause now lasts as long as it says.
+
 ## ClickTrail 2.1.0 (2026-12-24)
 
 On the laptop described under [Making videos](#making-videos-2026-12-23). The tests use material made by code: drawn pictures and
@@ -164,7 +199,7 @@ Release build: 0 warnings, 0 errors.
 | Long recordings, opening the `.mht` in a browser | Time / manual | M4, M10 |
 | A real screen reader, a real contrast theme, a real change of the system's text size | These are settings of the whole computer that I did not change. The tests check names, keys, contrast and cut-off words in every window ([ACCESSIBILITY.md](ACCESSIBILITY.md)) | M11 |
 | `tests/ClickTrail.IntegrationTests` since 2.0 | They use the real mouse and keyboard for a while. They are built with every change | Run them when the machine is free |
-| A microphone, a camera, the sound of the computer | Opening them records what is in the room | M19 |
+| A microphone, a camera, the sound of the computer | Opening them records what is in the room | M19, M21 |
 | The scripts made from a guide (web pages and desktop programs) | The part for web pages drove a made-up browser, the part for desktop programs a window of the test itself | M20 |
 | Drawing with a pen, and how hard it is pressed | No pen on this computer | Draw on the board with one |
 | Opening a screenshot in an image editor, a guide in a word processor | Would take over the user's own programs | M4, and **More… → Open the screenshot in another program** |
@@ -185,7 +220,7 @@ Release build: 0 warnings, 0 errors.
 | M9 | UAC prompt during recording | Capture failure explained for those steps |
 | M10 | 30 minutes / 1000+ actions | Memory bounded; `steps.jsonl` grows, `session.json` unchanged until pause/stop |
 | M11 | Narrator + keyboard: toolbar, Help menu, Settings incl. Click highlights | All controls reachable and announced |
-| M12 | Kill the process (Task Manager) while recording, restart | Recovery prompt; Yes opens the steps; No deletes them; Cancel keeps them |
+| M12 | Kill the process (Task Manager) while recording, with a screen video, restart | Recovery prompt; Yes opens the steps, and the video is there but for its last seconds; No deletes them; Cancel keeps them |
 | M13 | Hover/press/focus toolbar buttons | Clear hot, pressed and focus states in every theme |
 | M14 | Drag a file between two monitors | Saved screenshot shows start ring and an arrow clipped at the monitor edge; the step's additional details list both points |
 | M15 | Record with click effects and halo on | Restrained ripple (~0.4 s), halo follows the pointer, nothing stays behind after Pause/Stop, clicks reach the app, focus never moves to the recorder |
@@ -194,6 +229,7 @@ Release build: 0 warnings, 0 errors.
 | M18 | Select Remove on a step, answer No, then Yes; Save | No change after No; after Yes the step is gone and steps are renumbered in review and export |
 | M19 | Settings, Screen video: switch on the microphone, the sound of the computer and the camera; record a minute in which you clap once in view of the camera; Stop, then Edit video | Lights for all three while recording; the clap is seen and heard at the same moment; nothing is recorded after Stop |
 | M20 | Record a few clicks on a test web page, with page addresses; save as an automation draft; start a WebDriver server; run the draft with `-Run` | It does the same clicks; what it cannot know is marked `TODO` in it |
+| M21 | In the video editor, select a scene with a drawn character, then Edit, Film your face. Look into the camera until the character follows you. Press R, turn, tilt and nod your head, blink and speak. Put the film into the video, and make the video | The character does the same at once, and at the same moments in the finished video. The camera's light is on only while this page is open |
 
 ## Known limitations
 

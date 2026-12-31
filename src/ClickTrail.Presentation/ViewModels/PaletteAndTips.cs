@@ -48,10 +48,13 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public static string Version => "2.1.0";
+    public static string Version => "2.2.0";
 
     public static IReadOnlyList<string> Items => new[]
     {
+        T("A recording is kept when something goes wrong: after a crash, a power failure or a full disk only its last seconds are missing."),
+        T("A drawn character can do what your face does while you move: in the video editor, choose Edit → Film your face."),
+        T("Videos: a voice can be named short, and you are told when a voice is not on this computer. Marked pauses last as long as they say, with every voice."),
         T("Videos have an editor of their own: change the words, the pictures and the timeline on the screen. Select Videos on the toolbar."),
         T("The screen video can have your microphone, the computer's sound and a camera: Settings → Screen video."),
         T("ClickTrail can write down what you say, as the text and captions of a video. This runs on your computer and needs a download first: Settings → Video."),

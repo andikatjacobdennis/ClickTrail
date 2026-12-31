@@ -76,7 +76,7 @@ ClickTrail is free and open source, under the MIT licence. Its text is in `LICEN
 For IT departments:
 
 ```bash
-ClickTrail-Setup-2.1.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
+ClickTrail-Setup-2.2.0-x64.exe --silent --dir "D:\Apps\ClickTrail" --no-desktop-shortcut
 ```
 
 ```bash
@@ -90,11 +90,11 @@ unless you tick *Also delete my settings and unsaved recordings*.
 The MSI package, for the user who runs it:
 
 ```bash
-msiexec /i ClickTrail-2.1.0-x64.msi /qn /l*v install.log
+msiexec /i ClickTrail-2.2.0-x64.msi /qn /l*v install.log
 ```
 
 ```bash
-msiexec /x ClickTrail-2.1.0-x64.msi /qn
+msiexec /x ClickTrail-2.2.0-x64.msi /qn
 ```
 
 `msiexec` returns 0 on success and 1603 when the package stops; the log says why.
@@ -309,8 +309,8 @@ each step happened.
 * **Quality** (Settings → Video) is *Small file*, *Balanced* or *Sharp text, larger file*, for videos made from the steps
   and for the screen video. The page tells about what a minute takes with the size and frame rate you chose.
 * **After a crash**, all that was recorded until then can still be used: the steps, the screen video, the sounds and the
-  camera. ClickTrail offers the recording the next time it starts. About the last second is missing, and some seconds more
-  when the power failed.
+  camera. ClickTrail offers the recording the next time it starts. The last seconds are missing: about one, up to three
+  when the computer was busy, and some more when the power failed. A video is there from its first 3 to 5 seconds on.
 * **When something fails on the way**, such as a full disk, a camera that is unplugged or a video encoder that does not answer
   any more, ClickTrail says so and keeps what was recorded until then. The steps are still recorded, and **Stop** always
   ends the recording.
