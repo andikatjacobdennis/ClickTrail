@@ -200,6 +200,25 @@ public sealed class ThoughtTimesTests : IDisposable
         Assert.All(words.Select((w, i) => (w.Start, At: i * 0.6)), w => Assert.InRange(w.Start, w.At - 0.02, w.At + 0.02));
     }
 
+    [Fact]
+    public void The_presenter_moves_with_the_sentence_that_is_heard()
+    {
+        var (narration, first) = Parted("Port 5001 is open on 0.0.0.0:5001, its address is 10.20.56.38, and the mask is 255.255.254.0 here. |Remember this rule for all of your networks at home. " +
+            "|ping 192.168.178.24 is a mistake that many people make. |Is the page at https://corp.example.com:8443/status still there for us?");
+        var tones = new MadeSpeech();
+        var narrator = new Reader(tones);
+        var c = new VideoComposition { Presenter = new PresenterLayer { Style = "mascot" }, Scenes = { new Scene { Kind = SceneKind.Code, Title = "x", Code = "a", Narration = narration } } };
+        var t = Timed(c, narrator);
+        var heard = Heard(narrator.Speak(narrator.Said[0]), tones, narrator.Said[0]);
+        var moves = new PresenterDirector(t).Cues.Where(q => q.At >= 2 && q.Cue.Action is { } a && a != PresenterAction.Talk).ToList();
+        Assert.Equal(new PresenterAction?[] { PresenterAction.PointUp, PresenterAction.Facepalm, PresenterAction.LeanIn }, moves.Select(q => q.Cue.Action));
+        for (int k = 0; k < 3; k++) Assert.InRange(moves[k].At, heard[k + 1] + t.VoiceStart(0) - 0.1, heard[k + 1] + t.VoiceStart(0) + 0.1);
+        Assert.Equal(4, first.Count);
+        // By the length of the text, as it was, the rule came more than a second too early.
+        double even = t.VoiceStart(0) + t.NarrationSeconds[0] * (narration.IndexOf("Remember", StringComparison.Ordinal) / (double)narration.Length);
+        Assert.True(even < moves[0].At - 1, $"{even:0.00} s and {moves[0].At:0.00} s");
+    }
+
     private static int SpokenSentences(IReadOnlyList<(string Text, bool Code)> words) => words.Count(w => SpokenWords.EndsSentence(w.Text));
 
     [Fact]

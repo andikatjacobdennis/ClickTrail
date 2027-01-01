@@ -258,7 +258,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var s = C.Scenes[scene];
             _drift = DriftAt(time);
             // The presenter's pose decides some screen effects (a shake when something goes wrong).
-            PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds)).At(time) : null;
+            PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline)).At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
             double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
             var into = C.TransitionInto(scene);
@@ -913,7 +913,7 @@ public sealed partial class CompositionRenderer : IDisposable
             double h = PresenterHeight(p);
             if (IsMascot)
             {
-                _director ??= new PresenterDirector(_timeline, _timeline.NarrationSeconds);
+                _director ??= new PresenterDirector(_timeline);
                 double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
                 var xs = new List<double> { _director.At(start).X };
                 xs.AddRange(_director.Cues.Where(c => c.At >= start && c.At < end && c.Cue.X is not null).Select(c => c.Cue.X!.Value));

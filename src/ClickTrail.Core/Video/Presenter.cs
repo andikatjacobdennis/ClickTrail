@@ -94,11 +94,12 @@ public readonly record struct PresenterPose(double X, bool Walking, double WalkP
 public sealed class PresenterDirector
 {
     public const double Home = 0.08, WalkSpeed = 0.22; // frame widths per second
+    private const double Opening = 0.1, Gesture = 1.6; // when a scene's first gesture begins, and how long one of a sentence lasts
 
     private readonly CompositionTimeline _timeline;
     private readonly List<(double At, PresenterCue Cue)> _cues = new();
 
-    public PresenterDirector(CompositionTimeline timeline, IReadOnlyDictionary<int, double>? narrationSeconds = null)
+    public PresenterDirector(CompositionTimeline timeline)
     {
         _timeline = timeline;
         var c = timeline.Composition;
@@ -106,10 +107,13 @@ public sealed class PresenterDirector
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var scene = c.Scenes[i];
-            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, narrationSeconds?.GetValueOrDefault(i), calm, timeline.VoiceStart(i));
+            double until = i + 1 < c.Scenes.Count ? timeline.Starts[i + 1] - timeline.Starts[i] + Opens(c.Scenes[i + 1]) : double.PositiveInfinity;
+            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, timeline.NarrationWords(i), calm, until);
             foreach (var cue in cues.OrderBy(q => q.Start)) _cues.Add((timeline.Starts[i] + cue.Start, cue));
         }
         _cues.Sort((a, b) => a.At.CompareTo(b.At));
+
+        static double Opens(Scene scene) => scene.PresenterCues is { Count: > 0 } own ? own.Where(q => q.Action is not null).Select(q => q.Start).DefaultIfEmpty(double.PositiveInfinity).Min() : Opening;
     }
 
     /// <summary>All cues in video time (for tests and the guide).</summary>
@@ -169,8 +173,9 @@ public sealed class PresenterDirector
     /// Cues chosen from the scene and its narration, when the scene has none of its own. Calm (key moments only): it
     /// stays in its corner and reacts only to words that matter, not to every other sentence.
     /// </summary>
-    /// <param name="voiceStart">When the scene's voice starts (seconds into the scene; below 0 for a J-cut); its "narrationStart" when not given.</param>
-    public static List<PresenterCue> Auto(Scene scene, int index, double? spokenSeconds, bool calm = false, double? voiceStart = null)
+    /// <param name="words">When each word of its narration is heard, in seconds into the scene (<see cref="CompositionTimeline.NarrationWords"/>); none when it says nothing.</param>
+    /// <param name="until">When the gestures of the next scene begin, in seconds into this one.</param>
+    public static List<PresenterCue> Auto(Scene scene, int index, IReadOnlyList<TimedWord> words, bool calm = false, double until = double.PositiveInfinity)
     {
         var cues = new List<PresenterCue>();
         string what = ((scene.Chapter ?? "") + " " + (scene.Title ?? "") + " " + (scene.Role ?? "")).ToLowerInvariant();
@@ -203,39 +208,50 @@ public sealed class PresenterDirector
         // (their lower part is free), back to its corner on code, diagrams and screens so it never covers them.
         double stand = scene.Kind == SceneKind.Card && !calm ? (index % 2 == 0 ? 0.24 : 0.2) : Home;
         cues.Add(new PresenterCue { Start = 0, X = stand, Emotion = opening.Emotion });
-        cues.Add(new PresenterCue { Start = 0.1, Action = opening.Action, Emotion = opening.Emotion });
+        cues.Add(new PresenterCue { Start = Opening, Action = opening.Action, Emotion = opening.Emotion });
         if (scene.Role == "outro") cues.Add(new PresenterCue { Start = 3.5, Action = PresenterAction.Bow, Emotion = Emotion.Grateful });
 
-        // Sentence by sentence, at the moment each is spoken (by its share of the narration).
-        if (!string.IsNullOrWhiteSpace(scene.Narration) && spokenSeconds is > 0)
+        // Sentence by sentence, at the moment each is heard.
+        int talkAfter = 0;
+        var said = new List<double>();
+        foreach (var (text, when) in Parts(words))
         {
-            var phrases = SpeechPhrasing.Phrases(VoiceMarks.Read(scene.Narration).Text);
-            double total = phrases.Sum(p => p.Text.Length + 1.0), at = voiceStart ?? scene.NarrationStart;
-            int talkAfter = 0;
-            foreach (var (text, _) in phrases)
-            {
-                double when = at;
-                at += spokenSeconds.Value * (text.Length + 1.0) / total;
-                if (when < 2.0) continue; // let the opening gesture play
-                string lower = text.ToLowerInvariant();
-                var cue = new PresenterCue { Start = when };
-                if (lower.Contains("mistake") || lower.Contains("break") || lower.Contains("wrong") || lower.Contains("broken")) (cue.Action, cue.Emotion) = (PresenterAction.Facepalm, Emotion.Worried);
-                else if (lower.Contains("answer") || lower.Contains("it works") || lower.Contains("that's it")) (cue.Action, cue.Emotion) = (PresenterAction.Jump, Emotion.Proud);
-                else if (lower.Contains("remember") || lower.Contains("rule") || lower.Contains("secret")) (cue.Action, cue.Emotion) = (PresenterAction.PointUp, Emotion.Serious);
-                else if (lower.Contains("think") || lower.Contains("pause the video")) (cue.Action, cue.Emotion) = (PresenterAction.Think, Emotion.Thinking);
-                else if (lower.Contains("great") || lower.Contains("perfect") || lower.Contains("got it")) (cue.Action, cue.Emotion) = (PresenterAction.ThumbsUp, Emotion.Happy);
-                else if (lower.Contains("subscribe") || lower.Contains("thank")) (cue.Action, cue.Emotion) = (PresenterAction.Salute, Emotion.Grateful);
-                else if (calm) continue;
-                else if (lower.Contains("one:") || lower.Contains("first")) (cue.Action, cue.Emotion) = (PresenterAction.PointUp, Emotion.Confident);
-                else if (text.EndsWith('?')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Shrug : PresenterAction.LeanIn, Emotion.Curious);
-                else if (text.EndsWith('!')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Cheer : PresenterAction.Hop, Emotion.Excited);
-                else if (++talkAfter % 3 == 0) (cue.Action, cue.Emotion) = (talkAfter % 2 == 0 ? PresenterAction.Nod : PresenterAction.Present, opening.Emotion);
-                else continue;
-                cues.Add(cue);
-                // Back to talking (and the scene's mood) a little later.
-                cues.Add(new PresenterCue { Start = when + 1.6, Action = PresenterAction.Talk, Emotion = opening.Emotion });
-            }
+            if (when < 2.0) continue; // let the opening gesture play
+            string lower = text.ToLowerInvariant();
+            var cue = new PresenterCue { Start = when };
+            if (lower.Contains("mistake") || lower.Contains("break") || lower.Contains("wrong") || lower.Contains("broken")) (cue.Action, cue.Emotion) = (PresenterAction.Facepalm, Emotion.Worried);
+            else if (lower.Contains("answer") || lower.Contains("it works") || lower.Contains("that's it")) (cue.Action, cue.Emotion) = (PresenterAction.Jump, Emotion.Proud);
+            else if (lower.Contains("remember") || lower.Contains("rule") || lower.Contains("secret")) (cue.Action, cue.Emotion) = (PresenterAction.PointUp, Emotion.Serious);
+            else if (lower.Contains("think") || lower.Contains("pause the video")) (cue.Action, cue.Emotion) = (PresenterAction.Think, Emotion.Thinking);
+            else if (lower.Contains("great") || lower.Contains("perfect") || lower.Contains("got it")) (cue.Action, cue.Emotion) = (PresenterAction.ThumbsUp, Emotion.Happy);
+            else if (lower.Contains("subscribe") || lower.Contains("thank")) (cue.Action, cue.Emotion) = (PresenterAction.Salute, Emotion.Grateful);
+            else if (calm) continue;
+            else if (lower.Contains("one:") || lower.Contains("first")) (cue.Action, cue.Emotion) = (PresenterAction.PointUp, Emotion.Confident);
+            else if (text.EndsWith('?')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Shrug : PresenterAction.LeanIn, Emotion.Curious);
+            else if (text.EndsWith('!')) (cue.Action, cue.Emotion) = (++talkAfter % 2 == 0 ? PresenterAction.Cheer : PresenterAction.Hop, Emotion.Excited);
+            else if (++talkAfter % 3 == 0) (cue.Action, cue.Emotion) = (talkAfter % 2 == 0 ? PresenterAction.Nod : PresenterAction.Present, opening.Emotion);
+            else continue;
+            cues.Add(cue);
+            said.Add(when);
         }
+        // Back to talking (and the scene's mood) a little later, unless another gesture has begun by then: this would end that one.
+        var begins = cues.Where(c => c.Action is not null).Select(c => c.Start).Append(until).ToList();
+        foreach (double start in said)
+            if (!begins.Any(next => next > start && next <= start + Gesture))
+                cues.Add(new PresenterCue { Start = start + Gesture, Action = PresenterAction.Talk, Emotion = opening.Emotion });
         return cues;
+    }
+
+    /// <summary>The narration cut after . ! ? : ; and at a dash between two words: what is said, and when that begins.</summary>
+    private static IEnumerable<(string Text, double Start)> Parts(IReadOnlyList<TimedWord> words)
+    {
+        for (int i = 0, from = 0; i < words.Count; i++)
+        {
+            bool dash = words[i].Text is "—" or "–";
+            if (!dash && i + 1 < words.Count && !".!?:;।".Contains(words[i].Text[^1], StringComparison.Ordinal)) continue;
+            int to = dash ? i : i + 1;
+            if (to > from) yield return (string.Join(' ', words.Take(from..to).Select(w => w.Text)), words[from].Start);
+            from = i + 1;
+        }
     }
 }

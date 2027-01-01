@@ -51,9 +51,9 @@ public class VoiceAndMusicTests
     [Fact]
     public void A_pause_with_seconds_lasts_that_long()
     {
-        var phrases = SpeechPhrasing.Phrases("First. [pause 1.5] Second. [pause] Third.");
-        Assert.Equal(1.5, phrases[0].PauseAfter, 6);
-        Assert.Equal(SpeechPhrasing.MarkedPause, phrases[1].PauseAfter, 6);
+        var thoughts = SpeechPhrasing.Thoughts("First. [pause 1.5] Second. [pause] Third.");
+        Assert.Equal(1.5, thoughts[0].PauseAfter, 6);
+        Assert.Equal(SpeechPhrasing.BeatPause, thoughts[1].PauseAfter, 6);
     }
 
     [Fact]

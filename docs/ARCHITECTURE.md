@@ -308,7 +308,8 @@ happens in it without drawing, so most of it is tested without a screen. Only th
   `Reading` says which said words belong to which written word (as code, `2>&1` is said as "2 greater than and 1") and about how long each
   is said. `SpeechTiming` then only works out the words inside a thought: the longer the voice pauses, the more surely a sentence ends
   there, and what is said between two such pauses lasts about as long as its words ask for. Of recordings and other voices less is known:
-  their words are laid over the whole of the sound. A time that a scene sets itself (`wordTimes`) always wins.
+  their words are laid over the whole of the sound. A time that a scene sets itself (`wordTimes`) always wins. Captions, steps, marks and
+  the presenter's gestures all go by these times (`CompositionTimeline.NarrationWords`).
 * **Kinds of scenes.** A kind of scene (`SceneKind`) is a `SceneFamily` in files of its own. It says what is wrong in its settings
   (`Problems`), plans what stands where and when as a sheet of figures (`Plan`), lists the words it shows (`Words`) and describes itself
   for people who cannot see it (`Describe`). One renderer paints all sheets. The checks, the guide pages, the scene gallery, the lists

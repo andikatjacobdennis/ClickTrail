@@ -1386,3 +1386,5 @@ ClickTrail reads characters rigged there (668).
      3.7 seconds too early. When each thought begins is kept with the sound
 695. ✅ A natural voice pauses before a sentence that begins with a small letter too, such as a command ("ren gives a file
      a new name."); before, it ran on. Not after a shortened word ("approx. five"), also in the other languages
+696. ✅ The presenter's gestures begin with the sentence that is heard. Before, they went by how long the text is. And the
+     end of a gesture no longer ends the next one, such as the bow at the goodbye or the first gesture of a new scene

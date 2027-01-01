@@ -471,9 +471,9 @@ section lists everything a video can do.
     time in step with the narration (the latest bright, earlier ones dimmed), beside the scene's picture;
   * a **presenter**: your own picture, or the built-in 3D pen (`"style": "mascot"`) with arms and legs that walks
     between spots, with 40 emotions and 30 actions (waving, pointing, thinking, writing, celebrating with confetti…)
-    chosen from the scene and the words, or cued scene by scene. With `"appears": "key-moments"` it pops in only
-    for the welcome, the problem, reviews, a quiz and the goodbye, and stays calm (or choose per scene with
-    `"showPresenter"`);
+    chosen from the scene and from each sentence as it is heard, or cued scene by scene. With
+    `"appears": "key-moments"` it pops in only for the welcome, the problem, reviews, a quiz and the goodbye, and stays
+    calm (or choose per scene with `"showPresenter"`);
   * **UML class diagrams**: attribute and operation compartments, abstract members in italics, «interface»,
     underlined objects, notes, multiplicities, aggregation, composition and dependency, arrows to the class itself
     and side-by-side arrows;

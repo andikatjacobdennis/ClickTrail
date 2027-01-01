@@ -1059,49 +1059,11 @@ public static class CompositionSound
 }
 
 /// <summary>
-/// How narration is phrased: <see cref="Thoughts"/> is what the voice is given (one complete thought at a time, with
-/// pauses chosen by what is said); <see cref="Phrases"/> splits it into phrases at sentence ends and colons, for
-/// timing things to the moment each phrase is said (the presenter's gestures). The silence at each piece's edges is
-/// trimmed so the pauses are what is heard.
+/// How narration is phrased: <see cref="Thoughts"/> is what the voice is given, one complete thought at a time, with
+/// pauses chosen by what is said. The silence at each piece's edges is trimmed so the pauses are what is heard.
 /// </summary>
 public static class SpeechPhrasing
 {
-    public const double SentencePause = 0.38, QuestionPause = 0.55, ColonPause = 0.3;
-
-    // A phrase ends at . ! ? : ; followed by a space (so "2.5" and "C#.NET" stay whole), or at a spaced dash ( — / – ).
-    private static readonly System.Text.RegularExpressions.Regex Boundary =
-        new(@"(?<=[.!?:;])\s+|\s+[—–]\s+", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    /// <summary>A deliberate pause written into narration as [pause] (to let a point land).</summary>
-    public const double MarkedPause = 0.8;
-
-    public static IReadOnlyList<(string Text, double PauseAfter)> Phrases(string text)
-    {
-        var list = new List<(string, double)>();
-        var (parts, waits) = Pauses(text);
-        int markersSincePhrase = 0;
-        for (int p = 0; p < parts.Length; p++)
-        {
-            foreach (var raw in Boundary.Split(parts[p].Trim()))
-            {
-                var phrase = raw.Trim();
-                if (phrase.Length == 0) continue;
-                double pause = phrase[^1] switch { '?' => QuestionPause, '.' or '!' => SentencePause, _ => ColonPause };
-                list.Add((phrase, pause));
-                markersSincePhrase = 0;
-            }
-            if (p < parts.Length - 1 && list.Count > 0)
-            {
-                // One [pause] lengthens the phrase's own pause to a deliberate one; each further [pause] adds another,
-                // so "[pause] [pause]" gives real thinking time.
-                var (phrase, pause) = list[^1];
-                list[^1] = (phrase, waits[p] is { } exact ? markersSincePhrase == 0 ? exact : pause + exact : markersSincePhrase == 0 ? Math.Max(pause, MarkedPause) : pause + MarkedPause);
-                markersSincePhrase++;
-            }
-        }
-        return list;
-    }
-
     /// <summary>The text between the pause marks, and the seconds each mark says (null for a plain one).</summary>
     private static (string[] Parts, double?[] Waits) Pauses(string text)
     {

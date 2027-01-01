@@ -127,7 +127,7 @@ public sealed class LectureFeaturesTests : IDisposable
         };
         var spoken = new Dictionary<int, double> { [0] = 2, [1] = 1.5, [2] = 6, [3] = 1 };
         var t = new CompositionTimeline(c, spoken);
-        var director = new PresenterDirector(t, spoken);
+        var director = new PresenterDirector(t);
         Assert.Equal(PresenterAction.Wave, director.At(1.0).Action);
         Assert.Equal(Emotion.Excited, director.At(1.0).Emotion);
         Assert.Equal(PresenterAction.Write, director.At(t.Starts[1] + 1.5).Action);
@@ -159,6 +159,60 @@ public sealed class LectureFeaturesTests : IDisposable
     }
 
     [Fact]
+    public void A_gesture_begins_with_the_part_of_the_sentence_that_asks_for_it()
+    {
+        // Each word half a second after the one before. The dash is not said, and the first two seconds belong to the opening gesture.
+        var words = "Here we go now with this: it is the rule — first we look. Is it a mistake? That's it!".Split(' ').Select((w, i) => new TimedWord(w, i * 0.5, i * 0.5 + 0.4)).ToList();
+        var cues = PresenterDirector.Auto(new Scene { Kind = SceneKind.Code, Title = "x" }, 0, words).Where(c => c.Start >= 2).ToList();
+        Assert.Equal(new[]
+        {
+            (3.0, PresenterAction.PointUp, Emotion.Serious),      // "it is the rule"
+            (5.5, PresenterAction.PointUp, Emotion.Confident),    // "first we look"
+            (7.0, PresenterAction.Facepalm, Emotion.Worried),     // "a mistake"
+            (9.0, PresenterAction.Jump, Emotion.Proud),           // "That's it"
+        }, cues.Where(c => c.Action != PresenterAction.Talk).Select(c => (c.Start, c.Action!.Value, c.Emotion!.Value)));
+        // It talks on after 1.6 s, but not when the next gesture has begun by then: 7.1 s would end the one of 7 s at once.
+        Assert.Equal(new[] { 4.6, 8.6, 10.6 }, cues.Where(c => c.Action == PresenterAction.Talk).Select(c => Math.Round(c.Start, 6)));
+        // A scene that says nothing has only its opening.
+        Assert.Equal(2, PresenterDirector.Auto(new Scene { Kind = SceneKind.Code, Title = "x" }, 0, Array.Empty<TimedWord>()).Count);
+    }
+
+    [Fact]
+    public void The_end_of_a_gesture_does_not_end_the_next_one()
+    {
+        // At the goodbye it thanks at 2.5 s and bows at 3.5 s, and nothing ends the bow.
+        var thanks = "Thank you all!".Split(' ').Select((w, i) => new TimedWord(w, 2.5 + i * 0.5, 2.9 + i * 0.5)).ToList();
+        var goodbye = PresenterDirector.Auto(new Scene { Kind = SceneKind.Card, Role = "outro", Title = "x" }, 0, thanks);
+        Assert.Equal(new[] { PresenterAction.Wave, PresenterAction.Salute, PresenterAction.Bow }, goodbye.Where(q => q.Action is not null).OrderBy(q => q.Start).Select(q => q.Action!.Value));
+
+        // A scene ends with a short sentence, so the next one begins while the pen still jumps.
+        var c = new VideoComposition
+        {
+            Presenter = new PresenterLayer { Style = "mascot", OnCards = true },
+            Scenes =
+            {
+                new Scene { Kind = SceneKind.Card, Title = "One", Seconds = 1, Narration = "We start the program, we wait, and we look at the page. It works!" },
+                new Scene { Kind = SceneKind.Code, Title = "Two", Code = "x", Seconds = 6, Narration = "Here is the code of it." },
+            },
+        };
+        PresenterPose Next(double at)
+        {
+            var t = new CompositionTimeline(c, new Dictionary<int, double> { [0] = 4, [1] = 2 });
+            var director = new PresenterDirector(t);
+            Assert.InRange(t.Starts[1] - director.Cues.Single(q => q.Cue.Action == PresenterAction.Jump).At, 0.2, 1.5);
+            return director.At(t.Starts[1] + at);
+        }
+        Assert.Equal((PresenterAction.PointRight, Emotion.Attentive), (Next(3).Action, Next(3).Emotion));
+        // The same when that scene has gestures of its own...
+        c.Scenes[1].PresenterCues = new() { new PresenterCue { Start = 0, Action = PresenterAction.Wave, Emotion = Emotion.Proud } };
+        Assert.Equal((PresenterAction.Wave, Emotion.Proud), (Next(3).Action, Next(3).Emotion));
+        // ...but until the first of them it talks, and does not stay in the jump.
+        c.Scenes[1].PresenterCues = new() { new PresenterCue { Start = 4, Action = PresenterAction.Wave } };
+        Assert.Equal(PresenterAction.Talk, Next(3).Action);
+        Assert.Equal(PresenterAction.Wave, Next(5).Action);
+    }
+
+    [Fact]
     public async Task At_key_moments_only_the_pen_pops_in_for_the_scenes_that_need_it_and_stays_calm()
     {
         var c = new VideoComposition
@@ -180,7 +234,7 @@ public sealed class LectureFeaturesTests : IDisposable
         Assert.True(PresenterDirector.Shows(c, c.Scenes[3]));
         c.Scenes[3].ShowPresenter = false;
         Assert.False(PresenterDirector.Shows(c, c.Scenes[3]));
-        var calm = PresenterDirector.Auto(new Scene { Kind = SceneKind.Card, Title = "x", Narration = "One: a thing. Two: another. Three: more. Is it clear? Yes!" }, 0, 10, calm: true);
+        var calm = PresenterDirector.Auto(new Scene { Kind = SceneKind.Card, Title = "x" }, 0, SpeechTiming.Words("One: a thing. Two: another. Three: more. Is it clear? Yes!", 10), calm: true);
         Assert.All(calm.Where(q => q.X is not null), q => Assert.Equal(PresenterDirector.Home, q.X));   // no walking about
         Assert.Equal(2, calm.Count);                                                                   // only the opening gesture
 

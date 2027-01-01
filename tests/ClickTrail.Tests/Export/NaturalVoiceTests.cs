@@ -26,22 +26,9 @@ public sealed class NaturalVoiceTests : IDisposable
     }
 
     [Fact]
-    public void Narration_is_spoken_in_phrases_with_natural_pauses()
+    public void Silence_at_the_edges_of_what_is_said_is_trimmed()
     {
-        var phrases = SpeechPhrasing.Phrases("Why should we learn this? In real projects, objects come in families. One more thing: this is common. Version 2.5 works — mostly; see here.");
-        Assert.Equal(new[] { "Why should we learn this?", "In real projects, objects come in families.", "One more thing:", "this is common.", "Version 2.5 works", "mostly;", "see here." },
-            phrases.Select(p => p.Text).ToArray());
-        Assert.Equal(SpeechPhrasing.ColonPause, phrases[4].PauseAfter);   // the dash
-
-        // Pauses add up: two markers give twice the thinking time.
-        var quiz = SpeechPhrasing.Phrases("Pause the video, and think about it. [pause] [pause] [pause] The answer is: none.");
-        Assert.Equal(3 * SpeechPhrasing.MarkedPause, quiz[0].PauseAfter, 6);
-        Assert.Equal(SpeechPhrasing.MarkedPause, SpeechPhrasing.Phrases("One. [pause] Two.")[0].PauseAfter, 6);
-        Assert.Equal(SpeechPhrasing.QuestionPause, phrases[0].PauseAfter);
-        Assert.Equal(SpeechPhrasing.SentencePause, phrases[1].PauseAfter);
-        Assert.Equal(SpeechPhrasing.ColonPause, phrases[2].PauseAfter);
-
-        // Silence at the edges is trimmed (a few milliseconds kept), the sound in the middle is kept.
+        // A few milliseconds of it are kept, and all of the sound in the middle.
         var samples = new float[2400 + 480 + 2400];
         for (int i = 2400; i < 2880; i++) samples[i] = 0.5f;
         var trimmed = SpeechPhrasing.Trim(samples, 24_000);
