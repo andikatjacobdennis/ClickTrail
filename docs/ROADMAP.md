@@ -1384,3 +1384,5 @@ ClickTrail reads characters rigged there (668).
 694. ✅ With a natural voice, captions, typed commands and marks come when a sentence is really heard, also after
      numbers, addresses and signs, which are said much longer than they are written; before, they could come up to
      3.7 seconds too early. When each thought begins is kept with the sound
+695. ✅ A natural voice pauses before a sentence that begins with a small letter too, such as a command ("ren gives a file
+     a new name."); before, it ran on. Not after a shortened word ("approx. five"), also in the other languages

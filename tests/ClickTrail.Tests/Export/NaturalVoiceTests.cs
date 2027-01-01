@@ -80,6 +80,51 @@ public sealed class NaturalVoiceTests : IDisposable
         Assert.Equal(20, parts.Sum(p => p.Text.Split("And this sentence").Length - 1));
     }
 
+    [Theory]
+    // A command, a name or a sign begins a sentence as well as a capital letter does.
+    [InlineData("Then we build it all. |dotnet build reads the file. |It is done.")]
+    [InlineData("First, go to drive C. |mkdir makes a folder. |%1 is its name, and that's all. |/k keeps the window. |--list-runtimes shows the rest.")]
+    [InlineData("Stage this hunk? |y means yes. |n means no! |q means quit.")]
+    [InlineData("It was \"Hi\". |string b equals a. |b plus plus. |\"Hi\" stays (for now). |'x' too.")]
+    [InlineData("It is in README.md. |a slash means the old version. |We have 3. |2 of them are new.")]
+    [InlineData("He said no. |“Why?” she asked. |Wait... |Then we go on.")]
+    // Here it goes on: a shortened word, three dots, and marks that are part of what is said.
+    [InlineData("It takes approx. five minutes, or approx. 5 hours. |At 5 p.m. we stop, e. g. here. |We use lists, sets, etc. and more.")]
+    [InlineData("We write for vs. foreach, and in the U.S. we do the same.")]
+    [InlineData("This repeats in select, move, resize... everywhere. |Or… nowhere.")]
+    [InlineData("cd .. goes up. |cd ..\\.. is the answer. |git add . stages it all. |Press ? for help, or type dir /? and read it.")]
+    // What says nothing of its own stays with the sentence before.
+    [InlineData("It works. |→ Now we go on. :-)")]
+    // Other languages.
+    [InlineData("Mira p. ej. este archivo. |ren cambia el nombre. |¿Qué hace Ud. ahora? |nada.")]
+    [InlineData("Prenons p. ex. ce fichier, ou ad es. questo. |ren change son nom.")]
+    [InlineData("यह फ़ाइल है। |अब हम देखते हैं। |क्या यह काम करता है? |हाँ।")]
+    [InlineData("  One.   |two.  ")]
+    [InlineData("?")]
+    [InlineData("")]
+    public void A_sentence_may_begin_with_a_small_letter_or_a_sign(string marked) =>
+        Assert.Equal(marked.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), SpeechPhrasing.Sentences(marked.Replace("|", "", StringComparison.Ordinal)));
+
+    [Fact]
+    public void A_sentence_with_a_small_letter_has_its_pause_too()
+    {
+        // The voice makes no pause before a small letter: as a thought of its own the sentence gets one, and with the one before it is said with a capital letter.
+        var thoughts = SpeechPhrasing.Thoughts("To build everything, we need only one command. dotnet build reads the project file. Practice one. git log shows the last commits of this branch. "
+            + "No. goto jumps, and it never comes back to us. [pause] first runs twice, and and is the last word of it. so what does it cost?");
+        Assert.Equal(new[]
+        {
+            ("To build everything, we need only one command.", SpeechPhrasing.ThoughtPause),
+            ("dotnet build reads the project file.", SpeechPhrasing.ThoughtPause),
+            ("Practice one. Git log shows the last commits of this branch.", SpeechPhrasing.ThoughtPause),
+            ("No. Goto jumps, and it never comes back to us.", SpeechPhrasing.BeatPause),
+            // These are names and no words that turn to something new.
+            ("first runs twice, and and is the last word of it.", SpeechPhrasing.ThoughtPause),
+            ("so what does it cost?", 0),
+        }, thoughts);
+        // Signs stay as they are, and there the voice makes its pause by itself.
+        Assert.Equal("Two lines. %1 is the first value.", Assert.Single(SpeechPhrasing.Thoughts("Two lines. %1 is the first value.")).Text);
+    }
+
     [Fact]
     public void A_sound_track_ends_soon_after_its_last_sound_with_a_clean_fade()
     {

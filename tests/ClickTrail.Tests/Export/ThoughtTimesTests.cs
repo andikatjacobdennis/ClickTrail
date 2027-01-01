@@ -93,6 +93,8 @@ public sealed class ThoughtTimesTests : IDisposable
         "Type `ping -n 4 10.20.56.38` and press Enter. [pause] |Each line says time=14ms and TTL=57 for the same address. [pause 2] |We sent 4, got 4 and lost 0 (0% loss). |Now 192.168.178.24 is next, " +
             "with a much longer way to go. |Its answers take 3.5 times as long.",
         "The mark `>` makes a new file, `>>` adds to it, and `|` gives it to the next program. |That is a + b = c in 1 line, or 12 with the comments & notes. |Here's C:\\Users\\sam\\notes.txt on my computer.",
+        // Sentences that begin with a command in small letters or with a sign.
+        "To see if 10.20.56.38 answers, we need only one command. |ping 10.20.56.38 asks that computer 4 times and waits for it. |`dotnet build` makes the program for port 8443 again. |%1 is the first value that you type after it.",
     };
 
     [Theory]
@@ -161,18 +163,18 @@ public sealed class ThoughtTimesTests : IDisposable
     /// that was found by letting it say what stands before alone.
     /// </summary>
     [Theory]
-    [InlineData("One line is new. |The API needs a few seconds to start, and the browser would be too early. timeout waits 5 seconds. |On a slow computer, write a bigger number.",
-        "0.05-0.81 1.03-1.47 1.74-1.94 2.1-4.08 4.27-6.15 6.3-7.21 7.48-8.26 8.61-11.19", "1.74 8.61", 0.02)]
-    [InlineData("The d means drive. |It changes the drive and the folder together.", "0.02-0.92 1.09-1.57 1.85-3.32 3.45-3.65 3.77-4.67", "1.85", 0.02)]
-    // It runs on without a pause before a small letter: "too, percent one", "there, ren gives". Its longest pauses stand elsewhere.
-    [InlineData("Let's make it work for other folders, too. |%1 stands for the first value that you type after the name of the file.", "0-0.86 1.03-1.37 1.49-1.86 2.09-3.93 4.08-6.6 6.75-7.07", "2.4", 0.25)]
-    [InlineData("The meeting notes belong in docs, so we move them there. |ren gives a file a new name.", "0.01-1.72 1.88-1.94 2.08-3.48 3.61-3.89 4.1-5.07", "3.17", 0.25)]
-    public void A_sentence_inside_a_thought_comes_when_it_is_heard(string marked, string stretches, string times, double within)
+    [InlineData("One line is new. |The API needs a few seconds to start, and the browser would be too early.", "0.03-0.78 1.01-1.45 1.74-4.25 4.43-5.55 5.67-6.32", 1.74)]
+    [InlineData("The d means drive. |It changes the drive and the folder together.", "0.02-0.92 1.09-1.57 1.85-3.32 3.45-3.65 3.77-4.67", 1.85)]
+    // Also with a small letter at the beginning of one.
+    [InlineData("timeout waits 5 seconds. |On a slow computer, write a bigger number.", "0.04-0.95 1.15-1.91 2.23-4.81", 2.23)]
+    [InlineData("Only the two files. |copy takes the files in a folder, but not the folders inside it.", "0.03-0.9 1.08-1.57 1.85-2.81 2.94-3.6 3.75-4.68 4.85-6.17", 1.85)]
+    [InlineData("No. |goto jumps, and it never comes back.", "0.04-0.58 0.87-3.28", 0.87)]
+    public void A_sentence_inside_a_thought_comes_when_it_is_heard(string marked, string stretches, double heard)
     {
         var (narration, first) = Parted(marked);
         var words = InOneGo(narration, stretches.Split(' ').Select(s => s.Split('-').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray()).Select(s => (s[0], s[1])).ToList());
-        Assert.All(first.Skip(1).Zip(times.Split(' ')), p =>
-            Assert.True(Math.Abs(words[p.First].Start - double.Parse(p.Second, CultureInfo.InvariantCulture)) <= within, $"\"{words[p.First].Text}\" comes at {words[p.First].Start:0.00} s, the voice says it at {p.Second} s"));
+        var second = words[first[1]];
+        Assert.True(Math.Abs(second.Start - heard) <= 0.02, $"\"{second.Text}\" comes at {second.Start:0.00} s, the voice says it at {heard:0.00} s");
     }
 
     /// <summary>The words of a narration that is said as one thought, by a voice that is heard in these stretches.</summary>
@@ -182,7 +184,8 @@ public sealed class ThoughtTimesTests : IDisposable
         var samples = new short[(int)((voice[^1].End + 0.1) * rate)];
         foreach (var (start, end) in voice) for (int i = (int)(start * rate); i < end * rate; i++) samples[i] = (short)(8000 * Math.Sin(i * 0.4));
         var layer = new VoiceLayer();
-        var speech = layer.WithReading(new PcmAudio(rate, samples) { Thoughts = new[] { new SpokenThought(layer.ForSpeech(narration, null, null), 0) } }, narration, null, null)!;
+        string thought = Assert.Single(SpeechPhrasing.Thoughts(layer.ForSpeech(narration, null, null))).Text;
+        var speech = layer.WithReading(new PcmAudio(rate, samples) { Thoughts = new[] { new SpokenThought(thought, 0) } }, narration, null, null)!;
         return SpeechTiming.Words(narration, speech.Seconds, SpeechTiming.Voiced(speech));
     }
 

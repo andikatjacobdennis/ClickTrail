@@ -40,6 +40,10 @@ public sealed class ReadingTests
     // Pauses are marked, and short sentences are said in one go.
     [InlineData("Look at line 4. [pause] It says 0% loss. That is good. [pause 2] We go on with the next one.", "Look at line 4. | It says 0% loss. That is good. | We go on with the next one.")]
     [InlineData("We wait here [pause 1] and then we go on.", "We wait here | and then we go on.")]
+    // A sentence with a small letter begins a thought, or is said with a capital letter.
+    [InlineData("All of it is built with one command. dotnet build reads the file. Practice one. ren gives a file a new name.",
+        "All of it is built with one command. | dotnet build reads the file. | Practice one. ren{Ren} gives a file a new name.")]
+    [InlineData("We do it now. `git` shows it. %1 is the name.", "We do it now. git{Git} shows it. %1 is the name.")]
     // Pictures between the words are not said. After the end of a sentence they come with the next thought, before it with this one.
     [InlineData("That is very good 👍 work. 🎉 Now we open the next file. It is the last one 😀.", "That is very good 👍{} work. | 🎉{} Now we open the next file. | It is the last one{one.} 😀.{}")]
     [InlineData("🎉 Now we open it.", "🎉{} Now we open it.")]
@@ -62,6 +66,18 @@ public sealed class ReadingTests
         r = Reading.Of("Go on.", s => s, new SpokenThought[] { new("Well, go on.", 0), new("Please.", 1) });
         Assert.Equal(new[] { 0, 0, 1, 1 }, r.Said.Select(s => s.Written));
         Assert.Equal(new[] { 0, 3 }, r.Begins);
+    }
+
+    [Fact]
+    public void A_pause_is_looked_for_where_the_voice_makes_one()
+    {
+        // Not at a shortened word, and the end of a thought is an end whatever comes next.
+        var r = Of("It takes approx. five minutes, or more... maybe. ping asks \"who?\" and waits.");
+        Assert.Equal(new[] { ("approx.", 0.0), ("minutes,", 0.8), ("more...", 1.6), ("maybe.", 1.6), ("\"who?\"", 1.6), ("waits.", 1.6) }, r.Said.Where(s => s.Text.Any(char.IsPunctuation)).Select(s => (s.Text, s.Pause)));
+        Assert.Equal(2, r.Begins.Count);
+        // The word before a pause is drawn out.
+        Assert.Equal(Reading.Syllables("approx.") + 0.3, r.Said[2].Lasts, 6);
+        Assert.Equal(Reading.Syllables("maybe.") + 1.8, r.Said.Single(s => s.Text == "maybe.").Lasts, 6);
     }
 
     [Theory]

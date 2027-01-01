@@ -9,7 +9,7 @@ public readonly record struct SpokenThought(string Text, double Start);
 /// <summary>A word as the voice says it; without a text it is not heard.</summary>
 /// <param name="Written">Which word of the narration it belongs to (from 0).</param>
 /// <param name="Lasts">About how long it is said, counted in syllables.</param>
-/// <param name="Pause">How surely the voice pauses after it: 1.6 at the end of a sentence, 1 when the next one begins with a small letter, 0.8 at the end of a part of one.</param>
+/// <param name="Pause">How surely the voice pauses after it: 1.6 at the end of a sentence, 0.8 at the end of a part of one.</param>
 internal readonly record struct SaidWord(string Text, int Written, double Lasts, double Pause);
 
 /// <summary>
@@ -67,9 +67,8 @@ internal sealed class Reading
             for (; j < said.Count && whose[j] == i; j++)
             {
                 for (int t = 0; t < begins.Count; t++) if (begins[t] == j) starts[t] = Start(all);
-                // Before a small letter, as in "ping sends it again.", a voice often runs on.
-                double pause = PauseAfter(said[j]);
-                all.Add(new SaidWord(said[j], i, Lasts(said[j]), pause > 1 && j + 1 < said.Count && char.IsLower(said[j + 1][0]) ? 1 : pause));
+                double pause = PauseAfter(said[j], j + 1 < said.Count && !begins.Contains(j + 1) ? said[j + 1] : null);
+                all.Add(new SaidWord(said[j], i, Lasts(said[j], pause), pause));
             }
         }
         for (int t = 0; t < starts.Length; t++) if (starts[t] < 0) starts[t] = all.Count;
@@ -141,11 +140,17 @@ internal sealed class Reading
 
     // ------------------------------------------------------------------------------------------------ how long a word is said
 
-    /// <summary>The last word before a pause is drawn out. (Measured on 1552 thoughts of a natural voice: they last as long as this says, give or take 7 %.)</summary>
-    private static double Lasts(string word) => Syllables(word) is > 0 and var syllables ? syllables + 0.3 + PauseAfter(word) switch { > 1 => 1.5, > 0 => 0.5, _ => 0 } : Unheard;
+    /// <summary>The last word before a pause is drawn out. (Measured on 1593 thoughts of a natural voice: they last as long as this says, give or take 9 %.)</summary>
+    private static double Lasts(string word, double pause) => Syllables(word) is > 0 and var syllables ? syllables + 0.3 + pause switch { > 1 => 1.5, > 0 => 0.5, _ => 0 } : Unheard;
 
-    private static double PauseAfter(string word) =>
-        SpokenWords.EndsSentence(word) ? 1.6 : word.TrimEnd('"', '\'', '”', '’', '»', ')') is { Length: > 0 } bare && ",;:—–".Contains(bare[^1], StringComparison.Ordinal) ? 0.8 : 0;
+    /// <summary>The voice runs on over one full stop before a small letter: "approx. five". (A sentence that begins with one is said with a capital letter.)</summary>
+    /// <param name="next">The word that is said next in the same thought.</param>
+    private static double PauseAfter(string word, string? next)
+    {
+        if (next is not null && char.IsLower(next[0]) && word.EndsWith('.') && !word.EndsWith("..", StringComparison.Ordinal)) return 0;
+        if (SpokenWords.EndsSentence(word)) return 1.6;
+        return word.TrimEnd('"', '\'', '”', '’', '»', ')') is { Length: > 0 } bare && ",;:—–".Contains(bare[^1], StringComparison.Ordinal) ? 0.8 : 0;
+    }
 
     /// <summary>
     /// About how many syllables are heard for a word as it is given to the voice: a number is read as number words, some signs have a name, and letters

@@ -513,7 +513,8 @@ section lists everything a video can do.
     of the presenter), a **signpost** ("3 of 12 · Problem" with progress dots) and a **readable font**.
 * **Voice**: the narration is spoken phrase by phrase with natural pauses (`[pause]` adds thinking time, and they add
   up; `[pause 1.5]` lasts 1.5 seconds, with every voice), at a pace you choose, with every scene brought to the same
-  loudness. A voice can be named short: `"Heart"` is enough for `"Heart (natural, American, female)"`. When a voice you
+  loudness. A sentence can begin with a command in small letters ("ren gives a file a new name."): there is a pause before it
+  as before every other one. A voice can be named short: `"Heart"` is enough for `"Heart (natural, American, female)"`. When a voice you
   name is not on your computer, the check and the render say so and say what reads instead. Words can be given a spoken form
   (`"pronounce": { "UML": "U M L" }`) while captions keep the written one. With a natural voice, captions, typed commands
   and everything that waits for a word come when the voice says it, also where a number, an address or a sign

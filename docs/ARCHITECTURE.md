@@ -299,6 +299,10 @@ happens in it without drawing, so most of it is tested without a screen. Only th
 
 * **Timeline.** `CompositionTimeline` takes the length of each narration, finds when each word is said, and gives every scene, step,
   element, camera movement and sound its moment. Scenes begin on whole frames.
+* **Where a sentence ends.** `SpeechPhrasing.Sentences` cuts a narration into sentences. One can begin with a command in small letters
+  ("ren gives a file a new name."), and none ends after a shortened word ("approx. five"). `Thoughts` puts short sentences together and
+  gives every thought its pause. Inside a thought the voice runs on over a full stop before a small letter, so there a sentence is given
+  to it with a capital letter.
 * **When a word is said.** A natural voice speaks thought by thought, and `NaturalVoices.Joined` puts the thoughts and their pauses
   together, so it knows when each one begins. That stays with the sound (`PcmAudio.Thoughts`; in a kept clip, the marks of the WAV file).
   `Reading` says which said words belong to which written word (as code, `2>&1` is said as "2 greater than and 1") and about how long each

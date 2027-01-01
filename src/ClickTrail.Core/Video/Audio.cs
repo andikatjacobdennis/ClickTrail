@@ -1139,6 +1139,59 @@ public static class SpeechPhrasing
     private static readonly System.Text.RegularExpressions.Regex Turns =
         new(@"^(So|Now|Here's|Here is|Let's|First|Second|Third|Finally|Next|One last|One more|One warning|Question|Hi|Today|Think|Remember|In \.NET|To be honest|Notice)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    // Where a sentence may end: at one of these marks before a space. (The last one is the full stop of Hindi.)
+    private static readonly System.Text.RegularExpressions.Regex Ending =
+        new(@"(?<=[.!?।])\s+(?=\S)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // Shortened words, in the languages a natural voice speaks: "approx. five", "at 5 p.m. we stop", "p. ex. ce fichier".
+    private static readonly System.Text.RegularExpressions.Regex Shortened =
+        new(@"(?<![\p{L}\p{N}.])(?:(?:\p{L}\.\s?)+(?:\p{L}|ex|ej)|approx|aprox|etc|ecc|vs|uds?|(?:ad|per)\ses)\.(?=\s)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The sentences of a narration. One can begin with a small letter or a sign as well, as a command does: "ren gives a file a new name." No
+    /// sentence ends at a shortened word ("approx. five"), at three dots that go on ("move, resize... everywhere") or at a mark that is part of what
+    /// is said ("cd .. goes up", "dir /? lists them").
+    /// </summary>
+    internal static IReadOnlyList<string> Sentences(string text)
+    {
+        text = text.Trim();
+        var sentences = new List<string>();
+        var shortened = Shortened.Matches(text);
+        int from = 0;
+        foreach (System.Text.RegularExpressions.Match gap in Ending.Matches(text))
+        {
+            if (!Ends(gap.Index, text[gap.Index + gap.Length])) continue;
+            sentences.Add(text[from..gap.Index]);
+            from = gap.Index + gap.Length;
+        }
+        if (from < text.Length) sentences.Add(text[from..]);
+        // What says nothing, such as an arrow, stays with the sentence before.
+        for (int k = sentences.Count - 1; k > 0; k--)
+        {
+            if (sentences[k].Any(char.IsLetterOrDigit)) continue;
+            sentences[k - 1] += " " + sentences[k];
+            sentences.RemoveAt(k);
+        }
+        return sentences;
+
+        bool Ends(int end, char next)
+        {
+            if (char.IsUpper(next) || next is '"' or '\'' or '(') return true;
+            char mark = text[end - 1], before = end > 1 ? text[end - 2] : ' ';
+            if (mark == '.' && shortened.Any(word => word.Index < end && end <= word.Index + word.Length)) return false;
+            return char.IsDigit(next) || mark switch
+            {
+                '.' => !char.IsWhiteSpace(before) && before is not ('.' or '…'),
+                '!' or '?' => !char.IsWhiteSpace(before) && !@"/\-*$^([{".Contains(before, StringComparison.Ordinal),
+                _ => true,
+            };
+        }
+    }
+
+    /// <summary>A sentence as it is said in one go with the one before: with a capital letter, as the voice makes no pause before a small one.</summary>
+    private static string Begun(string sentence) => char.ToUpperInvariant(sentence[0]) + sentence[1..];
+
     /// <summary>
     /// Narration as the voice speaks it, paced like someone explaining in conversation. Each complete thought is
     /// spoken in one go, so the voice carries its pitch and emphasis through to the important word: a sentence is
@@ -1153,19 +1206,17 @@ public static class SpeechPhrasing
         var segments = Segments(text);
         for (int s = 0; s < segments.Count; s++)
         {
-            var sentences = System.Text.RegularExpressions.Regex.Split(segments[s].Text, @"(?<=[.!?])\s+(?=[\p{Lu}""'(\d])")
-                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
             var thoughts = new List<string>();
-            foreach (var sentence in sentences)
+            foreach (var sentence in Sentences(segments[s].Text))
             {
                 if (thoughts.Count > 0)
                 {
                     var last = thoughts[^1];
-                    bool shortLead = Words(LastSentence(last)) <= 4 && !last.EndsWith('?') && !Turns.IsMatch(sentence);
+                    bool shortLead = Words(Sentences(last)[^1]) <= 4 && !last.EndsWith('?') && !Turns.IsMatch(sentence);
                     bool carriesOn = Continues.IsMatch(sentence) && !last.EndsWith('?');
                     if ((shortLead || carriesOn) && last.Length + 1 + sentence.Length <= MaxThoughtLength)
                     {
-                        thoughts[^1] = last + " " + sentence;
+                        thoughts[^1] = last + " " + Begun(sentence);
                         continue;
                     }
                 }
@@ -1216,12 +1267,6 @@ public static class SpeechPhrasing
 
     private static double Gap(string said, string next) =>
         Turns.IsMatch(next) ? TopicPause : said.EndsWith('?') ? AskedPause : ThoughtPause;
-
-    private static string LastSentence(string thought)
-    {
-        var all = System.Text.RegularExpressions.Regex.Split(thought, @"(?<=[.!?])\s+");
-        return all[^1];
-    }
 
     private static int Words(string sentence) => sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
