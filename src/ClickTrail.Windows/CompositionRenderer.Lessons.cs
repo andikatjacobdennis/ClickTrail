@@ -864,15 +864,15 @@ public sealed partial class CompositionRenderer
     // ------------------------------------------------------------------ countdowns
 
     /// <summary>
-    /// The countdowns placed on a scene (and a question card's own ring on layouts other than the picture one, where
-    /// it sits beside the words): a ring at the top right, bottom right or middle, with its own words under it.
+    /// The countdowns placed on a scene (and a card's own ring, unless the card is drawn in two columns: then it sits
+    /// beside the words, see DrawPictureCard): a ring at the top right, bottom right or middle, with its own words under it.
     /// </summary>
     private void DrawCountdowns(DrawingContext dc, int index, Scene s, double seen)
     {
         foreach (var mark in _timeline.Countdowns(index))
         {
-            // The picture card draws its own ring beside its words; other scenes on such a canvas still get this one.
-            if (mark.Card && s.Kind == SceneKind.Card && (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture) continue;
+            // A card in two columns draws its own ring beside its words; every other scene gets this one, whatever its layout says.
+            if (mark.Card && s.Kind == SceneKind.Card && FormOf(s) == CardForm.Columns) continue;
             double elapsed = seen - mark.Start;
             double appear = _poster ? 1
                 : mark.Card ? VideoPlan.Ease(Math.Clamp((seen - 0.2) / 0.6, 0, 1))

@@ -1398,3 +1398,5 @@ ClickTrail reads characters rigged there (668).
      picture goes to the other side. At the left, the pen keeps clear of a name and a logo now too
 700. ✅ A presenter at the top left stands under the sign with the name of the chapter; before, the sign covered its
      head. A key term, a tag and the score of a game go beside it there, or under it where the frame is too narrow
+701. ✅ A card shows one countdown in every layout: large beside its points, or small in the corner of a question.
+     Before, a card with points showed two, unless its layout was `"picture"`, and a question in that layout showed none

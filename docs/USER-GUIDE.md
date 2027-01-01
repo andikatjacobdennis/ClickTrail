@@ -583,6 +583,7 @@ section lists everything a video can do.
   method that filled it. A
   **change to code** strikes the old lines through in orange and types the new ones in blue, marked with ✗ and ✓ so
   it never rests on colour alone. A **countdown** ring can sit on any scene while viewers think, with its own words.
+  On a card, `"countdown": 5` shows one large ring beside the points, or a small one in the corner of a question.
   **Key terms** show with their meaning the first time they are said, and a `.glossary.txt` comes beside the video.
   On code, console, memory and diagram scenes the window makes room for a corner countdown and for key-term labels,
   so neither covers its title or its text.

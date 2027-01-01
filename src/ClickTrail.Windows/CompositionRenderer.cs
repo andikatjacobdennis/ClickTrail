@@ -608,42 +608,56 @@ public sealed partial class CompositionRenderer : IDisposable
     private VideoFonts? _videoFonts;
     private bool _fontsRead;
 
+    /// <summary>The ways a card is drawn.</summary>
+    private enum CardForm { OnlyElements, ViewerQuestion, PauseAndTry, Quiz, Behind, Chapter, Columns, EndScreen, Plain }
+
+    /// <summary>
+    /// How a card is drawn. Its layout alone does not say: a question with choices looks the same in every layout, and
+    /// points need a column of their own, so a card with points is drawn in columns on any layout but the end screen (the
+    /// recap card is one), with the full width when it has no picture.
+    /// </summary>
+    private CardForm FormOf(Scene s) =>
+        string.IsNullOrWhiteSpace(s.Title) && string.IsNullOrWhiteSpace(s.Subtitle) && s.Points.Count == 0 && s.Choices is not { Count: > 0 } && s.Asked is null && !s.Try && s.Layout is not (CardLayout.EndScreen or CardLayout.Picture)
+            ? CardForm.OnlyElements
+        : s.Asked is not null ? CardForm.ViewerQuestion
+        : s.Try ? CardForm.PauseAndTry
+        : s.Choices is { Count: > 0 } ? CardForm.Quiz
+        : s.Layout == CardLayout.Behind ? CardForm.Behind
+        : s.Layout == CardLayout.Chapter && s.Points.Count == 0 ? CardForm.Chapter
+        : (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture || s.Points.Count > 0 && s.Layout != CardLayout.EndScreen ? CardForm.Columns
+        // Vertical videos get no end screen on video sites: a closing card is drawn plainly there.
+        : s.Layout == CardLayout.EndScreen && !Vertical ? CardForm.EndScreen
+        : CardForm.Plain;
+
+    private void DrawCardScene(DrawingContext dc, int index, Scene s, double local)
+    {
+        switch (FormOf(s))
+        {
+            case CardForm.OnlyElements: break;
+            case CardForm.ViewerQuestion: DrawViewerQuestion(dc, s, local); break;
+            case CardForm.PauseAndTry: DrawPauseAndTry(dc, index, s, local); break;
+            case CardForm.Quiz: DrawQuiz(dc, index, s, local); break;
+            case CardForm.Behind: DrawBehindCard(dc, s, local); break;
+            case CardForm.Chapter: DrawChapterCard(dc, index, s, local); break;
+            case CardForm.Columns:
+                DrawPictureCard(dc, index, s, local);
+                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
+                break;
+            case CardForm.EndScreen: DrawEndScreen(dc, s, local); break;
+            default:
+                DrawCard(dc, s, local);
+                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
+                break;
+        }
+    }
+
     /// <summary>What the scene's kind shows, with the pictures, smoke and text laid over it.</summary>
     private void DrawContent(DrawingContext dc, int index, Scene s, double local)
     {
         switch (s.Kind)
         {
-            case SceneKind.Card when string.IsNullOrWhiteSpace(s.Title) && string.IsNullOrWhiteSpace(s.Subtitle) && s.Points.Count == 0 && s.Choices is not { Count: > 0 } && s.Asked is null && !s.Try && s.Layout is not (CardLayout.EndScreen or CardLayout.Picture):
-                break;   // its elements are all it shows
-            case SceneKind.Card when s.Asked is not null:
-                DrawViewerQuestion(dc, s, local);
-                break;
-            case SceneKind.Card when s.Try:
-                DrawPauseAndTry(dc, index, s, local);
-                break;
-            case SceneKind.Card when s.Choices is { Count: > 0 }:
-                DrawQuiz(dc, index, s, local);
-                break;
-            case SceneKind.Card when s.Layout == CardLayout.Behind:
-                DrawBehindCard(dc, s, local);
-                break;
-            case SceneKind.Card when s.Layout == CardLayout.Chapter && s.Points.Count == 0:
-                DrawChapterCard(dc, index, s, local);
-                break;
-            // Points need a column of their own: a card with points is drawn that way on any layout but the end screen
-            // (the recap card is one), with the full width when it has no picture.
-            case SceneKind.Card when (s.Layout ?? C.Canvas.CardLayout) == CardLayout.Picture
-                                     || s.Points.Count > 0 && s.Layout != CardLayout.EndScreen:
-                DrawPictureCard(dc, index, s, local);
-                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
-                break;
-            // Vertical videos get no end screen on video sites: a closing card is drawn plainly there.
-            case SceneKind.Card when s.Layout == CardLayout.EndScreen && !Vertical:
-                DrawEndScreen(dc, s, local);
-                break;
             case SceneKind.Card:
-                DrawCard(dc, s, local);
-                if (index == OpeningCard) DrawOpeningFacts(dc, s, local);
+                DrawCardScene(dc, index, s, local);
                 break;
             case SceneKind.Code when s.Wrong is not null:
                 DrawWrongAndRight(dc, index, s, local);
@@ -2348,7 +2362,7 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.Pop();
     }
 
-    /// <summary>Thinking time on a question card in the picture layout: a large ring beside the words.</summary>
+    /// <summary>Thinking time on a card in two columns: a large ring beside the words.</summary>
     private void DrawCountdown(DrawingContext dc, int index, Scene s, double local, Rect area)
     {
         double total = s.Countdown ?? 0;

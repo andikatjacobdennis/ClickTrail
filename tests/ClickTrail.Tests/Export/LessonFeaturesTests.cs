@@ -741,4 +741,49 @@ public sealed class LessonFeaturesTests : IDisposable
         var frame = await r.RenderAsync((int)((mark.Start + 1) * 15));
         Assert.True(Count(frame, 0.76, 0.5, 1, 1, (rr, g, b) => rr > 200 && g > 150 && b < 100) > 300);
     }
+
+    [Fact]
+    public async Task A_card_has_one_countdown_in_every_layout()
+    {
+        async Task<byte[]> Drawn(Action<Scene> more, CardLayout? layout, CardLayout canvas = CardLayout.Centered)
+        {
+            var s = new Scene { Kind = SceneKind.Card, Title = "Think first", Seconds = 1, Countdown = 4, Layout = layout };
+            more(s);
+            var c = Small(s);
+            c.Canvas.CardLayout = canvas;
+            var t = new CompositionTimeline(c);
+            using var r = Renderer(t);
+            return await r.RenderAsync((int)((Assert.Single(t.Countdowns(0)).Start + 1) * 15));
+        }
+        static int Ring(byte[] frame, double x0, double y0) => Count(frame, x0, y0, 1, 1, (rr, g, b) => rr > 200 && g > 150 && b < 100);
+        static bool Same(byte[] a, byte[] b) => a.AsSpan().SequenceEqual(b);
+
+        // Points stand in a column of their own in every layout: a large ring beside them, and none in the corner.
+        Action<Scene> points = s => s.Points = new() { new CardPoint { Text = "What is an order?", Start = 0 }, new CardPoint { Text = "Who pays for it?", Start = 0.2 } };
+        var beside = await Drawn(points, CardLayout.Picture);
+        Assert.True(Ring(beside, 0.5, 0) > 3000);
+        Assert.Equal(0, Ring(beside, 0.9, 0.75));
+        foreach (var layout in new CardLayout?[] { null, CardLayout.Centered, CardLayout.Left, CardLayout.Split, CardLayout.Chapter })
+            Assert.True(Same(beside, await Drawn(points, layout)), $"points, layout {layout}");
+        Assert.True(Same(beside, await Drawn(points, CardLayout.Left, CardLayout.Picture)));
+
+        // A question looks the same in every layout: its ring is in the corner, and the choices leave room for it.
+        foreach (Action<Scene> question in new Action<Scene>[]
+                 {
+                     s => (s.Choices, s.Answer) = (new() { "A number", "A customer", "What is bought" }, 3),
+                     s => s.Asked = "Priya",
+                 })
+        {
+            var usual = await Drawn(question, null);
+            Assert.True(Ring(usual, 0.85, 0.7) > 300);
+            Assert.True(Same(usual, await Drawn(question, CardLayout.Picture)));
+            Assert.True(Same(usual, await Drawn(question, null, CardLayout.Picture)));
+        }
+
+        // A card with only its title has the ring of its layout: beside it in the picture layout, in the corner in the others.
+        Assert.Equal(0, Ring(await Drawn(_ => { }, CardLayout.Picture), 0.9, 0.75));
+        Assert.True(Ring(await Drawn(_ => { }, CardLayout.Left), 0.85, 0.7) > 300);
+        // And one that only shows its elements has it in the corner, also where cards are picture cards.
+        Assert.True(Ring(await Drawn(s => s.Title = null, null, CardLayout.Picture), 0.85, 0.7) > 300);
+    }
 }
