@@ -5,6 +5,32 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
+## After ClickTrail 2.2.2 (2027-01-02, not published yet)
+
+Seven faults are repaired: the three older ones that the notes of 2.2.2 name below, and four that were seen on the way. In all but the third,
+things in one corner of the picture lay on each other.
+
+* The name of the channel was written over a presenter that is a picture, and the camera's round picture lay on it.
+* The sign with the name of the chapter covered the head of a presenter at the top left.
+* A card with points and a `countdown` showed two rings, and a question in the picture layout showed none.
+* Captions at the top covered a part of a presenter there, in square and upright videos.
+* A name and a logo in the same corner were drawn on each other.
+* The chapter's sign hid most of the tag of a clip ("Coming up", or the chapter's name in a teaser).
+* A logo lay on keys, countdowns, other signs and the edge of captions in its corner. The chapter's sign covered a name or a logo at the top
+  left, and the name was written over the camera's picture.
+
+| Part | Result | Not tried |
+|---|---|---|
+| All of `tests/ClickTrail.Tests` | **5,921 of 5,922 passed.** 5,916 of them did in one large run on a busy computer, and five that have limits of time did when they were run again alone. The last one measures how fast the real screen is read. The screen was locked and off at that time, and the test fails in the same way with the code of 2.2.2 then | That test with the screen on. `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| The repairs | 82 new tests, in wide, square and upright videos. They look for dots that two things share, also while the presenter hops and leans. 76 of them fail with the code of 2.2.2; the others say what must stay as it was | |
+| Small videos that show these places | 52 of them, drawn with the code before and after, and looked at side by side | |
+| Each moment in 269 video files at which a countdown, keys, a key term, a score, or a scene's own line or source shows | 1,075 pictures, nearly all of them with a countdown: each is the same as with 2.2.2 | Two more files: what they need is gone |
+| Moments from all over 70 of these files | 560 pictures: 544 are the same as with 2.2.2. The other 16 are two early trials in which the presenter stood on the name of the channel; it stands above the name now | |
+
+Seen on the way and not changed: now and then, a few pictures come out differently in two runs of the same program. In 14 runs over these files
+it happened three times, with 2.2.2 and with the new code: 27, 18 and 3 pictures. Each later run drew them as before, so what was different in
+them is not known, nor why.
+
 ## ClickTrail 2.2.2 (2027-01-02)
 
 The 3D pen stands at the right of a video when its file says so, and points to the left from there. Nothing else is different, except for two
@@ -17,7 +43,7 @@ small things that are so at the left as well: captions keep clear of a very larg
 | Files that name no corner | 480 pictures of 60 video files with the pen at the left: the same as with 2.2.1 | |
 | A small video made with the program itself | 37 seconds with a name, code, a diagram, a question with a countdown, and gestures that the file asks for: looked at second by second | |
 
-Seen on the way and not changed yet. All three are so in 2.2.1 too:
+Seen on the way and not changed in 2.2.2. All three are so in 2.2.1 too, and are repaired now (see above):
 
 * A presenter that is a picture stands where the name of the channel is, when no corner is named, and the name is written over it.
 * The sign with the name of the chapter covers the head of a pen at the top left.
