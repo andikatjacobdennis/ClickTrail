@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
+using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ClickTrail.Core.Model;
 using ClickTrail.Core.Video;
 using ClickTrail.Windows;
@@ -425,6 +427,51 @@ public class FootageTests
         Assert.False(await AtTheRight(Corner.BottomRight, null, picture: true));
         Assert.True(await AtTheRight(Corner.BottomLeft, null, picture: true));
         Assert.True(await AtTheRight(null, Corner.BottomRight, picture: true));
+    }
+
+    [Theory]
+    [InlineData(null, WebcamLayout.Bubble)]   // where it is when its file names no corner, which is where a name is too
+    [InlineData(Corner.BottomLeft, WebcamLayout.Card)]
+    [InlineData(Corner.TopRight, WebcamLayout.Bubble)]
+    [InlineData(Corner.TopLeft, WebcamLayout.Card)]
+    public async Task The_cameras_picture_keeps_clear_of_a_name_and_a_logo_in_its_corner(Corner? named, WebcamLayout layout)
+    {
+        var corner = named ?? Corner.BottomRight;
+        using var dir = new TempDir();
+        string logo = Path.Combine(dir.Path, "logo.png");
+        using (var file = File.Create(logo))
+        {
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 255, 0, 255, 255, 255, 0, 255, 255 }, 8)));
+            png.Save(file);
+        }
+        var c = Bare(Recording(pointer: false, camera: true), Shot(1, 4));
+        // On a dark card: the recorded screen is as white as the name.
+        var dark = Bare(Recording(pointer: false), new Scene { Kind = SceneKind.Card, Title = "A card", Seconds = 3 });
+        async Task<byte[]> Drawn(bool camera, BrandLayer brand, VideoComposition? of = null)
+        {
+            (c.Brand, c.Webcam, dark.Brand) = (brand, camera ? new WebcamLayer { Layout = layout, Corner = named } : null, brand);
+            using var r = Drawer(of ?? c);
+            return await r.RenderAsync(45);
+        }
+        Rect Changed(byte[] a, byte[] b)
+        {
+            var box = Rect.Empty;
+            for (int i = 0; i < a.Length; i += 4)
+                if (Enumerable.Range(i, 3).Any(k => Math.Abs(a[k] - b[k]) > 24)) box.Union(new Rect(i / 4 % MadeScreen.Width, i / 4 / MadeScreen.Width, 1, 1));
+            return box;
+        }
+        var usual = Changed(await Drawn(true, new BrandLayer()), await Drawn(false, new BrandLayer()));
+        var card = await Drawn(false, new BrandLayer(), dark);
+        foreach (var brand in new[] { new BrandLayer { Watermark = "Programming lessons", WatermarkCorner = corner }, new BrandLayer { Logo = logo, LogoCorner = corner } })
+        {
+            var (place, now) = (Changed(await Drawn(false, brand, dark), card), Changed(await Drawn(true, brand), await Drawn(false, brand)));
+            string told = $"the camera's picture {now}, usually {usual}, the name or the logo {place}";
+            Assert.False(now.IsEmpty || usual.IsEmpty || place.IsEmpty, told);
+            Assert.True(usual.IntersectsWith(place), told);
+            Assert.True(corner is Corner.TopLeft or Corner.TopRight ? now.Top >= place.Bottom : now.Bottom <= place.Top, told);
+            Assert.True(Math.Abs(now.Left - usual.Left) <= 2 && Math.Abs(now.Width - usual.Width) <= 2 && Math.Abs(now.Height - usual.Height) <= 2, told);
+        }
     }
 
     [Fact]

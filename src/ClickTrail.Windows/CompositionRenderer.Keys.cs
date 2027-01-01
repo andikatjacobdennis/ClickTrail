@@ -44,7 +44,7 @@ public sealed partial class CompositionRenderer
                     TextPlace.BottomRight => (SafeRight - edge - panel.Width, BottomRightTo(index, SafeRight - edge - widest, bottom) - panel.Height - offset),
                     TextPlace.Bottom => ((_width - panel.Width) / 2, bottom - panel.Height - offset),
                     TextPlace.Center => ((_width - panel.Width) / 2, (SafeTop + SafeBottom) / 2 - panel.Height / 2 + offset),
-                    _ => (SafeRight - edge - panel.Width, TopRightFrom(index, SafeRight - edge - widest, TopMargin(40 * U)) + offset),
+                    _ => (SafeRight - edge - panel.Width, TopRightFrom(index, new Rect(SafeRight - edge - widest, TopMargin(40 * U), widest, panel.Height)) + offset),
                 };
                 offset += panel.Height + gap;
                 dc.PushOpacity(a);

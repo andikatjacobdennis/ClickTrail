@@ -903,7 +903,7 @@ public sealed partial class CompositionRenderer
         double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : 60 * U);
         if (mark.Place == TextPlace.Center) return (new Point(_width / 2, (SafeTop + bottom) / 2 - 20 * U), 150 * U, _width * 0.6, 30 * U);
         double r = 74 * U, column = 252 * U, size = 24 * U, x = SafeRight - 40 * U - column / 2, left = x - column / 2;
-        if (mark.Place is TextPlace.Top or TextPlace.TopRight) return (new Point(x, TopRightFrom(index, left, TopMargin(44 * U)) + r), r, column, size);
+        if (mark.Place is TextPlace.Top or TextPlace.TopRight) return (new Point(x, TopRightFrom(index, new Rect(left, TopMargin(44 * U), column, 2.2 * r)) + r), r, column, size);
         // At the bottom: high enough for its words, on one line or two, to end above the captions (and a 3D presenter there).
         return (new Point(x, BottomRightTo(index, left, bottom) - 12 * U - CountdownWordsHeight(mark, column, size) - 1.22 * r), r, column, size);
     }
@@ -1171,7 +1171,7 @@ public sealed partial class CompositionRenderer
         return (name, meaning, new Size(bar + pad * 2 + Math.Max(name.Width, meaning.Width), pad * 1.6 + name.Height + meaning.Height));
     }
 
-    /// <summary>Where the first key-term label sits at <paramref name="time"/>: below the chapter sign when one shows, and below the scene's own tag.</summary>
+    /// <summary>Where the first key-term label sits at <paramref name="time"/>: below the chapter sign when one shows, below a name or a logo there, and below the scene's own tag.</summary>
     private double TermsTop(double time, int scene) => TopLeftFrom(time, scene, TopMargin(36 * U)) + (TagOf(scene) is null ? 0 : 70 * U);
 
     /// <summary>

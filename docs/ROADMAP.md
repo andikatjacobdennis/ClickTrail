@@ -1405,3 +1405,6 @@ ClickTrail reads characters rigged there (668).
 703. ✅ A name and a logo in the same corner stand one above the other; before, they were drawn on each other
 704. ✅ The tag of a clip ("Coming up", or the chapter's name in a teaser) stands under the sign at the top left, and is
      left out when the sign says the same; before, the sign hid most of it
+705. ✅ Everything else in a corner keeps clear of a name and a logo there: keys, countdowns, the mark of a pause, the
+     badge of the speed, hearts and the score, key terms, the chapter's name, captions, a scene's own line and its
+     source, and the camera's picture; before, a logo lay on them

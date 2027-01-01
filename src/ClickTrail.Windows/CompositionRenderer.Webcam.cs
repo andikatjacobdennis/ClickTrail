@@ -69,7 +69,18 @@ public sealed partial class CompositionRenderer
         if (C.Presenter is { } standing) taken.Add(PresenterCorner(standing));
         // A presenter in the camera's usual corner: the camera's picture goes to the other side, unless its own corner is named.
         if (layer.Corner is null && taken.Contains(Corner.BottomRight)) layer.Corner = Corner.BottomLeft;
-        var plan = new WebcamPlan(layer, length, st => WebcamPlan.Box(st, _width, _height, room), film.Track is null ? null : Busy, before, s.Webcam?.Corner is not null || s.Webcam?.Layout is not null, taken,
+        // In a corner with a name or a logo it stands above them, with its shadow, or under them at the top: they keep their place.
+        ViewRect RoomFor(WebcamState st)
+        {
+            // One at the side of a wide frame stands at the middle of its height.
+            if (!BrandIn(st.Corner).Any() || st.Layout == WebcamLayout.Side && _width >= _height) return room;
+            double top = room.Y, bottom = room.Y + room.Height, margin = Math.Min(_width, _height) * WebcamPlan.Margin;
+            foreach (var there in BrandIn(st.Corner))
+                if (st.Corner is Corner.TopLeft or Corner.TopRight) top = Math.Max(top, there.Bottom + 10 * U - margin);
+                else bottom = Math.Min(bottom, there.Top - 20 * U + margin);
+            return new(room.X, top, room.Width, bottom - top);
+        }
+        var plan = new WebcamPlan(layer, length, st => WebcamPlan.Box(st, _width, _height, RoomFor(st)), film.Track is null ? null : Busy, before, s.Webcam?.Corner is not null || s.Webcam?.Layout is not null, taken,
             layer.Moves?.Select(m => clock?.Seen(m.At) ?? m.At).ToList(), last?.Plan.Going(_timeline.Lengths[index - 1]));
         return _webcams[index] = (layer, plan);
     }

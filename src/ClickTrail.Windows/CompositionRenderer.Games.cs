@@ -102,6 +102,7 @@ public sealed partial class CompositionRenderer
         }
 
         // The score and the hearts. The score goes under the chapter's name when that shows at the top left, and beside a presenter there; the hearts go under a presenter at the top right.
+        // Both go under a name or a logo.
         double margin = 30 * U, scoreTop = TopLeftFrom(_timeline.Starts[index] + local, index, margin);
         if (game.Score)
         {
@@ -111,7 +112,7 @@ public sealed partial class CompositionRenderer
         if (game.Health is int most && GameSamples.SheetNamed("heart") is { } heart)
         {
             int scale = Math.Max(3, (int)Math.Round(4 * U)), left = plan.HeartsAt(t);
-            double y = TopRightFrom(index, _width - margin - most * (heart.FrameWidth + 2) * scale, margin);
+            double wide = most * (heart.FrameWidth + 2) * scale, y = TopRightFrom(index, new Rect(_width - margin - wide, margin, wide, heart.FrameHeight * scale));
             double lostAt = plan.Hearts.LastOrDefault(h => h.At <= t).At;
             for (int i = 0; i < most; i++)
             {

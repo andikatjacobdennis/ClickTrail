@@ -44,7 +44,7 @@ public sealed partial class CompositionRenderer
     /// <summary>A caption's left edge, kept so the whole caption is on the frame.</summary>
     internal double Fit(double x, double w) => Math.Clamp(x, 0, Math.Max(0, _width - w));
 
-    /// <summary>The room across the frame for a caption, clear of the watermark and the presenter.</summary>
+    /// <summary>The room across the frame for a caption, clear of the watermark, a logo and the presenter.</summary>
     /// <param name="presenter">Where the presenter stands, when it is at the same edge of the frame as the caption.</param>
     internal (double Left, double Right) CaptionAcross((double Left, double Right)? presenter, bool top)
     {
@@ -55,6 +55,12 @@ public sealed partial class CompositionRenderer
         {
             double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
             if (corner is Corner.BottomRight or Corner.TopRight) right -= mw; else left += mw;
+        }
+        // Under the chapter's sign, captions at the top begin where a logo ends.
+        if ((C.Brand.LogoCorner is Corner.TopLeft or Corner.TopRight) == top && Logo() is { } logo && !(top && CaptionTopY > logo.At.Bottom - 8 * U))
+        {
+            if (C.Brand.LogoCorner is Corner.BottomRight or Corner.TopRight) right = Math.Min(right, logo.At.Left - 30 * U);
+            else left = Math.Max(left, logo.At.Right + 30 * U);
         }
         if (presenter is { } span)
         {

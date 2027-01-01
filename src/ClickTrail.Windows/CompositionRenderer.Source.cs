@@ -54,7 +54,10 @@ public sealed partial class CompositionRenderer
         double y = KeepsSourceRoom(s) ? ContentAreaFor(s).Bottom + (SourceRoom(s) - t.Height) / 2 : whole.Bottom - t.Height - 14 * U;
         // Over a picture with a caption bar, the source sits just above the bar.
         if (!KeepsSourceRoom(s) && s.Caption is { Length: > 0 } caption && s.Kind != SceneKind.Card) y = Math.Min(y, CaptionTop(caption) - t.Height - 20 * U);
-        var at = new Point(whole.X + 12 * U, y);
+        double x = whole.X + 12 * U, round = onPicture ? 14 * U : 0;
+        // Beside a logo that stands there.
+        if (C.Brand.LogoCorner == Corner.BottomLeft && Logo() is { } logo && y + t.Height + 6 * U > logo.At.Top && y - 6 * U < logo.At.Bottom) x = Math.Max(x, logo.At.Right + 16 * U + round);
+        var at = new Point(x, y);
         dc.PushOpacity(a);
         if (onPicture)
         {

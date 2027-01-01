@@ -807,7 +807,7 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(56 * a), 0, 0, 0)), null, whole);
             dc.PushOpacity(a);
             // Two bars, as on a paused player.
-            double bar = 9 * U, tall = 30 * U, x = SafeRight - 70 * U, y = TopRightFrom(index, x - 16 * U, TopMargin(40 * U));
+            double bar = 9 * U, tall = 30 * U, x = SafeRight - 70 * U, y = TopRightFrom(index, new Rect(x - 16 * U, TopMargin(40 * U), bar * 2 + 41 * U, tall));
             var pill = new Rect(x - 16 * U, y - 12 * U, bar * 2 + 9 * U + 32 * U, tall + 24 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, pill, 12 * U, 12 * U);
             dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x, y, bar, tall), 2 * U, 2 * U);
@@ -828,7 +828,7 @@ public sealed partial class CompositionRenderer : IDisposable
             double tri = 16 * U, pad = 16 * U;
             double w = pad + t.Width + 10 * U + tri * 2 + pad, h = t.Height + pad;
             double left = SafeRight - w - 40 * U;
-            var box = new Rect(left, TopRightFrom(index, left, TopMargin(36 * U)), w, h);
+            var box = new Rect(left, TopRightFrom(index, new Rect(left, TopMargin(36 * U), w, h)), w, h);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, h / 2, h / 2);
             Put(dc, t, new Point(box.X + pad, box.Y + pad / 2));
@@ -1031,19 +1031,34 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     /// <summary>
-    /// The top of a sign at the top right: where it usually is, or under the presenter when that stands there in this
-    /// scene.
+    /// The top of a sign at the top right: where it usually is, under a name or a logo that it would be on, and under the
+    /// presenter when that stands there in this scene.
     /// </summary>
-    /// <param name="left">Where the sign begins; it takes the room from there to the edge.</param>
-    private double TopRightFrom(int index, double left, double usual) =>
-        PresenterBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 28 * U) : usual;
+    /// <param name="usual">Where the sign is when nothing else is there, at its widest.</param>
+    private double TopRightFrom(int index, Rect usual)
+    {
+        double y = UnderBrand(Corner.TopRight, usual);
+        return PresenterBehind(index, usual.Left, Corner.TopRight) is { } p ? Math.Max(y, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 28 * U) : y;
+    }
+
+    /// <summary>The top of a sign at the top of the frame: as usual, or under the name and the logo of its corner when it would be on them. They keep their place.</summary>
+    private double UnderBrand(Corner corner, Rect usual)
+    {
+        double y = usual.Y;
+        foreach (var there in BrandIn(corner))
+            if (usual.Left < there.Right && usual.Right > there.Left && y < there.Bottom && y + usual.Height > there.Top) y = there.Bottom + 20 * U;
+        return y;
+    }
 
     /// <summary>
-    /// The top of a scene's first sign at the top left (its tag, a key term or the score): where it usually is, or under the
-    /// chapter's sign while that shows.
+    /// The top of a scene's first sign at the top left (its tag, a key term or the score): where it usually is, under the
+    /// chapter's sign while that shows, and under a name or a logo there.
     /// </summary>
-    private double TopLeftFrom(double time, int scene, double usual) =>
-        C.Canvas.ShowsSign && !OpeningOrClosing(scene) && (SignHasRing || _timeline.ChapterAt(time) is not null) ? TopMargin(90 * U) : usual;
+    private double TopLeftFrom(double time, int scene, double usual)
+    {
+        bool sign = C.Canvas.ShowsSign && !OpeningOrClosing(scene) && (SignHasRing || _timeline.ChapterAt(time) is not null);
+        return UnderBrand(Corner.TopLeft, new Rect(16 * U, sign ? TopMargin(90 * U) : usual, _width * 0.3, 50 * U));
+    }
 
     /// <summary>
     /// How far a sign at the top left moves to keep clear of the presenter when that stands there in this scene: to its
@@ -1058,9 +1073,17 @@ public sealed partial class CompositionRenderer : IDisposable
         return new Vector(0, Math.Max(0, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 12 * U - usual.Y));
     }
 
-    /// <summary>How low a sign at the bottom right reaches: as low as usual, or to the top of the presenter when that stands there in this scene.</summary>
-    private double BottomRightTo(int index, double left, double usual) =>
-        PresenterBehind(index, left, Corner.BottomRight) is { } p ? Math.Min(usual, PresenterTop(p) - PresenterRoom(p).Above) : usual;
+    /// <summary>
+    /// How low a sign at the bottom right reaches: as low as usual, to a logo or a name that it would be on, and to the top
+    /// of the presenter when that stands there in this scene.
+    /// </summary>
+    private double BottomRightTo(int index, double left, double usual)
+    {
+        double y = usual;
+        // The letters of a name begin a little under the top of their line: a sign that ends there is not on them.
+        foreach (var there in BrandIn(Corner.BottomRight)) if (left < there.Right && SafeRight - 40 * U > there.Left && y > there.Top + 8 * U) y = there.Top - 12 * U;
+        return PresenterBehind(index, left, Corner.BottomRight) is { } p ? Math.Min(y, PresenterTop(p) - PresenterRoom(p).Above) : y;
+    }
 
     /// <summary>The presenter, when it stands in this corner and a sign from "left" to the edge would be over it in this scene.</summary>
     private PresenterLayer? PresenterBehind(int index, double left, Corner corner) =>
@@ -1191,14 +1214,19 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>Whether the ring of how far the video is stands in the chapter's sign.</summary>
     private bool SignHasRing => C.Canvas.ProgressBar && C.Canvas.Progress == ProgressStyle.Ring;
 
-    /// <summary>A chapter's sign: its words and its box, with room before the words for the ring when it has one, or for the accent bar.</summary>
+    /// <summary>
+    /// A chapter's sign: its words and its box, with room before the words for the ring when it has one, or for the accent
+    /// bar. It stands beside a name or a logo at the top left, so that all that comes under it keeps its height.
+    /// </summary>
     private (FormattedText Text, Rect Box) Sign(string label, bool ring)
     {
-        var text = Text(label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
+        double left = 24 * U, top = TopMargin(22 * U);
+        foreach (var there in BrandIn(Corner.TopLeft)) if (there.Top < top + 58 * U) left = Math.Max(left, there.Right + 16 * U);
+        var text = Text(label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, Math.Clamp(_width - left - 90 * U, _width * 0.1, _width * 0.5), 1);
         double pad = 16 * U, bar = 6 * U, round = 13 * U, tall = 26 * U * 1.36;
         return (text, ring
-            ? new Rect(24 * U, TopMargin(22 * U), pad * 2 + round * 2.34 + (label.Length > 0 ? text.Width + 14 * U : 0), Math.Max(text.Height, tall) + pad)
-            : new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad));
+            ? new Rect(left, top, pad * 2 + round * 2.34 + (label.Length > 0 ? text.Width + 14 * U : 0), Math.Max(text.Height, tall) + pad)
+            : new Rect(left, top, text.Width + pad * 2 + bar + 12 * U, text.Height + pad));
     }
 
     /// <summary>How low the chapters' signs reach, the lowest of the video; null in a video that shows none.</summary>
@@ -2026,16 +2054,37 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>Where a scene's caption bar starts (its top edge) in the caption style chosen: content is kept above it.</summary>
     private double CaptionTop(string caption) => C.Canvas.CaptionStyle switch
     {
-        CaptionStyle.Pill => SafeBottom - Text(caption, 32 * U, Brushes.White, SemiBold, CaptionWidest, 2).Height - 28 * U - (C.Canvas.Captions ? CaptionRoom : 50 * U),
-        CaptionStyle.Minimal => SafeBottom - Text(caption, 36 * U, Brushes.White, Bold, CaptionWidest, 2).Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U),
-        _ => SafeBottom - Text(caption, 34 * U, Brushes.White, SemiBold, Shape == VideoShape.Wide ? _width * 0.8 : CaptionWidest - 32 * U, 2).Height - 22 * U * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),
+        CaptionStyle.Pill => SafeBottom - Text(caption, 32 * U, Brushes.White, SemiBold, BesideLogo(CaptionWidest, 84 * U, centred: true).Widest, 2).Height - 28 * U - (C.Canvas.Captions ? CaptionRoom : 50 * U),
+        CaptionStyle.Minimal => SafeBottom - Text(caption, 36 * U, Brushes.White, Bold, BesideLogo(CaptionWidest, 0).Widest, 2).Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U),
+        _ => SafeBottom - Text(caption, 34 * U, Brushes.White, SemiBold, BesideLogo(CaptionBarWidest, 54 * U).Widest, 2).Height - 22 * U * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),
     };
+
+    /// <summary>The widest the words of a caption bar are. Other shapes than the wide one keep the bar, with its padding, clear of the buttons down the right of a vertical video.</summary>
+    private double CaptionBarWidest => Shape == VideoShape.Wide ? _width * 0.8 : CaptionWidest - 32 * U;
+
+    /// <summary>
+    /// Where a scene's own line begins and how wide its words may be: as usual, or beside a logo that stands at the
+    /// bottom. With captions the line is higher than a logo reaches.
+    /// </summary>
+    /// <param name="round">How much wider than its words the line is, with what is drawn round them.</param>
+    private (double Left, double Widest) BesideLogo(double widest, double round, bool centred = false)
+    {
+        double left = _width * 0.06;
+        if (C.Canvas.Captions || C.Brand.LogoCorner is not (Corner.BottomLeft or Corner.BottomRight) || Logo() is not { } logo) return (left, widest);
+        bool atLeft = C.Brand.LogoCorner == Corner.BottomLeft;
+        double from = atLeft && !centred ? Math.Max(left, logo.At.Right + 16 * U) : left;
+        // One in the middle keeps as much room at its other side, so that it stays in the middle.
+        double room = centred ? _width - 2 * (atLeft ? logo.At.Right + 16 * U : _width - logo.At.Left + 16 * U) - round
+            : atLeft ? widest - (from - left) : logo.At.Left - 16 * U - left - round;
+        // A logo across most of the frame leaves no room beside it.
+        return room < _width * 0.25 ? (left, widest) : (from, Math.Min(widest, room));
+    }
 
     private void DrawCaption(DrawingContext dc, string caption)
     {
         if (C.Canvas.CaptionStyle == CaptionStyle.Pill)
         {
-            var p = Text(caption, 32 * U, Brushes.White, SemiBold, CaptionWidest, 2);
+            var p = Text(caption, 32 * U, Brushes.White, SemiBold, BesideLogo(CaptionWidest, 84 * U, centred: true).Widest, 2);
             double padX = 30 * U, padY = 14 * U;
             var pill = new Rect((_width - p.Width) / 2 - padX - 12 * U, SafeBottom - p.Height - padY * 2 - (C.Canvas.Captions ? CaptionRoom : 50 * U), p.Width + padX * 2 + 24 * U, p.Height + padY * 2);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), new Pen(new SolidColorBrush(Accent), 2 * U), pill, pill.Height / 2, pill.Height / 2);
@@ -2045,18 +2094,19 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         if (C.Canvas.CaptionStyle == CaptionStyle.Minimal)
         {
-            var m = Text(caption, 36 * U, Brushes.White, Bold, CaptionWidest, 2);
-            var at = new Point(_width * 0.06, SafeBottom - m.Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U));
-            var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, CaptionWidest, 2);
+            var (from, room) = BesideLogo(CaptionWidest, 0);
+            var m = Text(caption, 36 * U, Brushes.White, Bold, room, 2);
+            var at = new Point(from, SafeBottom - m.Height - (C.Canvas.Captions ? CaptionRoom + 10 * U : 64 * U));
+            var shade = Text(caption, 36 * U, new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), Bold, room, 2);
             Put(dc, shade, new Point(at.X + 2 * U, at.Y + 3 * U));
             Put(dc, m, at);
             dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(at.X, at.Y + m.Height + 8 * U, Math.Min(m.Width, 120 * U), 5 * U));
             return;
         }
-        // Other shapes keep the bar, with its padding, clear of the buttons down the right of a vertical video.
-        var t = Text(caption, 34 * U, Brushes.White, SemiBold, Shape == VideoShape.Wide ? _width * 0.8 : CaptionWidest - 32 * U, 2);
+        var (left, widest) = BesideLogo(CaptionBarWidest, 54 * U);
+        var t = Text(caption, 34 * U, Brushes.White, SemiBold, widest, 2);
         double pad = 22 * U;
-        var bar = new Rect(_width * 0.06, SafeBottom - t.Height - pad * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
+        var bar = new Rect(left, SafeBottom - t.Height - pad * 1.4 - (C.Canvas.Captions ? CaptionRoom : 54 * U),Math.Min(_width * 0.88, t.Width + pad * 2 + 10 * U), t.Height + pad * 1.4);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE0, 0x0B, 0x11, 0x1C)), null, bar, 12 * U, 12 * U);
         dc.DrawRectangle(new SolidColorBrush(Accent), null, new Rect(bar.X, bar.Y, 7 * U, bar.Height));
         Put(dc, t, new Point(bar.X + pad + 10 * U, bar.Y + pad * 0.7));
@@ -2093,12 +2143,16 @@ public sealed partial class CompositionRenderer : IDisposable
         return (t, new Rect(p, new Size(t.Width, t.Height)));
     }
 
-    /// <summary>Where the logo and the channel's name are in a corner: none, one or both.</summary>
+    /// <summary>Where the logo and the channel's name are in a corner: none, one or both, the logo first.</summary>
     private IEnumerable<Rect> BrandIn(Corner corner)
     {
-        if (C.Brand.LogoCorner == corner && Logo() is { } logo) yield return logo.At;
-        if (WatermarkCorner == corner && ChannelName() is { } name) yield return name.At;
+        var (logo, name) = _brandAt ??= new(Logo()?.At, ChannelName()?.At);
+        if (C.Brand.LogoCorner == corner && logo is { } picture) yield return picture;
+        if (WatermarkCorner == corner && name is { } words) yield return words;
     }
+
+    private sealed record BrandPlaces(Rect? Logo, Rect? Name);
+    private BrandPlaces? _brandAt;
 
     private Point CornerPoint(Corner corner, double w, double h, double margin) => corner switch
     {

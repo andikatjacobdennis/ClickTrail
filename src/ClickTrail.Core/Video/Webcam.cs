@@ -261,11 +261,14 @@ public sealed class WebcamPlan
         static ViewRect Shrunk(ViewRect r) => new(r.X + r.Width * 0.1, r.Y + r.Height * 0.1, r.Width * 0.8, r.Height * 0.8);
     }
 
+    /// <summary>How far it stands from the edge of its room, as a share of the frame's smaller side.</summary>
+    public const double Margin = 0.035;
+
     /// <summary>The place of a way of showing it, on a frame of a size.</summary>
     /// <param name="room">What of the frame it may use: clear of captions, and of the parts that video sites cover (the whole frame when left out).</param>
     public static WebcamBox Box(WebcamState s, double width, double height, ViewRect? room = null)
     {
-        double small = Math.Min(width, height), margin = small * 0.035;
+        double small = Math.Min(width, height), margin = small * Margin;
         var whole = new ViewRect(0, 0, width, height);
         var free = room ?? whole;
         double above = free.Y, below = height - free.Y - free.Height, right = width - free.X - free.Width;
