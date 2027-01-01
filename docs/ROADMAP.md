@@ -1388,3 +1388,5 @@ ClickTrail reads characters rigged there (668).
      a new name."); before, it ran on. Not after a shortened word ("approx. five"), also in the other languages
 696. ✅ The presenter's gestures begin with the sentence that is heard. Before, they went by how long the text is. And the
      end of a gesture no longer ends the next one, such as the bow at the goodbye or the first gesture of a new scene
+697. ✅ The hands of the 3D pen can be seen when it points up, thinks, greets or holds its head; before, they were inside
+     the pen. A jump and the hop into a new scene are no longer cut off at the top

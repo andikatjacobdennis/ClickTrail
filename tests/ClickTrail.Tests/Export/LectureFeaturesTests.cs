@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ClickTrail.Core.Video;
 using ClickTrail.Export;
@@ -210,6 +211,49 @@ public sealed class LectureFeaturesTests : IDisposable
         c.Scenes[1].PresenterCues = new() { new PresenterCue { Start = 4, Action = PresenterAction.Wave } };
         Assert.Equal(PresenterAction.Talk, Next(3).Action);
         Assert.Equal(PresenterAction.Wave, Next(5).Action);
+    }
+
+    [Fact]
+    public void The_hands_of_the_pen_are_seen_in_every_gesture_and_nothing_of_it_is_cut_off()
+    {
+        const int size = 200;
+        var wrong = new List<string>();
+        var thread = new Thread(() =>
+        {
+            // A green and a blue glove tell its hands from the rest of it.
+            var pen = new Mascot3D(Colors.Gold, Colors.Orange, null, (Colors.Lime, Colors.Blue));
+            var px = new byte[size * size * 4];
+            (int Left, int Right, bool Cut) Look(PresenterAction action, double t, double speaking, double hop = 0)
+            {
+                pen.Render(size, 1 + t, speaking, hop, new PresenterPose { Action = action, ActionTime = t, WalkPhase = 2 * t, Facing = 1, Face = Face.For(Emotion.Excited) }).CopyPixels(px, size * 4, 0);
+                int left = 0, right = 0;
+                bool cut = false;
+                for (int i = 0; i < size * size; i++)
+                {
+                    int b = px[4 * i], g = px[4 * i + 1], r = px[4 * i + 2];
+                    if (g > 60 && g > 2 * Math.Max(r, b)) left++;
+                    if (b > 60 && b > 2 * Math.Max(r, g)) right++;
+                    cut |= px[4 * i + 3] > 0 && (i % size is 0 or size - 1 || i / size is 0 or size - 1);
+                }
+                return (left, right, cut);
+            }
+            var rest = Look(PresenterAction.Idle, 0.5, 0);
+            if (rest.Left < 50 || rest.Right < 50) wrong.Add($"at rest {rest}");
+            foreach (var action in Enum.GetValues<PresenterAction>())
+                for (int k = 0; k < 16; k++)
+                {
+                    double t = 0.05 + 0.12 * k;
+                    var seen = Look(action, t, k % 2 * 0.9);
+                    // When it walks or turns round, a hand goes behind it now and then.
+                    if (action is not (PresenterAction.Walk or PresenterAction.Spin) && (seen.Left < rest.Left / 2 || seen.Right < rest.Right / 2)) wrong.Add($"{action} at {t:0.00} s: {seen} of {rest}");
+                    if (seen.Cut) wrong.Add($"{action} at {t:0.00} s is cut off");
+                }
+            if (Look(PresenterAction.Talk, 0.3, 0.9, hop: 1).Cut) wrong.Add("the hop of a new scene is cut off");
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 
     [Fact]

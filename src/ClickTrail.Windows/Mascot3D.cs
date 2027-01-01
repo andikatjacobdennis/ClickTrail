@@ -35,15 +35,16 @@ internal sealed class Mascot3D
     private readonly ScaleTransform3D _smile = new(1, 1, 1, 0, 0.19, 0.43);
     private readonly SolidColorBrush _blush = new(Color.FromArgb(0, 0xFF, 0x7A, 0x90));
     private readonly ScaleTransform3D _sweat = new(0, 0, 0, 0.42, 0.85, 0.2);
-    // Arms (raised sideways about Z, swung forward about X, at the shoulders) and legs (about X, at the hips).
-    private readonly AxisAngleRotation3D _leftArm = new(new Vector3D(0, 0, 1), 0), _leftArmFwd = new(new Vector3D(1, 0, 0), 0);
-    private readonly AxisAngleRotation3D _rightArm = new(new Vector3D(0, 0, 1), 0), _rightArmFwd = new(new Vector3D(1, 0, 0), 0);
+    // Arms (raised sideways about Z at the shoulders, then brought to the front around the barrel) and legs (about X, at the hips).
+    private readonly AxisAngleRotation3D _leftArm = new(new Vector3D(0, 0, 1), 0), _leftArmFront = new(new Vector3D(0, 1, 0), 0);
+    private readonly AxisAngleRotation3D _rightArm = new(new Vector3D(0, 0, 1), 0), _rightArmFront = new(new Vector3D(0, 1, 0), 0);
     private readonly AxisAngleRotation3D _leftLeg = new(new Vector3D(1, 0, 0), 0), _rightLeg = new(new Vector3D(1, 0, 0), 0);
     private RenderTargetBitmap? _target;
 
     private const double Radius = 0.42, ShoulderY = -0.15, HipY = -1.0;
 
-    public Mascot3D(Color barrel, Color accent, string? label = null)
+    /// <param name="gloves">The colours of its left and right hand; white when not given.</param>
+    public Mascot3D(Color barrel, Color accent, string? label = null, (Color Left, Color Right)? gloves = null)
     {
         var dark = Color.FromRgb(0x1F, 0x22, 0x2A);
         var metal = Color.FromRgb(0xC9, 0xCF, 0xD8);
@@ -106,8 +107,8 @@ internal sealed class Mascot3D
         pen.Children.Add(mouth);
 
         // Arms with round white gloves, legs with shoes.
-        pen.Children.Add(Limb(_leftArm, _leftArmFwd, new Point3D(-Radius, ShoulderY, 0), new Vector3D(-0.55, -0.55, 0.12), barrel, Colors.White, glove: true));
-        pen.Children.Add(Limb(_rightArm, _rightArmFwd, new Point3D(Radius, ShoulderY, 0), new Vector3D(0.55, -0.55, 0.12), barrel, Colors.White, glove: true));
+        pen.Children.Add(Limb(_leftArm, _leftArmFront, new Point3D(-Radius, ShoulderY, 0), new Vector3D(-0.55, -0.55, 0.12), barrel, gloves?.Left ?? Colors.White, glove: true));
+        pen.Children.Add(Limb(_rightArm, _rightArmFront, new Point3D(Radius, ShoulderY, 0), new Vector3D(0.55, -0.55, 0.12), barrel, gloves?.Right ?? Colors.White, glove: true));
         pen.Children.Add(Limb(_leftLeg, null, new Point3D(-0.2, HipY, 0), new Vector3D(-0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
         pen.Children.Add(Limb(_rightLeg, null, new Point3D(0.2, HipY, 0), new Vector3D(0.05, -0.85, 0), dark, Darker(accent, 0.8), glove: false));
         // Last, so its see-through parts never hide what is behind them.
@@ -155,9 +156,10 @@ internal sealed class Mascot3D
         // Defaults: breathing, gentle sway, arms at rest, talking with the voice.
         double sway = idle * Math.Sin(time * 1.2) * 3 * e + speaking * Math.Sin(time * 3.1) * 5 * e;
         double turn = idle * Math.Sin(time * 0.5) * 14 * e + speaking * Math.Sin(time * 1.7) * 6;
-        double pitch = 0, lift = Math.Sin(time * 2.1) * 0.025 + hop * 0.45 + speaking * 0.05 * beat * e, shiftX = 0;
+        double pitch = 0, lift = Math.Sin(time * 2.1) * 0.025 + hop * 0.3 + speaking * 0.05 * beat * e, shiftX = 0;
         double stretch = 1 + speaking * 0.05 * Math.Sin(time * 9.5) * e + hop * 0.08;
         double la = -8 - idle * 3 * Math.Sin(time * 1.4), ra = 8 + idle * 3 * Math.Sin(time * 1.4 + 0.5);
+        // Raised by more than about 125 degrees, a hand would be inside the barrel.
         double laf = 0, raf = 0, ll = 0, rl = 0;
         double lookX = idle * Math.Sin(time * 0.5) * 0.03, lookY = 0;
 
@@ -168,7 +170,7 @@ internal sealed class Mascot3D
                 ra += speaking * (16 + 20 * Math.Sin(time * 3.7 + 1)) * e;
                 break;
             case PresenterAction.Wave:
-                ra = t < 2.2 ? 120 + 25 * Math.Sin(t * 14) : ra; raf = 10; turn = 10;
+                ra = t < 2.2 ? 102 + 22 * Math.Sin(t * 14) : ra; raf = 10; turn = 10;
                 break;
             case PresenterAction.PointLeft:
                 la = -85; laf = 10; turn = -22; lookX = -0.04;
@@ -177,16 +179,16 @@ internal sealed class Mascot3D
                 ra = 85; raf = 10; turn = 22; lookX = 0.04;
                 break;
             case PresenterAction.PointUp:
-                ra = 150 + 6 * Math.Sin(t * 6); lookY = 0.03; lift += 0.04 * Math.Abs(Math.Sin(t * 3));
+                ra = 118 + 5 * Math.Sin(t * 6); lookY = 0.03; lift += 0.04 * Math.Abs(Math.Sin(t * 3));
                 break;
             case PresenterAction.ThumbsUp:
                 ra = 95 + 10 * Math.Sin(t * 8); raf = 35; turn = 12;
                 break;
             case PresenterAction.Clap:
-                laf = raf = 70; la = -35 + 22 * Math.Abs(Math.Sin(t * 10)); ra = 35 - 22 * Math.Abs(Math.Sin(t * 10));
+                la = -35; ra = 35; laf = raf = 80 - 16 * Math.Abs(Math.Sin(t * 10));
                 break;
             case PresenterAction.Jump:
-                if (t < 0.7) { lift += 0.9 * Math.Sin(Math.PI * t / 0.7); la = -140; ra = 140; ll = -20; rl = 20; stretch = 1.1; }
+                if (t < 0.7) { lift += 0.36 * Math.Sin(Math.PI * t / 0.7); la = -118; ra = 118; ll = -20; rl = 20; stretch = 1.05; }
                 break;
             case PresenterAction.Spin:
                 if (t < 0.9) turn = 360 * VideoPlan.Ease(t / 0.9);
@@ -194,7 +196,7 @@ internal sealed class Mascot3D
                 break;
             case PresenterAction.Walk:
                 double step = Math.Sin(pose.WalkPhase * Math.PI);
-                ll = 28 * step; rl = -28 * step; laf = -22 * step; raf = 22 * step;
+                ll = 28 * step; rl = -28 * step; laf = 16 * step; raf = -16 * step;
                 lift += 0.07 * Math.Abs(step); turn = pose.Facing * 55; sway = pose.Facing * -4;
                 break;
             case PresenterAction.Nod:
@@ -207,10 +209,10 @@ internal sealed class Mascot3D
                 la = -60; ra = 60; laf = raf = 25; lift += 0.05; stretch = 0.95;
                 break;
             case PresenterAction.Think:
-                ra = 125; raf = 70; turn = -10; lookX = 0.035; lookY = 0.04; sway = -6;
+                ra = 48; raf = 70; turn = -10; lookX = 0.035; lookY = 0.04; sway = -6;
                 break;
             case PresenterAction.Celebrate:
-                la = -150 - 12 * Math.Sin(t * 12); ra = 150 + 12 * Math.Sin(t * 12 + 1); lift += 0.25 * Math.Abs(Math.Sin(t * 6)); rl = 15 * Math.Sin(t * 12);
+                la = -112 - 10 * Math.Sin(t * 12); ra = 112 + 10 * Math.Sin(t * 12 + 1); lift += 0.25 * Math.Abs(Math.Sin(t * 6)); rl = 15 * Math.Sin(t * 12);
                 break;
             case PresenterAction.Bow:
                 pitch = t < 1.4 ? 32 * Math.Sin(Math.PI * Math.Min(1, t / 1.4)) : 0; la = -20; ra = 20; laf = raf = 30;
@@ -226,19 +228,19 @@ internal sealed class Mascot3D
                 pitch = 14; stretch = 1.04; laf = raf = 20; la = -30; ra = 30;
                 break;
             case PresenterAction.Facepalm:
-                ra = 145; raf = 80; pitch = 10; lookY = -0.03;
+                ra = 120; raf = 68; pitch = 10; lookY = -0.03;
                 break;
             case PresenterAction.ScratchHead:
-                ra = 160 + 8 * Math.Sin(t * 16); raf = 20; sway = 6; lookY = 0.03;
+                ra = 118 + 6 * Math.Sin(t * 16); raf = 20; sway = 6; lookY = 0.03;
                 break;
             case PresenterAction.Write:
                 sway = 24 + 5 * Math.Sin(t * 10); shiftX = 0.08 * Math.Sin(t * 5); la = -40; ra = 30;
                 break;
             case PresenterAction.Stretch:
-                la = -170; ra = 170; stretch = 1.12; lift += 0.05;
+                la = -122; ra = 122; stretch = 1.12; lift += 0.05;
                 break;
             case PresenterAction.Cheer:
-                la = -110 - 50 * Math.Max(0, Math.Sin(t * 8)); ra = 110 + 50 * Math.Max(0, -Math.Sin(t * 8)); lift += 0.08 * Math.Abs(Math.Sin(t * 8));
+                la = -85 - 37 * Math.Max(0, Math.Sin(t * 8)); ra = 85 + 37 * Math.Max(0, -Math.Sin(t * 8)); lift += 0.08 * Math.Abs(Math.Sin(t * 8));
                 break;
             case PresenterAction.LookAround:
                 turn = 35 * Math.Sin(t * 1.6); lookX = 0.045 * Math.Sin(t * 1.6);
@@ -251,7 +253,7 @@ internal sealed class Mascot3D
                 la = -45; ra = 45;
                 break;
             case PresenterAction.Salute:
-                ra = t < 1.8 ? 140 : ra; raf = t < 1.8 ? 35 : 0; pitch = -4;
+                ra = t < 1.8 ? 118 : ra; raf = t < 1.8 ? 35 : 0; pitch = -4;
                 break;
             case PresenterAction.Present:
                 ra = 65; raf = 25; la = -20; turn = 16;
@@ -301,8 +303,8 @@ internal sealed class Mascot3D
         _sweat.CenterY = 0.85 - (time % 1.5) * 0.05;
 
         // Limbs.
-        _leftArm.Angle = la; _leftArmFwd.Angle = laf;
-        _rightArm.Angle = ra; _rightArmFwd.Angle = raf;
+        _leftArm.Angle = la; _leftArmFront.Angle = laf;
+        _rightArm.Angle = ra; _rightArmFront.Angle = -raf;
         _leftLeg.Angle = ll; _rightLeg.Angle = rl;
 
         _viewport.Width = size;
@@ -329,7 +331,7 @@ internal sealed class Mascot3D
     }
 
     /// <summary>An arm or a leg: a thin tube from <paramref name="joint"/> along <paramref name="reach"/>, ending in a glove or a shoe.</summary>
-    private static Model3DGroup Limb(AxisAngleRotation3D raise, AxisAngleRotation3D? forward, Point3D joint, Vector3D reach, Color tube, Color end, bool glove)
+    private static Model3DGroup Limb(AxisAngleRotation3D raise, AxisAngleRotation3D? front, Point3D joint, Vector3D reach, Color tube, Color end, bool glove)
     {
         var limb = new Model3DGroup();
         double length = reach.Length;
@@ -349,8 +351,8 @@ internal sealed class Mascot3D
         var endAt = glove ? new Vector3D(tip.X, tip.Y, tip.Z) : new Vector3D(tip.X, tip.Y, tip.Z + 0.08);
         limb.Children.Add(Part(Sphere(16, 12), end, 0.5, endScale, endAt));
         var pose = new Transform3DGroup();
-        if (forward is not null) pose.Children.Add(new RotateTransform3D(forward, joint));
         pose.Children.Add(new RotateTransform3D(raise, joint));
+        if (front is not null) pose.Children.Add(new RotateTransform3D(front));
         limb.Transform = pose;
         return limb;
     }
