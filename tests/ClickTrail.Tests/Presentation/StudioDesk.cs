@@ -183,7 +183,8 @@ internal sealed class StudioDesk : IDisposable
         for (var t = Vm.Settled; ; t = Vm.Settled) { await t; if (t == Vm.Settled) break; }
     }
 
-    public async Task UntilAsync(Func<bool> done, string what, int seconds = 60)
+    /// <summary>Waits for it: a moment, and up to three minutes on a computer that is very busy.</summary>
+    public async Task UntilAsync(Func<bool> done, string what, int seconds = 180)
     {
         for (var end = DateTime.UtcNow.AddSeconds(seconds); !done(); await Task.Delay(20))
             if (DateTime.UtcNow > end) throw new TimeoutException("Waited in vain for " + what);

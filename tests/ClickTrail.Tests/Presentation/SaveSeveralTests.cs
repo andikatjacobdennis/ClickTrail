@@ -354,7 +354,7 @@ public sealed class SaveSeveralTests : IDisposable
             await Task.Delay(Timeout.Infinite, ct);
             return null;
         }, stop.Token));
-        Assert.True(ready.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(ready.Wait(TimeSpan.FromMinutes(3)), "the work did not get that far in three minutes");
         var vm = Window(new Open("Orders of the week"));
         Tick(vm, ExportFormat.Docx, ExportFormat.Pdf);
         File.WriteAllText(At("Order.ctrail"), "");

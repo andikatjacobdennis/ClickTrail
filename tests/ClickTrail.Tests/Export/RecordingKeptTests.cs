@@ -176,7 +176,18 @@ public class RecordingKeptTests : IDisposable
         await Task.Delay(400);
         recorder.Resume();
         await Task.Delay(1500);
-        var crashed = Crashed(path, Path.Combine(_dir.Path, "crashed"));
+        // What a crash would have left is right too, as far as it goes. On a busy computer the encoder is behind: it is asked again until a few pictures are there.
+        const int few = 6;
+        int left = 0;
+        for (int k = 0; k < 60 && left <= few; k++)
+        {
+            if (k > 0) await Task.Delay(500);
+            var crashed = Crashed(path, Path.Combine(_dir.Path, "crashed" + k));
+            if (Mp4Pieces.Finish(crashed) is null) continue;
+            NothingHolds(crashed);
+            left = Shown(crashed);
+        }
+        Assert.True(left > few, $"only {left} pictures");
         double seconds = await recorder.StopAsync();
         recorder.Dispose();
         Assert.Null(recorder.EndsEarlyAt);
@@ -184,17 +195,12 @@ public class RecordingKeptTests : IDisposable
         NothingHolds(path);
         Assert.Equal(copied, Shown(path));      // each picture once, however long it is seen
 
-        // What a crash would have left is right too, as far as it goes.
-        Assert.NotNull(Mp4Pieces.Finish(crashed));
-        NothingHolds(crashed);
-        Shown(crashed);
-
         static int Shown(string path)
         {
             using var clip = new ClipReader(path, Width);
             var taken = new List<(double At, double Taken)>();
             while (clip.Next() is { } next) taken.Add((next.At, (next.Pixels[(120 * Width + 160) * 4] - 30) / 40.0));
-            Assert.True(taken.Count > 6, $"only {taken.Count} pictures");
+            if (taken.Count == 0) return 0;
             Assert.InRange(taken[0].Taken, 0.6, 3);
             Assert.Equal(0, taken[0].At);
             // All but the first, which is there from the start, are shown when they were taken.

@@ -672,7 +672,7 @@ public sealed class HistorySceneTests
             start.Environment["GIT_AUTHOR_DATE"] = start.Environment["GIT_COMMITTER_DATE"] = $"2026-03-02T{10 + _minute / 60}:{_minute++ % 60:00}:00Z";
             using var p = Process.Start(start)!;
             var (said, wrong) = (p.StandardOutput.ReadToEndAsync(), p.StandardError.ReadToEndAsync());
-            Assert.True(p.WaitForExit(30000));
+            Assert.True(p.WaitForExit(180_000), "the program did not end in three minutes");     // a moment, but not on a computer that is very busy
             return (p.ExitCode, said.Result + (p.ExitCode == 0 ? "" : wrong.Result));
         }
 

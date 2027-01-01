@@ -555,7 +555,8 @@ public sealed class TypedStepsTests : IDisposable
         _form.Fields[0] = new FakeForm.Field("Text area", "C:\\> ") { IsLong = true, ControlType = "document" };
         _form.Screen = "C:\\> ";
         await _service.StartAsync();
-        await Task.Delay(120);
+        for (int i = 0; i < 250 && _form.Readings == 0; i++) await Task.Delay(20);   // it looks what stands there before anything is typed
+        await Task.Delay(60);
         await TypeAsync("dir");
         _form.Do(f => f.Screen = "C:\\> dir");
         Run.Send(RawInputKind.KeyDown, vk: KeyNames.VK_RETURN);

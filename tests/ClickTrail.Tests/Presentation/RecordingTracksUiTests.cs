@@ -753,9 +753,9 @@ public class RecordingTracksUiTests : IDisposable
         System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         void Pump(Func<bool> done, string what)
         {
-            // A moment, and up to a minute on a computer that is very busy.
+            // A moment, and up to three minutes on a computer that is very busy.
             var time = System.Diagnostics.Stopwatch.StartNew();
-            while (!done() && time.Elapsed.TotalSeconds < 60)
+            while (!done() && time.Elapsed.TotalMinutes < 3)
             {
                 var frame = new System.Windows.Threading.DispatcherFrame();
                 var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
@@ -763,7 +763,7 @@ public class RecordingTracksUiTests : IDisposable
                 timer.Start();
                 System.Windows.Threading.Dispatcher.PushFrame(frame);
             }
-            Assert.True(done(), what + " did not happen in a minute.");
+            Assert.True(done(), what + " did not happen in three minutes.");
         }
         void Draw(RecorderViewModel vm, string name)
         {

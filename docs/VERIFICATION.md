@@ -7,21 +7,24 @@ Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64
 
 ## After ClickTrail 2.2.0 (2027-01-01)
 
-With a natural voice, captions, typed commands and marks now come when the voice says them, also after numbers, addresses and signs.
-Measured on 16 finished videos of a course for the command line, which are full of them: 541 scenes, 16,510 words. Times that were set by
-hand there were left out.
+With a natural voice, captions, typed commands, marks and the presenter's gestures now come when the voice says them, also after numbers,
+addresses and signs. There is a pause before a sentence that begins with a command in small letters. And the hands of the 3D pen can be seen
+in its gestures. Measured on 16 finished videos of a course for the command line, which are full of numbers, signs and commands: 541 scenes,
+16,510 words. Times that were set by hand there were left out.
 
 | Part | Result | Not tried |
 |---|---|---|
-| All of `tests/ClickTrail.Tests` | **5,770 passed.** 5,761 of them did in one large run on a busy computer, and the other nine when they were run again without the rest. Seven of these have a limit of time. One compares pictures dot by dot, and the system painted one letter a trace differently, as it does now and then. One counts the pictures of a recording that is cut off after 4 seconds: it passed at the third try, because the encoder of the system is slow to begin on a busy computer | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
-| Each thought of the voice (one or more sentences that it says in one go) | All 1,553 begin on the screen within 0.1 seconds of the voice, and with the right word | |
-| Each sentence that is not the first of its scene | 1,448 of them. In 2.2.0, 341 were more than 0.3 seconds too early or too late, 185 more than one second, and the worst 3.7 seconds. Now it is 44, none, and 0.8 seconds. These stand inside a thought, where it is only worked out when a sentence begins. For 36 of such places the voice was asked to say what comes before alone: 27 were right within 0.3 seconds, and the worst was 0.65 seconds off | |
-| A small video made with the program itself: a natural voice, captions, four commands and three key signs that wait for words | In the finished file, 0.15 seconds before a thought is heard nothing of it is there. 0.15 seconds after, the caption has changed, the command is being typed and the key sign is coming in | |
-| Speech that was kept by 2.2.0 | All 539 clips could be used again. When each thought begins in them was found from the pauses | Voices that speak other languages, by ear |
-| Made-up mistakes in a narration (words, marks and signs put in, left out or changed places) | 24,640 texts: each was read without an error, in at most 0.06 seconds. A list of 1,500 things in one sentence takes 0.1 seconds | |
-| The sound | The same to the last bit as before. A kept clip also has the beginnings of the thoughts as marks of the WAV file | Opening such a clip in a sound editor |
+| All of `tests/ClickTrail.Tests` | **5,797 passed.** 5,793 of them did in one large run on a busy computer, and the other four when they were run again without the rest. One of these has a limit of time, and one films a drawn face while it moves. One did not wait long enough for the recorder, and in one the system's own reader of video details gave up: these two wait now | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| Each thought of the voice (one or more sentences that it says in one go) | All 1,593 in 525 scenes begin on the screen within 0.1 seconds of the voice, and with the right word. What is said in the other 16 scenes was worded anew in the meantime | |
+| Each sentence and caption after the first of its scene | 1,448 of them. In 2.2.0, 341 were more than 0.3 seconds too early or too late, 185 more than one second, and the worst 3.7 seconds. Now three in four begin a thought. For 62 of the 279 sentences inside a thought (the 20 most doubtful ones and 42 taken by chance) the voice was asked to say what comes before alone: all 62 were right. When a caption begins in the middle of a long sentence, its time can only be worked out. Of 62 such captions, checked in the same way, half were within 0.1 seconds, 17 were more than 0.3 seconds off, and the worst came 1.1 seconds too early | |
+| The pause before a sentence that begins with a small letter | 89 scenes have such a sentence, and the voice said them again. Before it there were 0.5 to 0.9 seconds of quiet when it begins a thought, and 0.25 to 0.5 seconds inside one; in 2.2.0 it was about 0.14 seconds. Of 4,932 narrations of earlier videos, only the 240 with such a place are said anew | Other languages, by ear |
+| Three small videos made with the program itself: a natural voice, captions, commands, key signs and the 3D pen | In the finished files, 0.15 seconds before a thought is heard nothing of it is there. 0.15 seconds after, the caption has changed, the command is being typed, the key sign is coming in and the pen has begun its gesture | |
+| The 3D pen | Looked at in 16 moments of each of its 30 movements: both hands can be seen, except now and then when it walks or turns round, and nothing is cut off. In 2.2.0 a hand was hidden in ten of the movements, and the jump was cut off at the top | |
+| Speech that was kept by 2.2.0 | Used again for every narration that is said as before. When each thought begins was found from the pauses in the clip | Voices that speak other languages, by ear |
+| Made-up mistakes in a narration (words, marks and signs put in, left out or changed places) | 47,184 texts: each was read without an error, in at most 0.1 seconds, and each gesture of the presenter began with a word. A list of 1,500 things in one sentence takes 0.1 seconds | |
+| The sound | The same to the last bit as before, where no sentence begins with a small letter. A kept clip also has the beginnings of the thoughts as marks of the WAV file | Opening such a clip in a sound editor |
 
-Not changed: recordings, other voices, and the movements of a presenter, which still go by how long the text is.
+Not changed: recordings and other voices.
 
 ## ClickTrail 2.2.0 (2026-12-31)
 

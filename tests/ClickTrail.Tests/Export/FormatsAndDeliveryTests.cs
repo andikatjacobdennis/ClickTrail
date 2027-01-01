@@ -400,6 +400,20 @@ public sealed class FormatsAndDeliveryTests : IDisposable
         Tool = "ClickTrail",
     };
 
+    /// <summary>The title of a video as the system's own reader sees it. On a very busy computer that one can give up after half a minute, so it is asked again.</summary>
+    private static async Task<string> TitleBySystemAsync(string path)
+    {
+        for (int k = 1; ; k++)
+        {
+            try
+            {
+                var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+                return (await file.Properties.GetVideoPropertiesAsync()).Title;
+            }
+            catch (System.Runtime.InteropServices.COMException) when (k < 5) { await Task.Delay(500); }
+        }
+    }
+
     [Fact]
     public async Task Details_are_written_into_the_mp4_and_read_back_by_the_system()
     {
@@ -418,9 +432,7 @@ public sealed class FormatsAndDeliveryTests : IDisposable
         Assert.Equal("ClickTrail", read.Tool);
         // The video still plays whole, and the system's own reader sees the title.
         Assert.Null(Mp4Pieces.SyncProblem(mp4, 30, 15, null));
-        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(mp4);
-        var properties = await file.Properties.GetVideoPropertiesAsync();
-        Assert.Equal("Saving your work", properties.Title);
+        Assert.Equal("Saving your work", await TitleBySystemAsync(mp4));
 
         // Written again, the details are replaced, not added.
         Mp4Details.Write(mp4, Details("Saved again", cover));
