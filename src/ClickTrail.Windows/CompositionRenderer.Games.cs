@@ -101,11 +101,15 @@ public sealed partial class CompositionRenderer
             dc.Pop();
         }
 
-        // The score and the hearts; the score goes under the chapter's name when that shows at the top left, the hearts under a 3D presenter at the top right.
+        // The score and the hearts. The score goes under the chapter's name when that shows at the top left, and beside a presenter there; the hearts go under a presenter at the top right.
         double margin = 30 * U;
         bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
         double scoreTop = signpost ? TopMargin(90 * U) : margin;
-        if (game.Score) HudText(dc, Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1), new Point(margin + 12 * U, scoreTop));
+        if (game.Score)
+        {
+            var score = Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1);
+            HudText(dc, score, new Point(margin + 12 * U, scoreTop) + BesidePresenter(index, new Rect(margin, scoreTop, score.Width + 24 * U, 1)));
+        }
         if (game.Health is int most && GameSamples.SheetNamed("heart") is { } heart)
         {
             int scale = Math.Max(3, (int)Math.Round(4 * U)), left = plan.HeartsAt(t);

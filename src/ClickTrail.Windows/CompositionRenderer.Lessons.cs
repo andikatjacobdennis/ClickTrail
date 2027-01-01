@@ -1133,7 +1133,7 @@ public sealed partial class CompositionRenderer
     {
         if (C.Terms is not { Count: > 0 }) return Rect.Empty;
         double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
-        var shown = _timeline.TermTimes().Where(x => x.At is { } at && at < end && at + KeyTerms.Seconds(x.Term) > start).Select(x => (x.Term, At: x.At!.Value)).ToList();
+        var shown = TermsIn(index);
         var room = Rect.Empty;
         foreach (var (_, at) in shown)
         {
@@ -1141,9 +1141,25 @@ public sealed partial class CompositionRenderer
             var together = shown.Where(x => x.At <= when && when < x.At + KeyTerms.Seconds(x.Term)).Select(x => TermLabel(x.Term).Box).ToList();
             if (together.Count == 0) continue;
             // From where a label slides in from to where it stops, as wide as the widest.
-            room.Union(new Rect(16 * U, TermsTop(when, index), 24 * U + together.Max(b => b.Width), together.Sum(b => b.Height) + 12 * U * (together.Count - 1)));
+            var aside = TermsAside(when, index);
+            room.Union(new Rect(16 * U + aside.X, TermsTop(when, index) + aside.Y, 24 * U + together.Max(b => b.Width), together.Sum(b => b.Height) + 12 * U * (together.Count - 1)));
         }
         return room;
+    }
+
+    /// <summary>The key terms whose labels show at some time in a scene, and when each begins (seconds into the video).</summary>
+    private List<(KeyTerm Term, double At)> TermsIn(int index)
+    {
+        double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
+        return _timeline.TermTimes().Where(x => x.At is { } at && at < end && at + KeyTerms.Seconds(x.Term) > start).Select(x => (x.Term, At: x.At!.Value)).ToList();
+    }
+
+    /// <summary>How far the key-term labels of a scene move for a presenter at the top left: all of them as far as the widest must.</summary>
+    private Vector TermsAside(double time, int scene)
+    {
+        if (C.Presenter is not { } p || PresenterCorner(p) != Corner.TopLeft || TermsIn(scene) is not { Count: > 0 } terms) return default;
+        double tag = C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0;   // the scene's tag moves as far as they do
+        return BesidePresenter(scene, new Rect(16 * U, TermsTop(time, scene) - tag, 24 * U + terms.Max(x => TermLabel(x.Term).Box.Width), 1));
     }
 
     /// <summary>A key term's label: the term, what it means, and the size of the box they sit in.</summary>
@@ -1231,14 +1247,15 @@ public sealed partial class CompositionRenderer
     {
         // Below the chapter sign when one is showing, else near the top; a code, console, memory or diagram scene keeps
         // this room clear (see LessonArea).
-        double y = TermsTop(time, scene);
+        var aside = TermsAside(time, scene);
+        double y = TermsTop(time, scene) + aside.Y;
         foreach (var (term, since) in _timeline.TermsAt(time))
         {
             double a = Math.Clamp(since / 0.25, 0, 1) * Math.Clamp((KeyTerms.Seconds(term) - since) / 0.35, 0, 1);
             if (a <= 0) continue;
             var (name, meaning, size) = TermLabel(term);
             double pad = 16 * U, bar = 6 * U;
-            var box = new Rect(40 * U - (1 - VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1))) * 24 * U, y, size.Width, size.Height);
+            var box = new Rect(40 * U - (1 - VideoPlan.Ease(Math.Clamp(since / 0.35, 0, 1))) * 24 * U + aside.X, y, size.Width, size.Height);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE6, 0x0B, 0x11, 0x1C)), null, box, 12 * U, 12 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X, box.Y, bar, box.Height), 3 * U, 3 * U);

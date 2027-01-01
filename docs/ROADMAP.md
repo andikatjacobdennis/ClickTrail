@@ -1396,3 +1396,5 @@ ClickTrail reads characters rigged there (668).
 699. ✅ A presenter that is a picture stands above a name or a logo in its corner, or below it at the top, as the 3D pen
      does; before, the name of the channel was written over it. A countdown and keys go above it, and the camera's round
      picture goes to the other side. At the left, the pen keeps clear of a name and a logo now too
+700. ✅ A presenter at the top left stands under the sign with the name of the chapter; before, the sign covered its
+     head. A key term, a tag and the score of a game go beside it there, or under it where the frame is too narrow

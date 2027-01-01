@@ -514,6 +514,104 @@ public sealed class PresenterCornerTests : IDisposable
             }
     }
 
+    // ------------------------------------------------------------------ at the top left, where the chapter's sign is
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public async Task At_the_top_left_it_stands_under_the_chapters_sign(bool picture, bool ring, bool upright)
+    {
+        foreach (double size in new[] { 0.1, 0.2, 0.34 })
+        {
+            var plain = Video(Corner.TopLeft, upright, size, Code(s => s.Chapter = "First steps"), Code(s => s.Chapter = "Second steps"));
+            if (picture) WithPicture(plain);
+            var c = DeliveryPresets.Copy(plain);
+            if (ring) (c.Canvas.ProgressBar, c.Canvas.Progress) = (true, ProgressStyle.Ring);
+            else c.Canvas.Signpost = true;
+            // The sign is what is new at the top of the frame, higher than the code.
+            int height = c.Canvas.Height!.Value;
+            var sign = new Part(await Draw(Alone(c), 1.5), await Draw(Alone(plain), 1.5), c.Canvas.Width!.Value, to: height / 5);
+            foreach (double time in new[] { 1.5, 3.2 })   // in the second scene it hops
+            {
+                var pen = await Pen(c, time);
+                string told = $"size {size}, at {time} s: {pen.Box} and the sign {sign.Box}";
+                Assert.False(pen.Box.IsEmpty || sign.Box.IsEmpty, told);
+                Assert.True(pen.Box.Top >= sign.Box.Bottom - 1, told);
+                Assert.True(pen.Box.Top <= sign.Box.Bottom + height * 0.09, told);   // just under it
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_chapters_sign_moves_it_in_no_other_corner_and_not_from_scene_to_scene()
+    {
+        foreach (var corner in new[] { Corner.TopRight, Corner.BottomLeft, Corner.BottomRight })
+        {
+            var c = Video(corner, false, 0.3, Code(s => s.Chapter = "First steps"), Code());
+            var without = (await Pen(c, 1.5)).Box;
+            c.Canvas.Signpost = true;
+            Assert.Equal(without, (await Pen(c, 1.5)).Box);
+        }
+        // The opening card shows no sign, and it stands as high there as in the scenes after it.
+        var still = Does(PresenterAction.Idle, 0.15);
+        var video = Video(Corner.TopLeft, false, 0.3, Card(still), Code(still), Code(still));
+        video.Canvas.Signpost = true;
+        var (opening, later) = ((await Pen(video, 1.5)).Box, (await Pen(video, 4.5)).Box);
+        Assert.Equal(later.Top, opening.Top, 5.0);
+        Assert.True(opening.Top > 22, $"{opening}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_key_term_a_tag_and_a_score_go_beside_it_at_the_top_left(bool picture)
+    {
+        var order = new KeyTerm { Term = "order", Meaning = "What a customer buys at one time" };
+        var level = Enumerable.Repeat(new string(' ', 40), 8).Concat(Enumerable.Repeat(new string('#', 40), 2)).ToList();
+        (string What, Scene In, Action<VideoComposition> With)[] signs =
+        {
+            ("a key term", Code(s => (s.Code, s.Narration, s.Seconds) = (" ", "An order has a total.", 6)), x => x.Terms = new() { order }),
+            ("a tag", Code(s => (s.Code, s.Seconds) = (" ", 6)), x => x.Scenes[0].Label = "Coming up"),
+            ("a score", new Scene { Kind = SceneKind.Game, Seconds = 6, Game = new Game { Map = level, Sprites = { ["hero"] = new GameSprite { Sheet = "sample:runner", At = new() { 20, 7 } } } } }, x => x.Scenes[0].Game!.Score = true),
+        };
+        foreach (var (what, scene, with) in signs)
+            foreach (double size in new[] { 0.17, 0.34 })
+            {
+                var c = Video(Corner.TopLeft, false, size, scene, Code());
+                if (picture) WithPicture(c);
+                var (usual, now, pen) = ((await Added(Alone(c), 2, with)).Box, (await Added(c, 2, with)).Box, (await Pen(c, 2)).Box);
+                string told = $"{what}, size {size}: {now}, usually {usual}, the presenter {pen}";
+                Assert.False(now.IsEmpty || usual.IsEmpty || pen.IsEmpty, told);
+                Assert.True(usual.IntersectsWith(pen), told);   // it would be on it
+                Assert.True(now.Left >= pen.Right - 1 && now.Right <= 639, told);
+                Assert.True(Math.Abs(now.Top - usual.Top) <= 1 && Math.Abs(now.Width - usual.Width) <= 1 && Math.Abs(now.Height - usual.Height) <= 1, told);
+                // With the presenter in another corner it is where it always was.
+                var away = DeliveryPresets.Copy(c);
+                away.Presenter!.Corner = Corner.BottomLeft;
+                Assert.Equal(usual, (await Added(away, 2, with)).Box);
+            }
+    }
+
+    [Fact]
+    public async Task A_wide_key_term_goes_under_it_in_an_upright_video()
+    {
+        // On a card that shows nothing: code would move down to make room for the label.
+        var c = Video(Corner.TopLeft, true, 0.34, Code(), Card(s => (s.Title, s.Narration, s.Seconds) = (null, "An order has a total.", 6)), Code());
+        Action<VideoComposition> with = x => x.Terms = new() { new KeyTerm { Term = "order", Meaning = "What a customer buys at one time, with the price of each thing in it and the total" } };
+        var (usual, now, pen) = ((await Added(Alone(c), 5, with)).Box, (await Added(c, 5, with)).Box, (await Pen(c, 5)).Box);
+        string told = $"{now}, usually {usual}, the pen {pen}";
+        Assert.True(usual.IntersectsWith(pen), told);
+        Assert.True(now.Top >= pen.Bottom - 1 && now.Bottom < 640 * 0.6, told);
+        // As it usually looks; its soft edge shows a little less on the darker ground there.
+        Assert.True(now.Left == usual.Left && Math.Abs(now.Width - usual.Width) <= 8 && Math.Abs(now.Height - usual.Height) <= 2, told);
+    }
+
     [Fact]
     public async Task The_confetti_comes_from_where_it_stands()
     {

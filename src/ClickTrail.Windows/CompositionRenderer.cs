@@ -602,7 +602,7 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.Pop();
         }
         if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, index, clock, seen);
-        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, label, seen, _timeline.Lengths[index]);
+        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, index, label, seen);
     }
 
     private VideoFonts? _videoFonts;
@@ -749,13 +749,14 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     /// <summary>A small tag at the top left while a clip plays: "Coming up" on a cold open, the chapter in a teaser.</summary>
-    private void DrawSceneLabel(DrawingContext dc, string label, double seen, double length)
+    private void DrawSceneLabel(DrawingContext dc, int index, string label, double seen)
     {
-        double a = Math.Clamp(seen / 0.25, 0, 1) * Math.Clamp((length - seen) / 0.25, 0, 1);
+        double a = Math.Clamp(seen / 0.25, 0, 1) * Math.Clamp((_timeline.Lengths[index] - seen) / 0.25, 0, 1);
         if (a <= 0) return;
         var t = Text(label, 28 * U, Brushes.White, SemiBold, _width * 0.5, 1);
         double pad = 16 * U, dot = 10 * U;
         var box = new Rect(40 * U, TopMargin(36 * U), pad + dot + 10 * U + t.Width + pad, t.Height + pad);
+        box.Offset(BesidePresenter(index, box));
         dc.PushOpacity(a);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
         dc.DrawEllipse(new SolidColorBrush(Accent), null, new Point(box.X + pad + dot / 2, box.Y + box.Height / 2), dot / 2, dot / 2);
@@ -977,7 +978,8 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>
     /// The top of the presenter. The name and the logo keep their place in a corner, and a presenter in the same corner
     /// stands above them, or under them at the top of the frame: beside them, a wide name would be in its way, and a small
-    /// 3D presenter would put its hand on the first letters.
+    /// 3D presenter would put its hand on the first letters. At the top left it stands under the chapter's sign too, in the
+    /// whole video: it does not jump where no sign shows.
     /// </summary>
     private double PresenterTop(PresenterLayer p)
     {
@@ -988,6 +990,7 @@ public sealed partial class CompositionRenderer : IDisposable
         double y = top ? TopMargin(margin) : SafeBottom - h - margin - (p.IsMascot ? 6 : 12) * U;
         var (above, below) = PresenterRoom(p);
         foreach (var there in BrandIn(corner)) y = top ? Math.Max(y, there.Bottom + 6 * U + above) : Math.Min(y, there.Top - h - below);
+        if (corner == Corner.TopLeft && SignBottom() is { } sign) y = Math.Max(y, sign + 6 * U + above);
         _presenterTop = y;
         return y;
     }
@@ -1012,6 +1015,19 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <param name="left">Where the sign begins; it takes the room from there to the edge.</param>
     private double TopRightFrom(int index, double left, double usual) =>
         PresenterBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 28 * U) : usual;
+
+    /// <summary>
+    /// How far a sign at the top left moves to keep clear of the presenter when that stands there in this scene: to its
+    /// side, or under it where the frame has no room beside it.
+    /// </summary>
+    /// <param name="usual">Where the sign is without a presenter there, at its widest.</param>
+    private Vector BesidePresenter(int index, Rect usual)
+    {
+        if (C.Presenter is not { } p || PresenterCorner(p) != Corner.TopLeft || PresenterSpan(index, top: true) is not { } span || span.Left >= usual.Right) return default;
+        double side = Math.Max(0, span.Right + 16 * U - usual.X);
+        if (usual.Right + side <= _width - 26 * U) return new Vector(side, 0);
+        return new Vector(0, Math.Max(0, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 12 * U - usual.Y));
+    }
 
     /// <summary>How low a sign at the bottom right reaches: as low as usual, or to the top of the presenter when that stands there in this scene.</summary>
     private double BottomRightTo(int index, double left, double usual) =>
@@ -1130,7 +1146,7 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawSignpost(DrawingContext dc, double time)
     {
         // The ring shows also in a video without chapters.
-        bool ring = C.Canvas.ProgressBar && C.Canvas.Progress == ProgressStyle.Ring;
+        bool ring = SignHasRing;
         if ((_timeline.ChapterAt(time) ?? (ring ? ("", 1, 1) : null)) is not { } chapter || _codeZoom >= 0.999) return;
         dc.PushOpacity(1 - _codeZoom);
         DrawSign(dc, chapter, ring ? time : null);
@@ -1143,21 +1159,39 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <summary>How much the code is enlarged by a close-up in the frame last drawn (1: not at all). For the look check.</summary>
     internal double LastCodeScale { get; private set; } = 1;
 
+    /// <summary>Whether the ring of how far the video is stands in the chapter's sign.</summary>
+    private bool SignHasRing => C.Canvas.ProgressBar && C.Canvas.Progress == ProgressStyle.Ring;
+
+    /// <summary>A chapter's sign: its words and its box, with room before the words for the ring when it has one, or for the accent bar.</summary>
+    private (FormattedText Text, Rect Box) Sign(string label, bool ring)
+    {
+        var text = Text(label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
+        double pad = 16 * U, bar = 6 * U, round = 13 * U, tall = 26 * U * 1.36;
+        return (text, ring
+            ? new Rect(24 * U, TopMargin(22 * U), pad * 2 + round * 2.34 + (label.Length > 0 ? text.Width + 14 * U : 0), Math.Max(text.Height, tall) + pad)
+            : new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad));
+    }
+
+    /// <summary>How low the chapters' signs reach, the lowest of the video; null in a video that shows none.</summary>
+    private double? SignBottom()
+    {
+        if (!C.Canvas.ShowsSign) return null;
+        var labels = _timeline.ChapterList().Select(x => x.Label).Concat(SignHasRing ? new[] { "" } : Array.Empty<string>());
+        return labels.Distinct().Select(x => (double?)Sign(x, SignHasRing).Box.Bottom).Max();
+    }
+
     private void DrawSign(DrawingContext dc, (string Label, int Number, int Count) chapter, double? ringAt = null)
     {
-        var text = Text(chapter.Label, 26 * U, new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)), SignFace, _width * 0.5, 1);
+        var (text, box) = Sign(chapter.Label, ringAt is not null);
         double pad = 16 * U, bar = 6 * U;
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
         if (ringAt is { } at)
         {
-            double round = 13 * U, tall = 26 * U * 1.36;
-            var sign = new Rect(24 * U, TopMargin(22 * U), pad * 2 + round * 2.34 + (chapter.Label.Length > 0 ? text.Width + 14 * U : 0), Math.Max(text.Height, tall) + pad);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, sign, 10 * U, 10 * U);
-            DrawProgressRing(dc, new Point(sign.X + pad + round * 1.17, sign.Y + sign.Height / 2), round, at);
-            if (chapter.Label.Length > 0) Put(dc, text, new Point(sign.X + pad + round * 2.34 + 14 * U, sign.Y + (sign.Height - text.Height) / 2));
+            double round = 13 * U;
+            DrawProgressRing(dc, new Point(box.X + pad + round * 1.17, box.Y + box.Height / 2), round, at);
+            if (chapter.Label.Length > 0) Put(dc, text, new Point(box.X + pad + round * 2.34 + 14 * U, box.Y + (box.Height - text.Height) / 2));
             return;
         }
-        var box = new Rect(24 * U, TopMargin(22 * U), text.Width + pad * 2 + bar + 12 * U, text.Height + pad);
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x0B, 0x11, 0x1C)), null, box, 10 * U, 10 * U);
         dc.DrawRoundedRectangle(new SolidColorBrush(Accent), null, new Rect(box.X + pad, box.Y + pad * 0.6, bar, box.Height - pad * 1.2), bar / 2, bar / 2);
         Put(dc, text, new Point(box.X + pad + bar + 12 * U, box.Y + pad * 0.5));
     }

@@ -474,10 +474,11 @@ section lists everything a video can do.
     chosen from the scene and from each sentence as it is heard, or cued scene by scene. It stands in the corner you
     choose, such as `"corner": "bottom-right"`; at the right, the pen points to the left. If you choose none, the pen
     stands at the bottom left and a picture at the bottom right. A name or a logo in the same corner keeps its place:
-    the presenter stands above or below it. In an upright video `bottom-right` becomes `bottom-left`, because video
-    sites put their buttons there. What a scene asks for itself, such as `"action": "point-right"` or `"x": 0.3`, is
-    done as it is written. With `"appears": "key-moments"` the presenter pops in only for the welcome, the problem,
-    reviews, a quiz and the goodbye, and stays calm (or choose per scene with `"showPresenter"`);
+    the presenter stands above or below it. At the top left it stands under the sign with the chapter's name. In an
+    upright video `bottom-right` becomes `bottom-left`, because video sites put their buttons there. What a scene
+    asks for itself, such as `"action": "point-right"` or `"x": 0.3`, is done as it is written. With
+    `"appears": "key-moments"` the presenter pops in only for the welcome, the problem, reviews, a quiz and the
+    goodbye, and stays calm (or choose per scene with `"showPresenter"`);
   * **UML class diagrams**: attribute and operation compartments, abstract members in italics, «interface»,
     underlined objects, notes, multiplicities, aggregation, composition and dependency, arrows to the class itself
     and side-by-side arrows;
