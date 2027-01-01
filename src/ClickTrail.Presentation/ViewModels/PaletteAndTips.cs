@@ -48,14 +48,14 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public static string Version => "2.2.1";
+    public static string Version => "2.2.2";
 
     public static IReadOnlyList<string> Items => new[]
     {
-        T("Videos: captions, typed commands and marks come when a natural voice says them, also after numbers, addresses and signs."),
-        T("Videos: a natural voice also makes a pause before a sentence that begins with a small letter, for example with the name of a command."),
-        T("Videos: the presenter's gestures begin with the sentence that is heard, and the end of one no longer stops the next."),
-        T("Videos: the hands of the 3D presenter can be seen when it points, waves or thinks, and its jump is no longer cut off."),
+        T("Videos: the 3D presenter can stand at the right and point to the left. Write \"corner\": \"bottom-right\" for the presenter in the video's file."),
+        T("Videos: at the right, the presenter keeps clear of your name and logo. A countdown and the keys that are shown make room for it."),
+        T("Videos: captions also keep clear of a very large presenter."),
+        T("Already in 2.2.1: captions, typed commands and marks come when a natural voice says them."),
         T("Already in 2.2.0: an editor for videos, recordings that are kept after a crash, and windows and guides in six languages."),
     };
 }

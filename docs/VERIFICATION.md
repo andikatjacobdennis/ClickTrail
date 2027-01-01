@@ -5,6 +5,24 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
+## ClickTrail 2.2.2 (2027-01-02)
+
+The 3D pen stands at the right of a video when its file says so, and points to the left from there. Nothing else is different, except for two
+small things that are so at the left as well: captions keep clear of a very large pen, and in a top corner the confetti comes from the pen.
+
+| Part | Result | Not tried |
+|---|---|---|
+| All of `tests/ClickTrail.Tests` | **5,840 passed.** 5,837 of them did in one large run on a busy computer, and the other three when they were run again alone: one has a limit of time, and two are about recordings. After that only texts and the number of the version changed. Then 2,200 tests (texts, windows, the user guide, the setup and the pen) ran once more and passed, the one with a limit of time alone again | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| The pen in each corner, in wide, square and upright videos | 40 new tests: where it stands, where it points, what it does when a scene says so itself, and that captions, the name, the logo, a countdown and keys keep clear of it. Nine mistakes were put into a copy of the code on purpose: each made a test fail | |
+| Files that name no corner | 480 pictures of 60 video files with the pen at the left: the same as with 2.2.1 | |
+| A small video made with the program itself | 37 seconds with a name, code, a diagram, a question with a countdown, and gestures that the file asks for: looked at second by second | |
+
+Seen on the way and not changed yet. All three are so in 2.2.1 too:
+
+* A presenter that is a picture stands where the name of the channel is, when no corner is named, and the name is written over it.
+* The sign with the name of the chapter covers the head of a pen at the top left.
+* A card with points and a `countdown` shows two rings, unless it says `"layout": "picture"`.
+
 ## ClickTrail 2.2.1 (2027-01-01)
 
 With a natural voice, captions, typed commands, marks and the presenter's gestures now come when the voice says them, also after numbers,
