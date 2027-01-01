@@ -1400,3 +1400,5 @@ ClickTrail reads characters rigged there (668).
      head. A key term, a tag and the score of a game go beside it there, or under it where the frame is too narrow
 701. ✅ A card shows one countdown in every layout: large beside its points, or small in the corner of a question.
      Before, a card with points showed two, unless its layout was `"picture"`, and a question in that layout showed none
+702. ✅ Captions at the top keep clear of a presenter there; before, they covered a part of it in square and upright
+     videos

@@ -44,7 +44,8 @@ public sealed partial class CompositionRenderer
     /// <summary>A caption's left edge, kept so the whole caption is on the frame.</summary>
     internal double Fit(double x, double w) => Math.Clamp(x, 0, Math.Max(0, _width - w));
 
-    /// <summary>The room across the frame for a caption, clear of the watermark and (at the bottom) the presenter.</summary>
+    /// <summary>The room across the frame for a caption, clear of the watermark and the presenter.</summary>
+    /// <param name="presenter">Where the presenter stands, when it is at the same edge of the frame as the caption.</param>
     internal (double Left, double Right) CaptionAcross((double Left, double Right)? presenter, bool top)
     {
         double left = 26 * U, right = SafeRight - 26 * U;
@@ -55,7 +56,7 @@ public sealed partial class CompositionRenderer
             double mw = Text(mark, 24 * U, Brushes.White, SemiBold, _width * 0.4, 1).Width + 30 * U;
             if (corner is Corner.BottomRight or Corner.TopRight) right -= mw; else left += mw;
         }
-        if (!top && presenter is { } span)
+        if (presenter is { } span)
         {
             // Beside the presenter, on the side with more room; over it when a presenter walking across leaves room
             // for a caption on neither side.

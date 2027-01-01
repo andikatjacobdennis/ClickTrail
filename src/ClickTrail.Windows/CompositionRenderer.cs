@@ -377,9 +377,9 @@ public sealed partial class CompositionRenderer : IDisposable
             if (C.Canvas.Captions && C.Canvas.CaptionWords && !C.Canvas.EasyCaptions)
             {
                 // With a J-cut or L-cut the words may be the next or the scene before's: their speaker is that scene's.
-                if (_timeline.CaptionWordsAndSceneAt(time) is { } words) DrawWordCaption(dc, (words.Words, words.Spoken, words.SpokenFor), PresenterSpan(scene), scene, words.Scene);
+                if (_timeline.CaptionWordsAndSceneAt(time) is { } words) DrawWordCaption(dc, (words.Words, words.Spoken, words.SpokenFor), PresenterSpan(scene, CaptionOnTop(scene)), scene, words.Scene);
             }
-            else if (C.Canvas.Captions && _timeline.CaptionPieceAt(time) is { } caption) DrawSubtitle(dc, caption.Text, PresenterSpan(scene), scene, caption.Scene);
+            else if (C.Canvas.Captions && _timeline.CaptionPieceAt(time) is { } caption) DrawSubtitle(dc, caption.Text, PresenterSpan(scene, CaptionOnTop(scene)), scene, caption.Scene);
             // A vertical video gets none: video sites draw their own over the bottom of it.
             if (C.Canvas.ProgressBar && C.Canvas.Progress != ProgressStyle.Ring && _timeline.Duration > 0 && !Vertical) DrawProgress(dc, time);
             if (C.Canvas.SafeAreas && Guides) DrawSafeAreas(dc);

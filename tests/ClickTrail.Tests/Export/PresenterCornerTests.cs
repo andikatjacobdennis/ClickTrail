@@ -364,16 +364,22 @@ public sealed class PresenterCornerTests : IDisposable
     [InlineData(Corner.BottomRight, 0.34, 480, 480)]   // captions are widest here, and a large pen stands further in
     [InlineData(Corner.BottomLeft, 0.34, 480, 480)]
     [InlineData(Corner.BottomRight, 0.3, 360, 640)]    // upright: it is at the bottom left
+    [InlineData(Corner.TopLeft, 0.5, 640, 360)]        // captions at the top, and it there too
+    [InlineData(Corner.TopLeft, 0.2, 480, 480)]
+    [InlineData(Corner.TopRight, 0.2, 480, 480)]
+    [InlineData(Corner.TopLeft, 0.2, 360, 640)]
+    [InlineData(Corner.TopRight, 0.2, 360, 640)]
     public async Task Captions_keep_clear_of_it(Corner corner, double size, int width, int height)
     {
-        bool right = corner == Corner.BottomRight && width >= height;
+        bool top = corner is Corner.TopLeft or Corner.TopRight, right = corner == Corner.TopRight || corner == Corner.BottomRight && width >= height;
+        CaptionPlace? here = top ? CaptionPlace.Top : null, away = top ? null : CaptionPlace.Top;
         foreach (var scene in new[] { Code(Does(PresenterAction.Present)), Card(Does(PresenterAction.Talk, right ? 0.76 : 0.24)) })
         {
-            // With the same words at the top of the frame, only the captions differ: its mouth says the words in both.
+            // With the same words at the other end of the frame, only the captions differ: its mouth says the words in both.
             var c = Video(corner, false, size, scene, Card());
-            (c.Canvas.Width, c.Canvas.Height, c.Canvas.Captions, scene.Seconds, scene.CaptionPlace) = (width, height, true, 6, CaptionPlace.Top);
+            (c.Canvas.Width, c.Canvas.Height, c.Canvas.Captions, scene.Seconds, scene.CaptionPlace) = (width, height, true, 6, away);
             scene.Narration = "It goes up to the top of it and then it is on the way to us as we go in and out of it to see how it is now and if it is as it was.";
-            var (pen, band) = ((await Pen(c, 3)).Box, (await Added(c, 3, x => x.Scenes[0].CaptionPlace = null, from: height / 2)).Box);
+            var (pen, band) = ((await Pen(c, 3)).Box, (await Added(c, 3, x => x.Scenes[0].CaptionPlace = here, top ? 0 : height / 2, top ? height / 2 : height)).Box);
             string told = $"{scene.Kind}, size {size}: captions {band}, the pen {pen}";
             Assert.False(pen.IsEmpty || band.IsEmpty, told);
             Assert.True(right ? band.Right <= pen.Left + 1 : band.Left >= pen.Right - 1, told);
