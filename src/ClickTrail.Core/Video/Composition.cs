@@ -344,7 +344,7 @@ public sealed partial class VideoComposition
         for (int i = 0; i < Scenes.Count; i++) if (Scenes[i].AccentGlow is not (null or (>= 0 and <= 1))) yield return $"Scene {i + 1}: \"accentGlow\" must be 0 to 1.";
         foreach (var (where, two) in Scenes.Select((s, i) => ($"Scene {i + 1}: \"titleColors\"", s.TitleColors)).Prepend(("\"canvas.titleColors\"", Canvas.TitleColors)))
             if (two is not null && (two.Count != 2 || two.Any(x => Colour.Parse(x) is null))) yield return $"{where} must be two colours like [\"#38BDF8\", \"#EC4899\"].";
-        if (Presenter is { } pr && !string.Equals(pr.Style, "mascot", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pr.Image))
+        if (Presenter is { IsMascot: false } pr && string.IsNullOrWhiteSpace(pr.Image))
             yield return "\"presenter\" needs \"style\": \"mascot\" (the built-in 3D character) or an \"image\" (a PNG).";
         if (Presenter?.Shirt is { } shirt && Colour.Parse(shirt) is null) yield return "\"presenter.shirt\" must be a colour like \"#2563EB\".";
         foreach (var problem in LookProblems("look", Look)) yield return problem;
@@ -1443,7 +1443,8 @@ public sealed class PresenterLayer
     public string Image { get; set; } = "";
     /// <summary>Who made the presenter's picture, for the description's credits.</summary>
     public string? Credit { get; set; }
-    public Corner Corner { get; set; } = Corner.BottomRight;
+    /// <summary>The corner it stands in. When none is named, the mascot stands at the bottom left and a picture at the bottom right.</summary>
+    public Corner? Corner { get; set; }
     /// <summary>Its height as a share of the frame.</summary>
     public double Size { get; set; } = 0.2;
     /// <summary>Also on title cards (off: the presenter shows on code, diagrams and screens only).</summary>
@@ -1457,6 +1458,19 @@ public sealed class PresenterLayer
     public PictureFix? Fix { get; set; }
     /// <summary>A film of a person's face that moves the mascot's: "me.mp4", or { "clip": "me.mp4", "from": 12 }. It starts with the video.</summary>
     public FaceFilm? Face { get; set; }
+
+    /// <summary>
+    /// The corner it stands in: the one its file names, or its usual one. In a vertical video the bottom right is under the
+    /// buttons of video sites, so it stands at the bottom left there.
+    /// </summary>
+    public Corner StandsIn(bool vertical)
+    {
+        var corner = Corner ?? (IsMascot ? Video.Corner.BottomLeft : Video.Corner.BottomRight);
+        return vertical && corner == Video.Corner.BottomRight ? Video.Corner.BottomLeft : corner;
+    }
+
+    /// <summary>The built-in 3D presenter, and not a picture.</summary>
+    [JsonIgnore] public bool IsMascot => string.Equals(Style, "mascot", StringComparison.OrdinalIgnoreCase);
 }
 
 public enum PresenterAppearance { Always, KeyMoments }

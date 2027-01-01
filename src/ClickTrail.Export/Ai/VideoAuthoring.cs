@@ -229,7 +229,8 @@ public static class VideoAuthoring
               can move a stage's character or the presenter: "face": "me.mp4" (the same page).
             - A closing card with "layout": "end-screen" leaves room for the video site's end-screen links (two
               videos and a subscribe button, labelled by the card's first three points) and lasts at least 8 seconds.
-            - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner, size, onCards, and
+            - presenter: { "style": "mascot" } (the built-in 3D pen) or an image; label (a word on the pen), corner (without one,
+              the pen stands at the bottom left; at the right it points to the left), size, onCards, and
               "appears": "key-moments" to bring it in only for the welcome, the problem, reviews, a quiz and the
               goodbye. Use it sparingly: the content is the star. fix (below) on the presenter: { "key": "green" } makes
               the green screen behind a person see-through.

@@ -882,7 +882,7 @@ public sealed partial class CompositionRenderer
                 appear *= Math.Clamp(1 - (seen - answered) / 0.4, 0, 1);
             if (appear <= 0) continue;
             bool middle = mark.Place == TextPlace.Center;
-            var (centre, r, labelWidth, labelSize) = CountdownSpot(mark);
+            var (centre, r, labelWidth, labelSize) = CountdownSpot(index, mark);
             if (middle)
             {
                 // Over the middle of the screen: the picture dims a little behind it, so the ring reads.
@@ -898,14 +898,14 @@ public sealed partial class CompositionRenderer
     /// Where a countdown's ring goes and how large, and the column its words take under it. A ring in a corner keeps
     /// its words to its own narrow column (two lines at most), so the room it takes is small and known before it shows.
     /// </summary>
-    private (Point Centre, double R, double LabelWidth, double LabelSize) CountdownSpot(CompositionTimeline.CountdownMark mark)
+    private (Point Centre, double R, double LabelWidth, double LabelSize) CountdownSpot(int index, CompositionTimeline.CountdownMark mark)
     {
         double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : 60 * U);
         if (mark.Place == TextPlace.Center) return (new Point(_width / 2, (SafeTop + bottom) / 2 - 20 * U), 150 * U, _width * 0.6, 30 * U);
-        double r = 74 * U, column = 252 * U, size = 24 * U, x = SafeRight - 40 * U - column / 2;
-        if (mark.Place is TextPlace.Top or TextPlace.TopRight) return (new Point(x, TopMargin(44 * U) + r), r, column, size);
-        // At the bottom: high enough for its words, on one line or two, to end above the captions.
-        return (new Point(x, bottom - 12 * U - CountdownWordsHeight(mark, column, size) - 1.22 * r), r, column, size);
+        double r = 74 * U, column = 252 * U, size = 24 * U, x = SafeRight - 40 * U - column / 2, left = x - column / 2;
+        if (mark.Place is TextPlace.Top or TextPlace.TopRight) return (new Point(x, TopRightFrom(index, left, TopMargin(44 * U)) + r), r, column, size);
+        // At the bottom: high enough for its words, on one line or two, to end above the captions (and a 3D presenter there).
+        return (new Point(x, BottomRightTo(index, left, bottom) - 12 * U - CountdownWordsHeight(mark, column, size) - 1.22 * r), r, column, size);
     }
 
     /// <summary>The most room a countdown's words take: its own, or each of the words it shows as it runs.</summary>
@@ -914,9 +914,9 @@ public sealed partial class CompositionRenderer
             .Max(w => Text(w, size, Brushes.White, SemiBold, width, 2).Height);
 
     /// <summary>What a countdown in a corner covers while it shows: its ring as it pulses, and its words on their band.</summary>
-    private Rect CountdownRoom(CompositionTimeline.CountdownMark mark)
+    private Rect CountdownRoom(int index, CompositionTimeline.CountdownMark mark)
     {
-        var (centre, r, column, size) = CountdownSpot(mark);
+        var (centre, r, column, size) = CountdownSpot(index, mark);
         double top = centre.Y - r * 1.12, bottom = centre.Y + r * 1.22 + CountdownWordsHeight(mark, column, size) + 4 * U;
         return new Rect(centre.X - column / 2 - 14 * U, top, column + 28 * U, bottom - top);
     }
@@ -1025,7 +1025,7 @@ public sealed partial class CompositionRenderer
         foreach (int i in scenes)
         {
             rooms.Add(TermRoom(i));
-            rooms.AddRange(_timeline.Countdowns(i).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom));
+            rooms.AddRange(_timeline.Countdowns(i).Where(m => m.Place != TextPlace.Center).Select(m => CountdownRoom(i, m)));
         }
         return rooms;
     }
@@ -1124,7 +1124,7 @@ public sealed partial class CompositionRenderer
         var s = C.Scenes[index];
         var area = LessonArea(index);
         if (_breaths.TryGetValue(index, out var breath)) area = breath.Room;
-        return (area, TermRoom(index), _timeline.Countdowns(index).Where(m => m.Place != TextPlace.Center).Select(CountdownRoom).ToList(),
+        return (area, TermRoom(index), _timeline.Countdowns(index).Where(m => m.Place != TextPlace.Center).Select(m => CountdownRoom(index, m)).ToList(),
             Held(index, s, area), s.Kind == SceneKind.Memory && s.Steps.Count > 0 ? LayOutMemory(MemoryOf(s).Needs, area).K : 1);
     }
 

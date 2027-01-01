@@ -82,33 +82,40 @@ public sealed class PresenterCue
 }
 
 /// <summary>What the presenter is doing at a moment: where it stands, which way it faces, its action and its face.</summary>
+/// <param name="Mirrored">Its gestures are turned round, as in a mirror: it stands at the right, and what it shows is at its other side.</param>
 public readonly record struct PresenterPose(double X, bool Walking, double WalkPhase, int Facing, PresenterAction Action, double ActionTime,
-    Emotion Emotion, Face Face);
+    Emotion Emotion, Face Face, bool Mirrored = false);
 
 /// <summary>
 /// Directs the presenter through a video: where it walks, what it does and how it feels. Scenes may list their own
 /// cues; otherwise it follows the scene (waves at the welcome, looks worried at the problem, points at code and
 /// diagrams, thinks during a quiz, celebrates the output, waves goodbye) and the narration (a question looks
-/// curious, an exclamation excited, a "mistake" worried), sentence by sentence.
+/// curious, an exclamation excited, a "mistake" worried), sentence by sentence. In a corner at the right all of it is
+/// the other way round, so that it still points to what it talks about.
 /// </summary>
 public sealed class PresenterDirector
 {
-    public const double Home = 0.08, WalkSpeed = 0.22; // frame widths per second
+    /// <summary>How far its usual place is from its side of the frame, as a share of the width.</summary>
+    public const double Home = 0.08;
+    public const double WalkSpeed = 0.22; // frame widths per second
     private const double Opening = 0.1, Gesture = 1.6; // when a scene's first gesture begins, and how long one of a sentence lasts
 
     private readonly CompositionTimeline _timeline;
     private readonly List<(double At, PresenterCue Cue)> _cues = new();
+    private readonly bool _right;
 
-    public PresenterDirector(CompositionTimeline timeline)
+    /// <param name="corner">The corner the presenter stands in, when the picture is drawn in another shape than the video's (with a signer beside it).</param>
+    public PresenterDirector(CompositionTimeline timeline, Corner? corner = null)
     {
         _timeline = timeline;
         var c = timeline.Composition;
+        _right = (corner ?? c.Presenter?.StandsIn(VideoShapes.Of(c.Size.Width, c.Size.Height) == VideoShape.Vertical)) is Corner.TopRight or Corner.BottomRight;
         bool calm = c.Presenter?.Appears == PresenterAppearance.KeyMoments;
         for (int i = 0; i < c.Scenes.Count; i++)
         {
             var scene = c.Scenes[i];
             double until = i + 1 < c.Scenes.Count ? timeline.Starts[i + 1] - timeline.Starts[i] + Opens(c.Scenes[i + 1]) : double.PositiveInfinity;
-            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, timeline.NarrationWords(i), calm, until);
+            var cues = scene.PresenterCues is { Count: > 0 } own ? own : Auto(scene, i, timeline.NarrationWords(i), calm, until, _right);
             foreach (var cue in cues.OrderBy(q => q.Start)) _cues.Add((timeline.Starts[i] + cue.Start, cue));
         }
         _cues.Sort((a, b) => a.At.CompareTo(b.At));
@@ -119,9 +126,12 @@ public sealed class PresenterDirector
     /// <summary>All cues in video time (for tests and the guide).</summary>
     public IReadOnlyList<(double At, PresenterCue Cue)> Cues => _cues;
 
+    /// <summary>A place counted from the presenter's side of the frame, as a share of the width from the left.</summary>
+    private static double Side(double fromEdge, bool right) => right ? 1 - fromEdge : fromEdge;
+
     public PresenterPose At(double time)
     {
-        double x = Home, from = Home, walkStart = -1, walkEnd = -1;
+        double x = Side(Home, _right), from = x, walkStart = -1, walkEnd = -1;
         var action = PresenterAction.Idle;
         var emotion = Emotion.Happy;
         double actionStart = 0;
@@ -149,7 +159,9 @@ public sealed class PresenterDirector
             phase = (time - walkStart) * 6;
             facing = x > from ? 1 : -1;
         }
-        return new PresenterPose(position, walking, phase, facing, walking ? PresenterAction.Walk : action, Math.Max(0, time - actionStart), emotion, Face.For(emotion));
+        // Where a scene sends it to the left half, what it shows is at its right again.
+        return new PresenterPose(position, walking, phase, facing, walking ? PresenterAction.Walk : action, Math.Max(0, time - actionStart), emotion, Face.For(emotion),
+            Mirrored: _right && position > 0.5);
     }
 
     /// <summary>
@@ -175,9 +187,11 @@ public sealed class PresenterDirector
     /// </summary>
     /// <param name="words">When each word of its narration is heard, in seconds into the scene (<see cref="CompositionTimeline.NarrationWords"/>); none when it says nothing.</param>
     /// <param name="until">When the gestures of the next scene begin, in seconds into this one.</param>
-    public static List<PresenterCue> Auto(Scene scene, int index, IReadOnlyList<TimedWord> words, bool calm = false, double until = double.PositiveInfinity)
+    /// <param name="right">It stands at the right: it walks from there, and points to the left.</param>
+    public static List<PresenterCue> Auto(Scene scene, int index, IReadOnlyList<TimedWord> words, bool calm = false, double until = double.PositiveInfinity, bool right = false)
     {
         var cues = new List<PresenterCue>();
+        var point = right ? PresenterAction.PointLeft : PresenterAction.PointRight; // to what the scene shows
         string what = ((scene.Chapter ?? "") + " " + (scene.Title ?? "") + " " + (scene.Role ?? "")).ToLowerInvariant();
         (PresenterAction Action, Emotion Emotion) opening = scene.Role switch
         {
@@ -195,19 +209,19 @@ public sealed class PresenterDirector
             _ when what.Contains("real-life") || what.Contains("example") => (PresenterAction.Present, Emotion.Playful),
             _ => scene.Kind switch
             {
-                SceneKind.Code => (scene.Reveal ? PresenterAction.Write : PresenterAction.PointRight, scene.Reveal ? Emotion.Focused : Emotion.Attentive),
-                SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow => (PresenterAction.PointRight, Emotion.Focused),
-                SceneKind.Game => (PresenterAction.PointRight, Emotion.Playful),
+                SceneKind.Code => (scene.Reveal ? PresenterAction.Write : point, scene.Reveal ? Emotion.Focused : Emotion.Attentive),
+                SceneKind.Diagram or SceneKind.Math or SceneKind.Chart or SceneKind.Structure or SceneKind.Plot or SceneKind.Layers or SceneKind.Flow => (point, Emotion.Focused),
+                SceneKind.Game => (point, Emotion.Playful),
                 SceneKind.Stage => (PresenterAction.Idle, Emotion.Happy),
-                SceneKind.Step or SceneKind.Image or SceneKind.Footage => (PresenterAction.PointRight, Emotion.Attentive),
-                _ when SceneFamilies.Of(scene.Kind) is not null => (PresenterAction.PointRight, Emotion.Focused),
+                SceneKind.Step or SceneKind.Image or SceneKind.Footage => (point, Emotion.Attentive),
+                _ when SceneFamilies.Of(scene.Kind) is not null => (point, Emotion.Focused),
                 _ => (PresenterAction.Talk, Emotion.Happy),
             },
         };
         // Walk to where it stands for this scene, so the picture keeps moving: out towards the middle on title cards
         // (their lower part is free), back to its corner on code, diagrams and screens so it never covers them.
         double stand = scene.Kind == SceneKind.Card && !calm ? (index % 2 == 0 ? 0.24 : 0.2) : Home;
-        cues.Add(new PresenterCue { Start = 0, X = stand, Emotion = opening.Emotion });
+        cues.Add(new PresenterCue { Start = 0, X = Side(stand, right), Emotion = opening.Emotion });
         cues.Add(new PresenterCue { Start = Opening, Action = opening.Action, Emotion = opening.Emotion });
         if (scene.Role == "outro") cues.Add(new PresenterCue { Start = 3.5, Action = PresenterAction.Bow, Emotion = Emotion.Grateful });
 

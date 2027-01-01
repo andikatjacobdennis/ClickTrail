@@ -259,6 +259,13 @@ internal sealed class Mascot3D
                 ra = 65; raf = 25; la = -20; turn = 16;
                 break;
         }
+        // At the right of the frame each gesture is done with the other hand and to the other side. One that names its side
+        // stays as it is, and so do the word on the barrel and a filmed face: those would be the wrong way round.
+        if (pose.Mirrored && pose.Action is not (PresenterAction.PointLeft or PresenterAction.PointRight or PresenterAction.Walk))
+        {
+            (la, ra, laf, raf, ll, rl) = (-ra, -la, raf, laf, rl, ll);
+            (sway, turn, shiftX, lookX) = (-sway, -turn, -shiftX, -lookX);
+        }
 
         // Body. A pen is all head: it is turned, tilted and nodded as a whole, as the filmed head is.
         _squash.ScaleY = stretch;

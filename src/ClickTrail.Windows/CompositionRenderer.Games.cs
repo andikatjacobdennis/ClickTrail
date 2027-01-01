@@ -101,7 +101,7 @@ public sealed partial class CompositionRenderer
             dc.Pop();
         }
 
-        // The score and the hearts; the score goes under the chapter's name when that shows at the top left.
+        // The score and the hearts; the score goes under the chapter's name when that shows at the top left, the hearts under a 3D presenter at the top right.
         double margin = 30 * U;
         bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
         double scoreTop = signpost ? TopMargin(90 * U) : margin;
@@ -109,13 +109,14 @@ public sealed partial class CompositionRenderer
         if (game.Health is int most && GameSamples.SheetNamed("heart") is { } heart)
         {
             int scale = Math.Max(3, (int)Math.Round(4 * U)), left = plan.HeartsAt(t);
+            double y = TopRightFrom(index, _width - margin - most * (heart.FrameWidth + 2) * scale, margin);
             double lostAt = plan.Hearts.LastOrDefault(h => h.At <= t).At;
             for (int i = 0; i < most; i++)
             {
                 bool full = i < left || i == left && t - lostAt < 0.6 && plan.Hearts.Count > 0 && (int)Math.Floor((t - lostAt) * 10) % 2 == 0;
                 if (Piece("sample:heart", (full ? 0 : 1) * heart.FrameWidth, 0, heart.FrameWidth, heart.FrameHeight, scale, false) is not { } bmp) continue;
                 double x = _width - margin - (most - i) * (heart.FrameWidth + 2) * scale;
-                dc.DrawImage(bmp, new Rect(x, margin, heart.FrameWidth * scale, heart.FrameHeight * scale));
+                dc.DrawImage(bmp, new Rect(x, y, heart.FrameWidth * scale, heart.FrameHeight * scale));
             }
         }
 

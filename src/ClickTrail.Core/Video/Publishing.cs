@@ -199,7 +199,7 @@ public static class PublishSheet
             foreach (var sound in s.Sounds)
                 if (sound.File is { Length: > 0 } file) Add("Sound", file, sound.Credit);
         }
-        if (c.Presenter is { Image.Length: > 0 } p && !string.Equals(p.Style, "mascot", StringComparison.OrdinalIgnoreCase)) Add("Presenter", p.Image, p.Credit);
+        if (c.Presenter is { Image.Length: > 0, IsMascot: false } p) Add("Presenter", p.Image, p.Credit);
         var lines = order.Select(k => found[k] is { Credit: { } given } ? $"{k.Kind}: {given}"
             : $"{k.Kind}: {Path.GetFileName(found[k].File)} (no credit given: add one if its licence asks for it)").ToList();
         foreach (var extra in c.Credits ?? new List<string>())
@@ -333,8 +333,13 @@ public static class PublishSheet
         foreach (var o in scenes[at].Overlays)
             if (o.Type == OverlayType.Image && o.X is <= 1 && o.Y is <= 1) Look("the picture laid over it", o.X.Value, o.Y.Value, o.Width ?? 0.2, o.Width ?? 0.2);
         // A presenter stands in a corner, as tall as "size" says: a large one reaches up to the links.
-        if (t.Composition.Presenter is { OnCards: true } p && p.Corner is Corner.BottomLeft or Corner.BottomRight && p.Size > 0.25) found.Add("the presenter");
+        if (t.Composition.Presenter is { OnCards: true } p && p.StandsIn(vertical: false) is Corner.BottomLeft or Corner.BottomRight && p.Size > 0.25 - Under(p)) found.Add("the presenter");
         return found;
+
+        // How much higher the 3D presenter stands on a logo or a name in its corner at the right.
+        double Under(PresenterLayer p) => !p.IsMascot || p.StandsIn(vertical: false) != Corner.BottomRight ? 0
+            : t.Composition.Brand is { Logo.Length: > 0, LogoCorner: Corner.BottomRight } ? 0.07
+            : t.Composition.Brand is { Watermark.Length: > 0, WatermarkCorner: Corner.BottomRight } ? 0.04 : 0;
 
         static string Shortened(string text) => text.Length <= 30 ? text : text[..27].TrimEnd() + "…";
         static string JsonName(ElementType type) => System.Text.Json.JsonNamingPolicy.KebabCaseLower.ConvertName(type.ToString()).Replace('-', ' ');

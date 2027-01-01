@@ -27,9 +27,10 @@ public sealed partial class CompositionRenderer
         foreach (var place in shown.GroupBy(x => KeysPlace(x.O.Place)))
         {
             double offset = 0;
-            foreach (var (o, a) in place.OrderByDescending(x => x.O.Start).Take(MostShortcuts))
+            var panels = place.OrderByDescending(x => x.O.Start).Take(MostShortcuts).Select(x => (x.O, x.A, Panel: ShortcutPanel(x.O))).ToList();
+            double widest = panels.Max(x => x.Panel.Width);
+            foreach (var (o, a, panel) in panels)
             {
-                var panel = ShortcutPanel(o);
                 // Where the panel goes: its corner or edge, moved along by the shortcuts newer than it.
                 double gap = 14 * U, edge = 48 * U;
                 double bottom = SafeBottom - (C.Canvas.Captions ? CaptionRoom : 60 * U);
@@ -40,10 +41,10 @@ public sealed partial class CompositionRenderer
                         Math.Clamp(tip.X + 36 * U, edge, Math.Max(edge, SafeRight - edge - panel.Width)),
                         Math.Clamp(tip.Y + 44 * U + offset, SafeTop + edge, Math.Max(SafeTop + edge, bottom - panel.Height))),
                     TextPlace.Pointer => ((_width - panel.Width) / 2, bottom - panel.Height - offset),
-                    TextPlace.BottomRight => (SafeRight - edge - panel.Width, bottom - panel.Height - offset),
+                    TextPlace.BottomRight => (SafeRight - edge - panel.Width, BottomRightTo(index, SafeRight - edge - widest, bottom) - panel.Height - offset),
                     TextPlace.Bottom => ((_width - panel.Width) / 2, bottom - panel.Height - offset),
                     TextPlace.Center => ((_width - panel.Width) / 2, (SafeTop + SafeBottom) / 2 - panel.Height / 2 + offset),
-                    _ => (SafeRight - edge - panel.Width, TopMargin(40 * U) + offset),
+                    _ => (SafeRight - edge - panel.Width, TopRightFrom(index, SafeRight - edge - widest, TopMargin(40 * U)) + offset),
                 };
                 offset += panel.Height + gap;
                 dc.PushOpacity(a);

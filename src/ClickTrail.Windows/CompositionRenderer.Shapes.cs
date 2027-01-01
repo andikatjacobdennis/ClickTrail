@@ -37,8 +37,8 @@ public sealed partial class CompositionRenderer
     /// <summary>Where the watermark goes: on a vertical video a bottom corner is covered, so it goes to the top right.</summary>
     private Corner WatermarkCorner => Vertical && C.Brand.WatermarkCorner is Corner.BottomLeft or Corner.BottomRight ? Corner.TopRight : C.Brand.WatermarkCorner;
 
-    /// <summary>Where a presenter picture stands: on a vertical video the bottom right is under the site's buttons, so it stands at the bottom left.</summary>
-    private Corner PresenterCorner(PresenterLayer p) => Vertical && p.Corner == Corner.BottomRight ? Corner.BottomLeft : p.Corner;
+    /// <summary>Where the presenter stands: on a vertical video the bottom right is under the site's buttons, so it stands at the bottom left.</summary>
+    private Corner PresenterCorner(PresenterLayer p) => p.StandsIn(Vertical);
 
     /// <summary>The presenter's height.</summary>
     private double PresenterHeight(PresenterLayer p) => Math.Min(_width, _height) * VideoShapes.TextScale(Shape) * Math.Clamp(p.Size, 0.05, 0.5);

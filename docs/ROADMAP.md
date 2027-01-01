@@ -1390,3 +1390,6 @@ ClickTrail reads characters rigged there (668).
      end of a gesture no longer ends the next one, such as the bow at the goodbye or the first gesture of a new scene
 697. ✅ The hands of the 3D pen can be seen when it points up, thinks, greets or holds its head; before, they were inside
      the pen. A jump and the hop into a new scene are no longer cut off at the top
+698. ✅ The 3D pen stands at the right when a video file says so (`"corner": "bottom-right"` or `"top-right"`), and points
+     to the left from there; before, it always stood at the left. Captions, signs, the name and the logo keep clear of
+     it. A file that names no corner looks as before

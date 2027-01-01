@@ -258,7 +258,7 @@ public sealed partial class CompositionRenderer : IDisposable
             var s = C.Scenes[scene];
             _drift = DriftAt(time);
             // The presenter's pose decides some screen effects (a shake when something goes wrong).
-            PresenterPose? pose = IsMascot ? (_director ??= new PresenterDirector(_timeline)).At(time) : null;
+            PresenterPose? pose = IsMascot ? Director.At(time) : null;
             bool shaking = pose is { Action: PresenterAction.Facepalm, ActionTime: < 0.5 } shake && shake.Face.Sweat > 0.3;
             double t = Math.Min(1, local / Math.Max(0.05, _timeline.TransitionLength(scene)));
             var into = C.TransitionInto(scene);
@@ -369,7 +369,7 @@ public sealed partial class CompositionRenderer : IDisposable
             if (presence > 0)
             {
                 DrawPresenter(dc, s, time, local, pose, presence, scene);
-                if (pose is { } effects) DrawEffects(dc, effects, time);
+                if (pose is { } effects && C.Presenter is { } pen) DrawEffects(dc, pen, effects, time);
             }
             DrawBrand(dc);
             if (C.Canvas.ShowsSign && !OpeningOrClosing(scene)) DrawSignpost(dc, time);
@@ -601,7 +601,7 @@ public sealed partial class CompositionRenderer : IDisposable
             DrawCaption(dc, caption);
             dc.Pop();
         }
-        if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, clock, seen);
+        if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, index, clock, seen);
         if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, label, seen, _timeline.Lengths[index]);
     }
 
@@ -774,7 +774,7 @@ public sealed partial class CompositionRenderer : IDisposable
     /// A freeze: a soft flash as the picture stops, the picture dimmed a little, a pause mark, and the call-out
     /// pointing at its place on the screen. A speed-up: a small badge with how much faster it plays.
     /// </summary>
-    private void DrawClockMarks(DrawingContext dc, SceneClock clock, double seen)
+    private void DrawClockMarks(DrawingContext dc, int index, SceneClock clock, double seen)
     {
         var whole = new Rect(0, 0, _width, _height);
         if (clock.FrozenAt(seen) is var (freeze, since))
@@ -784,7 +784,7 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(56 * a), 0, 0, 0)), null, whole);
             dc.PushOpacity(a);
             // Two bars, as on a paused player.
-            double bar = 9 * U, tall = 30 * U, x = SafeRight - 70 * U, y = TopMargin(40 * U);
+            double bar = 9 * U, tall = 30 * U, x = SafeRight - 70 * U, y = TopRightFrom(index, x - 16 * U, TopMargin(40 * U));
             var pill = new Rect(x - 16 * U, y - 12 * U, bar * 2 + 9 * U + 32 * U, tall + 24 * U);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, pill, 12 * U, 12 * U);
             dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x, y, bar, tall), 2 * U, 2 * U);
@@ -804,7 +804,8 @@ public sealed partial class CompositionRenderer : IDisposable
             var t = Text(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{up.Rate:0.#}×"), 34 * U, Brushes.White, Bold, _width * 0.2, 1);
             double tri = 16 * U, pad = 16 * U;
             double w = pad + t.Width + 10 * U + tri * 2 + pad, h = t.Height + pad;
-            var box = new Rect(SafeRight - w - 40 * U, TopMargin(36 * U), w, h);
+            double left = SafeRight - w - 40 * U;
+            var box = new Rect(left, TopRightFrom(index, left, TopMargin(36 * U)), w, h);
             dc.PushOpacity(a);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, h / 2, h / 2);
             Put(dc, t, new Point(box.X + pad, box.Y + pad / 2));
@@ -867,7 +868,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (C.Presenter is not { } p) return;
         int frame = (int)(time * C.Canvas.Fps);
         double speaking = _speech is { Length: > 0 } s ? s[Math.Clamp(frame, 0, s.Length - 1)] : 0;
-        if (string.Equals(p.Style, "mascot", StringComparison.OrdinalIgnoreCase))
+        if (p.IsMascot)
         {
             DrawMascot(dc, p, time, local, speaking, pose ?? default, presence, MouthShapeAt(index, local));
             return;
@@ -903,27 +904,27 @@ public sealed partial class CompositionRenderer : IDisposable
     /// Where across the frame the presenter stands at any moment of a scene (it may walk), when it stands at the
     /// bottom: the captions keep clear of it. The same for the whole scene, so captions do not slide as it walks.
     /// </summary>
-    private (double Left, double Right)? PresenterSpan(int index)
+    /// <param name="top">When it stands at the top instead.</param>
+    private (double Left, double Right)? PresenterSpan(int index, bool top = false)
     {
+        if (C.Presenter is not { } p || (PresenterCorner(p) is Corner.TopLeft or Corner.TopRight) != top) return null;
         if (_presenterSpans.TryGetValue(index, out var known)) return known;
         (double Left, double Right)? span = null;
-        var scene = C.Scenes[index];
-        if (C.Presenter is { } p && PresenterCorner(p) is Corner.BottomLeft or Corner.BottomRight && PresenterDirector.Shows(C, scene))
+        if (PresenterDirector.Shows(C, C.Scenes[index]))
         {
             double h = PresenterHeight(p);
             if (IsMascot)
             {
-                _director ??= new PresenterDirector(_timeline);
                 double start = _timeline.Starts[index], end = start + _timeline.Lengths[index];
-                var xs = new List<double> { _director.At(start).X };
-                xs.AddRange(_director.Cues.Where(c => c.At >= start && c.At < end && c.Cue.X is not null).Select(c => c.Cue.X!.Value));
-                double reach = h * 0.34; // the pen with its arms out
-                span = (Math.Max(0, xs.Min() * _width - reach), Math.Min(_width, xs.Max() * _width + reach));
+                var xs = new List<double> { Director.At(start).X };
+                xs.AddRange(Director.Cues.Where(c => c.At >= start && c.At < end && c.Cue.X is not null).Select(c => c.Cue.X!.Value));
+                double reach = h * MascotReach;
+                span = (Math.Max(0, xs.Min(x => MascotCentre(p, x)) - reach), Math.Min(_width, xs.Max(x => MascotCentre(p, x)) + reach));
             }
             else if (Image(p.Image, fix: p.Fix) is { } picture)
             {
                 double w = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight), margin = 26 * U;
-                span = PresenterCorner(p) == Corner.BottomLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
+                span = PresenterCorner(p) is Corner.BottomLeft or Corner.TopLeft ? (margin, margin + w) : (_width - w - margin, _width - margin);
             }
         }
         _presenterSpans[index] = span;
@@ -954,7 +955,55 @@ public sealed partial class CompositionRenderer : IDisposable
         return shape;
     }
     private PresenterDirector? _director;
-    private bool IsMascot => string.Equals(C.Presenter?.Style, "mascot", StringComparison.OrdinalIgnoreCase);
+    private PresenterDirector Director => _director ??= new PresenterDirector(_timeline, C.Presenter is { } p ? PresenterCorner(p) : null);
+    private bool IsMascot => C.Presenter?.IsMascot == true;
+
+    /// <summary>How far the 3D presenter reaches to each side with its arms out, as a share of its height.</summary>
+    private const double MascotReach = 0.34;
+
+    /// <summary>The middle of the 3D presenter across the frame, for a place of its director: a large one stands further in, so that all of it is in the picture.</summary>
+    private double MascotCentre(PresenterLayer p, double place)
+    {
+        double half = PresenterHeight(p) / 2;
+        return Math.Clamp(place > 0 ? place * _width : 18 * U + half, half, _width - half);
+    }
+
+    /// <summary>
+    /// The top of the 3D presenter. The name and the logo are at the right as well, unless the file says otherwise. In the
+    /// same corner they keep their place, and it stands above them, or under them at the top of the frame: beside them, a
+    /// wide name would be in its way, and a small presenter would put its hand on the first letters.
+    /// </summary>
+    private double MascotTop(PresenterLayer p)
+    {
+        if (_mascotTop is { } known) return known;
+        double h = PresenterHeight(p);
+        var corner = PresenterCorner(p);
+        bool top = corner is Corner.TopLeft or Corner.TopRight;
+        double y = top ? TopMargin(18 * U) : SafeBottom - h - 18 * U - 6 * U;
+        if (corner is Corner.TopRight or Corner.BottomRight)
+            foreach (var (place, at) in new[] { (C.Brand.LogoCorner, Logo()?.At), (WatermarkCorner, ChannelName()?.At) })
+                if (place == corner && at is { } there) y = top ? Math.Max(y, there.Bottom + 6 * U) : Math.Min(y, there.Top - h);
+        _mascotTop = y;
+        return y;
+    }
+
+    private double? _mascotTop;
+
+    /// <summary>
+    /// The top of a sign at the top right: where it usually is, or under the 3D presenter when that stands there in this
+    /// scene.
+    /// </summary>
+    /// <param name="left">Where the sign begins; it takes the room from there to the edge.</param>
+    private double TopRightFrom(int index, double left, double usual) =>
+        MascotBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, MascotTop(p) + PresenterHeight(p) + 28 * U) : usual;
+
+    /// <summary>How low a sign at the bottom right reaches: as low as usual, or to the top of the 3D presenter when that stands there in this scene.</summary>
+    private double BottomRightTo(int index, double left, double usual) =>
+        MascotBehind(index, left, Corner.BottomRight) is { } p ? Math.Min(usual, MascotTop(p)) : usual;
+
+    /// <summary>The 3D presenter, when it stands in this corner and a sign from "left" to the edge would be over it in this scene.</summary>
+    private PresenterLayer? MascotBehind(int index, double left, Corner corner) =>
+        IsMascot && C.Presenter is { } p && PresenterCorner(p) == corner && PresenterSpan(index, corner is Corner.TopLeft or Corner.TopRight) is { } span && span.Right > left ? p : null;
 
     /// <summary>
     /// The built-in 3D presenter: rendered in 3D each frame. The director decides where it stands (it walks between
@@ -976,16 +1025,13 @@ public sealed partial class CompositionRenderer : IDisposable
             frame = PictureFingerprint.StandIn(FormattableString.Invariant(
                 $"presenter 3d|{ColourOf(p.Shirt, Accent)}|{Accent}|{p.Label}|{pixels}|{time:R}|{speaking:R}|{hop:R}|{mouth}|") +
                 FormattableString.Invariant($"{pose.X:R}|{pose.Walking}|{pose.WalkPhase:R}|{pose.Facing}|{pose.Action}|{pose.ActionTime:R}|{pose.Emotion}|") +
-                FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}|{filmed}"));
+                FormattableString.Invariant($"{f.BrowY:R}|{f.BrowTilt:R}|{f.EyeOpen:R}|{f.Pupil:R}|{f.Smile:R}|{f.MouthO:R}|{f.Blush:R}|{f.Sweat:R}|{f.Wink}|{f.Energy:R}|{filmed}") +
+                (pose.Mirrored ? "|mirrored" : ""));
             _standIn = true;
         }
         else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth, filmed, film);
         double w = h;
-        double margin = 18 * U;
-        var corner = PresenterCorner(p);
-        double centre = pose.X > 0 ? pose.X * _width : (corner is Corner.BottomLeft or Corner.TopLeft ? margin + w / 2 : _width - w / 2 - margin);
-        double x = Math.Clamp(centre - w / 2, 0, _width - w);
-        double y = corner is Corner.TopLeft or Corner.TopRight ? TopMargin(margin) : SafeBottom - h - margin - 6 * U;
+        double x = MascotCentre(p, pose.X) - w / 2, y = MascotTop(p);
         var feet = new Point(x + w / 2, y + h);
         dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x50 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 4 * U), w * 0.32, 6 * U);
         dc.PushTransform(new ScaleTransform(entrance, entrance, feet.X, feet.Y));
@@ -1005,9 +1051,11 @@ public sealed partial class CompositionRenderer : IDisposable
     /// Effects that go with what the presenter does: a burst of confetti when it celebrates or cheers, and twinkling
     /// sparkles around it when it is impressed or inspired.
     /// </summary>
-    private void DrawEffects(DrawingContext dc, PresenterPose pose, double time)
+    private void DrawEffects(DrawingContext dc, PresenterLayer p, PresenterPose pose, double time)
     {
-        double ox = pose.X * _width, oy = Vertical && C.Presenter is { } standing ? SafeBottom - PresenterHeight(standing) - 24 * U : _height * 0.78;
+        double ox = MascotCentre(p, pose.X);
+        double oy = PresenterCorner(p) is Corner.TopLeft or Corner.TopRight ? MascotTop(p) + PresenterHeight(p) * 0.15
+            : Vertical ? SafeBottom - PresenterHeight(p) - 24 * U : _height * 0.78;
         if (pose.Action is PresenterAction.Celebrate or PresenterAction.Cheer && pose.ActionTime < 2.2)
         {
             double t = pose.ActionTime;
@@ -1933,24 +1981,32 @@ public sealed partial class CompositionRenderer : IDisposable
 
     private void DrawBrand(DrawingContext dc)
     {
-        double logoBelow = 0;
-        if (Image(C.Brand.Logo, LogoSize, standIn: false) is { } logo)
+        if (Logo() is { } logo)
         {
-            double h = 64 * U, w = h * logo.PixelWidth / Math.Max(1, logo.PixelHeight);
-            var p = CornerPoint(C.Brand.LogoCorner, w, h, 30 * U);
-            logoBelow = C.Brand.LogoCorner == Corner.TopRight ? p.Y + h : 0;
             dc.PushOpacity(0.9);
-            dc.DrawImage(logo, new Rect(p.X, p.Y, w, h));
+            dc.DrawImage(logo.Picture, logo.At);
             dc.Pop();
         }
-        if (C.Brand.Watermark is { Length: > 0 } mark)
-        {
-            var t = Text(mark, 24 * U, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), SemiBold, _width * 0.4, 1);
-            var p = CornerPoint(WatermarkCorner, t.Width, t.Height, 26 * U);
-            // Moved to the top of a vertical video, under a logo already there.
-            if (WatermarkCorner != C.Brand.WatermarkCorner && logoBelow > 0) p.Y = Math.Max(p.Y, logoBelow + 10 * U);
-            Put(dc, t, p);
-        }
+        if (ChannelName() is { } name) Put(dc, name.Text, name.At.TopLeft);
+    }
+
+    /// <summary>The logo and where it is drawn; null for a video without one.</summary>
+    private (BitmapSource Picture, Rect At)? Logo()
+    {
+        if (Image(C.Brand.Logo, LogoSize, standIn: false) is not { } logo) return null;
+        double h = 64 * U, w = h * logo.PixelWidth / Math.Max(1, logo.PixelHeight);
+        return (logo, new Rect(CornerPoint(C.Brand.LogoCorner, w, h, 30 * U), new Size(w, h)));
+    }
+
+    /// <summary>The channel's name and where it is drawn; null for a video without one.</summary>
+    private (FormattedText Text, Rect At)? ChannelName()
+    {
+        if (C.Brand.Watermark is not { Length: > 0 } mark) return null;
+        var t = Text(mark, 24 * U, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), SemiBold, _width * 0.4, 1);
+        var p = CornerPoint(WatermarkCorner, t.Width, t.Height, 26 * U);
+        // Moved to the top of a vertical video, under a logo already there.
+        if (WatermarkCorner != C.Brand.WatermarkCorner && C.Brand.LogoCorner == Corner.TopRight && Logo() is { } logo) p.Y = Math.Max(p.Y, logo.At.Bottom + 10 * U);
+        return (t, new Rect(p, new Size(t.Width, t.Height)));
     }
 
     private Point CornerPoint(Corner corner, double w, double h, double margin) => corner switch

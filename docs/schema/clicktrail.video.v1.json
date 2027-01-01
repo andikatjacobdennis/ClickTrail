@@ -86,7 +86,7 @@
         "image": { "type": "string", "description": "Your own picture as the presenter." },
         "shirt": { "$ref": "#/$defs/colour", "description": "The mascot's shirt colour (it defaults to the brand's accent colour)." },
         "label": { "type": "string", "description": "A short word printed on the mascot's barrel, such as the channel's name." },
-        "corner": { "$ref": "#/$defs/corner", "description": "The corner the presenter stands in." },
+        "corner": { "$ref": "#/$defs/corner", "description": "The corner the presenter stands in. When it is left out, the 3D presenter stands at the bottom left and a picture at the bottom right. In an upright video bottom-right becomes bottom-left: video sites put their buttons at the bottom right." },
         "size": { "type": "number", "minimum": 0.05, "maximum": 0.5, "default": 0.2, "description": "Its height as a share of the frame." },
         "onCards": { "type": "boolean", "default": false, "description": "Also on title cards (off: the presenter shows on code, diagrams and screens only)." },
         "appears": { "enum": ["always", "key-moments"], "default": "always", "description": "key-moments: only the welcome, the problem, reviews and summaries, a quiz and the goodbye (or scenes with showPresenter), calmly." },
@@ -1225,9 +1225,9 @@
             "type": "object",
             "properties": {
               "start": { "type": "number", "minimum": 0, "description": "When the presenter does it, in seconds or at a word." },
-              "action": { "type": "string", "description": "What the presenter does: wave, point, think, nod and so on." },
+              "action": { "type": "string", "description": "What the presenter does: wave, point-left, point-right, think, nod and so on." },
               "emotion": { "type": "string", "description": "The presenter's face: happy, surprised, thinking and so on." },
-              "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Where to walk to, as a share of the frame's width (0.1 = near the left edge)." }
+              "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Where to walk to, as a share of the frame's width (0.1 = near the left edge, 0.9 = near the right edge, whatever its corner is)." }
             }
           }
         },
