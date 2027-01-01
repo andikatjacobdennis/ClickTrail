@@ -1393,3 +1393,6 @@ ClickTrail reads characters rigged there (668).
 698. ✅ The 3D pen stands at the right when a video file says so (`"corner": "bottom-right"` or `"top-right"`), and points
      to the left from there; before, it always stood at the left. Captions, signs, the name and the logo keep clear of
      it. A file that names no corner looks as before
+699. ✅ A presenter that is a picture stands above a name or a logo in its corner, or below it at the top, as the 3D pen
+     does; before, the name of the channel was written over it. A countdown and keys go above it, and the camera's round
+     picture goes to the other side. At the left, the pen keeps clear of a name and a logo now too

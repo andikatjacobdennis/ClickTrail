@@ -332,14 +332,17 @@ public static class PublishSheet
                 Look(e.Id is { Length: > 0 } id ? $"\"{id}\"" : e.Text is { Length: > 0 } text ? $"\"{Shortened(text)}\"" : "the " + JsonName(e.Type), e.X ?? 0.5, e.Y ?? 0.5, e.Width ?? 0.08, e.Height ?? 0.08);
         foreach (var o in scenes[at].Overlays)
             if (o.Type == OverlayType.Image && o.X is <= 1 && o.Y is <= 1) Look("the picture laid over it", o.X.Value, o.Y.Value, o.Width ?? 0.2, o.Width ?? 0.2);
-        // A presenter stands in a corner, as tall as "size" says: a large one reaches up to the links.
-        if (t.Composition.Presenter is { OnCards: true } p && p.StandsIn(vertical: false) is Corner.BottomLeft or Corner.BottomRight && p.Size > 0.25 - Under(p)) found.Add("the presenter");
+        // A presenter stands in a corner, as tall as "size" says: a large one reaches up to the links. A picture stands a little higher than the pen.
+        if (t.Composition.Presenter is { OnCards: true } p && p.StandsIn(vertical: false) is Corner.BottomLeft or Corner.BottomRight && p.Size > (p.IsMascot ? 0.25 : 0.23) - Under(p)) found.Add("the presenter");
         return found;
 
-        // How much higher the 3D presenter stands on a logo or a name in its corner at the right.
-        double Under(PresenterLayer p) => !p.IsMascot || p.StandsIn(vertical: false) != Corner.BottomRight ? 0
-            : t.Composition.Brand is { Logo.Length: > 0, LogoCorner: Corner.BottomRight } ? 0.07
-            : t.Composition.Brand is { Watermark.Length: > 0, WatermarkCorner: Corner.BottomRight } ? 0.04 : 0;
+        // How much higher it stands on a logo or a name in its corner.
+        double Under(PresenterLayer p)
+        {
+            var (corner, brand) = (p.StandsIn(vertical: false), t.Composition.Brand);
+            if (brand.Logo is { Length: > 0 } && brand.LogoCorner == corner) return 0.07;
+            return brand.Watermark is { Length: > 0 } && brand.WatermarkCorner == corner ? 0.04 : 0;
+        }
 
         static string Shortened(string text) => text.Length <= 30 ? text : text[..27].TrimEnd() + "…";
         static string JsonName(ElementType type) => System.Text.Json.JsonNamingPolicy.KebabCaseLower.ConvertName(type.ToString()).Replace('-', ' ');

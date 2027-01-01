@@ -9,7 +9,7 @@ using Xunit;
 
 namespace ClickTrail.Tests.Export;
 
-/// <summary>The corner the 3D presenter stands in: its place, the side it shows to, and what keeps clear of it there.</summary>
+/// <summary>The corner the presenter stands in: its place, the side it shows to, and what keeps clear of it there.</summary>
 public sealed class PresenterCornerTests : IDisposable
 {
     private const int Fps = 10;
@@ -31,11 +31,20 @@ public sealed class PresenterCornerTests : IDisposable
         Scenes = scenes.ToList(),
     };
 
-    private static CompositionRenderer Drawer(VideoComposition c)
+    private string? _sheet;
+
+    /// <summary>The same video with a presenter who is a picture: a plain sheet, which ends where the picture ends.</summary>
+    private VideoComposition WithPicture(VideoComposition c)
+    {
+        c.Presenter = new PresenterLayer { Image = _sheet ??= Png("me.png", 90, 120), Corner = c.Presenter!.Corner, Size = c.Presenter.Size, OnCards = true };
+        return c;
+    }
+
+    private static CompositionRenderer Drawer(VideoComposition c, float loud = 0)
     {
         var spoken = c.Scenes.Select((s, i) => (s.Narration, i)).Where(x => x.Narration is { Length: > 0 }).ToDictionary(x => x.i, _ => 5.0);
         var t = new CompositionTimeline(c, spoken);
-        return new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>(), speech: new float[t.FrameCount + 1]);
+        return new CompositionRenderer(t, new Dictionary<int, string>(), new Dictionary<int, PixelPoint?>(), speech: Enumerable.Repeat(loud, t.FrameCount + 1).ToArray());
     }
 
     private static async Task<byte[]> Draw(VideoComposition c, double time)
@@ -51,11 +60,12 @@ public sealed class PresenterCornerTests : IDisposable
         private readonly int _width;
 
         /// <param name="from">Only from this row of the picture on.</param>
-        public Part(byte[] with, byte[] without, int width, int from = 0)
+        /// <param name="to">Only the rows before this one.</param>
+        public Part(byte[] with, byte[] without, int width, int from = 0, int? to = null)
         {
             _width = width;
             _on = new bool[with.Length / 4];
-            for (int i = from * width; i < _on.Length; i++) _on[i] = Enumerable.Range(4 * i, 3).Any(k => Math.Abs(with[k] - without[k]) > 24);
+            for (int i = from * width; i < (to * width ?? _on.Length); i++) _on[i] = Enumerable.Range(4 * i, 3).Any(k => Math.Abs(with[k] - without[k]) > 24);
             for (int i = 0; i < _on.Length; i++) if (_on[i]) Box.Union(new Rect(i % width, i / width, 1, 1));
         }
 
@@ -100,11 +110,11 @@ public sealed class PresenterCornerTests : IDisposable
     private static async Task<Part> Pen(VideoComposition c, double time) => new(await Draw(c, time), await Draw(Alone(c), time), c.Canvas.Width!.Value);
 
     /// <summary>What a change to a video adds to its picture.</summary>
-    private static async Task<Part> Added(VideoComposition c, double time, Action<VideoComposition> by, int from = 0)
+    private static async Task<Part> Added(VideoComposition c, double time, Action<VideoComposition> by, int from = 0, int? to = null)
     {
         var copy = DeliveryPresets.Copy(c);
         by(copy);
-        return new(await Draw(copy, time), await Draw(c, time), c.Canvas.Width!.Value, from);
+        return new(await Draw(copy, time), await Draw(c, time), c.Canvas.Width!.Value, from, to);
     }
 
     // ------------------------------------------------------------------ its place
@@ -186,13 +196,27 @@ public sealed class PresenterCornerTests : IDisposable
     [InlineData(Corner.TopRight, 0.3, false)]
     public async Task The_check_before_publishing_says_when_it_covers_the_links_at_the_end(Corner? corner, double size, bool covers)
     {
-        var c = Video(corner, false, size, new Scene { Kind = SceneKind.Card, Layout = CardLayout.EndScreen, Title = "Thanks", Seconds = 8 });
-        c.Brand.Watermark = "A name";
+        await CoversTheLinks(Video(corner, false, size, Closing()), name: true, covers);
+    }
+
+    [Theory]
+    [InlineData(0.15, true, false)]
+    [InlineData(0.22, true, true)]   // on the name it reaches the links...
+    [InlineData(0.22, false, false)]   // ...and without one it does not
+    [InlineData(0.3, false, true)]
+    public Task The_check_before_publishing_knows_that_a_picture_stands_on_the_name(double size, bool name, bool covers) =>
+        CoversTheLinks(WithPicture(Video(null, false, size, Closing())), name, covers);
+
+    private static Scene Closing() => new() { Kind = SceneKind.Card, Layout = CardLayout.EndScreen, Title = "Thanks", Seconds = 8 };
+
+    private static async Task CoversTheLinks(VideoComposition c, bool name, bool covers)
+    {
+        if (name) c.Brand.Watermark = "A name";
         Assert.Equal(covers, PublishSheet.OverEndLinks(new CompositionTimeline(c)).Contains("the presenter"));
         // And so it is in the picture.
         var pen = (await Pen(c, 6)).Box;
         bool over = PublishSheet.EndLinks.Any(k => pen.IntersectsWith(new Rect(new Point(k.Left * 640, k.Top * 360), new Point(k.Right * 640, k.Bottom * 360))));
-        Assert.True(covers == over, $"{corner}, size {size}: {pen}");
+        Assert.True(covers == over, $"{c.Presenter!.Corner}, size {c.Presenter.Size}: {pen}");
     }
 
     // ------------------------------------------------------------------ gestures
@@ -376,6 +400,9 @@ public sealed class PresenterCornerTests : IDisposable
     [InlineData(Corner.TopRight, false, "Programming lessons for everybody", false)]
     [InlineData(Corner.TopRight, false, "Short", true)]
     [InlineData(Corner.TopRight, true, "Programming lessons for everybody", true)]
+    [InlineData(Corner.BottomLeft, false, "Programming lessons for everybody", false)]
+    [InlineData(Corner.BottomLeft, false, "Short", true)]
+    [InlineData(Corner.TopLeft, false, "Programming lessons for everybody", true)]
     public async Task It_stands_above_the_name_and_below_the_logo_of_its_corner(Corner corner, bool upright, string name, bool logo)
     {
         var picture = logo ? Png("logo.png", 160, 80) : null;
@@ -391,8 +418,49 @@ public sealed class PresenterCornerTests : IDisposable
                 string told = $"{action}, size {size}: the pen {pen.Box}, the name and the logo {brand.Box}";
                 Assert.False(pen.Box.IsEmpty || brand.Box.IsEmpty, told);
                 Assert.True(pen.Shared(brand) == 0, told);
-                Assert.True(corner == Corner.BottomRight ? pen.Box.Bottom <= brand.Box.Top + 1 : pen.Box.Top >= brand.Box.Bottom - 1, told);
+                Assert.True(corner is Corner.BottomRight or Corner.BottomLeft ? pen.Box.Bottom <= brand.Box.Top + 1 : pen.Box.Top >= brand.Box.Bottom - 1, told);
                 Assert.True(pen.Box.Top >= 1 && pen.Box.Bottom <= c.Canvas.Height!.Value - 1, told);
+            }
+    }
+
+    [Theory]
+    [InlineData(null, false)]   // no corner named: it stands at the bottom right, where the name is
+    [InlineData(Corner.BottomLeft, false)]
+    [InlineData(Corner.TopLeft, false)]
+    [InlineData(Corner.TopRight, false)]
+    [InlineData(Corner.BottomLeft, true)]
+    [InlineData(Corner.TopRight, true)]
+    public async Task A_picture_keeps_clear_of_the_name_and_the_logo_however_it_moves(Corner? named, bool upright)
+    {
+        var corner = named ?? Corner.BottomRight;
+        // It hops when the second scene begins, and bounces and leans while it speaks; at 3.6 s it leans the most.
+        var frames = new[] { 30, 31, 32, 33, 35, 36, 38, 40 };
+        async Task<List<byte[]>> Moving(VideoComposition c)
+        {
+            using var r = Drawer(c, loud: 1);
+            var drawn = new List<byte[]>();
+            foreach (int f in frames) drawn.Add((byte[])(await r.RenderAsync(f)).Clone());
+            return drawn;
+        }
+        foreach (double size in new[] { 0.1, 0.45 })
+            foreach (bool logo in new[] { false, true })
+            {
+                if (upright && !logo && corner == Corner.BottomLeft) continue;   // the name is at the top there
+                var c = WithPicture(Video(named, upright, size, Code(), Code()));
+                if (logo) c.Brand = new BrandLayer { Logo = Png("logo.png", 160, 80), LogoCorner = corner };
+                else c.Brand = new BrandLayer { Watermark = "Programming lessons", WatermarkCorner = corner };
+                // The name or the logo alone, on empty cards: the code makes room for a logo in an upright video.
+                var empty = Alone(c, x => (x.Brand, x.Scenes) = (new BrandLayer(), new() { Card(s => s.Title = null), Card(s => s.Title = null) }));
+                foreach (var s in empty.Scenes) s.ShowPresenter = false;
+                var brand = await Added(empty, 3.5, x => x.Brand = c.Brand);
+                var (with, without) = (await Moving(c), await Moving(Alone(c)));
+                for (int k = 0; k < frames.Length; k++)
+                {
+                    var me = new Part(with[k], without[k], c.Canvas.Width!.Value);
+                    string told = $"size {size}, frame {frames[k]}: the picture {me.Box}, the {(logo ? "logo" : "name")} {brand.Box}";
+                    Assert.False(me.Box.IsEmpty || brand.Box.IsEmpty, told);
+                    Assert.True(corner is Corner.TopLeft or Corner.TopRight ? me.Box.Top >= brand.Box.Bottom - 1 : me.Box.Bottom <= brand.Box.Top + 1, told);
+                }
             }
     }
 
@@ -409,9 +477,11 @@ public sealed class PresenterCornerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_countdown_and_keys_keep_clear_of_it(bool top)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_countdown_and_keys_keep_clear_of_it(bool top, bool picture)
     {
         var corner = top ? Corner.TopRight : Corner.BottomRight;
         var place = top ? TextPlace.TopRight : TextPlace.BottomRight;
@@ -424,6 +494,7 @@ public sealed class PresenterCornerTests : IDisposable
             foreach (double size in new[] { 0.17, 0.3 })
             {
                 var c = Video(corner, false, size, Code(s => s.Seconds = 6));
+                if (picture) WithPicture(c);
                 var with = (VideoComposition x) => x.Scenes[0].Overlays.Add(sign);
                 async Task<Rect> Sign(VideoComposition v) => (await Added(Alone(v, x => x.Scenes[0].Code = " "), 2.5, with)).Box;
                 var usual = await Sign(c);

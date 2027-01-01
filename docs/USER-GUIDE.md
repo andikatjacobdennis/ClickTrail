@@ -473,8 +473,8 @@ section lists everything a video can do.
     between spots, with 40 emotions and 30 actions (waving, pointing, thinking, writing, celebrating with confetti…)
     chosen from the scene and from each sentence as it is heard, or cued scene by scene. It stands in the corner you
     choose, such as `"corner": "bottom-right"`; at the right, the pen points to the left. If you choose none, the pen
-    stands at the bottom left and a picture at the bottom right. A name or a logo in the pen's corner at the right keeps
-    its place: the pen stands above or below it. In an upright video `bottom-right` becomes `bottom-left`, because video
+    stands at the bottom left and a picture at the bottom right. A name or a logo in the same corner keeps its place:
+    the presenter stands above or below it. In an upright video `bottom-right` becomes `bottom-left`, because video
     sites put their buttons there. What a scene asks for itself, such as `"action": "point-right"` or `"x": 0.3`, is
     done as it is written. With `"appears": "key-moments"` the presenter pops in only for the welcome, the problem,
     reviews, a quiz and the goodbye, and stays calm (or choose per scene with `"showPresenter"`);
@@ -1058,7 +1058,7 @@ section lists everything a video can do.
   video before you publish it.
 * **The camera's picture** (`webcam`): a round bubble or a card in a corner, beside the screen, over the whole frame, or off; it can
   change from scene to scene and within one. A bubble goes to another corner before the pointer or a press comes under it. It
-  usually stands at the bottom right; when the 3D pen stands there, it goes to the bottom left, unless you choose its corner. Its
+  usually stands at the bottom right; when a presenter stands there, it goes to the bottom left, unless you choose its corner. Its
   background can be blurred or taken out by comparing with a picture of the empty room (or some seconds of the video with nobody
   in it). For that the camera must stand still and the light must stay the same.
 * **A magnifier** (`magnifier` overlay) shows a place of the screen larger, over the place or beside it, or follows the pointer. It

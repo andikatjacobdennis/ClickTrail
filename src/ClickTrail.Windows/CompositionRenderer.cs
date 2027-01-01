@@ -844,11 +844,6 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     /// <summary>
-    /// The presenter character, animated: it pops in at the start, hops when a new scene begins, bounces in a
-    /// syllable-like rhythm and tilts while the voice speaks, and breathes and sways gently while it listens. Its
-    /// shadow shrinks as it rises.
-    /// </summary>
-    /// <summary>
     /// How much of the presenter is in the picture (0 to 1): it pops in when a scene it belongs to begins after one
     /// without it, and shrinks away before a scene without it.
     /// </summary>
@@ -863,6 +858,18 @@ public sealed partial class CompositionRenderer : IDisposable
         return Math.Min(enter, leave);
     }
 
+    /// <summary>
+    /// How a presenter that is a picture moves: how high it hops on a new scene, bounces with the voice and breathes (in
+    /// units of the layout), how far it leans while it listens and how much more while it speaks (in degrees), and how
+    /// much it stretches.
+    /// </summary>
+    private const double PictureHop = 16, PictureBounce = 9, PictureBreath = 2.5, PictureLean = 2, PictureSpokenLean = 4, PictureStretch = 0.04;
+
+    /// <summary>
+    /// The presenter character, animated: it pops in at the start, hops when a new scene begins, bounces in a
+    /// syllable-like rhythm and tilts while the voice speaks, and breathes and sways gently while it listens. Its
+    /// shadow shrinks as it rises.
+    /// </summary>
     private void DrawPresenter(DrawingContext dc, Scene scene, double time, double local, PresenterPose? pose, double presence, int index)
     {
         if (C.Presenter is not { } p) return;
@@ -878,16 +885,15 @@ public sealed partial class CompositionRenderer : IDisposable
         var corner = PresenterCorner(p);
 
         double entrance = (time < 0.6 ? VideoPlan.Ease(time / 0.6) : 1) * presence;          // pops in at the start
-        double hop = local < 0.45 && time > 0.6 ? Math.Sin(Math.PI * local / 0.45) * 16 * U : 0; // a little hop on each new scene
-        double talk = speaking * Math.Abs(Math.Sin(time * 9.5)) * 9 * U;                        // bounces with the syllables
-        double breathe = Math.Sin(time * 2.1) * 2.5 * U;
+        double hop = local < 0.45 && time > 0.6 ? Math.Sin(Math.PI * local / 0.45) * PictureHop * U : 0; // a little hop on each new scene
+        double talk = speaking * Math.Abs(Math.Sin(time * 9.5)) * PictureBounce * U;            // bounces with the syllables
+        double breathe = Math.Sin(time * 2.1) * PictureBreath * U;
         double lift = hop + talk + breathe;
-        double tilt = Math.Sin(time * 1.3) * 2.0 + speaking * Math.Sin(time * 6.5) * 4.0;       // degrees
-        double squash = 1 + speaking * 0.04 * Math.Sin(time * 9.5);
+        double tilt = Math.Sin(time * 1.3) * PictureLean + speaking * Math.Sin(time * 6.5) * PictureSpokenLean;
+        double squash = 1 + speaking * PictureStretch * Math.Sin(time * 9.5);
 
         double margin = 26 * U;
-        double x = corner is Corner.BottomLeft or Corner.TopLeft ? margin : _width - w - margin;
-        double y = corner is Corner.TopLeft or Corner.TopRight ? TopMargin(margin) : SafeBottom - h - margin - 12 * U;
+        double x = corner is Corner.BottomLeft or Corner.TopLeft ? margin : _width - w - margin, y = PresenterTop(p);
         var feet = new Point(x + w / 2, y + h);
         double shadow = Math.Clamp(1 - lift / (40 * U), 0.6, 1);
         dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x55 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 2 * U), w * 0.3 * shadow, 6 * U * shadow);
@@ -969,41 +975,51 @@ public sealed partial class CompositionRenderer : IDisposable
     }
 
     /// <summary>
-    /// The top of the 3D presenter. The name and the logo are at the right as well, unless the file says otherwise. In the
-    /// same corner they keep their place, and it stands above them, or under them at the top of the frame: beside them, a
-    /// wide name would be in its way, and a small presenter would put its hand on the first letters.
+    /// The top of the presenter. The name and the logo keep their place in a corner, and a presenter in the same corner
+    /// stands above them, or under them at the top of the frame: beside them, a wide name would be in its way, and a small
+    /// 3D presenter would put its hand on the first letters.
     /// </summary>
-    private double MascotTop(PresenterLayer p)
+    private double PresenterTop(PresenterLayer p)
     {
-        if (_mascotTop is { } known) return known;
-        double h = PresenterHeight(p);
+        if (_presenterTop is { } known) return known;
+        double h = PresenterHeight(p), margin = (p.IsMascot ? 18 : 26) * U;
         var corner = PresenterCorner(p);
         bool top = corner is Corner.TopLeft or Corner.TopRight;
-        double y = top ? TopMargin(18 * U) : SafeBottom - h - 18 * U - 6 * U;
-        if (corner is Corner.TopRight or Corner.BottomRight)
-            foreach (var (place, at) in new[] { (C.Brand.LogoCorner, Logo()?.At), (WatermarkCorner, ChannelName()?.At) })
-                if (place == corner && at is { } there) y = top ? Math.Max(y, there.Bottom + 6 * U) : Math.Min(y, there.Top - h);
-        _mascotTop = y;
+        double y = top ? TopMargin(margin) : SafeBottom - h - margin - (p.IsMascot ? 6 : 12) * U;
+        var (above, below) = PresenterRoom(p);
+        foreach (var there in BrandIn(corner)) y = top ? Math.Max(y, there.Bottom + 6 * U + above) : Math.Min(y, there.Top - h - below);
+        _presenterTop = y;
         return y;
     }
 
-    private double? _mascotTop;
+    private double? _presenterTop;
 
     /// <summary>
-    /// The top of a sign at the top right: where it usually is, or under the 3D presenter when that stands there in this
+    /// The room that a presenter who is a picture takes above its place and below it: it hops, bounces, leans and has a
+    /// shadow. The 3D presenter does all that inside its own picture.
+    /// </summary>
+    private (double Above, double Below) PresenterRoom(PresenterLayer p)
+    {
+        if (p.IsMascot || Image(p.Image, fix: p.Fix) is not { } picture) return default;
+        double h = PresenterHeight(p), lean = h * picture.PixelWidth / Math.Max(1, picture.PixelHeight) / 2 * Math.Sin((PictureLean + PictureSpokenLean) * Math.PI / 180);
+        return ((h + lean + (PictureHop + PictureBounce + PictureBreath) * U) * (1 + PictureStretch) - h, (lean + PictureBreath * U) * (1 + PictureStretch) + 6 * U);
+    }
+
+    /// <summary>
+    /// The top of a sign at the top right: where it usually is, or under the presenter when that stands there in this
     /// scene.
     /// </summary>
     /// <param name="left">Where the sign begins; it takes the room from there to the edge.</param>
     private double TopRightFrom(int index, double left, double usual) =>
-        MascotBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, MascotTop(p) + PresenterHeight(p) + 28 * U) : usual;
+        PresenterBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 28 * U) : usual;
 
-    /// <summary>How low a sign at the bottom right reaches: as low as usual, or to the top of the 3D presenter when that stands there in this scene.</summary>
+    /// <summary>How low a sign at the bottom right reaches: as low as usual, or to the top of the presenter when that stands there in this scene.</summary>
     private double BottomRightTo(int index, double left, double usual) =>
-        MascotBehind(index, left, Corner.BottomRight) is { } p ? Math.Min(usual, MascotTop(p)) : usual;
+        PresenterBehind(index, left, Corner.BottomRight) is { } p ? Math.Min(usual, PresenterTop(p) - PresenterRoom(p).Above) : usual;
 
-    /// <summary>The 3D presenter, when it stands in this corner and a sign from "left" to the edge would be over it in this scene.</summary>
-    private PresenterLayer? MascotBehind(int index, double left, Corner corner) =>
-        IsMascot && C.Presenter is { } p && PresenterCorner(p) == corner && PresenterSpan(index, corner is Corner.TopLeft or Corner.TopRight) is { } span && span.Right > left ? p : null;
+    /// <summary>The presenter, when it stands in this corner and a sign from "left" to the edge would be over it in this scene.</summary>
+    private PresenterLayer? PresenterBehind(int index, double left, Corner corner) =>
+        C.Presenter is { } p && PresenterCorner(p) == corner && PresenterSpan(index, corner is Corner.TopLeft or Corner.TopRight) is { } span && span.Right > left ? p : null;
 
     /// <summary>
     /// The built-in 3D presenter: rendered in 3D each frame. The director decides where it stands (it walks between
@@ -1031,7 +1047,7 @@ public sealed partial class CompositionRenderer : IDisposable
         }
         else frame = (_mascot ??= new Mascot3D(ColourOf(p.Shirt, Accent), Accent, p.Label)).Render(pixels, time, speaking, hop, pose, mouth, filmed, film);
         double w = h;
-        double x = MascotCentre(p, pose.X) - w / 2, y = MascotTop(p);
+        double x = MascotCentre(p, pose.X) - w / 2, y = PresenterTop(p);
         var feet = new Point(x + w / 2, y + h);
         dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x50 * entrance), 0, 0, 0)), null, new Point(feet.X, feet.Y - 4 * U), w * 0.32, 6 * U);
         dc.PushTransform(new ScaleTransform(entrance, entrance, feet.X, feet.Y));
@@ -1054,7 +1070,7 @@ public sealed partial class CompositionRenderer : IDisposable
     private void DrawEffects(DrawingContext dc, PresenterLayer p, PresenterPose pose, double time)
     {
         double ox = MascotCentre(p, pose.X);
-        double oy = PresenterCorner(p) is Corner.TopLeft or Corner.TopRight ? MascotTop(p) + PresenterHeight(p) * 0.15
+        double oy = PresenterCorner(p) is Corner.TopLeft or Corner.TopRight ? PresenterTop(p) + PresenterHeight(p) * 0.15
             : Vertical ? SafeBottom - PresenterHeight(p) - 24 * U : _height * 0.78;
         if (pose.Action is PresenterAction.Celebrate or PresenterAction.Cheer && pose.ActionTime < 2.2)
         {
@@ -1162,7 +1178,11 @@ public sealed partial class CompositionRenderer : IDisposable
             // Captions at the top in every scene take their room there instead.
             if (CaptionsAllOnTop) top = CaptionTopY + CaptionRoom - 26 * U;
             if (Vertical && C.Presenter is { } p && PresenterCorner(p) is Corner.BottomLeft or Corner.BottomRight)
+            {
                 bottom = Math.Min(bottom, SafeBottom - PresenterHeight(p) - 24 * U);
+                // It stands higher on a logo in its corner.
+                if (BrandIn(PresenterCorner(p)).Any()) bottom = Math.Min(bottom, PresenterTop(p));
+            }
             return new Rect(_width * pad, top, _width * (1 - 2 * pad), Math.Max(_height * 0.3, bottom - top));
         }
         var area = new Rect(_width * pad, _height * pad, _width * (1 - 2 * pad), _height * (1 - 2 * pad));
@@ -2007,6 +2027,13 @@ public sealed partial class CompositionRenderer : IDisposable
         // Moved to the top of a vertical video, under a logo already there.
         if (WatermarkCorner != C.Brand.WatermarkCorner && C.Brand.LogoCorner == Corner.TopRight && Logo() is { } logo) p.Y = Math.Max(p.Y, logo.At.Bottom + 10 * U);
         return (t, new Rect(p, new Size(t.Width, t.Height)));
+    }
+
+    /// <summary>Where the logo and the channel's name are in a corner: none, one or both.</summary>
+    private IEnumerable<Rect> BrandIn(Corner corner)
+    {
+        if (C.Brand.LogoCorner == corner && Logo() is { } logo) yield return logo.At;
+        if (WatermarkCorner == corner && ChannelName() is { } name) yield return name.At;
     }
 
     private Point CornerPoint(Corner corner, double w, double h, double margin) => corner switch

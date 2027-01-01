@@ -67,8 +67,8 @@ public sealed partial class CompositionRenderer
         var taken = new List<Corner>();
         if (C.Canvas.ShowsSign && Shape == VideoShape.Wide) taken.Add(Corner.TopLeft);
         if (C.Presenter is { } standing) taken.Add(PresenterCorner(standing));
-        // The 3D presenter stands in the camera's usual corner: the camera's picture goes to the other side, unless its own corner is named.
-        if (IsMascot && layer.Corner is null && taken.Contains(Corner.BottomRight)) layer.Corner = Corner.BottomLeft;
+        // A presenter in the camera's usual corner: the camera's picture goes to the other side, unless its own corner is named.
+        if (layer.Corner is null && taken.Contains(Corner.BottomRight)) layer.Corner = Corner.BottomLeft;
         var plan = new WebcamPlan(layer, length, st => WebcamPlan.Box(st, _width, _height, room), film.Track is null ? null : Busy, before, s.Webcam?.Corner is not null || s.Webcam?.Layout is not null, taken,
             layer.Moves?.Select(m => clock?.Seen(m.At) ?? m.At).ToList(), last?.Plan.Going(_timeline.Lengths[index - 1]));
         return _webcams[index] = (layer, plan);

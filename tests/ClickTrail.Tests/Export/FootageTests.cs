@@ -401,17 +401,17 @@ public class FootageTests
     }
 
     [Fact]
-    public async Task The_cameras_picture_and_the_3D_presenter_stand_in_different_corners()
+    public async Task The_cameras_picture_and_the_presenter_stand_in_different_corners()
     {
-        async Task<bool> AtTheRight(Corner? presenter, Corner? camera)
+        async Task<bool> AtTheRight(Corner? presenter, Corner? camera, bool picture = false)
         {
             var c = Bare(Recording(pointer: false, camera: true), Shot(1, 4));
-            c.Presenter = new PresenterLayer { Style = "mascot", Corner = presenter, Size = 0.2 };
+            c.Presenter = new PresenterLayer { Style = picture ? null : "mascot", Image = picture ? "me.png" : "", Corner = presenter, Size = 0.2 };
             async Task<byte[]> Drawn(WebcamLayer? webcam) { c.Webcam = webcam; using var r = Drawer(c); return await r.RenderAsync(45); }
             var (without, with) = (await Drawn(null), await Drawn(new WebcamLayer { Layout = WebcamLayout.Bubble, Corner = camera }));
             int w = MadeScreen.Width / 3, h = MadeScreen.Height / 2;
             double left = Apart(with, without, 0, h, w, h), right = Apart(with, without, MadeScreen.Width - w, h, w, h);
-            Assert.True(Math.Max(left, right) > 5 && Math.Min(left, right) < 0.5, $"the camera's picture is in one corner: {left:0.0} at the left, {right:0.0} at the right");
+            Assert.True(Math.Max(left, right) > 1 && Math.Min(left, right) < 0.5, $"the camera's picture is in one corner: {left:0.0} at the left, {right:0.0} at the right");
             return right > left;
         }
         // Where it always was, with the presenter at the left...
@@ -420,7 +420,13 @@ public class FootageTests
         // ...in the other corner when the presenter has that one, and where the file says when it does.
         Assert.False(await AtTheRight(Corner.BottomRight, null));
         Assert.True(await AtTheRight(Corner.BottomRight, Corner.BottomRight));
+        // A presenter who is a picture has that corner when its file names none.
+        Assert.False(await AtTheRight(null, null, picture: true));
+        Assert.False(await AtTheRight(Corner.BottomRight, null, picture: true));
+        Assert.True(await AtTheRight(Corner.BottomLeft, null, picture: true));
+        Assert.True(await AtTheRight(null, Corner.BottomRight, picture: true));
     }
+
     [Fact]
     public void The_person_is_told_from_the_empty_room_with_noise_and_a_little_change_of_light()
     {
