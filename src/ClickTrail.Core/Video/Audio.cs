@@ -8,8 +8,17 @@ public sealed record PcmAudio(int SampleRate, short[] Samples)
 
     private PcmAudio(int rate, SoundRoom.Rested rested) : this(rate, Array.Empty<short>()) => (_here, _rested) = (null, rested);
 
-    /// <summary>Sound that lies on the disk until it is listened to (see <see cref="SoundRoom.Rest"/>).</summary>
-    internal static PcmAudio Resting(int rate, SoundRoom.Rested rested) => new(rate, rested);
+    /// <summary>A sound that lies on the disk until it is listened to (see <see cref="SoundRoom.Rest"/>).</summary>
+    internal static PcmAudio Resting(PcmAudio audio, SoundRoom.Rested rested) => new(audio.SampleRate, rested) { Thoughts = audio.Thoughts, Reading = audio.Reading };
+
+    /// <summary>
+    /// What a voice said in it, one thought after the other, and when each begins. Known of speech that was made here thought by thought; null for
+    /// every other sound, such as a recording. It stays with the sound when that is made louder, kept for later or laid on the disk.
+    /// </summary>
+    public IReadOnlyList<SpokenThought>? Thoughts { get; init; }
+
+    /// <summary>How the words of a written narration are said in it, when that is known.</summary>
+    internal Reading? Reading { get; init; }
 
     /// <summary>The samples. Of sound that rests on the disk they are read when asked for: take them once, not once a sample.</summary>
     public short[] Samples
@@ -136,7 +145,7 @@ public sealed record PcmAudio(int SampleRate, short[] Samples)
             double f = pos - a;
             output[i] = (short)Math.Round(Samples[a] * (1 - f) + Samples[b] * f);
         }
-        return new PcmAudio(rate, output);
+        return this with { SampleRate = rate, Samples = output };
     }
 
     /// <summary>Reads mono or stereo 16-bit PCM from a WAV file's bytes (stereo is mixed down).</summary>
@@ -248,6 +257,35 @@ public sealed record PcmAudio(int SampleRate, short[] Samples)
         w.Flush();
         return all.ToArray();
     }
+
+    /// <summary>The marks in a WAV file, in order: when each is, and its name. None when it has none, or when they cannot be read.</summary>
+    public static IReadOnlyList<(double At, string Name)> MarksOf(byte[] wav)
+    {
+        var places = new List<(int Id, uint At)>();
+        var names = new Dictionary<int, string>();
+        int rate = 0;
+        // Each part: four letters, its size, and what is in it, filled up to an even length.
+        static IEnumerable<(string Id, int From, int Size)> Parts(byte[] all, int from, int to)
+        {
+            for (long at = from; at + 8 <= to;)
+            {
+                long size = Math.Min(BitConverter.ToUInt32(all, (int)at + 4), to - at - 8);
+                yield return (System.Text.Encoding.ASCII.GetString(all, (int)at, 4), (int)at + 8, (int)size);
+                at += 8 + size + (size & 1);
+            }
+        }
+        foreach (var (id, from, size) in Parts(wav, 12, wav.Length))
+        {
+            if (id == "fmt " && size >= 16) rate = BitConverter.ToInt32(wav, from + 4);
+            else if (id == "cue " && size >= 4)
+                for (int k = 0, count = BitConverter.ToInt32(wav, from); k < count && 4 + 24 * (k + 1) <= size; k++)
+                    places.Add((BitConverter.ToInt32(wav, from + 4 + 24 * k), BitConverter.ToUInt32(wav, from + 4 + 24 * k + 20)));
+            else if (id == "LIST" && size >= 4 && wav.AsSpan(from, 4).SequenceEqual("adtl"u8))
+                foreach (var (what, at, length) in Parts(wav, from + 4, from + size))
+                    if (what == "labl" && length >= 4) names[BitConverter.ToInt32(wav, at)] = System.Text.Encoding.UTF8.GetString(wav, at + 4, length - 4).TrimEnd('\0');
+        }
+        return rate <= 0 ? Array.Empty<(double, string)>() : places.OrderBy(p => p.At).Select(p => (p.At / (double)rate, names.GetValueOrDefault(p.Id, ""))).ToList();
+    }
 }
 
 /// <summary>Speaks text on this computer (the voices installed with Windows).</summary>
@@ -270,6 +308,13 @@ public interface INarrator
     /// for the same build only.
     /// </summary>
     string? Recipe(string text, string? voice, double pace) => null;
+
+    /// <summary>
+    /// Speech of these words that was kept before the start of each thought was kept with it: the same sound with its <see cref="PcmAudio.Thoughts"/>.
+    /// Null when they cannot be told for certain, so that the words are spoken again. A narrator that does not speak thought by thought gives it back
+    /// as it is.
+    /// </summary>
+    PcmAudio? WithThoughts(PcmAudio kept, string text, string? voice) => kept;
 }
 
 /// <summary>
@@ -1181,8 +1226,12 @@ public static class SpeechPhrasing
     private static int Words(string sentence) => sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>The samples without the near-silence at their start and end (a few milliseconds kept, faded, so nothing clicks).</summary>
-    public static float[] Trim(float[] samples, int rate)
+    public static float[] Trim(float[] samples, int rate) => Trim(samples, rate, out _);
+
+    /// <summary>The same, telling how many samples were left out before the first one that is kept.</summary>
+    public static float[] Trim(float[] samples, int rate, out int cut)
     {
+        cut = 0;
         if (samples.Length == 0) return samples;
         float peak = 0;
         foreach (var s in samples) peak = Math.Max(peak, Math.Abs(s));
@@ -1191,7 +1240,7 @@ public static class SpeechPhrasing
         int first = Array.FindIndex(samples, s => Math.Abs(s) > threshold);
         int last = Array.FindLastIndex(samples, s => Math.Abs(s) > threshold);
         int keep = rate * 30 / 1000;
-        first = Math.Max(0, first - keep);
+        first = cut = Math.Max(0, first - keep);
         last = Math.Min(samples.Length - 1, last + keep);
         var result = samples[first..(last + 1)];
         int fade = Math.Min(rate * 8 / 1000, result.Length / 2);

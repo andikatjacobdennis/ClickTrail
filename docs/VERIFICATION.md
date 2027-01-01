@@ -5,6 +5,24 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
+## After ClickTrail 2.2.0 (2027-01-01)
+
+With a natural voice, captions, typed commands and marks now come when the voice says them, also after numbers, addresses and signs.
+Measured on 16 finished videos of a course for the command line, which are full of them: 541 scenes, 16,510 words. Times that were set by
+hand there were left out.
+
+| Part | Result | Not tried |
+|---|---|---|
+| All of `tests/ClickTrail.Tests` | **5,770 passed.** 5,761 of them did in one large run on a busy computer, and the other nine when they were run again without the rest. Seven of these have a limit of time. One compares pictures dot by dot, and the system painted one letter a trace differently, as it does now and then. One counts the pictures of a recording that is cut off after 4 seconds: it passed at the third try, because the encoder of the system is slow to begin on a busy computer | `tests/ClickTrail.IntegrationTests` was built but not run: it uses the real mouse and keyboard |
+| Each thought of the voice (one or more sentences that it says in one go) | All 1,553 begin on the screen within 0.1 seconds of the voice, and with the right word | |
+| Each sentence that is not the first of its scene | 1,448 of them. In 2.2.0, 341 were more than 0.3 seconds too early or too late, 185 more than one second, and the worst 3.7 seconds. Now it is 44, none, and 0.8 seconds. These stand inside a thought, where it is only worked out when a sentence begins. For 36 of such places the voice was asked to say what comes before alone: 27 were right within 0.3 seconds, and the worst was 0.65 seconds off | |
+| A small video made with the program itself: a natural voice, captions, four commands and three key signs that wait for words | In the finished file, 0.15 seconds before a thought is heard nothing of it is there. 0.15 seconds after, the caption has changed, the command is being typed and the key sign is coming in | |
+| Speech that was kept by 2.2.0 | All 539 clips could be used again. When each thought begins in them was found from the pauses | Voices that speak other languages, by ear |
+| Made-up mistakes in a narration (words, marks and signs put in, left out or changed places) | 24,640 texts: each was read without an error, in at most 0.06 seconds. A list of 1,500 things in one sentence takes 0.1 seconds | |
+| The sound | The same to the last bit as before. A kept clip also has the beginnings of the thoughts as marks of the WAV file | Opening such a clip in a sound editor |
+
+Not changed: recordings, other voices, and the movements of a presenter, which still go by how long the text is.
+
 ## ClickTrail 2.2.0 (2026-12-31)
 
 What was built after 2.1.0: recordings that are kept when something fails on the way, filming your face in the video editor, and

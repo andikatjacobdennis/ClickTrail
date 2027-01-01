@@ -515,7 +515,9 @@ section lists everything a video can do.
   up; `[pause 1.5]` lasts 1.5 seconds, with every voice), at a pace you choose, with every scene brought to the same
   loudness. A voice can be named short: `"Heart"` is enough for `"Heart (natural, American, female)"`. When a voice you
   name is not on your computer, the check and the render say so and say what reads instead. Words can be given a spoken form
-  (`"pronounce": { "UML": "U M L" }`) while captions keep the written one. **Your own voice**: record each scene
+  (`"pronounce": { "UML": "U M L" }`) while captions keep the written one. With a natural voice, captions, typed commands
+  and everything that waits for a word come when the voice says it, also where a number, an address or a sign
+  (`10.20.56.38`, `2>&1`) takes much longer to say than to write. **Your own voice**: record each scene
   (`scene-01.m4a`… or `narrationFile`) and it replaces the computer voice; `ClickTrail video script` lists what to
   read, and `ClickTrail video match-voice my-voice.m4a` suggests the natural voices closest to yours.
 * **Templates** are reusable designs: background, colours, title layout (centred, left, split) and animation (rise,

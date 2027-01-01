@@ -218,12 +218,12 @@ public sealed class RenderSpeedTests : IDisposable
     {
         static float[] Tone(int length, double gain) => Enumerable.Range(0, length)
             .Select(i => i < 900 || i > length - 700 ? 0f : (float)(gain * ((i * 37 % 200) / 100.0 - 1))).ToArray();
-        var clip = NaturalVoices.Joined(new[] { (Tone(9000, 0.3), 0.45), (Tone(7000, 0.9), 0.8), (Tone(5000, 0.05), 0.0) }, 24_000)!;
+        var clip = NaturalVoices.Joined(new[] { ("One.", Tone(9000, 0.3), 0.45), ("Two.", Tone(7000, 0.9), 0.8), ("Three.", Tone(5000, 0.05), 0.0) }, 24_000)!;
         // A little rounding is allowed for: the hash is of the sound to about 0.1%.
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Runtime.InteropServices.MemoryMarshal.AsBytes(clip.Samples.Select(s => (short)Math.Round(s / 32.0)).ToArray().AsSpan())))[..16];
         Assert.Equal((1, clip.Samples.Length, "C092AD26C0AF3462"), (NaturalVoices.Finish, clip.Samples.Length, hash));
-        Assert.Null(NaturalVoices.Joined(new[] { (new float[100], 0.5) }, 24_000));
+        Assert.Null(NaturalVoices.Joined(new[] { ("One.", new float[100], 0.5) }, 24_000));
     }
 
     /// <summary>

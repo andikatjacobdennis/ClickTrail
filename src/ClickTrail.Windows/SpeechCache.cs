@@ -10,6 +10,7 @@ namespace ClickTrail.Windows;
 /// A saved clip is used only for the same words, voice and pace, made the same way (see <see cref="INarrator.Recipe"/>;
 /// for a narrator that cannot say how, by the same build of the voice code); any change there speaks the words afresh.
 /// Words two renders want at the same moment are spoken once: the second waits for the first. Clips live in %LOCALAPPDATA%\ClickTrail\Cache\Speech and are removed after 30 days unused.
+/// A clip keeps when each thought begins in it, as the file's marks: a sound editor shows them.
 /// </summary>
 internal static class SpeechCache
 {
@@ -37,7 +38,7 @@ internal static class SpeechCache
         try
         {
             var file = Path.Combine(folder, Key(narrator, text, voice, pace) + ".wav");
-            return File.Exists(file) ? PcmAudio.FromWav(File.ReadAllBytes(file)) : null;
+            return File.Exists(file) ? Read(file, narrator, text, voice) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
@@ -60,9 +61,8 @@ internal static class SpeechCache
     {
         try
         {
-            if (File.Exists(file))
+            if (File.Exists(file) && Read(file, narrator, text, voice) is { } saved)
             {
-                var saved = PcmAudio.FromWav(File.ReadAllBytes(file));
                 File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
                 return saved;
             }
@@ -79,7 +79,7 @@ internal static class SpeechCache
                 // All of it on the disk before it gets its name: after a power cut its end would be silence, and nothing would tell.
                 using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    fs.Write(speech.ToWav());
+                    PcmAudio.WriteWav(fs, speech.Samples, speech.SampleRate, 1, speech.Thoughts?.Select(t => (t.Start, t.Text)).ToList());
                     fs.Flush(flushToDisk: true);
                 }
                 ResilientIO.Run(() => File.Move(temp, file, overwrite: true));
@@ -87,6 +87,15 @@ internal static class SpeechCache
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // only a cache
         }
         return speech;
+    }
+
+    /// <summary>A clip with when each thought begins in it. Null when that is not known and cannot be found out: then the words are spoken again.</summary>
+    private static PcmAudio? Read(string file, INarrator narrator, string text, string? voice)
+    {
+        var wav = File.ReadAllBytes(file);
+        var speech = PcmAudio.FromWav(wav);
+        return PcmAudio.MarksOf(wav) is { Count: > 0 } marks ? speech with { Thoughts = marks.Select(m => new SpokenThought(m.Name, m.At)).ToList() }
+            : narrator.WithThoughts(speech, text, voice);
     }
 
     /// <summary>

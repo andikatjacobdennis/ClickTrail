@@ -619,6 +619,8 @@ internal static class RenderFingerprint
         foreach (var (scene, audio) in narrations.OrderBy(n => n.Key))
         {
             Text("voice " + scene.ToString(CultureInfo.InvariantCulture) + " " + audio.SampleRate.ToString(CultureInfo.InvariantCulture));
+            // The words on the screen go by when each thought begins.
+            foreach (var thought in audio.Thoughts ?? Array.Empty<SpokenThought>()) Text(thought.Start.ToString("R", CultureInfo.InvariantCulture) + " " + thought.Text);
             hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(audio.Samples.AsSpan()));
         }
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();

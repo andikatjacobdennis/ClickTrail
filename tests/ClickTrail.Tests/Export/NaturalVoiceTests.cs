@@ -173,6 +173,33 @@ public sealed class NaturalVoiceTests : IDisposable
         Assert.True(VoiceLibrary.IsOwn(@"\\?\" + VoiceLibrary.Own!.ToUpperInvariant(), VoiceLibrary.Own!));
     }
 
+    /// <summary>Captions, commands and marks go by the words, so these come when the voice says them, also after numbers, addresses and signs.</summary>
+    [Fact]
+    public async Task With_a_natural_voice_every_thought_comes_when_it_is_heard()
+    {
+        var folder = Environment.GetEnvironmentVariable("CT_NATURAL_VOICES");
+        var natural = new NaturalVoices(string.IsNullOrEmpty(folder) ? null : folder);
+        if (!natural.IsAvailable) return;
+        const string narration = "With `2>&1` the errors go there too. Port 5001 is open on 0.0.0.0:5001, for everyone. Its address is 10.20.56.38 today. Here is the last one.";
+        using (natural)
+        {
+            var voice = new VoiceLayer();
+            var made = await natural.SpeakAsync(voice.ForSpeech(narration, null, null), "Heart (natural, American, female)");
+            var speech = voice.WithReading(made, narration, null, null)!;
+            // Between two thoughts there is nothing at all for a while, as there never is inside one.
+            var heard = new List<double>();
+            for (int k = 0, quiet = 0; k < speech.Samples.Length; k++)
+            {
+                if (speech.Samples[k] == 0) { quiet++; continue; }
+                if (quiet > 0.3 * speech.SampleRate) heard.Add(k / (double)speech.SampleRate);
+                quiet = 0;
+            }
+            var words = SpeechTiming.Words(narration, speech.Seconds, SpeechTiming.Voiced(speech));
+            Assert.Equal(3, heard.Count);
+            foreach (var (first, at) in new[] { "Port", "Its", "Here" }.Zip(heard)) Assert.InRange(words.Single(w => w.Text == first).Start, at - 0.1, at + 0.1);
+        }
+    }
+
     /// <summary>Runs where the model has been downloaded (ClickTrail's own folder, or CT_NATURAL_VOICES pointing at a copy).</summary>
     [Fact]
     public async Task A_natural_voice_speaks_when_the_model_is_present()

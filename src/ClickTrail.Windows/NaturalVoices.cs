@@ -131,7 +131,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                 // air at each thought's edges trimmed, then a pause that suits what comes next: short when the next
                 // thought carries on, longer after a question or before a new point, a real beat at each [pause].
                 var engine = other is not null ? LanguageEngine(other.Reader) : Engine(chosen.BritishWords);
-                var thoughts = new List<(float[] Samples, double Pause)>();
+                var thoughts = new List<(string Text, float[] Samples, double Pause)>();
                 int rate = 24_000;
                 foreach (var (phrase, pause) in SpeechPhrasing.Thoughts(text))
                 {
@@ -147,7 +147,7 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
                     {
                         audio.Dispose();
                     }
-                    thoughts.Add((samples, pause));
+                    thoughts.Add((phrase, samples, pause));
                 }
                 return Joined(thoughts, rate);
             }
@@ -164,17 +164,51 @@ public sealed class NaturalVoices : INarrator, IVoiceModel, IDisposable
     /// </summary>
     internal const int Finish = 1;
 
-    /// <summary>The thoughts as one clip: each trimmed, with its pause after it, then all brought to an even level. Null when silent.</summary>
-    internal static PcmAudio? Joined(IEnumerable<(float[] Samples, double Pause)> thoughts, int rate)
+    /// <summary>
+    /// The thoughts as one clip: each trimmed, with its pause after it, then all brought to an even level. The clip knows when each thought begins in
+    /// it. Null when silent.
+    /// </summary>
+    internal static PcmAudio? Joined(IEnumerable<(string Text, float[] Samples, double Pause)> thoughts, int rate)
     {
         var speech = new List<float>();
-        foreach (var (samples, pause) in thoughts)
+        var begins = new List<(string Text, int At)>();
+        foreach (var (text, samples, pause) in thoughts)
         {
+            begins.Add((text, speech.Count));
             speech.AddRange(SpeechPhrasing.Trim(samples, rate));
             speech.AddRange(new float[(int)(pause * rate)]);
         }
-        var all = SpeechPhrasing.Trim(speech.ToArray(), rate);
-        return all.Length == 0 ? null : new PcmAudio(rate, Level(all));
+        var all = SpeechPhrasing.Trim(speech.ToArray(), rate, out int cut);
+        if (all.Length == 0) return null;
+        return new PcmAudio(rate, Level(all)) { Thoughts = begins.Select(b => new SpokenThought(b.Text, Math.Clamp(b.At - cut, 0, all.Length) / (double)rate)).ToList() };
+    }
+
+    public PcmAudio? WithThoughts(PcmAudio kept, string text, string? voice) => WithThoughts(kept, text);
+
+    /// <summary>
+    /// A clip that was made before clips knew their thoughts, with when each begins. It can be told for certain: the pauses that were put between the
+    /// thoughts are nothing but zeros, as long as each pause, and the voice itself is never so quiet for so long. Null when that does not come out even.
+    /// </summary>
+    internal static PcmAudio? WithThoughts(PcmAudio clip, string text)
+    {
+        // The voice's own silences are up to 0.15 s; the soft ends of the thoughts beside a pause make it up to 0.03 s longer.
+        const double own = 0.2, softer = 0.1;
+        var said = SpeechPhrasing.Thoughts(text);
+        if (said.Count == 0 || said.SkipLast(1).Any(t => t.PauseAfter <= own)) return null;
+        var samples = clip.Samples;
+        var begins = new List<SpokenThought> { new(said[0].Text, 0) };
+        int quiet = 0;
+        for (int k = 0; k < samples.Length; k++)
+        {
+            if (samples[k] == 0) { quiet++; continue; }
+            double lasted = quiet / (double)clip.SampleRate, wanted = begins.Count < said.Count ? said[begins.Count - 1].PauseAfter : double.MaxValue;
+            // As many samples as were put in, or more.
+            bool pause = wanted < double.MaxValue && quiet >= (int)(wanted * clip.SampleRate) && k > quiet;
+            quiet = 0;
+            if (pause && lasted <= wanted + softer) begins.Add(new SpokenThought(said[begins.Count].Text, k / (double)clip.SampleRate));
+            else if (lasted > own) return null;
+        }
+        return begins.Count == said.Count ? clip with { Thoughts = begins } : null;
     }
 
     /// <summary>
@@ -323,6 +357,8 @@ public sealed class ComputerVoices : INarrator
     public IReadOnlyList<string> VoicesFor(string language) => _natural.VoicesFor(language).Concat(_system.VoicesFor(language)).ToList();
 
     public string? Recipe(string text, string? voice, double pace) => Choose(voice) is (true, var chosen) ? _natural.Recipe(text, chosen, pace) : null;
+
+    public PcmAudio? WithThoughts(PcmAudio kept, string text, string? voice) => Choose(voice).Natural ? NaturalVoices.WithThoughts(kept, text) : kept;
 
     /// <summary>The voice meant by a name, in full or short, and whether it is a natural one. A name no voice has counts as none chosen.</summary>
     internal (bool Natural, string? Voice) Choose(string? voice)

@@ -213,10 +213,24 @@ public static class VoiceShaping
             double db = level[k] + (level[Math.Min(steps - 1, k + 1)] - level[k]) * (at - k);
             sound[i] = db == 0 ? samples[i] : (float)(samples[i] * Math.Pow(10, db / 20));
         }
-        if (pace.Any(p => Math.Abs(p - 1) > 0.005)) sound = Stretch(sound, rate, k => pace[Math.Min(steps - 1, k / per)]);
+        var thoughts = audio.Thoughts;
+        if (pace.Any(p => Math.Abs(p - 1) > 0.005))
+        {
+            // What comes after a slower or faster stretch is heard later or earlier than before.
+            var places = new List<(int From, int To)>();
+            sound = Stretch(sound, rate, k => pace[Math.Min(steps - 1, k / per)], places);
+            thoughts = thoughts?.Select(t => t with { Start = Moved(places, (int)Math.Round(t.Start * rate), sound.Length) / (double)rate }).ToList();
+        }
         var made = new short[sound.Length];
         for (int i = 0; i < made.Length; i++) made[i] = (short)Math.Clamp(Math.Round(sound[i]), short.MinValue, short.MaxValue);
-        return new PcmAudio(rate, made);
+        return audio with { Samples = made, Thoughts = thoughts };
+    }
+
+    /// <summary>Where a sample of a sound is in the stretched one.</summary>
+    private static int Moved(List<(int From, int To)> places, int sample, int length)
+    {
+        int k = places.FindLastIndex(p => p.From <= sample);
+        return Math.Clamp(k < 0 ? sample : places[k].To + sample - places[k].From, 0, length);
     }
 
     /// <summary>The whole of a speech at another pace (0.85 is slower), at the same pitch.</summary>
@@ -244,7 +258,8 @@ public static class VoiceShaping
     /// The sound played at another pace with its pitch kept: short overlapping pieces are laid closer together or further
     /// apart, each taken from where it fits the piece before it best. Where the pace is 1 the sound is copied as it is.
     /// </summary>
-    internal static float[] Stretch(float[] x, int rate, Func<int, double> pace)
+    /// <param name="places">Gets the sample at which each piece begins, in the sound and in what is made of it.</param>
+    internal static float[] Stretch(float[] x, int rate, Func<int, double> pace, List<(int From, int To)>? places = null)
     {
         int hop = Math.Max(16, (int)(rate * 0.012)), size = 2 * hop, seek = Math.Max(8, (int)(rate * 0.009));
         var window = new float[size];
@@ -252,6 +267,7 @@ public static class VoiceShaping
         var output = new List<float>(x.Length + rate);
         var tail = new float[hop];
         // The first piece is the start of the sound itself: its first half is copied, its second half waits to be joined.
+        places?.Add((0, 0));
         for (int i = 0; i < hop && i < x.Length; i++) output.Add(x[i]);
         for (int i = 0; i < hop; i++) tail[i] = At(x, i + hop) * window[hop + i];
         // "at" is where the last piece was taken from; "wanted" where the next should be.
@@ -284,6 +300,7 @@ public static class VoiceShaping
                     if (score > bestScore) (bestScore, best) = (score, from);
                 }
             }
+            places?.Add((best, output.Count));
             for (int i = 0; i < hop; i++) output.Add(tail[i] + At(x, best + i) * window[i]);
             for (int i = 0; i < hop; i++) tail[i] = At(x, best + hop + i) * window[hop + i];
             at = best;

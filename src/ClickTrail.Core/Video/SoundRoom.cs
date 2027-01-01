@@ -163,7 +163,7 @@ public sealed class SoundRoom : IDisposable
             long at;
             lock (_lock) { at = _end; _end += samples.Length * 2L; }
             RandomAccess.Write(_file.SafeFileHandle, MemoryMarshal.AsBytes(samples.AsSpan()), at);
-            return PcmAudio.Resting(audio.SampleRate, new Rested(this, at, samples.Length));
+            return PcmAudio.Resting(audio, new Rested(this, at, samples.Length));
         }
 
         public void Read(long at, Span<short> into)

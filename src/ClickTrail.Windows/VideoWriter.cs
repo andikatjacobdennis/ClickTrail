@@ -305,7 +305,7 @@ public sealed partial class VideoWriter : IVideoWriter, ICompositionWriter
     private static PcmAudio? Spoken(string words, VideoComposition composition, string? language, string? code, string? voice, double pace, INarrator narrator, CancellationToken ct)
     {
         var (text, marks) = VoiceMarks.Read(words, composition.Voice.CodePace ?? 1);
-        var speech = SpeechCache.Speak(narrator, VideoText.ForSpeech(composition.Voice.Spoken(text, code), language), voice, pace, ct);
+        var speech = composition.Voice.WithReading(SpeechCache.Speak(narrator, composition.Voice.ForSpeech(text, code, language), voice, pace, ct), words, code, language);
         if (speech is not { Samples.Length: > 0 } || marks.Count == 0) return speech;
         var times = SpeechTiming.Words(words, speech.Seconds, SpeechTiming.Voiced(speech));
         return VoiceShaping.Apply(speech, marks.Where(m => m.First < times.Count)

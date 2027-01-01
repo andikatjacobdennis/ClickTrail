@@ -1381,3 +1381,6 @@ ClickTrail reads characters rigged there (668).
 692. ✅ A voice can be named short ("Heart"), and one that is not on the computer is told in the check and when the
      video is made; before, the usual voice read the video without a word about it
 693. ✅ Pause marks last as long as they say with the voices of the system too, which read them as a comma before
+694. ✅ With a natural voice, captions, typed commands and marks come when a sentence is really heard, also after
+     numbers, addresses and signs, which are said much longer than they are written; before, they could come up to
+     3.7 seconds too early. When each thought begins is kept with the sound

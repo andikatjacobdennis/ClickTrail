@@ -1372,12 +1372,24 @@ public sealed partial class VoiceLayer
         return ReadCode ? SpokenCode.InText(text, code) : text;
     }
 
+    /// <summary>A narration as the voice is given it: every word written the way it is said, the pauses still marked.</summary>
+    /// <param name="language">The language it is in; null for English.</param>
+    public string ForSpeech(string text, string? code, string? language) => VideoText.ForSpeech(Spoken(text, code), language);
+
+    /// <summary>Speech together with how the words of the <paramref name="narration"/> are said in it, where it is known when each of its thoughts begins.</summary>
+    public PcmAudio? WithReading(PcmAudio? speech, string narration, string? code, string? language) =>
+        speech is { Thoughts: { Count: > 0 } thoughts } ? speech with { Reading = Reading.Of(narration, part => ForSpeech(part, code, language), thoughts) } : speech;
+
     private string Said(string text)
     {
         if (Pronounce is null) return text;
         foreach (var (word, said) in Pronounce.Where(p => p.Key.Length > 0).OrderByDescending(p => p.Key.Length))
+        {
+            // Most words of a long list are not in a text; in plain letters that is seen at once.
+            if (!text.Contains(word, StringComparison.OrdinalIgnoreCase) && System.Text.Ascii.IsValid(word) && System.Text.Ascii.IsValid(text)) continue;
             text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(word) + @"(?!\w)",
                 said.Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
         return text;
     }
 }
