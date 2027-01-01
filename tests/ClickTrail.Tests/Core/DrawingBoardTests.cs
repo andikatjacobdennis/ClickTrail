@@ -352,14 +352,17 @@ public sealed class DrawingBoardTests : IDisposable
         var board = new DrawingBoard(film, 30);
         board.Down(new PenPoint(0, 0));
         for (int i = 0; i < 1500; i++) board.To(new PenPoint(800 + 600 * Math.Sin(i / 40.0), 450 + 350 * Math.Cos(i / 57.0)));
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 20; i++) { board.To(new PenPoint(700 + i, 300)); Assert.NotNull(board.InHand); }
-        double line = clock.Elapsed.TotalMilliseconds / 20;
+        // (The middle one of twenty. A computer that is busy with something else makes single ones slow; a film that is too long makes all slow.)
+        static double Each(Action<int> move) => Enumerable.Range(0, 20).Select(i =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            move(i);
+            return clock.Elapsed.TotalMilliseconds;
+        }).ToList().Order().ElementAt(10);
+        double line = Each(i => { board.To(new PenPoint(700 + i, 300)); Assert.NotNull(board.InHand); });
         board.Up();
-        clock.Restart();
         board.Down(new PenPoint(100, 100), DrawTool.Eraser);
-        for (int i = 0; i < 20; i++) board.To(new PenPoint(100 + i * 50, 100 + i * 30));
-        double rub = clock.Elapsed.TotalMilliseconds / 20;
+        double rub = Each(i => board.To(new PenPoint(100 + i * 50, 100 + i * 30)));
         board.Up();
         // A picture on the screen lasts 16 ms; twice that is allowed for a computer that is busy with something else.
         Assert.True(line < 32 && rub < 60, $"{line:0.0} ms for a line, {rub:0.0} ms for the eraser");

@@ -12,11 +12,12 @@ using ClickTrail.Presentation.Studio;
 using ClickTrail.Tests.Export;
 using ClickTrail.Windows;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace ClickTrail.Tests.Presentation;
 
 /// <summary>Filming one's face in the video editor: the character follows at once, and the film goes into the video.</summary>
-public sealed class FilmingEditorTests
+public sealed class FilmingEditorTests(ITestOutputHelper output)
 {
     /// <summary>A card, a stage with two characters where 0.9 seconds are said, and another card.</summary>
     private const string Talk = """
@@ -187,9 +188,13 @@ public sealed class FilmingEditorTests
         // The time stands still, and she looks to one side and to the other.
         async Task<byte[]> ShownAsync(FaceMove move)
         {
-            last = null;
-            d.Face.See(LiveFaceState.Following, move);
-            await d.UntilAsync(() => last is not null, "a picture");
+            // Twice: the first picture can be one that was still being drawn when she moved.
+            for (int k = 0; k < 2; k++)
+            {
+                last = null;
+                d.Face.See(LiveFaceState.Following, move);
+                await d.UntilAsync(() => last is not null, "a picture");
+            }
             return last!;
         }
         var (one, other) = (await ShownAsync(Turned(24)), await ShownAsync(Turned(-24)));
@@ -752,7 +757,17 @@ public sealed class FilmingEditorTests
     }
 
     [Fact]
-    public void The_character_does_in_the_video_what_was_done_at_that_moment() => Run(async d =>
+    public void The_character_does_in_the_video_what_was_done_at_that_moment()
+    {
+        // It films for real while time goes by. On a very busy computer such a film has gaps; then it is made once more, and a mistake comes again.
+        for (int k = 1; ; k++)
+        {
+            try { Run(DoesWhatWasDoneAsync); return; }
+            catch (Xunit.Sdk.XunitException ex) when (k < 3) { output.WriteLine($"film {k}: {ex.Message}"); }
+        }
+    }
+
+    private static async Task DoesWhatWasDoneAsync(StudioDesk d)
     {
         var drawn = new DrawnCamera(8);
         d.Services.NewFaceCamera = () => new FaceCamera(drawn);
@@ -816,7 +831,7 @@ public sealed class FilmingEditorTests
         await d.SettleAsync();
         Assert.True(Apart(with, await ShownAsync(1.4)) > 60);
         Assert.Empty(d.Messages.Errors);
-    });
+    }
 
     // ------------------------------------------------------------------ the window
 

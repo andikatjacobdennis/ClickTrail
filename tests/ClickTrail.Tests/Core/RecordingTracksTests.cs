@@ -524,7 +524,8 @@ public class RecordingTracksTests : IDisposable
         var problems = new System.Collections.Concurrent.ConcurrentQueue<TrackProblem>();
         recorder.Failed += (_, p) => problems.Enqueue(p);
         recorder.Start(Plan(new() { Microphone = true, Sound = ComputerSound.OneProgram, Camera = true }), 0);   // of one program, but none is recorded alone
-        await Until(() => problems.Count == 2);
+        // (Each source is started by itself, so the camera can be the last one.)
+        await Until(() => problems.Count == 2 && camera.Failed is not null);
         Assert.Contains(problems, p => p.Kind == TrackKind.Microphone && p.Message.Contains("used by another program"));
         Assert.Contains(problems, p => p.Kind == TrackKind.App && p.Message.Contains("one program"));
         Assert.Equal(TrackKind.Camera, Assert.Single(recorder.States()).Kind);
