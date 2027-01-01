@@ -1158,7 +1158,7 @@ public sealed partial class CompositionRenderer
     private Vector TermsAside(double time, int scene)
     {
         if (C.Presenter is not { } p || PresenterCorner(p) != Corner.TopLeft || TermsIn(scene) is not { Count: > 0 } terms) return default;
-        double tag = C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0;   // the scene's tag moves as far as they do
+        double tag = TagOf(scene) is null ? 0 : 70 * U;   // the scene's tag moves as far as they do
         return BesidePresenter(scene, new Rect(16 * U, TermsTop(time, scene) - tag, 24 * U + terms.Max(x => TermLabel(x.Term).Box.Width), 1));
     }
 
@@ -1172,11 +1172,7 @@ public sealed partial class CompositionRenderer
     }
 
     /// <summary>Where the first key-term label sits at <paramref name="time"/>: below the chapter sign when one shows, and below the scene's own tag.</summary>
-    private double TermsTop(double time, int scene)
-    {
-        bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(scene) && _timeline.ChapterAt(time) is not null;
-        return TopMargin(signpost ? 90 * U : 36 * U) + (C.Scenes[scene].Label is { Length: > 0 } ? 70 * U : 0);
-    }
+    private double TermsTop(double time, int scene) => TopLeftFrom(time, scene, TopMargin(36 * U)) + (TagOf(scene) is null ? 0 : 70 * U);
 
     /// <summary>
     /// A ring that empties as the seconds tick down, the seconds left in the middle (a small pulse on each tick; for

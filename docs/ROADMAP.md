@@ -1403,3 +1403,5 @@ ClickTrail reads characters rigged there (668).
 702. ✅ Captions at the top keep clear of a presenter there; before, they covered a part of it in square and upright
      videos
 703. ✅ A name and a logo in the same corner stand one above the other; before, they were drawn on each other
+704. ✅ The tag of a clip ("Coming up", or the chapter's name in a teaser) stands under the sign at the top left, and is
+     left out when the sign says the same; before, the sign hid most of it

@@ -602,7 +602,7 @@ public sealed partial class CompositionRenderer : IDisposable
             dc.Pop();
         }
         if (_timeline.Clocks[index] is { } clock) DrawClockMarks(dc, index, clock, seen);
-        if (s.Label is { Length: > 0 } label) DrawSceneLabel(dc, index, label, seen);
+        if (TagOf(index) is { } tag) DrawSceneLabel(dc, index, tag, seen);
     }
 
     private VideoFonts? _videoFonts;
@@ -762,6 +762,14 @@ public sealed partial class CompositionRenderer : IDisposable
         dc.Pop();
     }
 
+    /// <summary>
+    /// A scene's tag: null when it has none, and when the chapter's sign, which is above it, says the same words. A scene
+    /// with a close-up of code keeps it, because the sign makes way there.
+    /// </summary>
+    private string? TagOf(int scene) => C.Scenes[scene].Label is { Length: > 0 } tag
+        && !(C.Canvas.ShowsSign && !OpeningOrClosing(scene) && _timeline.ChapterAt(_timeline.Starts[scene])?.Label == tag
+             && _timeline.Lesson(scene)?.Focus.Any(f => f.Zoom) != true) ? tag : null;
+
     /// <summary>A small tag at the top left while a clip plays: "Coming up" on a cold open, the chapter in a teaser.</summary>
     private void DrawSceneLabel(DrawingContext dc, int index, string label, double seen)
     {
@@ -769,7 +777,7 @@ public sealed partial class CompositionRenderer : IDisposable
         if (a <= 0) return;
         var t = Text(label, 28 * U, Brushes.White, SemiBold, _width * 0.5, 1);
         double pad = 16 * U, dot = 10 * U;
-        var box = new Rect(40 * U, TopMargin(36 * U), pad + dot + 10 * U + t.Width + pad, t.Height + pad);
+        var box = new Rect(40 * U, TopLeftFrom(_timeline.Starts[index] + seen, index, TopMargin(36 * U)), pad + dot + 10 * U + t.Width + pad, t.Height + pad);
         box.Offset(BesidePresenter(index, box));
         dc.PushOpacity(a);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD0, 0x0B, 0x11, 0x1C)), null, box, box.Height / 2, box.Height / 2);
@@ -1029,6 +1037,13 @@ public sealed partial class CompositionRenderer : IDisposable
     /// <param name="left">Where the sign begins; it takes the room from there to the edge.</param>
     private double TopRightFrom(int index, double left, double usual) =>
         PresenterBehind(index, left, Corner.TopRight) is { } p ? Math.Max(usual, PresenterTop(p) + PresenterHeight(p) + PresenterRoom(p).Below + 28 * U) : usual;
+
+    /// <summary>
+    /// The top of a scene's first sign at the top left (its tag, a key term or the score): where it usually is, or under the
+    /// chapter's sign while that shows.
+    /// </summary>
+    private double TopLeftFrom(double time, int scene, double usual) =>
+        C.Canvas.ShowsSign && !OpeningOrClosing(scene) && (SignHasRing || _timeline.ChapterAt(time) is not null) ? TopMargin(90 * U) : usual;
 
     /// <summary>
     /// How far a sign at the top left moves to keep clear of the presenter when that stands there in this scene: to its

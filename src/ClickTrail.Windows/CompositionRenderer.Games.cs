@@ -102,9 +102,7 @@ public sealed partial class CompositionRenderer
         }
 
         // The score and the hearts. The score goes under the chapter's name when that shows at the top left, and beside a presenter there; the hearts go under a presenter at the top right.
-        double margin = 30 * U;
-        bool signpost = C.Canvas.ShowsSign && !OpeningOrClosing(index) && _timeline.ChapterAt(_timeline.Starts[index] + local) is not null;
-        double scoreTop = signpost ? TopMargin(90 * U) : margin;
+        double margin = 30 * U, scoreTop = TopLeftFrom(_timeline.Starts[index] + local, index, margin);
         if (game.Score)
         {
             var score = Text("Score " + plan.ScoreAt(t), 34 * U, Brushes.White, Bold, 800 * U, 1);
