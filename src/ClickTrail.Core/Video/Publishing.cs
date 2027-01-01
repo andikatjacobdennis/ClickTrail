@@ -336,12 +336,11 @@ public static class PublishSheet
         if (t.Composition.Presenter is { OnCards: true } p && p.StandsIn(vertical: false) is Corner.BottomLeft or Corner.BottomRight && p.Size > (p.IsMascot ? 0.25 : 0.23) - Under(p)) found.Add("the presenter");
         return found;
 
-        // How much higher it stands on a logo or a name in its corner.
+        // How much higher it stands on a logo, a name or both in its corner.
         double Under(PresenterLayer p)
         {
             var (corner, brand) = (p.StandsIn(vertical: false), t.Composition.Brand);
-            if (brand.Logo is { Length: > 0 } && brand.LogoCorner == corner) return 0.07;
-            return brand.Watermark is { Length: > 0 } && brand.WatermarkCorner == corner ? 0.04 : 0;
+            return (brand.Logo is { Length: > 0 } && brand.LogoCorner == corner ? 0.07 : 0) + (brand.Watermark is { Length: > 0 } && brand.WatermarkCorner == corner ? 0.04 : 0);
         }
 
         static string Shortened(string text) => text.Length <= 30 ? text : text[..27].TrimEnd() + "…";

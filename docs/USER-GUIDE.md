@@ -463,8 +463,9 @@ section lists everything a video can do.
     caption bar, pill or minimal captions; a progress bar;
   * **marked titles**: `*word*` is the accent (a slanted serif in the accent colour) and `==words==` get a
     highlighter stroke that wipes in; a **stage** backdrop (a faint grid under a soft pool of light) that can drift;
-  * brand: accent colour, logo, watermark; background **music** (your own file, or calm or bright music made in
-    the app) that is lowered automatically under the voice;
+  * brand: accent colour, logo, watermark (when both are in one corner, it stands above the logo, or under it at the
+    top); background **music** (your own file, or calm or bright music made in the app) that is lowered
+    automatically under the voice;
   * **pictures** (PNG, JPEG, or **SVG** drawn sharp at the video's size, so each video can carry pictures made for
     it) that pop in and float, beside cards, diagrams and code;
   * **picture cards** (`"layout": "picture"`): a small heading, the title and its **points**, which appear one at a

@@ -1402,3 +1402,4 @@ ClickTrail reads characters rigged there (668).
      Before, a card with points showed two, unless its layout was `"picture"`, and a question in that layout showed none
 702. ✅ Captions at the top keep clear of a presenter there; before, they covered a part of it in square and upright
      videos
+703. ✅ A name and a logo in the same corner stand one above the other; before, they were drawn on each other

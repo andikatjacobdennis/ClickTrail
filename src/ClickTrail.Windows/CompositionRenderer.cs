@@ -2072,8 +2072,9 @@ public sealed partial class CompositionRenderer : IDisposable
         if (C.Brand.Watermark is not { Length: > 0 } mark) return null;
         var t = Text(mark, 24 * U, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), SemiBold, _width * 0.4, 1);
         var p = CornerPoint(WatermarkCorner, t.Width, t.Height, 26 * U);
-        // Moved to the top of a vertical video, under a logo already there.
-        if (WatermarkCorner != C.Brand.WatermarkCorner && C.Brand.LogoCorner == Corner.TopRight && Logo() is { } logo) p.Y = Math.Max(p.Y, logo.At.Bottom + 10 * U);
+        // A logo in the same corner keeps its place: the name goes under it at the top (also when a vertical video has moved the name there), and above it at the bottom.
+        if (WatermarkCorner == C.Brand.LogoCorner && Logo() is { } logo)
+            p.Y = WatermarkCorner is Corner.TopLeft or Corner.TopRight ? Math.Max(p.Y, logo.At.Bottom + 10 * U) : Math.Min(p.Y, logo.At.Top - t.Height - 10 * U);
         return (t, new Rect(p, new Size(t.Width, t.Height)));
     }
 

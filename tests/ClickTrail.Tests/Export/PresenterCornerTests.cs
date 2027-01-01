@@ -200,12 +200,19 @@ public sealed class PresenterCornerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0.15, true, false)]
-    [InlineData(0.22, true, true)]   // on the name it reaches the links...
-    [InlineData(0.22, false, false)]   // ...and without one it does not
-    [InlineData(0.3, false, true)]
-    public Task The_check_before_publishing_knows_that_a_picture_stands_on_the_name(double size, bool name, bool covers) =>
-        CoversTheLinks(WithPicture(Video(null, false, size, Closing())), name, covers);
+    [InlineData(0.15, true, false, false)]
+    [InlineData(0.22, true, false, true)]   // on the name it reaches the links...
+    [InlineData(0.22, false, false, false)]   // ...and without one it does not
+    [InlineData(0.3, false, false, true)]
+    [InlineData(0.15, false, true, false)]
+    [InlineData(0.17, false, true, true)]
+    [InlineData(0.17, true, true, true)]   // on a logo and the name above it
+    public Task The_check_before_publishing_knows_what_a_picture_stands_on(double size, bool name, bool logo, bool covers)
+    {
+        var c = WithPicture(Video(null, false, size, Closing()));
+        if (logo) c.Brand = new BrandLayer { Logo = Png("logo.png", 160, 80), LogoCorner = Corner.BottomRight };
+        return CoversTheLinks(c, name, covers);
+    }
 
     private static Scene Closing() => new() { Kind = SceneKind.Card, Layout = CardLayout.EndScreen, Title = "Thanks", Seconds = 8 };
 
@@ -468,6 +475,34 @@ public sealed class PresenterCornerTests : IDisposable
                     Assert.True(corner is Corner.TopLeft or Corner.TopRight ? me.Box.Top >= brand.Box.Bottom - 1 : me.Box.Bottom <= brand.Box.Top + 1, told);
                 }
             }
+    }
+
+    [Theory]
+    [InlineData(Corner.BottomRight, false)]
+    [InlineData(Corner.BottomLeft, false)]
+    [InlineData(Corner.TopLeft, false)]
+    [InlineData(Corner.TopRight, false)]
+    [InlineData(Corner.TopLeft, true)]
+    [InlineData(Corner.TopRight, true)]
+    public async Task The_name_and_a_logo_in_one_corner_stand_one_above_the_other_and_it_keeps_clear_of_both(Corner corner, bool upright)
+    {
+        bool top = corner is Corner.TopLeft or Corner.TopRight;
+        string file = Png("logo.png", 160, 80);
+        var c = Video(corner, upright, 0.2, Card(s => s.Title = null), Card(s => s.Title = null));
+        var bare = Alone(c);
+        var name = await Added(bare, 1.5, x => x.Brand = new BrandLayer { Watermark = "A name", WatermarkCorner = corner });
+        var logo = await Added(bare, 1.5, x => x.Brand = new BrandLayer { Logo = file, LogoCorner = corner });
+        var both = new BrandLayer { Logo = file, LogoCorner = corner, Watermark = "A name", WatermarkCorner = corner };
+        // What is new when the name joins the logo, and the logo is still where it is alone.
+        var (with, only) = (Alone(c, x => x.Brand = both), Alone(c, x => x.Brand = new BrandLayer { Logo = file, LogoCorner = corner }));
+        var beside = new Part(await Draw(with, 1.5), await Draw(only, 1.5), c.Canvas.Width!.Value);
+        Assert.True(beside.Shared(logo) == 0, $"the name {beside.Box}, the logo {logo.Box}");
+        Assert.True(top ? beside.Box.Top >= logo.Box.Bottom : beside.Box.Bottom <= logo.Box.Top, $"the name {beside.Box}, the logo {logo.Box}");
+        Assert.True(Math.Abs(beside.Box.Left - name.Box.Left) <= 1 && Math.Abs(beside.Box.Width - name.Box.Width) <= 1, $"the name {beside.Box}, alone {name.Box}");
+        // And it stands above or below both.
+        c.Brand = both;
+        var pen = (await Pen(c, 1.5)).Box;
+        Assert.True(top ? pen.Top >= beside.Box.Bottom - 1 : pen.Bottom <= beside.Box.Top + 1, $"the pen {pen}, the name {beside.Box}");
     }
 
     [Fact]
