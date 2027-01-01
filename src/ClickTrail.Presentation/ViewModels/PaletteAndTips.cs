@@ -48,21 +48,15 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public static string Version => "2.2.0";
+    public static string Version => "2.2.1";
 
     public static IReadOnlyList<string> Items => new[]
     {
-        T("A recording is kept when something goes wrong: after a crash, a power failure or a full disk only its last seconds are missing."),
-        T("A drawn character can do what your face does while you move: in the video editor, choose Edit → Film your face."),
-        T("Videos: a voice can be named short, and you are told when a voice is not on this computer. Marked pauses last as long as they say, with every voice."),
-        T("Videos have an editor of their own: change the words, the pictures and the timeline on the screen. Select Videos on the toolbar."),
-        T("The screen video can have your microphone, the computer's sound and a camera: Settings → Screen video."),
-        T("ClickTrail can write down what you say, as the text and captions of a video. This runs on your computer and needs a download first: Settings → Video."),
-        T("Videos can use filmed clips, 3D models and characters, and drawings made by hand."),
-        T("Windows and new guides can be in English, German, Spanish, French, Portuguese or Hindi: Settings → General."),
-        T("The privacy check also finds names of accounts, and names the screenshots that it could not read."),
-        T("Every key can be changed on the Keyboard shortcuts page. The five keys that work from any program are there now too."),
-        T("Presets no longer change your keys, folders or commands."),
+        T("Videos: captions, typed commands and marks come when a natural voice says them, also after numbers, addresses and signs."),
+        T("Videos: a natural voice also makes a pause before a sentence that begins with a small letter, for example with the name of a command."),
+        T("Videos: the presenter's gestures begin with the sentence that is heard, and the end of one no longer stops the next."),
+        T("Videos: the hands of the 3D presenter can be seen when it points, waves or thinks, and its jump is no longer cut off."),
+        T("Already in 2.2.0: an editor for videos, recordings that are kept after a crash, and windows and guides in six languages."),
     };
 }
 

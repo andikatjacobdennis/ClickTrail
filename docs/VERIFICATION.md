@@ -5,7 +5,7 @@ For developers and testers: what was tested, when, and on what computer; newest 
 Environment for all executed checks: Windows 11 Pro 10.0.26200 / 10.0.26300 (x64), .NET SDK 10.0.401 and, since December 2026,
 11.0.101, **one monitor** 1920×1080 at 96 DPI (100 %), en-GB, interactive unlocked desktop, standard (non-elevated) user token.
 
-## After ClickTrail 2.2.0 (2027-01-01)
+## ClickTrail 2.2.1 (2027-01-01)
 
 With a natural voice, captions, typed commands, marks and the presenter's gestures now come when the voice says them, also after numbers,
 addresses and signs. There is a pause before a sentence that begins with a command in small letters. And the hands of the 3D pen can be seen
