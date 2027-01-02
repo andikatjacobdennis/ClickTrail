@@ -48,14 +48,15 @@ public static class ReviewTips
 /// <summary>What changed in this version, shown once after an update.</summary>
 public static class WhatsNew
 {
-    public static string Version => "2.2.2";
+    public static string Version => "2.2.3";
 
     public static IReadOnlyList<string> Items => new[]
     {
-        T("Videos: the 3D presenter can stand at the right and point to the left. Write \"corner\": \"bottom-right\" for the presenter in the video's file."),
-        T("Videos: at the right, the presenter keeps clear of your name and logo. A countdown and the keys that are shown make room for it."),
-        T("Videos: captions also keep clear of a very large presenter."),
-        T("Already in 2.2.1: captions, typed commands and marks come when a natural voice says them."),
+        T("Videos: a presenter that is a picture keeps clear of your name, your logo and the camera's picture."),
+        T("Videos: a presenter at the top left stands under the name of the chapter, which covered its head before."),
+        T("Videos: a card with points shows one countdown instead of two, and a question shows one in every layout."),
+        T("Videos: your name and your logo can stand in the same corner. Captions, keys, countdowns and chapter names keep clear of them."),
+        T("Already in 2.2.1 and 2.2.2: captions and typed commands come when a natural voice says them, and the 3D presenter can stand at the right."),
         T("Already in 2.2.0: an editor for videos, recordings that are kept after a crash, and windows and guides in six languages."),
     };
 }
